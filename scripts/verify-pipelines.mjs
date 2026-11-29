@@ -130,6 +130,7 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
     'score-conviction': ['/api/cron/score-conviction'],
     screener: ['/api/cron/screener'],
     'screener-technicals': ['/api/cron/screener-technicals'],
+    'screener-fundamentals': ['/api/cron/screener-fundamentals'],
     'institutions-ownership': ['/api/cron/institutions-ownership'],
     dividends: ['/api/cron/dividends'],
     'primary-sources': ['/api/cron/primary-sources'],
