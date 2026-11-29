@@ -100,13 +100,19 @@ export async function ingestSecurityTypes({ log = () => {}, fetchImpl = licensed
     let out = null;
     if (m) {
       const r = classifyListedSecurity(m);
-      out = r.type
-        ? { type: r.type, evidence: m.name.slice(0, 120), venue: m.exchange || null, source: TYPE_SOURCE_LISTED }
-        : null;
-      if (!out) {
-        const c = corroborateCommon({ filerType: filerType.get(ticker), listed: true });
-        if (c.type) out = { type: c.type, evidence: `${m.name.slice(0, 90)} [${c.reason}]`, venue: m.exchange || null, source: TYPE_SOURCE_SEC };
-        else reasons.set(r.reason, (reasons.get(r.reason) || 0) + 1);
+      // ⚠️ A WEAK ANSWER LOSES TO THE ISSUER'S OWN FILINGS. classifyListedSecurity marks a type weak
+      // when it rests on a word that is a name as often as it is an instrument — today that is
+      // "Trust", which appears in the legal name of most mortgage REITs. An operating company filing
+      // 10-K and 10-Q is not a closed-end fund, and that is a fact rather than a tie-break.
+      const corr = (r.weak || !r.type)
+        ? corroborateCommon({ filerType: filerType.get(ticker), listed: true })
+        : { type: null };
+      if (corr.type) {
+        out = { type: corr.type, evidence: `${m.name.slice(0, 90)} [${corr.reason}]`, venue: m.exchange || null, source: TYPE_SOURCE_SEC };
+      } else if (r.type) {
+        out = { type: r.type, evidence: m.name.slice(0, 120), venue: m.exchange || null, source: TYPE_SOURCE_LISTED };
+      } else {
+        reasons.set(r.reason, (reasons.get(r.reason) || 0) + 1);
       }
     } else {
       const n = names.get(ticker);

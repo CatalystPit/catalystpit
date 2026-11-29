@@ -75,6 +75,21 @@ L('2. THE ORDER OF THE NAME RULES, EACH ONE MEASURED');
     listed('American Financial Group, Inc. 5.875% Subordinated Debentures due 2059') === 'NOTE');
   ok('a closed-end fund that says so is a CEF',
     listed('Rand Capital Corporation - Closed End Fund') === 'CEF');
+
+  // ⚠️ "Trust" IS A NAME AS OFTEN AS IT IS AN INSTRUMENT, so it is returned WEAK and must lose to
+  // the issuer's own filings. Mortgage REITs are almost all called "… Property Trust"; Starwood was
+  // classified a closed-end fund, and so were a trust-preferred and a utility's mortgage bonds.
+  const trustish = classifyListedSecurity({ name: 'STARWOOD PROPERTY TRUST, INC. Starwood Property Trust Inc.', etf: 'N' });
+  ok('⚠️ a bare "Trust" yields CEF only as a WEAK signal', trustish.type === 'CEF' && trustish.weak === true);
+  ok('…while an explicit "Fund" is not weak',
+    classifyListedSecurity({ name: 'Ellsworth Growth and Income Fund Ltd.', etf: 'N' }).weak !== true);
+
+  // ⚠️ "Bonds" ALONE IS NOT A DEBT MARKER. "BlackRock Core Bond Trust" is a fund that HOLDS bonds,
+  // and 26 closed-end funds are named that way; only phrases that cannot occur in a fund's name are
+  // treated as debt.
+  ok('⚠️ a bond FUND is still a fund', listed('BlackRock Core Bond Trust') === 'CEF');
+  ok('…while collateral trust mortgage bonds are debt',
+    listed('Entergy Louisiana, Inc. Collateral Trust Mortgage Bonds') === 'NOTE');
   ok('an ordinary common line is a Stock', listed('Agilent Technologies, Inc. Common Stock') === 'Stock');
   ok('…as are ordinary shares of a foreign filer', listed('ADC Therapeutics SA Common Shares') === 'Stock');
 }
@@ -188,6 +203,10 @@ L('7. THE CLASSIFICATION CANNOT BE DESTROYED BY A METADATA REFRESH');
   // those would leave every other ticker unclassifiable.
   ok('⚠️ a short directory is refused rather than written',
     /master\.size < 8000/.test(ingest));
+  // ⚠️ THE WEAK SIGNAL HAS TO LOSE SOMEWHERE, AND THE INGEST IS WHERE. classifyListedSecurity only
+  // marks the answer weak; if the ingest took it anyway the flag would be decoration.
+  ok('⚠️ the ingest lets the issuer\'s filings override a weak classification',
+    /r\.weak \|\| !r\.type/.test(ingest));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

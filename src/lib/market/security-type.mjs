@@ -54,7 +54,11 @@ const ETN = /\betns?\b|\bexchange[- ]traded notes?\b|\betracs\b/i;
 const ADR = /\bamerican depositary\b|\badrs?\b|\badss?\b|\bdepositary receipts?\b|\bnew york registry shares?\b/i;
 const PFD = /\bpreferred\b|\bpfd\b|\bdepositary shares?\b/i;
 // Listed baby bonds and subordinated notes are a real instrument on these venues and are not equity.
-const NOTE = /\bsubordinated\b|\bdebentures?\b|\bnotes? due\b|\b(fixed|senior|junior)[- ]rate notes?\b|%\s+notes?\b|\bbaby bonds?\b/i;
+// ⚠️ "BONDS" ALONE IS NOT HERE, DELIBERATELY. "BlackRock Core Bond Trust" and "BlackRock Municipal
+// Bond Trust" are closed-end funds that hold bonds, and a bare \bbonds?\b would reclassify 26 of
+// them as debt. The two phrases below name a security that IS debt and cannot occur in a fund's
+// name: "Entergy Louisiana, Inc. Collateral Trust Mortgage Bonds" was being filed as a fund.
+const NOTE = /\bsubordinated\b|\bdebentures?\b|\bnotes? due\b|\b(fixed|senior|junior)[- ]rate notes?\b|%\s+notes?\b|\bbaby bonds?\b|\bmortgage bonds?\b|\bcollateral trust\b/i;
 const COMMON = /\bcommon stock\b|\bcommon shares?\b|\bordinary shares?\b|\bshares? of beneficial interest\b/i;
 const CEF = /\bclosed[- ]end fund\b/i;
 const FUNDISH = /\bfund\b|\btrust\b/i;
@@ -94,9 +98,17 @@ export function classifyListedSecurity(rec) {
   if (PFD.test(name)) return { type: 'PFD', reason: 'name' };
   if (NOTE.test(name)) return { type: 'NOTE', reason: 'name' };
   if (COMMON.test(name)) return { type: 'Stock', reason: 'name' };
-  // "Fund"/"Trust" with the ETF flag OFF is a listed closed-end fund — but only when nothing more
-  // specific matched, because the words are too common to lead with.
-  if (FUNDISH.test(name)) return { type: 'CEF', reason: 'name-fundish' };
+  // ⚠️ "Fund" IS A FUND WORD. "Trust" IS A NAME. Both end up here, and they are not the same
+  // strength of evidence: a closed-end fund really is usually called "… Fund" or "… Income Trust",
+  // but so is a REIT — "Starwood Property Trust, Inc." carries no instrument suffix at all and was
+  // classified a closed-end fund, as were a trust-preferred ("Dillard's Capital Trust I") and a
+  // utility's collateral trust mortgage bonds ("Entergy Louisiana … Collateral Trust").
+  //
+  // So a bare "Trust" is returned as WEAK: a real signal, but one that must lose to the fact that
+  // the issuer files 10-K and 10-Q as an operating company. Of the 93 it produced, 67 said "Fund"
+  // or "Closed End Fund" outright and are unaffected.
+  if (/\bfund\b/i.test(name)) return { type: 'CEF', reason: 'name-fund' };
+  if (FUNDISH.test(name)) return { type: 'CEF', reason: 'name-trust', weak: true };
   return { type: null, reason: 'no-instrument-word' };
 }
 
