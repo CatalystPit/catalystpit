@@ -76,6 +76,18 @@ L('⚠️ the operative quarter is resolved at INGEST, so no consumer has to fil
   ok('⚠️ no duplicate operative filing', d.dup_filing === 0, String(d.dup_filing));
   ok('⚠️ no duplicate economic position', d.dup_position === 0, String(d.dup_position));
   ok('⚠️ no quarter left from the old restatement-only logic', d.count_mismatch === 0, String(d.count_mismatch));
+
+  // ⚠️ AND THE STORED COUNT IS WHAT LANDED, NOT WHAT WAS INTENDED. Superseding a quarter deletes its
+  // holdings and re-inserts them in batches with no transaction around the pair, so a function killed
+  // partway leaves the old rows gone and the filing row claiming the old total — 13 Q3 filings were
+  // in that state after one truncated run, one declaring 25,388 positions against 4,057 stored.
+  // Recording `agg.length` would hide that AND defeat the self-heal above, which re-ingests precisely
+  // when the stored count disagrees with the parsed one.
+  const uni2 = readFileSync(new URL('../src/lib/institutions-universe.js', import.meta.url), 'utf8');
+  ok('⚠️ the filing records the holdings actually stored',
+    /holdingsCount: storedCount/.test(uni2) && !/holdingsCount: agg\.length/.test(uni2));
+  ok('…counted from the table after the inserts',
+    /select count\(\*\)::int n from fund_holdings where cik = \$\{cik\} and quarter = \$\{quarter\}/.test(uni2));
   ok('no filing without holdings', d.filing_no_holdings === 0, String(d.filing_no_holdings));
 }
 
@@ -247,6 +259,28 @@ L('⚠️ no percentage on an arithmetically impossible denominator');
     SELECT count(*)::int n FROM ticker_institutional_ownership o JOIN biggest b ON b.ticker=o.ticker
      WHERE o.ownership_pct IS NOT NULL AND b.m > o.shares_out`);
   ok('⚠️ zero published ratios rest on an impossible denominator', bad.n === 0, String(bad.n));
+
+  // ⚠️ AND THE EXCLUSION ONLY WORKS IF THE CLASS TABLE KEEPS PACE WITH THE HOLDINGS TABLE. An
+  // unclassified convertible note is not excluded — its `shares` column is face value, so it reaches
+  // the ratio as if it were equity. Three did, the day Q3 holdings started arriving: LEU 107%,
+  // SITM 129%, VAC 156%. The classifier already handled them; it had simply never been run on the
+  // new rows, because security_position_class was maintained by a script somebody types.
+  const uni = readFileSync(new URL('../src/lib/institutions-universe.js', import.meta.url), 'utf8');
+  ok('⚠️ the aggregate classifies new positions itself',
+    /export async function classifyNewPositions/.test(uni));
+  ok('⚠️ …and does so BEFORE it reads them, not after',
+    uni.indexOf('const cls = await classifyNewPositions()')
+      < uni.indexOf('DELETE FROM ticker_institutional_ownership')
+      && uni.indexOf('const cls = await classifyNewPositions()') > 0);
+  ok('…and only fills gaps, leaving existing verdicts alone',
+    /on conflict \(cusip, cls, put_call\) do nothing/.test(uni) && /where p\.cusip is null/.test(uni));
+  const unclassified = await one(sql`
+    SELECT count(*)::int n FROM (
+      SELECT DISTINCT h.cusip, h.class, h.put_call FROM fund_holdings h
+       LEFT JOIN security_position_class p
+         ON p.cusip = h.cusip AND p.cls = h.class AND p.put_call = h.put_call
+       WHERE p.cusip IS NULL) t`);
+  ok('⚠️ no held position is left unclassified', unclassified.n === 0, String(unclassified.n));
   // And the 13F facts are still there for the suppressed ones.
   const kept = await one(sql`SELECT count(*)::int n FROM ticker_institutional_ownership
     WHERE ownership_pct IS NULL AND inst_shares > 0 AND filer_count > 0`);

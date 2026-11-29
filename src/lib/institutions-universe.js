@@ -2,6 +2,7 @@ import { and, eq, gte, sql, desc, isNull, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { fundHoldings, fundFilings, institutions } from './schema';
 import { INSTITUTIONS } from './institutions.mjs';
+import { classifyWithFallback, RANKABLE, isForeignCusip } from './security-class.mjs';
 import { quarterUnchanged, infoTableDetector, infoTableBlocks, fieldMatcher, splitSubmissionDocuments } from './institutions-quarter.mjs';
 import { resolveCusips, reresolveCusips } from './security-resolver';
 import { resolveIssuerItems } from './name-resolver';
@@ -162,9 +163,62 @@ export async function ensureUniverseTables() {
 // LATEST filed quarter, sum COMMON-stock shares (puts/calls excluded) per ticker, divide by shares
 // outstanding (screener_meta → ticker_float fallback). Full refresh (delete + insert) so tickers that
 // dropped to zero holders don't linger. `as_of_quarter` = newest contributing quarter per ticker.
+/**
+ * Classify any (cusip, class, put_call) combination the holdings table has and the class table does
+ * not, so the aggregate below never reads an unclassified position.
+ *
+ * ⚠️ THE AGGREGATE'S CORRECTNESS DEPENDS ON THIS TABLE, AND NOTHING KEPT IT CURRENT. A convertible
+ * note's `shares` column is FACE VALUE, not a share count, so an unclassified note reaches the
+ * ratio as if it were equity. Found three of them the day Q3 holdings started arriving:
+ *
+ *   LEU   15643UAE4 "NOTE 2.250%11/0"   60,525,000 against 13,673,933 shares outstanding → 107%
+ *   SITM  82982TAA4 "NOTE 6/1"          43,000,000 against 30,071,036                    → 129%
+ *   VAC   57164YAF4 "NOTE 3.250%12/1"   69,037,000 against 34,395,320                    → 156%
+ *
+ * The classifier already handles these — "NOTE" with a rate and a date is debt by its first rule.
+ * It simply had not been run: security_position_class was rebuilt by scripts/build-security-class.mjs,
+ * a command somebody types. The same shape as the fundamentals ingest that spent 59 nights unrun, and
+ * it would have recurred every hour for two days as the Q3 backfill landed new CUSIPs.
+ *
+ * ⚠️ INCREMENTAL, AND THEREFORE CHEAP ENOUGH TO LIVE HERE. Only combinations with no row at all are
+ * classified; existing verdicts are left alone, so this is a no-op on a steady state and the full
+ * rebuild script remains the way to re-decide everything after a rule change.
+ */
+export async function classifyNewPositions() {
+  const res = await db.execute(sql`
+    select h.cusip, h.class as cls, h.put_call, max(s.asset_type) as asset_type
+      from fund_holdings h
+      left join screener_stocks s on s.ticker = h.ticker
+      left join security_position_class p
+        on p.cusip = h.cusip and p.cls = h.class and p.put_call = h.put_call
+     where p.cusip is null
+     group by h.cusip, h.class, h.put_call`);
+  const rows = res.rows ?? res;
+  if (!rows.length) return { classified: 0 };
+  let wrote = 0;
+  for (let i = 0; i < rows.length; i += 400) {
+    const batch = rows.slice(i, i + 400);
+    const values = batch.map((r) => {
+      const c = classifyWithFallback({ cls: r.cls, putCall: r.put_call, cusip: r.cusip, assetType: r.asset_type });
+      return sql`(${r.cusip}, ${r.cls ?? ''}, ${r.put_call ?? ''}, ${c.kind}, ${c.source}, ${c.confidence},
+        ${RANKABLE.has(c.kind)}, ${isForeignCusip(r.cusip)}, ${(c.evidence ?? '').slice(0, 80)}, now())`;
+    });
+    await db.execute(sql`
+      insert into security_position_class
+        (cusip, cls, put_call, kind, source, confidence, rankable, foreign_cins, evidence, computed_at)
+      values ${sql.join(values, sql`, `)}
+      on conflict (cusip, cls, put_call) do nothing`);
+    wrote += batch.length;
+  }
+  return { classified: wrote };
+}
+
 export async function runOwnershipAggregate() {
   await ensureUniverseTables();
   const t0 = Date.now();
+  // ⚠️ BEFORE THE DELETE, NOT AFTER. The aggregate reads security_position_class to exclude debt and
+  // derivatives; classifying afterwards would publish one more day of ratios built on notes.
+  const cls = await classifyNewPositions();
   await db.execute(sql`DELETE FROM ticker_institutional_ownership`);
   const res = await db.execute(sql`
     -- Each fund's latest REPORT PERIOD — never its latest filing date, which would let a manager
@@ -307,7 +361,7 @@ export async function runOwnershipAggregate() {
     ) so ON true
   `);
   const [{ n } = { n: 0 }] = (await db.execute(sql`SELECT count(*)::int AS n FROM ticker_institutional_ownership`))?.rows || [];
-  return { tickers: n || 0, ms: Date.now() - t0 };
+  return { tickers: n || 0, classified: cls.classified, ms: Date.now() - t0 };
 }
 
 // Map unpadded CIK → curated featured info (slug/label/manager/category) so featured funds keep their
@@ -620,7 +674,25 @@ async function storeFilingSuperseded(cik, quarter, filedDate, accession, rows) {
   const values = agg.map((r) => ({ cik, quarter, cusip: r.cusip, ticker: null, issuer: r.issuer, cls: r.cls, shares: r.shares, value: r.value, putCall: r.putCall, filedDate: r.filedDate || filedDate, accession: r.accession || accession }));
   for (let i = 0; i < values.length; i += 500) await db.insert(fundHoldings).values(values.slice(i, i + 500)).onConflictDoNothing();
   const totalValue = agg.reduce((s, r) => s + (r.value || 0), 0);
-  await db.insert(fundFilings).values({ cik, quarter, filedDate, accession, totalValue, holdingsCount: agg.length })
+
+  // ⚠️ THE COUNT STORED IS WHAT LANDED, NOT WHAT WE MEANT TO WRITE, AND THE DIFFERENCE IS LOAD-BEARING.
+  //
+  // Superseding a quarter DELETEs its holdings and re-inserts them in batches of 500. The neon HTTP
+  // driver gives no transaction around that, so a function killed partway — a Vercel maxDuration, a
+  // local time budget — leaves the old rows gone, some new rows in, and the filing row still
+  // claiming the old total. Measured after one truncated run: 13 Q3 filings in that state, including
+  // Berkshire, JPMorgan, Goldman and Morgan Stanley; one declared 25,388 positions against 4,057
+  // stored.
+  //
+  // Writing `agg.length` would record the intention and hide the truncation. Worse, it would DEFEAT
+  // THE SELF-HEAL: storeFilingSuperseded re-ingests when `existing.holdingsCount !== agg.length`, so
+  // a filing that claims the right number is one the next run skips forever. Recording the real
+  // number makes a truncated write look exactly like what it is, and the next pass repairs it
+  // without anybody noticing.
+  const counted = await db.execute(sql`
+    select count(*)::int n from fund_holdings where cik = ${cik} and quarter = ${quarter}`);
+  const storedCount = Number((counted.rows ?? counted)[0]?.n ?? 0);
+  await db.insert(fundFilings).values({ cik, quarter, filedDate, accession, totalValue, holdingsCount: storedCount })
     .onConflictDoUpdate({ target: [fundFilings.cik, fundFilings.quarter], set: { filedDate: sql`excluded.filed_date`, accession: sql`excluded.accession`, totalValue: sql`excluded.total_value`, holdingsCount: sql`excluded.holdings_count` } });
   return { stored: rows.length };
 }
@@ -1034,5 +1106,17 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   catch (e) { console.log(`[institutions-universe] ticker resolve failed: ${e?.message}`); }
   try { named = await resolveHoldingsByName({ cap: tickerCap }); }
   catch (e) { console.log(`[institutions-universe] name resolve failed: ${e?.message}`); }
-  return { ...out, cutoff, ...disc, filersRemaining: todo.length, ingestedNow, storedNow, failedNow, errorsSample, mapApplied: applied.applied, tickersResolved: tick.resolved, namesResolved: named.resolved, ms: Date.now() - t0 };
+  // ⚠️ CLASSIFY WHAT WAS JUST INGESTED, HERE, RATHER THAN LEAVING IT TO THE DAILY ROLLUP.
+  //
+  // security_position_class is read by TWO consumers on different clocks: the ownership aggregate
+  // (daily) and the screener's 13F net-change query (08:30). This job runs hourly, so classifying
+  // only at rollup time left every newly ingested convertible note unclassified for up to a day —
+  // and an unclassified note is not excluded, so its FACE VALUE reaches both consumers as if it
+  // were a share count. Measured directly after one 35-filer pass: 261 positions unclassified and
+  // three published ownership ratios already resting on them.
+  //
+  // Classifying at the point of arrival makes the rollup's own call a no-op safety net rather than
+  // the only line of defence, and shrinks the window from a day to the length of one pass.
+  const classed = await classifyNewPositions();
+  return { ...out, cutoff, ...disc, filersRemaining: todo.length, ingestedNow, storedNow, failedNow, errorsSample, classified: classed.classified, mapApplied: applied.applied, tickersResolved: tick.resolved, namesResolved: named.resolved, ms: Date.now() - t0 };
 }

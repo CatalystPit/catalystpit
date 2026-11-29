@@ -1,6 +1,6 @@
 import { db } from '../../../lib/db';
 import { sql } from 'drizzle-orm';
-import { TRACKED_JOBS, readJobHeartbeats } from '../../../lib/job-heartbeat';
+import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate } from '../../../lib/job-heartbeat';
 import { TRADEABLE_ASSET_TYPES } from '../../../lib/heatmap/heatmap-universe.mjs';
 
 export const runtime = 'nodejs';
@@ -254,7 +254,11 @@ export async function GET(request) {
           note: b?.note ?? null,
           // `never` is not yet a failure: a heartbeat only exists once the job has run since this
           // shipped, and reporting a brand-new field as an outage would cry wolf on day one.
-          state: b == null ? 'never'
+          //
+          // ⚠️ BUT IT STOPS BEING FORGIVEN. See neverRanIsLate: once trackedSince plus the job's own
+          // cadence plus a day has passed with no heartbeat ever recorded, the job is not new, it is
+          // broken, and it is reported as late.
+          state: b == null ? (neverRanIsLate(j) ? 'late' : 'never')
             : failing ? 'failing'
               : j.eventDriven ? 'ok'
                 : idleByDesign ? 'idle_by_design'
@@ -263,13 +267,19 @@ export async function GET(request) {
       });
       const late = out.filter((j) => j.state === 'late');
       const failing = out.filter((j) => j.state === 'failing');
-      // ⚠️ `never` IS BENIGN FOREVER, WHICH IS A HOLE — so it is surfaced rather than buried.
+      // ⚠️ `never` IS NO LONGER BENIGN FOREVER — THE HOLE THIS COMMENT DESCRIBED IS CLOSED.
       //
-      // A job that has not run since its tracking shipped is indistinguishable from one that is
-      // broken and has never run at all, and treating either as an outage would fire on every
-      // deploy. So it stays out of `ok`, but it does NOT stay quiet: a name that is still here a
-      // couple of days after launch is a job that is not running, and that is the one reading of
-      // this list. It should be empty once every cadence has come round once.
+      // It used to read: a job that has not run since its tracking shipped is indistinguishable
+      // from one that is broken and has never run at all, so it stays out of `ok` but is only
+      // surfaced in a list "that should be empty once every cadence has come round once". Nothing
+      // enforced that. stripe-webhook and clerk-webhook sat in it for months, and a reader learned
+      // to skim past names that are always there — which is exactly the habit that let a nightly
+      // cron do nothing for 59 nights.
+      //
+      // A never-run job now becomes `late` once trackedSince plus its own cadence plus a day has
+      // passed (neverRanIsLate, in job-heartbeat.js), so it reaches `failing` through the normal
+      // route and takes health red. `never` is now only ever a genuinely new job inside its grace
+      // period, plus the event-driven webhooks whose silence really is not a fault.
       const neverRan = out.filter((j) => j.state === 'never');
       return {
         ok: late.length === 0 && failing.length === 0,

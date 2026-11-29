@@ -19,6 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIngestableTicker, isRenderableTicker } from '../src/lib/security-identity.mjs';
+import { neverRanIsLate } from '../src/lib/job-health-rules.mjs';
 
 const L = (s = '') => console.log(s);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate')) || '').split('=')[1]
@@ -161,6 +162,38 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
       mut('nocron') ? false : want.length > 0 && want.some((w) => paths.includes(w)),
       want.length ? want.join(',') : 'not listed in DRIVEN_BY — add it');
   }
+  // ── A JOB THAT HAS NEVER RUN MUST EVENTUALLY ALARM ──────────────────────────────────────────
+  //
+  // ⚠️ `never` USED TO BE BENIGN FOREVER. A job with no heartbeat at all was excluded from the
+  // failing set so a newly tracked job would not cry wolf on its first day, and that exclusion had
+  // no expiry — so a job that never worked once was indistinguishable from one that shipped an hour
+  // ago, permanently. stripe-webhook and clerk-webhook sat in that list for months and taught
+  // readers to skim it.
+  {
+    const missing = JOBS.filter((j) => !j.eventDriven && !j.trackedSince).map((j) => j.name);
+    ok('⚠️ every non-event-driven job declares when its tracking began',
+      mut('notrackedsince') ? false : missing.length === 0,
+      missing.join(',') || 'all declare trackedSince');
+
+    const H = 3_600_000;
+    const job = { name: 'x', maxAgeHours: 26, trackedSince: '2026-11-01' };
+    ok('⚠️ a job tracked long ago that has never run is LATE, not "new"',
+      neverRanIsLate(job, new Date('2026-11-29T00:00:00Z')));
+    ok('…while one tracked an hour ago is still inside its grace period',
+      !neverRanIsLate({ ...job, trackedSince: '2026-11-29' }, new Date('2026-11-29T01:00:00Z')));
+    // ⚠️ THE BUDGET USES THE JOB'S OWN CADENCE, so replacing a blind spot with a false alarm on a
+    // weekly job is not the fix. 26h + 24h grace = 50h; at 49h it is not yet late.
+    ok('⚠️ the grace is the job\'s own cadence plus a day, not a flat timeout',
+      !neverRanIsLate(job, new Date(Date.parse('2026-11-01T00:00:00Z') + 49 * H))
+      && neverRanIsLate(job, new Date(Date.parse('2026-11-01T00:00:00Z') + 51 * H)));
+    ok('⚠️ an event-driven job is exempt — no customer has acted yet is not a fault',
+      !neverRanIsLate({ name: 'stripe-webhook', eventDriven: true, trackedSince: '2020-01-01' }));
+
+    const health = read('src/app/api/health/route.js');
+    ok('⚠️ the health route applies it, so the state actually changes',
+      /neverRanIsLate\(j\) \? 'late' : 'never'/.test(health));
+  }
+
   // ⚠️ THE COMPLETENESS CHECK IS THE POINT. Without it the map decays again the next time a job is added.
   const unaccounted = JOBS.filter((j) => !EVENT_DRIVEN.has(j.name) && !DRIVEN_BY[j.name]).map((j) => j.name);
   ok('⚠️ every tracked job is accounted for as cron-driven or event-driven',
@@ -247,8 +280,14 @@ L('\n=== /api/health REPORTS LIVENESS SEPARATELY FROM FRESHNESS ===');
   // Saturday and gets ignored by Monday.
   ok('a weekday-only job is idle-by-design at the weekend',
     mut('cryingwolf') ? false : /idle_by_design/.test(health) && /getUTCDay\(\)/.test(health));
-  ok('…and a job that has never run is not reported as an outage',
-    /state: b == null \? 'never'/.test(health));
+  // ⚠️ THIS ASSERTION USED TO PIN THE HOLE IN PLACE. It read "a job that has never run is not
+  // reported as an outage" and matched `state: b == null ? 'never'` — which was true, permanent,
+  // and the reason a job that never worked once stayed green forever. The intent behind it was
+  // sound (do not cry wolf on a job's first day) but it was written as "never alarm" rather than
+  // "not yet", so it protected the defect instead of the behaviour.
+  ok('…and a job that has never run is forgiven only inside its grace period',
+    mut('neverbenign') ? false
+      : /state: b == null \? \(neverRanIsLate\(j\) \? 'late' : 'never'\)/.test(health));
 }
 
 L('\n=== THE NEWS FEED RANKS BEFORE IT SLICES ===');

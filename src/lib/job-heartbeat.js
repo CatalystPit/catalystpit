@@ -103,18 +103,38 @@ export async function recordJobRun(name, { ok = true, seen = 0, note = null } = 
  *
  * `weekdaysOnly` marks jobs whose cron deliberately does not run at weekends, so a Sunday check
  * reports them as idle-by-design rather than broken.
+ *
+ * ⚠️ `trackedSince` IS WHAT MAKES A JOB THAT HAS NEVER RUN ALARM, and its absence was a hole big
+ * enough to hide a two-month outage. A job with no heartbeat at all reported state 'never', and
+ * 'never' was excluded from the failing set so that a newly tracked job would not cry wolf on the
+ * day it shipped. That exclusion had no expiry: a job that never ran once stayed benign forever,
+ * which is indistinguishable from a job that is broken and has never worked. stripe-webhook and
+ * clerk-webhook have sat in that list for months.
+ *
+ * The date here is the day the job entered tracking, as a literal — no schema change, no write on
+ * a read path, and reviewable in the diff that adds it. Once `trackedSince` plus a grace period has
+ * passed and there is still no heartbeat, 'never' becomes 'late' and health goes red.
+ *
+ * ⚠️ AN EVENT-DRIVEN JOB IS EXEMPT, because its silence is not a fault: no customer has subscribed
+ * yet is the honest reading of an empty stripe-webhook clock, and it carries no maxAgeHours to
+ * measure against either.
  */
+
+// ⚠️ RE-EXPORTED, NOT REDEFINED. The rule is pure and lives in job-health-rules.mjs so a suite
+// without a DATABASE_URL can test it; this module opens a database at import. One definition, two doors.
+export { neverRanIsLate, NEVER_RAN_GRACE_HOURS } from './job-health-rules.mjs';
+
 export const TRACKED_JOBS = Object.freeze([
-  { name: 'form4',          label: 'Insiders / Form 4',      maxAgeHours: 2 },
-  { name: 'eightk',         label: '8-K wire',               maxAgeHours: 2 },
-  { name: 'congress-sync',  label: 'Congress disclosures',   maxAgeHours: 6 },
-  { name: 'institutions',   label: '13F universe',           maxAgeHours: 26 },
-  { name: 'consensus-board', label: 'Consensus materialize', maxAgeHours: 2 },
-  { name: 'quotes',         label: 'Quotes / EOD candles',   maxAgeHours: 26 },
-  { name: 'alerts',         label: 'Alerts evaluation',      maxAgeHours: 24, weekdaysOnly: true },
-  { name: 'insider-alerts', label: 'Insider alert emails',   maxAgeHours: 2 },
-  { name: 'evidence-alerts', label: 'Evidence alerts',       maxAgeHours: 2 },
-  { name: 'refresh-content', label: 'News enrichment',       maxAgeHours: 24, weekdaysOnly: true },
+  { name: 'form4',          label: 'Insiders / Form 4',      maxAgeHours: 2, trackedSince: '2026-11-29' },
+  { name: 'eightk',         label: '8-K wire',               maxAgeHours: 2, trackedSince: '2026-11-29' },
+  { name: 'congress-sync',  label: 'Congress disclosures',   maxAgeHours: 6, trackedSince: '2026-11-29' },
+  { name: 'institutions',   label: '13F universe',           maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'consensus-board', label: 'Consensus materialize', maxAgeHours: 2, trackedSince: '2026-11-29' },
+  { name: 'quotes',         label: 'Quotes / EOD candles',   maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'alerts',         label: 'Alerts evaluation',      maxAgeHours: 24, weekdaysOnly: true, trackedSince: '2026-11-29' },
+  { name: 'insider-alerts', label: 'Insider alert emails',   maxAgeHours: 2, trackedSince: '2026-11-29' },
+  { name: 'evidence-alerts', label: 'Evidence alerts',       maxAgeHours: 2, trackedSince: '2026-11-29' },
+  { name: 'refresh-content', label: 'News enrichment',       maxAgeHours: 24, weekdaysOnly: true, trackedSince: '2026-11-29' },
   // ⚠️ THIS ONE RECORDS A VERDICT, NOT JUST A TICK. The heatmap rollover check writes ok:false when
   // it FINDS something — a completed session whose EOD data never loaded — so a green clock here
   // means both "the check ran" and "the board is on the session it should be on". Every other job
@@ -123,11 +143,11 @@ export const TRACKED_JOBS = Object.freeze([
   // Hourly cron, so 3h of silence is three missed runs: late enough not to flap on one cold start,
   // tight enough that the checker going dark is itself visible. NOT weekdaysOnly — Friday's session
   // loads on Saturday, so the weekend is exactly when a missing ingest must still be caught.
-  { name: 'heatmap-gate',   label: 'Heatmap EOD rollover',   maxAgeHours: 3 },
+  { name: 'heatmap-gate',   label: 'Heatmap EOD rollover',   maxAgeHours: 3, trackedSince: '2026-11-29' },
   // Daily after the close, so 26h tolerates one late run without flapping. NOT weekdaysOnly: it
   // runs every day and simply recomputes the same last completed session at a weekend, which is
   // the cheapest way to keep the clock meaningful seven days a week.
-  { name: 'fear-greed',     label: 'Fear & Greed index',     maxAgeHours: 26 },
+  { name: 'fear-greed',     label: 'Fear & Greed index',     maxAgeHours: 26, trackedSince: '2026-11-29' },
 
   // ── ADDED FOR LAUNCH MONITORING ────────────────────────────────────────────
   //
@@ -139,25 +159,25 @@ export const TRACKED_JOBS = Object.freeze([
   // Daily crons get 26h, which tolerates one late run without flapping. market-breadth is NOT
   // weekdaysOnly even though its own cron is weekdays-only, because it also runs nightly off the end
   // of screener-technicals — so it should tick every day, and a weekend of silence is real.
-  { name: 'market-breadth', label: 'Market breadth snapshot', maxAgeHours: 26 },
-  { name: 'score-conviction', label: 'Insider conviction scoring', maxAgeHours: 26 },
-  { name: 'screener',       label: 'Screener rebuild',        maxAgeHours: 26 },
-  { name: 'screener-technicals', label: 'Screener technicals backfill', maxAgeHours: 26 },
+  { name: 'market-breadth', label: 'Market breadth snapshot', maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'score-conviction', label: 'Insider conviction scoring', maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'screener',       label: 'Screener rebuild',        maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'screener-technicals', label: 'Screener technicals backfill', maxAgeHours: 26, trackedSince: '2026-11-29' },
   // ⚠️ ADDED BECAUSE ITS ABSENCE HERE IS WHAT MADE THE OUTAGE INVISIBLE. The nightly fundamentals
   // cron called a function disabled on licensing grounds, which returned {disabled:true, saved:0}
   // without a request, and reported success. It did that for 59 consecutive nights while every
   // fundamental on the site stayed frozen at its 2026-10-01 values. Nothing was red, because the one
   // job whose silence mattered was the one job not listed here.
-  { name: 'screener-fundamentals', label: 'SEC XBRL fundamentals', maxAgeHours: 26 },
+  { name: 'screener-fundamentals', label: 'SEC XBRL fundamentals', maxAgeHours: 26, trackedSince: '2026-11-29' },
   // ⚠️ NO CRON OF ITS OWN — vercel.json is at the Pro cap of 40 — so it rides /api/cron/screener-meta
   // and keeps a separate health signal, the same arrangement `halts` has. A shared schedule must not
   // mean a shared heartbeat, or one job's success hides the other's failure.
-  { name: 'security-types', label: 'Security classification', maxAgeHours: 26 },
-  { name: 'institutions-ownership', label: '13F ownership rollup', maxAgeHours: 26 },
-  { name: 'dividends',      label: 'Dividend calendar',       maxAgeHours: 26 },
+  { name: 'security-types', label: 'Security classification', maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'institutions-ownership', label: '13F ownership rollup', maxAgeHours: 26, trackedSince: '2026-11-29' },
+  { name: 'dividends',      label: 'Dividend calendar',       maxAgeHours: 26, trackedSince: '2026-11-29' },
   // Every minute. 2h of silence is ~120 missed runs — late enough to survive a deploy or a cold
   // start, tight enough that the wire going quiet is visible the same morning.
-  { name: 'primary-sources', label: 'Pit Wire primary sources', maxAgeHours: 2 },
+  { name: 'primary-sources', label: 'Pit Wire primary sources', maxAgeHours: 2, trackedSince: '2026-11-29' },
 
   // ⚠️ TRACKED SEPARATELY THOUGH IT SHARES primary-sources' CRON, AND THAT IS THE POINT. Halts have
   // no cron of their own — vercel.json is at the Vercel Pro cap of 40 — so the sweep rides the
@@ -169,7 +189,7 @@ export const TRACKED_JOBS = Object.freeze([
   // start, tight enough that a dead halt feed is visible the same morning. An empty feed is a SUCCESS —
   // most minutes nothing is halted — so this goes red on a fetch or parse failure, never on a quiet
   // market.
-  { name: 'halts', label: 'Trading halts', maxAgeHours: 2 },
+  { name: 'halts', label: 'Trading halts', maxAgeHours: 2, trackedSince: '2026-11-29' },
 
   // ⚠️ EVENT-DRIVEN, SO IT HAS NO CADENCE TO BE LATE AGAINST. The Stripe webhook fires when somebody
   // subscribes, cancels or is billed — and at launch that may be days apart. Giving it a maxAgeHours

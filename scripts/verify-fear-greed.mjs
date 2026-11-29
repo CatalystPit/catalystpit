@@ -1393,5 +1393,28 @@ sec('⚠️ THE PUBLIC SURFACE DOES NOT CARRY THE RECIPE');
 }
 
 
+// ───────────────────────────────────────────────────────────────────────────
+//  THE JOB MUST BE GIVEN LONGER THAN THE BUILD TAKES
+//
+// ⚠️ THE INDEX WENT STALE FOR A REASON THAT HAD NOTHING TO DO WITH ITS METHODOLOGY. maxDuration was
+// 120 and the build measured 212 seconds against production data — 8 components, 1,029 sessions.
+// The function was killed on every run. The only visible trace was a heartbeat reading `started`
+// with a lastSuccess from the previous day, which looks like a job that failed rather than one that
+// was never allowed to finish.
+{
+  const fs = await import('node:fs');
+  const route = fs.readFileSync(new URL('../src/app/api/cron/fear-greed/route.js', import.meta.url), 'utf8');
+  const m = /export const maxDuration = (\d+)/.exec(route);
+  check('the cron declares a duration budget', !!m);
+  // Measured 212s. The floor is set above that with margin, and below the Vercel Pro ceiling of 300.
+  check('⚠️ the budget exceeds the measured 212s build, with headroom',
+    m && Number(m[1]) >= 280, m ? `${m[1]}s` : 'absent');
+  // ⚠️ AND THE CLOCK STILL MOVES BEFORE THE WORK. That write is what made this diagnosable at all:
+  // without it a killed function leaves no trace that it ever started.
+  check('⚠️ the heartbeat is still written before the build begins',
+    route.indexOf("note: 'started'") > 0
+    && route.indexOf("note: 'started'") < route.indexOf('await buildFearGreed()'));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

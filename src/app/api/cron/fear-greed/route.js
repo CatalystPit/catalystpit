@@ -4,7 +4,18 @@ import { recordJobRun } from '../../../../lib/job-heartbeat';
 export const runtime = 'nodejs';
 // The panel query aggregates ~1,000 tickers of daily history server-side; measured at ~40s of load
 // plus a fraction of a second of arithmetic. 120s leaves room without approaching the ceiling.
-export const maxDuration = 120;
+// ⚠️ 120 SECONDS WAS LESS THAN THE BUILD TAKES, SO THE JOB NEVER FINISHED.
+//
+// Measured end to end against production data: 212s to publish — 8 components, 1,029 sessions,
+// 10 rows written. The function was killed at 120s on every run, which is exactly why its last
+// heartbeat read `started` with a lastSuccess from the previous day: the clock-before-work write
+// landed, the build did not. Nothing was broken about the methodology and nothing about it has
+// changed; it was being cut off.
+//
+// 300 is the Vercel Pro ceiling this repository already uses for its heavy crons, and 212s leaves
+// real headroom. verify-fear-greed pins the budget against the measured runtime so a slower build
+// trips an assertion rather than silently resuming this.
+export const maxDuration = 300;
 
 // CATALYST PIT FEAR & GREED — the daily build.
 //
