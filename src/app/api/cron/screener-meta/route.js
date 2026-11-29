@@ -1,5 +1,7 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { backfillMeta } from '../../../../lib/screener-data';
+import { ingestSecurityTypes } from '../../../../lib/market/security-type-ingest.mjs';
+import { recordJobRun } from '../../../../lib/job-heartbeat';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -31,7 +33,34 @@ export async function GET(request) {
   try {
     const res = await backfillMeta({ cap, force });
     console.log(`[screener-meta] ${JSON.stringify(res)}`);
-    return Response.json({ ok: true, ...res });
+
+    // ── THE SECURITY-TYPE INGEST RIDES THIS SCHEDULE, AND KEEPS ITS OWN HEARTBEAT ──────────────
+    //
+    // ⚠️ IT HAS NO CRON OF ITS OWN BECAUSE THERE IS NO SLOT. vercel.json is at the Vercel Pro cap of
+    // 40 entries, so a 41st is not available — the halt sweep already solved this the same way, by
+    // riding the every-minute wire job while reporting its own health. Sharing a schedule is fine;
+    // sharing a health signal is not, because then one job's success hides the other's failure.
+    //
+    // 07:30 is the right slot regardless: it is before the 08:30 screener rebuild that reads the
+    // table, so a classification written here reaches the board the same morning.
+    //
+    // ⚠️ AND IT MUST NOT TAKE THE META REFRESH DOWN WITH IT. These are independent jobs that happen
+    // to share a trigger; a nasdaqtrader outage is not a reason to report the meta backfill failed.
+    let types = null;
+    try {
+      types = await ingestSecurityTypes({ log: (s) => console.log(`[security-types] ${s}`) });
+      await recordJobRun('security-types', {
+        ok: !!types.ok,
+        seen: types.classified || 0,
+        note: types.ok ? `classified ${types.classified} of ${types.universe}` : String(types.reason || 'failed'),
+      });
+    } catch (e) {
+      console.log(`[security-types] failed: ${e.message}`);
+      await recordJobRun('security-types', { ok: false, seen: 0, note: e.message }).catch(() => {});
+      types = { ok: false, reason: e.message };
+    }
+
+    return Response.json({ ok: true, ...res, securityTypes: types });
   } catch (e) {
     console.log(`[screener-meta] failed: ${e.message}`);
     return Response.json({ ok: false, error: e.message }, { status: 500 });

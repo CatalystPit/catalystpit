@@ -149,6 +149,10 @@ export const TRACKED_JOBS = Object.freeze([
   // fundamental on the site stayed frozen at its 2026-10-01 values. Nothing was red, because the one
   // job whose silence mattered was the one job not listed here.
   { name: 'screener-fundamentals', label: 'SEC XBRL fundamentals', maxAgeHours: 26 },
+  // ⚠️ NO CRON OF ITS OWN — vercel.json is at the Pro cap of 40 — so it rides /api/cron/screener-meta
+  // and keeps a separate health signal, the same arrangement `halts` has. A shared schedule must not
+  // mean a shared heartbeat, or one job's success hides the other's failure.
+  { name: 'security-types', label: 'Security classification', maxAgeHours: 26 },
   { name: 'institutions-ownership', label: '13F ownership rollup', maxAgeHours: 26 },
   { name: 'dividends',      label: 'Dividend calendar',       maxAgeHours: 26 },
   // Every minute. 2h of silence is ~120 missed runs — late enough to survive a deploy or a cold

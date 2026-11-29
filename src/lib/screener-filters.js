@@ -58,7 +58,15 @@ export const FILTERS = {
   beta:         r('Beta', 'Descriptive', 'beta'),
   analystRec:   e('Analyst Rec', 'Descriptive', 'analystRec', ['Strong Buy', 'Buy', 'Hold', 'Sell', 'Strong Sell']),
   earningsDate: e('Earnings Date', 'Descriptive', 'earningsDate', ['Today', 'Tomorrow', 'This week', 'Next week', 'This month']),
-  assetType:    e('Asset Type', 'Descriptive', 'assetType', ['Stock', 'ETF'], { available: true }),
+  // ⚠️ THE OPTIONS ARE THE TYPES THE CLASSIFIER ACTUALLY PRODUCES, not a two-item guess. Offering
+  // only Stock and ETF left a user no way to say "and not the warrants, units and rights" — which is
+  // most of what clutters a screen of small caps — and no way to find them deliberately either.
+  // Counts at the time of writing, from the listing venues' own symbol directory: ETF 5,712 ·
+  // Stock 5,464 · ADRC 1,047 · WARRANT 387 · UNIT 240 · NOTE 153 · PFD 135 · RIGHT 111 · CEF 93 ·
+  // ETN 69. See src/lib/market/security-type.mjs.
+  assetType:    e('Asset Type', 'Descriptive', 'assetType',
+    ['Stock', 'ETF', 'ADRC', 'CEF', 'ETN', 'PFD', 'WARRANT', 'UNIT', 'RIGHT', 'NOTE'],
+    { available: true }),
   theme:        { label: 'Theme', category: 'Descriptive', type: 'members', membersKey: 'themes', options: Object.keys(THEMES), available: true },
   subTheme:     { label: 'Sub-Theme', category: 'Descriptive', type: 'members', membersKey: 'subthemes', options: Object.keys(SUBTHEMES), available: true },
   tags:         { label: 'Tags', category: 'Descriptive', type: 'members', membersKey: 'tags', options: Object.keys(THEMES), available: true },
@@ -259,16 +267,13 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 //   shortFloat      every row today; shortFloat divides by it, so it is null wherever float is. These
 //                   two were offered as functional and empty BEFORE the provider change — a
 //                   pre-existing dead filter this audit found rather than created.
-//   assetType       ⚠️ NOT EMPTY — WORSE. 297 of 18,056 rows carry a label, because the nightly meta
-//                   cron overwrote the classification with NULL on every ticker it re-fetched (fixed
-//                   in screener-data.js, which stops the loss but does not undo it). A "Stock /
-//                   ETF" control that matches 1.6% of the universe does not read as missing data; it
-//                   reads as an answer, and choosing "Stock" would hide almost every stock on the
-//                   board. A nearly-empty filter is more misleading than an empty one, so the
-//                   zero-rows test is not the bar — being able to answer the question is.
+//
+// assetType was here, hidden at 297 of 18,056 rows — nearly-empty being more misleading than empty,
+// because a "Stock" selection that hides almost every stock reads as an answer rather than as
+// missing data. It is back at 13,417 (74%), read from the listing venues' own symbol directory.
 const NO_SOURCE_YET = [
   'evEbitda', 'roic', 'epsGrowth3y', 'epsGrowth5y', 'salesGrowth3y', 'salesGrowth5y',
-  'epsGrowthThisYr', 'floatShares', 'shortFloat', 'assetType',
+  'epsGrowthThisYr', 'floatShares', 'shortFloat',
 ];
 for (const k of NO_SOURCE_YET) if (FILTERS[k]) FILTERS[k].available = false;
 

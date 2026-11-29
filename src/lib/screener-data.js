@@ -2,6 +2,7 @@ import { sql, and, eq, gte, inArray, desc, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings, eightkFilings, shortInterest, tickerDailyCandles, screenerStocks, screenerMeta, screenerFundamentals, tickerInstitutionalOwnership } from './schema';
 import { LICENSED_CANDLE_SOURCES_SQL, servableMetaSource } from './licensing/providers.mjs';
+import { loadSecurityTypes } from './market/security-type-ingest.mjs';
 
 /**
  * A Postgres text[] literal from a list of code-generated values.
@@ -1214,6 +1215,17 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   // from SEC. Fewer filled cells, no laundered ones.
   const metaRows = await db.select().from(screenerMeta);
   const metaByT = new Map(metaRows.filter((r) => servableMetaSource(r.source)).map((r) => [r.ticker, r]));
+
+  // ⚠️ THE INSTRUMENT TYPE COMES FROM ITS OWN TABLE, NOT FROM THIS ROW. screener_meta.asset_type was
+  // written by a fetcher that cannot supply one, so it held 297 labels out of 18,056. The listing
+  // venues publish what each symbol actually is; security_asset_type carries that with its own
+  // provenance, and is unreachable by anything that refreshes company metadata.
+  //
+  // ⚠️ AND THERE IS NO FALLBACK TO screener_meta.asset_type. Falling back read as harmless — it
+  // covered 6 rows the venue directory had nothing to say about — but those 6 labels came from the
+  // retired provider, which is the one source the read gate exists to refuse. A fallback that
+  // reaches past a licensing gate for six rows is still reaching past a licensing gate.
+  const typeByT = await loadSecurityTypes();
   const metaWithheld = metaRows.length - metaByT.size;
 
   // INSTITUTIONAL OWNERSHIP %, which the screener has always OFFERED as a filter ("Inst Own %") and
@@ -1382,7 +1394,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
       // NEVER m?.industry. An industry description is not a company name, and null is the honest
       // answer when no SEC filing has told us who this issuer is.
       ticker: t, company: nameByT.get(t) ?? null,
-      exchange: m?.exchange ?? null, sector: m?.sector ?? null, industry: m?.industry ?? null, sicCode: m?.sicCode ?? null, country: m?.country ?? null, assetType: m?.assetType ?? null, marketCap: mcap, ipoDate: m?.ipoDate ?? null,
+      exchange: m?.exchange ?? null, sector: m?.sector ?? null, industry: m?.industry ?? null, sicCode: m?.sicCode ?? null, country: m?.country ?? null, assetType: typeByT.get(t) ?? null, marketCap: mcap, ipoDate: m?.ipoDate ?? null,
       price: px, changePct: tk?.changePct ?? pg?.changePct ?? priceMap.get(t)?.changePct ?? null,
       changeFromOpen: pg?.changeFromOpen ?? null, gap: pg?.gap ?? null,
       dividendYield: (m?.annualDividend && px > 0) ? (m.annualDividend / px) * 100 : null,

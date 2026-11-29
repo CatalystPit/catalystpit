@@ -131,6 +131,10 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
     screener: ['/api/cron/screener'],
     'screener-technicals': ['/api/cron/screener-technicals'],
     'screener-fundamentals': ['/api/cron/screener-fundamentals'],
+    // Rides the meta refresh's schedule — no slot free at the Pro cap of 40 — with its own heartbeat,
+    // exactly as `halts` rides the wire job. Naming the path that actually drives it states what is
+    // true; demanding a 41st cron entry would state something that cannot be.
+    'security-types': ['/api/cron/screener-meta'],
     'institutions-ownership': ['/api/cron/institutions-ownership'],
     dividends: ['/api/cron/dividends'],
     'primary-sources': ['/api/cron/primary-sources'],

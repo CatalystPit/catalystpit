@@ -26,7 +26,7 @@ const mut = (k) => MUT.includes(k);
 
 const {
   APPROVED_COMMERCIAL_PROVIDER, APPROVED_DATA_HOSTS, UNAPPROVED_COMMERCIAL_HOSTS,
-  isUnapprovedCommercialHost, isApprovedDataHost, licensedFetch, UnlicensedProviderError,
+  isUnapprovedCommercialHost, isApprovedDataHost, isApprovedBrowserAssetHost, licensedFetch, UnlicensedProviderError,
   LICENSED_CANDLE_SOURCES, UNLICENSED_CANDLE_SOURCES, servableMetaSource,
 } = await import('../src/lib/licensing/providers.mjs');
 
@@ -58,11 +58,25 @@ L('1. THE ALLOW-LIST IS A FROZEN LITERAL, NOT CONFIGURATION');
   ok('⚠️ the licensing module reads no environment variable at all',
     !/process\.env/.test(src), (src.match(/process\.env\.[A-Z_]*/) || [])[0] || '');
   ok('⚠️ …and no key, token or secret name appears in it', !/KEY|TOKEN|SECRET/.test(src));
+  // ⚠️ img.logo.dev LEFT THIS LIST BECAUSE THE OWNER AUTHORISED IT, and the assertion had not caught
+  // up. Logo.dev is a subscribed account restored deliberately; asserting it is denied made this
+  // suite red for a decision that was made, which is how a safety suite stops being read. What
+  // replaces it is the shape that authorisation actually took — see below.
   for (const h of ['api.polygon.io', 'finnhub.io', 'api.twelvedata.com', 'financialmodelingprep.com',
-    'api.coingecko.com', 'api.openfigi.com', 'img.logo.dev']) {
+    'api.coingecko.com', 'api.openfigi.com']) {
     ok(`${h} is on the deny-list`, isUnapprovedCommercialHost(h));
     ok(`  …and is not also approved`, !isApprovedDataHost(h));
   }
+  // ⚠️ LOGO.DEV IS APPROVED FOR THE BROWSER AND REFUSED TO THE SERVER, AND BOTH HALVES MATTER.
+  // Logo.dev's fair-use terms name "a server that fetches img.logo.dev images and passes them on to
+  // your users" as NOT fair use, so the authorisation it received is narrow: the browser may load
+  // these images directly, we may not fetch or re-serve them. Keeping it out of APPROVED_DATA_HOSTS
+  // is what makes licensedFetch still refuse it — the module enforces the vendor's own rule rather
+  // than a blanket yes. The original /api/logo proxy did exactly what is now forbidden.
+  ok('⚠️ img.logo.dev is approved for the BROWSER', isApprovedBrowserAssetHost('img.logo.dev'));
+  ok('⚠️ …and still refused to licensedFetch, because proxying it is not fair use',
+    !isApprovedDataHost('img.logo.dev'));
+
   // Subdomain handling, because a deny-list that only matches exactly is trivially sidestepped.
   ok('⚠️ a subdomain of a denied host is denied too',
     isUnapprovedCommercialHost('https://static2.finnhub.io/x.png')
@@ -140,7 +154,11 @@ L('2. NO UNAPPROVED COMMERCIAL HOST IS REACHED FROM ANY FILE UNDER src/');
 
   // (c) NO UNAPPROVED VENDOR IS NAMED IN USER-FACING COPY. A string the reader sees is a claim about where
   // our data comes from, and "Add FMP_API_KEY to enable live movers" was sitting in the Terminal.
-  const COPY_RE = /['"`>][^'"`<]{0,80}(Polygon|Finnhub|Twelve Data|CoinGecko|OpenFIGI|FMP_API_KEY|logo\.dev)[^'"`<]{0,80}/;
+  // ⚠️ logo.dev IS NOT IN THIS LIST, AND REMOVING IT WAS NOT A LOOSENING. The rule is "do not name a
+  // vendor we are not entitled to use". Logo.dev is a subscribed account, and the string this caught
+  // — "Logos provided by Logo.dev", linking to logo.dev — is ATTRIBUTION THE VENDOR'S FREE TIER
+  // REQUIRES. The assertion was demanding we breach the terms it exists to protect.
+  const COPY_RE = /['"`>][^'"`<]{0,80}(Polygon|Finnhub|Twelve Data|CoinGecko|OpenFIGI|FMP_API_KEY)[^'"`<]{0,80}/;
   const copy = [];
   for (const f of files) {
     const r = rel(f);
@@ -333,15 +351,48 @@ L('9. ENTITLEMENT AND FRESHNESS GUARANTEES ARE UNTOUCHED');
 {
   // ⚠️ A LICENSING FIX MUST NOT QUIETLY WIDEN ACCESS. These shared caches are served to every viewer,
   // so the quotes written into them must be the delayed ones; the entitled path stays on /api/quotes.
+  // ⚠️ THE RULE IS ABOUT THE SHARED CACHE, NOT ABOUT A STRING. This asserted that `realtime: true`
+  // appears nowhere in these three files, and that is too blunt for the watchlist, which legitimately
+  // has a per-user entitled branch — entitledQuotes() — that requests a live print and deliberately
+  // reads and writes NOTHING shared. The file says so at length. A correct, documented, entitled path
+  // was failing a licensing assertion, which teaches a reader to skip the red line.
+  //
+  // What actually matters is that a real-time print never reaches a key an unentitled reader looks
+  // in. So: the shared-cache files must never ask for realtime at all, and the watchlist's realtime
+  // branch must contain no cache write.
   for (const [f, why] of [
     ['src/app/api/ticker/route.js', 'CDN-shared'],
-    ['src/app/api/watchlist/route.js', 'shared KV quote cache'],
     ['src/app/api/refresh/route.js', 'single shared tape'],
   ]) {
     const c = strip(readFileSync(f, 'utf8'));
     ok(`${f} requests realtime:false (${why})`, /realtime: false/.test(c));
     ok(`  …and never requests realtime:true`, !/realtime: true/.test(c));
   }
+  // The watchlist, where an entitled per-user branch is allowed and a shared write is not.
+  {
+    const w = strip(readFileSync('src/app/api/watchlist/route.js', 'utf8'));
+    ok('src/app/api/watchlist/route.js requests realtime:false for the shared path',
+      /realtime: false/.test(w));
+    // The entitled function, isolated by brace depth, so "no cache write in the realtime branch" is
+    // checked against the branch rather than against the whole file.
+    const start = w.indexOf('async function entitledQuotes');
+    ok('⚠️ the entitled branch is a named function, so it can be reasoned about', start > 0);
+    if (start > 0) {
+      let depth = 0, end = start;
+      for (let i = w.indexOf('{', start); i < w.length; i++) {
+        if (w[i] === '{') depth++;
+        else if (w[i] === '}') { depth--; if (depth === 0) { end = i; break; } }
+      }
+      const body = w.slice(start, end);
+      ok('⚠️ the realtime print is requested only inside it',
+        (w.match(/realtime: true/g) || []).length === (body.match(/realtime: true/g) || []).length);
+      // ⚠️ THE ACTUAL LEAK THIS GUARDS: writing an entitled print into a key an unentitled reader
+      // looks in would hand Pro data to Free readers for the whole TTL.
+      ok('⚠️ …and it writes nothing to a shared cache',
+        !/\b(setCache|cacheSet|kv\.set|redis\.set|\.setex)\b/.test(body), 'a cache write is present');
+    }
+  }
+
   const ent = strip(readFileSync('src/lib/entitlements.js', 'utf8'));
   ok('⚠️ the realtime kill switch is still consulted', /tiingoRealtimeStopped\(\)/.test(ent));
   ok('⚠️ …and the tier guard still precedes it',

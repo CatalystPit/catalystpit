@@ -87,10 +87,14 @@ L('⚠️ 2 — every instrument type the Screener carries is still carried');
   // which 2,727 carried a servable asset_type. Reading the gated copy made ETN look like 2 and GDR like 0
   // when both were present and simply unlabelled — a licensing gate reported as a coverage collapse.
   //
-  // screener_meta still holds every label; it just may not publish them. Joining to it answers the
-  // original question exactly, and keeps answering it as provenance is established.
-  const rows = await sql`select coalesce(m.asset_type, '(null)') as t, count(*)::int n
-    from screener_stocks s join screener_meta m on m.ticker = s.ticker group by 1 order by n desc`;
+  // ⚠️ IT READS security_asset_type NOW, NOT screener_meta. The label stopped living in the metadata
+  // row: the nightly meta fetcher cannot supply an instrument type, returned `assetType: null`, and
+  // its upsert wrote that null over the stored label on every ticker it touched — 4,545 Stock down to
+  // 756, 246 FUND down to 4, with this very section red about it. The classification now has its own
+  // table, its own source column and its own writer, read from the listing venues' symbol directory.
+  // Counting the old column here would measure the wreckage of the thing that was replaced.
+  const rows = await sql`select coalesce(a.asset_type, '(null)') as t, count(*)::int n
+    from screener_stocks s left join security_asset_type a on a.ticker = s.ticker group by 1 order by n desc`;
   const by = new Map(rows.map((r) => [r.t, r.n]));
   console.log('         ' + rows.map((r) => `${r.t}=${r.n}`).join(' · '));
   // ⚠️ RECALIBRATED TO THE POPULATION THIS NOW MEASURES, not loosened. The old floors were set against
@@ -102,7 +106,14 @@ L('⚠️ 2 — every instrument type the Screener carries is still carried');
   // Each floor sits roughly 10-20% below its current value: far enough to survive ordinary drift, close
   // enough that losing a whole class still trips it. The universe-size assertion elsewhere in this file is
   // what catches a broad thinning; this one catches a class-shaped one.
-  const FLOORS = { Stock: 4000, ETF: 4800, ADRC: 800, WARRANT: 350, FUND: 200, UNIT: 150, PFD: 60, RIGHT: 80, ETN: 30, GDR: 5 };
+  // ⚠️ RECALIBRATED TO WHAT THE VENUES ACTUALLY PUBLISH, and the vocabulary changed with the source.
+  // FUND and GDR are gone as labels — a listed closed-end fund is CEF and a depositary receipt is
+  // ADRC, which is what the directory's own wording supports — and NOTE is new, because listed baby
+  // bonds are a real instrument that was previously being counted as equity. Measured when set:
+  // ETF 5,712 · Stock 5,378 · ADRC 1,047 · WARRANT 369 · UNIT 236 · NOTE 153 · PFD 132 · RIGHT 106 ·
+  // CEF 93 · ETN 69, against a universe of 18,056. Each floor sits 10-20% below its value: far
+  // enough to survive ordinary drift, close enough that losing a whole class still trips it.
+  const FLOORS = { Stock: 4600, ETF: 4900, ADRC: 880, WARRANT: 310, UNIT: 200, NOTE: 125, PFD: 110, RIGHT: 90, CEF: 75, ETN: 55 };
   for (const [t, floor] of Object.entries(FLOORS)) {
     ok(`⚠️ ${t} is still present (${by.get(t) ?? 0} ≥ ${floor})`, (by.get(t) ?? 0) >= floor, String(by.get(t)));
   }
