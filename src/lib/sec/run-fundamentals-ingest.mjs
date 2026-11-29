@@ -190,7 +190,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       ${d.grossProfitTtm}, ${d.grossProfitBasis}, ${d.totalDebt}, ${d.totalDebtBasis},
       ${d.grossMargin}, ${d.operMargin}, ${d.netMargin}, ${d.roe}, ${d.roa},
       ${d.currentRatio}, ${d.quickRatio}, ${d.debtEquity}, ${d.ltDebtEquity},
-      ${d.revGrowthTtm}, ${d.epsGrowthTtm},
+      ${d.revGrowthTtm}, ${d.epsGrowthTtm}, ${d.salesGrowthQoq}, ${d.epsGrowthQoq},
       ${d.operatingCashFlow}, ${d.capex}, ${d.freeCashFlow}, ${d.peBasis}, ${d.ttmEndDate}::date,
       ${FUNDAMENTALS_SOURCE}, now())`);
     await db.execute(sql`
@@ -200,7 +200,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
          gross_profit_ttm, gross_profit_basis, total_debt, total_debt_basis,
          gross_margin, oper_margin, net_margin, roe, roa,
          current_ratio, quick_ratio, debt_equity, lt_debt_equity,
-         rev_growth_ttm, eps_growth_ttm,
+         rev_growth_ttm, eps_growth_ttm, sales_growth_qoq, eps_growth_qoq,
          operating_cash_flow, capex, free_cash_flow, pe_basis, ttm_end_date, source, updated_at)
       values ${sql.join(values, sql`, `)}
       on conflict (ticker) do update set
@@ -218,6 +218,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
         current_ratio = excluded.current_ratio, quick_ratio = excluded.quick_ratio,
         debt_equity = excluded.debt_equity, lt_debt_equity = excluded.lt_debt_equity,
         rev_growth_ttm = excluded.rev_growth_ttm, eps_growth_ttm = excluded.eps_growth_ttm,
+      sales_growth_qoq = excluded.sales_growth_qoq, eps_growth_qoq = excluded.eps_growth_qoq,
         operating_cash_flow = excluded.operating_cash_flow, capex = excluded.capex,
         free_cash_flow = excluded.free_cash_flow, pe_basis = excluded.pe_basis,
         ttm_end_date = excluded.ttm_end_date, source = excluded.source, updated_at = now(),
@@ -230,7 +231,6 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
         -- value, across margins, ROE/ROA, both liquidity ratios, both leverage ratios and every growth
         -- field. Writing a row now means owning ALL of it; a metric we cannot derive reads "—".
         ebitda = NULL, roic = NULL,
-        eps_growth_qoq = NULL, sales_growth_qoq = NULL,
         eps_growth_3y = NULL, sales_growth_3y = NULL,
         eps_growth_5y = NULL, sales_growth_5y = NULL,
         eps_growth_this_yr = NULL`);

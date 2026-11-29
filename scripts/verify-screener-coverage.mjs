@@ -5,7 +5,10 @@
 // declared in the schema, offered in screener-filters as "Inst Own %", and null for all 17,643 rows,
 // while ticker_institutional_ownership held the number for 14,232 tickers and was rebuilt nightly.
 //
-//   node --env-file=.env.local scripts/verify-screener-coverage.mjs
+//   node --import ./scripts/lib/server-stub-hook.mjs --env-file=.env.local scripts/verify-screener-coverage.mjs
+//
+// The hook is required: this suite IMPORTS the filter registry rather than pattern-matching it, and
+// that module resolves extensionless paths the way Next does.
 
 import { readFile } from 'node:fs/promises';
 import { neon } from '@neondatabase/serverless';
@@ -24,10 +27,21 @@ const snake = (s) => s.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()).replace(/
 const KNOWN_UNSOURCED = new Set([
   'forward_pe',        // no forward-estimate provider in V1
   'peg',               // needs forward_pe
-  'p_cash',            // cash-per-share not in the fundamentals feed
   'insider_own_pct',   // no insider-ownership source in V1
-  'perf_5y',           // Polygon returns 403 for dates 5 years back on this plan
-  'p_fcf',             // not in the fundamentals feed
+  'p_fcf',             // no column; free cash flow lives in screener_fundamentals, unjoined
+  // ⚠️ p_cash AND perf_5y WERE REMOVED FROM THIS LIST BECAUSE THEY STOPPED BEING TRUE. Section 3
+  // exists to catch exactly that and did: p_cash now has 4,122 rows (the SEC ingest populates cash)
+  // and perf_5y 2,934 (stored candles accumulated past five years). Both are offered. A "known gap"
+  // list is only useful while every entry is still a gap.
+  //
+  // The entries below are the ones the SEC pipeline genuinely cannot fill; each is also switched off
+  // in screener-filters.js, where the per-filter reason is written out.
+  'ev_ebitda',         // EBITDA needs D&A, a cash-flow concept the ingest does not fetch
+  'roic',              // needs NOPAT and invested capital — not derived
+  'eps_growth_3y', 'eps_growth_5y', 'sales_growth_3y', 'sales_growth_5y',  // only 1y of annual frames
+  'eps_growth_this_yr',// forward-looking; no estimate source
+  'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
+  'short_float',       // divides by float, so null wherever float is
 ]);
 // Legitimately sparse because the underlying EVENT is rare, not because the wiring is broken.
 const LEGITIMATELY_SPARSE = new Set([
@@ -38,10 +52,32 @@ const LEGITIMATELY_SPARSE = new Set([
 ]);
 
 section('1. the filter registry parses');
-const src = await readFile(new URL('../src/lib/screener-filters.js', import.meta.url), 'utf8');
-const keys = [...src.matchAll(/^\s{2}(\w+):\s+r\(/gm)].map((m) => m[1]);
-console.log('  filters offered to the user: ' + keys.length);
-ok('the registry was read', keys.length > 20, keys.length + ' found');
+// ⚠️ THE REGISTRY IS IMPORTED, NOT PATTERN-MATCHED. This read the source with
+// /^\s{2}(\w+):\s+r\(/ and treated EVERY range filter as offered — but what the UI offers is
+// `available === true`, which the module decides at the bottom of the file in lists the regex never
+// saw. The two agreed by luck while one provider filled everything; when the SEC pipeline replaced
+// it and nine filters were correctly switched OFF, this suite went on calling them dead and offered.
+// An approximation of the contract is not the contract.
+// ⚠️ A FETCHER THAT RETURNS NULL FOR A FIELD MUST NOT OVERWRITE IT. fetchDetail hardcodes
+// `assetType: null, country: null, ipoDate: null` — the SEC and Tiingo sources carry none of the
+// three — and the meta upsert wrote those nulls straight over the stored labels. The nightly cron
+// therefore consumed the classification a few thousand rows a night while reporting success: Stock
+// 4,545 -> 756, FUND 246 -> 4. Each of these three must be coalesced, exactly as `name` already was.
+{
+  const sd = await readFile(new URL('../src/lib/screener-data.js', import.meta.url), 'utf8');
+  for (const f of ['asset_type', 'country', 'ipo_date', 'name']) {
+    ok(`⚠️ the meta upsert preserves ${f} when the fetcher cannot supply it`,
+      sd.includes(`coalesce(excluded.${f}, screener_meta.${f})`),
+      `excluded.${f} is written unconditionally — a null fetch erases the stored value`);
+  }
+}
+
+const { FILTERS } = await import('../src/lib/screener-filters.js');
+const offered = Object.entries(FILTERS).filter(([, f]) => f.available && f.col).map(([k]) => k);
+const hidden = Object.entries(FILTERS).filter(([, f]) => !f.available && f.col).map(([k]) => k);
+console.log(`  filters offered as functional: ${offered.length} · deliberately hidden: ${hidden.length}`);
+ok('the registry was read', offered.length > 20, offered.length + ' offered');
+const keys = offered;
 
 if (!process.env.DATABASE_URL) { console.log('\n(live sections skipped — no DATABASE_URL)'); }
 else {

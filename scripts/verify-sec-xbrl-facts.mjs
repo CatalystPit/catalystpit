@@ -14,7 +14,7 @@ import {
   spanDays, isQuarterSpan, isAnnualSpan, fiscalOf, fiscalLabel, resolveChain,
   validateDuration, validateInstant, computeTtm, computeMarketCap, computePe,
   computeFreeCashFlow, detectFiscalYearEndMonth, deriveFourthQuarter,
-  computePercentOf, computeRatio, computeTotalDebt, computeGrowth, computePriorTtm,
+  computePercentOf, computeRatio, computeTotalDebt, computeGrowth, computePriorTtm, computeQuarterYoY,
   deriveFundamentals,
 } from '../src/lib/sec/xbrl-facts.mjs';
 import { CONCEPTS, CONCEPT_KEYS, QUARTERLY_KEYS, INSTANT_KEYS, ANNUAL_ONLY_KEYS, isAllowedTaxonomy, PE_EPS_BASIS } from '../src/lib/sec/xbrl-concepts.mjs';
@@ -552,6 +552,23 @@ L('11. THE DERIVED SURFACE — margins, returns, leverage and growth');
       !computeGrowth(cur, { ok: false, reason: 'insufficient-quarters' }).ok);
     ok('a prior window built from nothing earlier is refused',
       !computePriorTtm(aapl.slice(-4), computeTtm(aapl.slice(-4))).ok);
+
+    // ── THE QUARTERLY PAIR, WHICH IS NOT THE ADJACENT PAIR ──────────────────────────────────────
+    //
+    // ⚠️ THE MUTATION THAT MATTERS: comparing the latest quarter with the PREVIOUS one. For Apple
+    // that is September against June; for a retailer it is December against September, and the
+    // result moves with the calendar rather than the business. Both are valid quarters and the
+    // division succeeds, so nothing downstream could tell the difference.
+    const qy = computeQuarterYoY(MUT === 'adjacentquarter' ? aapl.slice(-2) : aapl);
+    ok('⚠️ the quarterly pair is the YEAR-AGO quarter, not the previous one',
+      qy.ok && qy.to === '2026-06-27' && qy.from === '2025-06-28');
+    ok('…and the growth is computed from that pair',
+      Math.abs(qy.value - ((104 - 94) / 94) * 100) < 1e-9);
+    ok('⚠️ a filer with no quarter a year back gets none, rather than the nearest one',
+      !computeQuarterYoY(aapl.slice(-3)).ok);
+    ok('⚠️ a negative year-ago quarter is refused as a base',
+      !computeQuarterYoY([q('2024-06-30', '2024-09-28', -5), q('2025-06-29', '2025-09-27', 10)]).ok);
+    ok('no quarters at all yields no figure', !computeQuarterYoY([]).ok);
   }
 
   // ── the derivation end to end, on a real filer's shape ───────────────────────────────────────

@@ -212,18 +212,65 @@ for (const k of Object.keys(FILTERS)) {
   else f.opts = f.unit === '%' ? PCT_POS : RATIO_LOW;   // range fallback (mostly SOON metrics)
 }
 
-// Fundamentals now computed from Polygon Financials (2026-09-09) → flip these live.
-for (const k of ['pe', 'ps', 'pb', 'evEbitda', 'evSales', 'roe', 'roa', 'operMargin', 'grossMargin', 'netMargin', 'currentRatio', 'quickRatio', 'debtEquity', 'ltDebtEquity', 'epsGrowthTtm', 'revGrowthTtm', 'epsGrowthQoq', 'salesGrowthQoq', 'epsGrowth3y', 'salesGrowth3y']) {
-  if (FILTERS[k]) FILTERS[k].available = true;
-}
-// Polygon-computed quote/technical extras (2026-09-09).
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//  WHICH FUNDAMENTAL FILTERS ACTUALLY WORK, MEASURED RATHER THAN DECLARED
+// ═══════════════════════════════════════════════════════════════════════════════════════════════
+//
+// These lists were written on 2026-09-09 for Polygon Financials. That provider was retired on
+// licensing grounds, and the SEC XBRL pipeline that replaced it derives a DIFFERENT set — so the
+// lists kept nine filters switched on whose columns are now null for all 18,056 rows. A filter with
+// no data behind it does not error; it matches nothing, which a user cannot tell apart from "no
+// stocks meet your criteria". That is the exact failure this file's own header warns about and the
+// one scripts/verify-screener-coverage.mjs exists to catch.
+//
+// Counted on screener_stocks after the SEC ingest:
+//
+//   roa 5,022 · current/quick ratio 4,674 · roe 4,165 · sales growth QoQ 3,979 · pb 3,750
+//   net margin 3,749 · revenue growth TTM 3,541 · ps/evSales 3,131 · oper margin 3,190
+//   eps growth QoQ 2,445 · pe/gross margin 2,423 · eps growth TTM 2,220 · debt/equity 2,083
+//   lt debt/equity 1,423 · payout ratio 1,469
+//
+const SEC_BACKED = [
+  'pe', 'ps', 'pb', 'evSales', 'roe', 'roa', 'operMargin', 'grossMargin', 'netMargin',
+  'currentRatio', 'quickRatio', 'debtEquity', 'ltDebtEquity',
+  'epsGrowthTtm', 'revGrowthTtm', 'epsGrowthQoq', 'salesGrowthQoq', 'payoutRatio',
+];
+for (const k of SEC_BACKED) if (FILTERS[k]) FILTERS[k].available = true;
+
+// Quote/technical extras, computed from our own licensed candles — unaffected by the provider change.
 for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap', 'high20d', 'high50d', 'allTimeHigh', 'perfYtd', 'perf3y']) {
   if (FILTERS[k]) FILTERS[k].available = true;
 }
-// Additional Polygon-computable fundamentals + curated/news filters (2026-09-09).
-for (const k of ['roic', 'payoutRatio', 'epsGrowthThisYr', 'epsGrowth5y', 'salesGrowth5y']) {
-  if (FILTERS[k]) FILTERS[k].available = true;
-}
+
+// ⚠️ EXPLICITLY OFF, AND THE REASON IS PER-FILTER RATHER THAN "no provider". Written as a positive
+// statement so that re-enabling one requires deleting its line and its justification together.
+//
+//   evEbitda        EBITDA needs depreciation & amortisation, which is a cash-flow-statement concept
+//                   this pipeline does not fetch. Operating income is not EBITDA.
+//   roic            needs NOPAT and invested capital — an effective tax rate and a capital base we do
+//                   not derive. A plausible approximation here would be a made-up quality score.
+//   epsGrowth3y/5y  need annual figures three and five years back; the ingest fetches two annual
+//   salesGrowth3y/5y  frames, which is one year of history. Not a provider gap but a window this
+//                   pipeline does not cover; padding it with the TTM figure would invent a trend.
+//   epsGrowthThisYr forward-looking: it compares against a FULL-YEAR expectation, and no
+//                   forward-estimate source exists here. See forwardPe / peg, hidden for the same
+//                   reason since V1.
+//   floatShares     free float is not an SEC-published fact and is NOT shares outstanding. Null for
+//   shortFloat      every row today; shortFloat divides by it, so it is null wherever float is. These
+//                   two were offered as functional and empty BEFORE the provider change — a
+//                   pre-existing dead filter this audit found rather than created.
+//   assetType       ⚠️ NOT EMPTY — WORSE. 297 of 18,056 rows carry a label, because the nightly meta
+//                   cron overwrote the classification with NULL on every ticker it re-fetched (fixed
+//                   in screener-data.js, which stops the loss but does not undo it). A "Stock /
+//                   ETF" control that matches 1.6% of the universe does not read as missing data; it
+//                   reads as an answer, and choosing "Stock" would hide almost every stock on the
+//                   board. A nearly-empty filter is more misleading than an empty one, so the
+//                   zero-rows test is not the bar — being able to answer the question is.
+const NO_SOURCE_YET = [
+  'evEbitda', 'roic', 'epsGrowth3y', 'epsGrowth5y', 'salesGrowth3y', 'salesGrowth5y',
+  'epsGrowthThisYr', 'floatShares', 'shortFloat', 'assetType',
+];
+for (const k of NO_SOURCE_YET) if (FILTERS[k]) FILTERS[k].available = false;
 
 // Build Drizzle conditions from the active filter object { key: {min,max}|{eq}|{pct} }.
 export function buildConds(active) {

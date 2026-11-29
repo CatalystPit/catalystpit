@@ -503,6 +503,43 @@ export function computeGrowth(currentTtm, priorTtm) {
  * the quarters that end on or before the current window's START means the two cannot overlap by
  * construction — the failure mode that would otherwise produce a quiet, plausible, wrong growth rate.
  */
+/**
+ * THE MOST RECENT QUARTER AGAINST THE SAME QUARTER A YEAR EARLIER.
+ *
+ * ⚠️ "QoQ" ON EVERY SCREENER MEANS YEAR-AGO QUARTER, NOT THE PREVIOUS ONE, and the difference is not
+ * pedantic — it is the whole reason the measure exists. A retailer's December against its September
+ * is a seasonal artefact; its December against the previous December is a business result. Comparing
+ * adjacent quarters would produce a number that moves with the calendar for most of the market.
+ *
+ * ⚠️ AND THE PAIR MUST BE A YEAR APART AND A QUARTER LONG EACH. The year-ago slot is matched by date
+ * rather than by counting back four entries, because a filer with a missing quarter would otherwise
+ * be compared against one five quarters back without anything noticing.
+ */
+export function computeQuarterYoY(facts) {
+  const usable = (facts || [])
+    .filter((f) => f && f.val != null && f.start && f.end)
+    .filter((f) => isQuarterSpan(spanDays(f.start, f.end)))
+    .sort((a, b) => String(b.end).localeCompare(String(a.end)));
+  if (!usable.length) return { ok: false, reason: 'no-quarters' };
+  const byEnd = new Map();
+  for (const f of usable) if (!byEnd.has(f.end)) byEnd.set(f.end, f);
+  const picked = [...byEnd.values()];
+  const latest = picked[0];
+  const latestMs = Date.parse(`${latest.end}T00:00:00Z`);
+  const prior = picked.slice(1).find((f) => {
+    const apart = (latestMs - Date.parse(`${f.end}T00:00:00Z`)) / DAY;
+    return apart >= 350 && apart <= 380;
+  });
+  if (!prior) return { ok: false, reason: 'no-year-ago-quarter' };
+  const base = Number(prior.val);
+  if (!(base > 0)) return { ok: false, reason: 'non-positive-base' };
+  return {
+    ok: true,
+    value: ((Number(latest.val) - base) / base) * 100,
+    from: prior.end, to: latest.end,
+  };
+}
+
 export function computePriorTtm(facts, currentTtm) {
   if (!currentTtm?.ok) return { ok: false, reason: 'no-current-ttm' };
   const cutoff = currentTtm.startDate;
@@ -683,6 +720,16 @@ export function deriveFundamentals(facts, ctx = {}) {
   const epsPrior = computePriorTtm(quarters('epsDiluted'), epsDilutedTtm);
   const epsGrowthTtm = computeGrowth(epsDilutedTtm, epsPrior);
   if (!epsGrowthTtm.ok) reasons.epsGrowthTtm = epsGrowthTtm.reason;
+
+  // ⚠️ THE QUARTERLY PAIR, WHICH IS A DIFFERENT MEASURE FROM THE TTM PAIR ABOVE. The Screener offers
+  // both and they answer different questions: the TTM pair smooths a year, the quarterly pair is the
+  // most recent result against the comparable one. Both were previously filled by the retired
+  // provider; the quarters needed for the second are already in hand, so it is derived rather than
+  // switched off.
+  const salesGrowthQoq = computeQuarterYoY(quarters('revenue'));
+  if (!salesGrowthQoq.ok) reasons.salesGrowthQoq = salesGrowthQoq.reason;
+  const epsGrowthQoq = computeQuarterYoY(quarters('epsDiluted'));
+  if (!epsGrowthQoq.ok) reasons.epsGrowthQoq = epsGrowthQoq.reason;
   if (!fcf.ok) reasons.freeCashFlow = fcf.reason;
 
   return {
@@ -720,6 +767,8 @@ export function deriveFundamentals(facts, ctx = {}) {
     ltDebtEquity: ltDebtEquity.ok ? ltDebtEquity.value : null,
     revGrowthTtm: revGrowthTtm.ok ? revGrowthTtm.value : null,
     epsGrowthTtm: epsGrowthTtm.ok ? epsGrowthTtm.value : null,
+    salesGrowthQoq: salesGrowthQoq.ok ? salesGrowthQoq.value : null,
+    epsGrowthQoq: epsGrowthQoq.ok ? epsGrowthQoq.value : null,
     marketCap: mcap.ok ? mcap.value : null,
     pe: pe.ok ? pe.value : null,
     peBasis: pe.ok ? pe.basis : null,

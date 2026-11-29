@@ -514,7 +514,27 @@ export async function backfillMeta({ cap = 6000, concurrency = 4, staleDays = 14
     const batch = rows.slice(i, i + 300);
     await db.insert(screenerMeta).values(batch).onConflictDoUpdate({
       target: screenerMeta.ticker,
-      set: { marketCap: sql`excluded.market_cap`, sector: sql`excluded.sector`, industry: sql`excluded.industry`, sicCode: sql`excluded.sic_code`, exchange: sql`excluded.exchange`, assetType: sql`excluded.asset_type`, country: sql`excluded.country`, sharesOut: sql`excluded.shares_out`, annualDividend: sql`excluded.annual_dividend`, ipoDate: sql`excluded.ipo_date`, name: sql`coalesce(excluded.name, screener_meta.name)`, source: sql`excluded.source`, updatedAt: sql`now()` },
+      // ⚠️ A FETCHER THAT CANNOT SUPPLY A FIELD MUST NOT ERASE IT, AND THREE FIELDS WERE BEING ERASED
+      // NIGHTLY. fetchDetail returns `assetType: null, country: null, ipoDate: null` as hardcoded
+      // literals — the SEC + Tiingo sources it reads carry none of the three, and the retired provider
+      // that did is gone. Paired with `assetType = excluded.asset_type`, every ticker this cron
+      // re-fetched had its classification overwritten with NULL, so the data was not merely missing:
+      // it was being consumed, a few thousand rows a night, by a job reporting success.
+      //
+      // Measured when found, joined to the universe, against the floors verify-screener-universe was
+      // calibrated on:
+      //
+      //   Stock 4545 -> 756 · ADRC 918 -> 577 · WARRANT 431 -> 115 · FUND 246 -> 4
+      //   UNIT 208 -> 135 · PFD 78 -> 17 · RIGHT 111 -> 39 · ETN 44 -> 12
+      //
+      // That suite had been red about it. The Asset Type filter went with it — offered, and matching
+      // 297 of 18,056 rows.
+      //
+      // `name` already carried this exact guard, added when the same thing happened to company names.
+      // The lesson did not generalise to its three neighbours in the same statement; it does now.
+      // Restoring the lost labels needs a classification source and is a separate piece of work —
+      // this stops the loss.
+      set: { marketCap: sql`excluded.market_cap`, sector: sql`excluded.sector`, industry: sql`excluded.industry`, sicCode: sql`excluded.sic_code`, exchange: sql`excluded.exchange`, assetType: sql`coalesce(excluded.asset_type, screener_meta.asset_type)`, country: sql`coalesce(excluded.country, screener_meta.country)`, sharesOut: sql`excluded.shares_out`, annualDividend: sql`excluded.annual_dividend`, ipoDate: sql`coalesce(excluded.ipo_date, screener_meta.ipo_date)`, name: sql`coalesce(excluded.name, screener_meta.name)`, source: sql`excluded.source`, updatedAt: sql`now()` },
     });
     saved += batch.length;
   }
