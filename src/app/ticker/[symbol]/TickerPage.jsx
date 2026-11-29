@@ -16,6 +16,7 @@ import WatchlistStar from '../../../components/WatchlistStar';
 import AlertToggle from '../../../components/AlertToggle';
 import ConsensusPanel from '../../../components/ConsensusPanel';
 import WhatChanged from '../../../components/WhatChanged';
+import CatalystIntelligence from '../../../components/CatalystIntelligence';
 import MarketStructure from '../../../components/MarketStructure';
 import CompanyDescription from '../../../components/CompanyDescription';
 import { normalizeDescription } from '../../../lib/company-description.mjs';
@@ -1047,6 +1048,13 @@ function OverviewTab({ data, insider, gov, onTab }) {
           how unusual is it for this company", which is the question a trader opens the page with.
           Bulls/Bears below it is the standing argument; this is the change. */}
       <WhatChanged symbol={data.symbol} />
+
+      {/* Catalyst Intelligence — the same four disclosure streams, read together rather than in
+          four separate tabs. It sits UNDER What Changed deliberately: What Changed answers "what is
+          new today", which is the question the page is opened with; this answers "what has been
+          happening and do the sources agree", which is the question asked second and currently
+          requires opening Insider, Institutions, Government and Press Releases in turn. */}
+      <CatalystIntelligence symbol={data.symbol} />
 
       {/* Market structure. Sits between what CHANGED and the standing bull/bear argument: it
           answers "where is price relative to structure", which is the question a reader has right
