@@ -245,9 +245,17 @@ const fetchMetric = async (sym) => {
     // ⚠️ AND IT IS GATED ON PROVENANCE, like every other stored value this page serves. 4,477 rows in this
     // table predate the licensing work and were Polygon-derived with a NULL source; they are not servable,
     // and `source = 'sec'` is the only value that is.
+    // ⚠️ STILL ONE INDEXED READ. The derived surface below was added to the SELECT, not to a second
+    // query — the whole reason this route reads our own table is that it sits on the ticker page's
+    // critical path, and the fix that put it there is undone by a round trip as surely as by an SEC
+    // request. More columns from the same row cost nothing.
     const fund = await db.execute(sql`
       select eps_diluted_ttm, eps_basic_ttm, revenue_ttm_sec, net_income_ttm, free_cash_flow,
-             pe_basis, ttm_end_date::text as ttm_end_date, source
+             pe_basis, ttm_end_date::text as ttm_end_date, source,
+             gross_margin, oper_margin, net_margin, roe, roa,
+             current_ratio, quick_ratio, debt_equity, total_debt, total_debt_basis,
+             rev_growth_ttm, eps_growth_ttm, equity, assets, liabilities, cash,
+             operating_cash_flow, gross_profit_basis
         from screener_fundamentals where ticker = ${sym} and source = 'sec'`);
     const fx = (fund.rows ?? fund)[0] || {};
     const epsTtm = Number(fx.eps_diluted_ttm);
@@ -277,6 +285,31 @@ const fetchMetric = async (sym) => {
       // filing, not as of now, and a page that implies otherwise is showing stale revenue as current
       // revenue — which the brief names explicitly as something this page must never do.
       ttmAsOf:   fx.ttm_end_date || null,
+      // ── PROFITABILITY AND FINANCIAL STRENGTH, DERIVED FROM THE SAME FILINGS ─────────────────
+      //
+      // ⚠️ num() RETURNS null FOR AN ABSENT VALUE RATHER THAN 0. Number(null) is 0 and 0 is finite,
+      // which is how an unreported margin becomes a company with no gross profit. Every field here is
+      // null unless the pipeline actually derived it, and the page renders null as an em dash.
+      ...(() => {
+        const num = (v, dp = 2) => (v === null || v === undefined || !Number.isFinite(Number(v))
+          ? null : +Number(v).toFixed(dp));
+        return {
+          grossMargin: num(fx.gross_margin), operMargin: num(fx.oper_margin), netMargin: num(fx.net_margin),
+          roe: num(fx.roe), roa: num(fx.roa),
+          currentRatio: num(fx.current_ratio), quickRatio: num(fx.quick_ratio),
+          debtEquity: num(fx.debt_equity), totalDebt: num(fx.total_debt, 0),
+          revGrowthTTM: num(fx.rev_growth_ttm), epsGrowthTTM: num(fx.eps_growth_ttm),
+          equity: num(fx.equity, 0), assets: num(fx.assets, 0), liabilities: num(fx.liabilities, 0),
+          cash: num(fx.cash, 0), operatingCashFlow: num(fx.operating_cash_flow, 0),
+          // ⚠️ THE BASIS TRAVELS WITH THE NUMBER, as it already does for P/E. Ending-balance ROE and
+          // average-balance ROE differ for a company whose equity moved, and a gross margin derived
+          // from cost is not the same measurement as a reported one. The page can say so because it
+          // is told, rather than implying a precision the inputs do not carry.
+          returnsBasis: 'ending-balance',
+          grossProfitBasis: fx.gross_profit_basis || null,
+          totalDebtBasis: fx.total_debt_basis || null,
+        };
+      })(),
       beta:      Number.isFinite(b) ? +b.toFixed(3) : null,
       divYield:  (Number.isFinite(annual) && annual > 0 && lastClose > 0) ? +((annual / lastClose) * 100).toFixed(2) : null,
       avgVol10d: haveVol && Number.isFinite(Number(r.avg_vol_10d)) ? +(Number(r.avg_vol_10d) / 1e6).toFixed(4) : null,

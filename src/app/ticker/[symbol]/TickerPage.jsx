@@ -293,6 +293,50 @@ function Hero({ data, earnings }) {
         </div>
       </div>
 
+      {/*
+        PROFITABILITY AND FINANCIAL STRENGTH — the same filings, read as ratios.
+
+        ⚠️ THE WHOLE BLOCK HIDES WHEN THERE IS NOTHING IN IT. A grid of twelve em dashes looks like a
+        broken page rather than an honest absence, and plenty of filers genuinely support none of
+        these: a bank presents no classified balance sheet, a pre-revenue biotech has no margin. The
+        block appears only when at least one figure was actually derived.
+
+        ⚠️ AND EVERY NUMBER CARRIES ITS AS-OF DATE. These are trailing twelve months ending at the
+        last reported quarter, which is not today. The footnote says which quarter, for the same
+        reason the P/E above states its basis — a fundamental shown without one implies it is current.
+      */}
+      {[m.grossMargin, m.operMargin, m.netMargin, m.roe, m.roa, m.currentRatio, m.debtEquity,
+        m.revGrowthTTM, m.epsGrowthTTM, m.freeCashFlow].some((v) => v != null) && (
+        <div style={{ marginTop: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px' }}>
+          <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+            <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, color: C.ink }}>Profitability &amp; financial strength</span>
+            <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim }}>
+              Trailing twelve months{m.ttmAsOf ? ` to ${fmtDateLong(m.ttmAsOf)}` : ''} · from SEC XBRL filings
+            </span>
+          </div>
+          <div className="tk-hero-grid" style={{ marginTop: 16 }}>
+            <StatCell label="GROSS MARGIN"     value={fmtPct(m.grossMargin)} />
+            <StatCell label="OPERATING MARGIN" value={fmtPct(m.operMargin)} />
+            <StatCell label="PROFIT MARGIN"    value={fmtPct(m.netMargin)} />
+            <StatCell label="RETURN ON EQUITY" value={fmtPct(m.roe)} />
+            <StatCell label="RETURN ON ASSETS" value={fmtPct(m.roa)} />
+            <StatCell label="REVENUE (TTM)"    value={fmtBig(m.revenueTTM)} />
+            <StatCell label="REVENUE GROWTH"   value={fmtYoy(m.revGrowthTTM)} />
+            <StatCell label="EPS GROWTH"       value={fmtYoy(m.epsGrowthTTM)} />
+            <StatCell label="FREE CASH FLOW"   value={fmtBig(m.freeCashFlow)} />
+            <StatCell label="CURRENT RATIO"    value={fmtNum(m.currentRatio)} />
+            <StatCell label="DEBT / EQUITY"    value={fmtNum(m.debtEquity)} />
+            <StatCell label="TOTAL DEBT"       value={fmtBig(m.totalDebt)} />
+          </div>
+          <div style={{ marginTop: 14, fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: C.dim, lineHeight: 1.6 }}>
+            Growth is year over year against the trailing twelve months ending a year earlier.
+            Return on equity and assets use the latest reported balance, not a period average.
+            {m.grossProfitBasis === 'revenue-less-cost' && ' Gross profit is revenue less cost of revenue, as this filer reports no gross profit line.'}
+            {' '}A blank means the filings do not support the figure; nothing here is estimated.
+          </div>
+        </div>
+      )}
+
       {/* Price chart — Lightweight Charts on our own licensed data (Tiingo daily and intraday).
           The futures blocks further down still use the TradingView widget on purpose: they address
           TradingView symbols and our data covers neither futures nor their symbology. */}
