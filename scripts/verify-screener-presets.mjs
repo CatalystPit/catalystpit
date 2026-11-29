@@ -19,6 +19,7 @@
 import { readFileSync } from 'node:fs';
 import { FILTERS } from '../src/lib/screener-filters.js';
 import { SECURITY_TYPES } from '../src/lib/market/security-type.mjs';
+import { csvCell, toCsv } from '../src/lib/csv.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
@@ -98,6 +99,39 @@ L('4. THE PRESETS COVER THE STRATEGIES THE PRODUCT CLAIMS');
     ['SEC filing event', /8-k|filing/],
     ['multiple confirming catalysts', /multiple catalysts|confirming/],
   ]) ok(`a preset covers ${label}`, re.test(names), names.slice(0, 120));
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+L('5. THE CSV EXPORT IS BOTH SAFE AND USABLE');
+{
+  // ⚠️ THESE TWO REQUIREMENTS PULL AGAINST EACH OTHER, which is why both are pinned. A spreadsheet
+  // executes a cell starting `=`, `+`, `@` or `-` as a formula, so those have to be neutralised —
+  // but a negative NUMBER starts with `-` too. The first version guarded all four characters and
+  // prefixed an apostrophe onto every negative value in the file: a day's change of -0.21 exported
+  // as '-0.21, read by Excel as text, and the column could not be summed. Safe and useless.
+  ok('⚠️ a negative number stays a number', csvCell('-0.208') === '-0.208' && csvCell(-4.5) === '-4.5');
+  ok('…including one in exponent form', csvCell('1.2e-7') === '1.2e-7');
+  const formula = MUT === 'noinjectionguard' ? '=SUM(A1:A9)' : csvCell('=SUM(A1:A9)');
+  ok('⚠️ a formula is neutralised', formula.startsWith(`"'=`), formula);
+  ok('…as is a leading @ or +', csvCell('@foo').startsWith(`"'@`) && csvCell('+foo').startsWith(`"'+`));
+  ok('⚠️ a leading dash that is NOT a number is still guarded', csvCell('-- drop table').startsWith(`"'-`));
+
+  ok('⚠️ a company name with a comma is quoted',
+    csvCell('Agilent Technologies, Inc.') === '"Agilent Technologies, Inc."');
+  ok('…and an embedded quote is doubled', csvCell('The "Big" Co') === '"The ""Big"" Co"');
+  ok('a null is an empty field, not the word null', csvCell(null) === '' && csvCell(undefined) === '');
+
+  const csv = toCsv([{ ticker: 'A', company: 'Agilent, Inc.', pct: -1.5 }], null, 'note line');
+  ok('toCsv writes a header from the first row', csv.startsWith('ticker,company,pct\r\n'));
+  ok('…CRLF line endings, which is what a downloaded file needs', /\r\n/.test(csv));
+  ok('…and the trailing note is its own quoted line', /\r\n"note line"\r\n$/.test(csv));
+
+  // The route must use the shared helper rather than growing its own copy of these rules.
+  const route = readFileSync(new URL('../src/app/api/screener/route.js', import.meta.url), 'utf8');
+  ok('the screener route serialises through the shared helper', /toCsv\(/.test(route));
+  ok('⚠️ the export is bounded rather than a full-table extract', /CSV_MAX_ROWS = 1000/.test(route));
+  ok('⚠️ …and runs the same filters and gate as the JSON path',
+    !/format === 'csv'[\s\S]{0,400}db\.select\(/.test(route));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

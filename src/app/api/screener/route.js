@@ -2,6 +2,7 @@ import { and, asc, ilike, sql } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { screenerStocks } from '../../../lib/schema';
 import { buildConds, SORT_MAP, FILTERS } from '../../../lib/screener-filters';
+import { toCsv } from '../../../lib/csv.mjs';
 import { ensureScreenerTables } from '../../../lib/screener-data';
 import { apiRateLimit } from '../../../lib/api-guard.mjs';
 import { liveFieldsWithAvailability } from '../../../lib/scan/scanner-fields.mjs';
@@ -233,27 +234,13 @@ export async function GET(request) {
     const safeRows = rows;
 
     if (wantCsv) {
-      // ⚠️ EVERY FIELD IS QUOTED AND EVERY QUOTE DOUBLED. Company names carry commas ("Agilent
-      // Technologies, Inc."), quotes and the occasional newline, and an unquoted CSV of those is a
-      // file that opens misaligned — the column shifts silently, so the spreadsheet is wrong rather
-      // than broken. A leading =, +, - or @ is prefixed with a quote as well: a spreadsheet treats
-      // those as formulas, which is how a downloaded CSV becomes an injection vector.
-      const cell = (v) => {
-        if (v === null || v === undefined) return '';
-        const s = String(v);
-        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
-        return `"${safe.replace(/"/g, '""')}"`;
-      };
-      const cols = Object.keys(safeRows[0] || { ticker: null });
-      const header = cols.join(',');
-      const body = safeRows.map((r) => cols.map((c) => cell(r[c])).join(',')).join('\r\n');
       const stamp = new Date().toISOString().slice(0, 10);
       // ⚠️ THE FILE SAYS WHAT IT IS AND WHEN. A screener export read six months later is a set of
       // numbers with no date and no basis; the trailing note is one line and makes it self-describing.
-      const note = `\r\n${cell(`Catalyst Pit screener export · ${stamp} · ${safeRows.length} of ${n} matching rows`
+      const note = `Catalyst Pit screener export · ${stamp} · ${safeRows.length} of ${n} matching rows`
         + `${n > CSV_MAX_ROWS ? ` (capped at ${CSV_MAX_ROWS} — narrow the filters for the rest)` : ''}`
-        + ' · fundamentals from SEC XBRL filings · prices are licensed end-of-day unless your plan says otherwise')}`;
-      return new Response(`${header}\r\n${body}${note}\r\n`, {
+        + ' · fundamentals from SEC XBRL filings · prices are licensed end-of-day unless your plan says otherwise';
+      return new Response(toCsv(safeRows, Object.keys(safeRows[0] || { ticker: null }), note), {
         status: 200,
         headers: {
           ...PRIVATE_NO_STORE,
