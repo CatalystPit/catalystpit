@@ -347,6 +347,32 @@ function backfillCutoff() {
   return `${y}-${String(endMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
 }
 
+/**
+ * The most recent quarter whose 13F reports are actually due.
+ *
+ * ⚠️ QUARTER END PLUS 45 DAYS, WHICH IS THE RULE RATHER THAN A GUESS. 13F-HR is due 45 days after
+ * the quarter it covers, so for most of a quarter the newest COLLECTABLE report is the previous
+ * one. Asking for a quarter before its deadline would mark every filer outstanding and churn the
+ * queue against filings that do not exist yet; asking a quarter too late leaves the newest one
+ * uncollected, which is the defect this function exists to end.
+ *
+ * On 2026-11-29: Q3 ended 2026-09-30, due 2026-11-14, so Q3 is the quarter being collected.
+ */
+export function currentReportQuarter(now = new Date()) {
+  let y = now.getUTCFullYear();
+  let q = Math.floor(now.getUTCMonth() / 3) + 1;
+  for (let guard = 0; guard < 8; guard++) {
+    q--; if (q < 1) { q = 4; y--; }
+    const endMonth = q * 3;
+    const end = Date.UTC(y, endMonth, 0);
+    if ((now.getTime() - end) / 86_400_000 >= 45) {
+      const lastDay = new Date(end).getUTCDate();
+      return `${y}-${String(endMonth).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`;
+    }
+  }
+  return backfillCutoff();
+}
+
 // Parse a pipe-delimited SEC master.idx → distinct 13F-HR filers { cik(unpadded) → name }.
 function parseMasterIdx(text, into) {
   const lines = text.split('\n');
@@ -934,8 +960,25 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   const disc = await discoverFilers({ indexes, featured });
   const cutoff = backfillCutoff();
 
-  // Filers already ingested for the current window (have a fund_filings row at/after cutoff).
-  const ingested = new Set((await db.selectDistinct({ cik: fundFilings.cik }).from(fundFilings).where(gte(fundFilings.quarter, cutoff))).map((r) => r.cik));
+  // ⚠️ "ALREADY INGESTED" MEANS FOR THE QUARTER BEING COLLECTED, NOT FOR THE WINDOW.
+  //
+  // This asked `quarter >= cutoff`, and cutoff is BACKFILL_QUARTERS (4) back — 2025-12-31 today. So
+  // a filer with ANY filing in the last year counted as done and was removed from `todo` forever,
+  // which means a NEW quarter was only ever fetched for filers that had no recent filing at all.
+  // Measured on the live corpus, fifteen days after the Q3 2026 deadline:
+  //
+  //   2026-06-30   8,934 filers ingested
+  //   2026-09-30     137 filers ingested
+  //
+  // The job was not slow; it had decided it was finished. It reported ok nightly, the heartbeat was
+  // green, and the only visible symptom was downstream: fund_net_qoq compared 137 filers' current
+  // positions against 8,934 filers' prior ones, scoring every unfiled manager as a seller, which put
+  // the column's range at -6,194..+8 and made "Institutional Accumulation" return one stock.
+  //
+  // The question has to be about the quarter we are collecting.
+  const reportQuarter = currentReportQuarter();
+  const ingested = new Set((await db.selectDistinct({ cik: fundFilings.cik }).from(fundFilings)
+    .where(eq(fundFilings.quarter, reportQuarter))).map((r) => r.cik));
   const all = await db.select({ cik: institutions.cik, featured: institutions.featuredLabel, attempted: institutions.lastAttemptAt }).from(institutions);
   // LEAST-RECENTLY-ATTEMPTED first, never-attempted before that. Selecting the same head of the list
   // every pass meant a filer with nothing to ingest blocked its slot permanently: a 2,000-pass run

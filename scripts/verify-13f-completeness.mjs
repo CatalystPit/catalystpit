@@ -17,6 +17,8 @@
 // Run: node --import ./scripts/real-db-register.mjs scripts/verify-13f-completeness.mjs
 
 import { infoTableDetector, infoTableBlocks, fieldMatcher, splitSubmissionDocuments } from '../src/lib/institutions-quarter.mjs';
+import { readFileSync } from 'node:fs';
+import { currentReportQuarter } from '../src/lib/institutions-universe.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c) => { if (c) pass++; else { fail++; console.error(`  FAIL ${n}`); } };
@@ -150,6 +152,42 @@ console.log('\n=== the splitter never turns a readable filing into an unreadable
   ok('an unterminated <DOCUMENT> still yields its content',
     splitSubmissionDocuments('<DOCUMENT>\n<TYPE>X\nbody-without-close').length === 1);
   ok('lowercase markers are handled', splitSubmissionDocuments('<document>a</document>').length === 1);
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+//  4. A JOB THAT DECIDES IT IS FINISHED
+//
+// ⚠️ THE FOURTH WAY A QUARTER GOES MISSING WHILE EVERYTHING REPORTS SUCCESS, and the one that is
+// not about a filing at all. The universe job skips filers it has "already ingested", and that set
+// was built as `quarter >= backfillCutoff()` — four quarters back. So any filer with a filing in
+// the past year was treated as done and never queried again, and a NEW quarter was only fetched
+// for filers that had no recent filing whatsoever.
+//
+// Measured fifteen days after the Q3 2026 deadline: 2026-06-30 had 8,934 filers ingested and
+// 2026-09-30 had 137. Nothing failed. The heartbeat was green, the run logged ok, and the symptom
+// surfaced two layers downstream as a screener column whose range was -6,194..+8.
+{
+  console.log('\n=== 4. the universe job asks about the quarter it is collecting ===');
+  const src = readFileSync(new URL('../src/lib/institutions-universe.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+  ok('⚠️ the ingested set is keyed on the quarter being collected, not on the backfill window',
+    /eq\(fundFilings\.quarter, reportQuarter\)/.test(src) && !/gte\(fundFilings\.quarter, cutoff\)/.test(src));
+  ok('currentReportQuarter is exported so it can be reasoned about',
+    /export function currentReportQuarter/.test(src));
+
+  // ⚠️ 45 DAYS IS THE FILING DEADLINE, AND BOTH DIRECTIONS OF GETTING IT WRONG ARE FAILURES. Too
+  // early marks every filer outstanding and churns the queue against filings that do not exist;
+  // too late leaves the newest quarter uncollected, which is the bug above.
+  const f = currentReportQuarter;
+  ok('⚠️ a quarter past its 45-day deadline is the one being collected',
+    f(new Date('2026-11-29T00:00:00Z')) === '2026-09-30');
+  ok('⚠️ …and a quarter still inside its deadline is NOT',
+    f(new Date('2026-11-10T00:00:00Z')) === '2026-06-30');
+  ok('mid-quarter resolves to the last completed, due quarter',
+    f(new Date('2026-08-20T00:00:00Z')) === '2026-06-30');
+  ok('it rolls across a year boundary',
+    f(new Date('2027-02-20T00:00:00Z')) === '2026-12-31');
+  ok('the quarter end is a real last-day-of-month', /2026-(03-31|06-30|09-30|12-31)/.test(f(new Date('2026-11-29T00:00:00Z'))));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

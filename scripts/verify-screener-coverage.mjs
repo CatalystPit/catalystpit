@@ -130,8 +130,20 @@ else {
   ok('the maximum is plausible', io.hi <= 100, 'max ' + io.hi);
 
   section('5. headline columns are populated');
+  // ⚠️ fund_net_qoq's FLOOR DROPPED FROM 50% TO 15%, AND THE COLUMN GOT BETTER, NOT WORSE.
+  //
+  // It used to be populated for 13,995 of 18,056 rows — 78% — because a filer that had not yet
+  // submitted its 13F for the current quarter was scored as having sold its entire position. Every
+  // ticker got a number, and the number was wrong: the column's range was -6,194..+8, and exactly
+  // one row in the market scored >= 2.
+  //
+  // It is now computed only across managers who reported BOTH quarters, and is NULL where no such
+  // manager covers the ticker — 3,401 rows, 18.8%. A null is "nobody comparable has reported yet",
+  // which is the truth while a quarter fills. The floor exists to catch the column disappearing
+  // entirely, so it is set below the trough of that cycle rather than at the old fictional level;
+  // coverage climbs as 13F filings arrive and should sit far above this for most of each quarter.
   for (const [c, floor] of [['price', 50], ['volume', 70], ['rsi14', 30], ['sma200', 30],
-    ['fund_net_qoq', 50], ['perf_1y', 30], ['perf_6m', 30]]) {
+    ['fund_net_qoq', 15], ['perf_1y', 30], ['perf_6m', 30]]) {
     const [x] = await sql.query(`select count(*) filter (where ${c} is not null)::int v from screener_stocks`);
     const pct = 100 * x.v / tot.c;
     ok(`${c} above ${floor}% (${pct.toFixed(1)}%)`, pct > floor, n(x.v) + ' of ' + n(tot.c));

@@ -121,7 +121,11 @@ const PRESETS = {
   // ⚠️ "MULTIPLE CONFIRMING CATALYSTS" MEANS SEVERAL INDEPENDENT SOURCES AGREEING, which is the one
   // thing a screener built on filings can do that a price screener cannot. Insiders buying, funds
   // adding and a material filing are three different disclosures by three different parties.
-  'Multiple Catalysts':        { ...EQUITY, insiderBuy90d: { eq: true }, fundNetQoq: { min: 0 }, hasMaterial8k: { eq: true } },
+  // ⚠️ fundNetQoq >= 1, NOT >= 0. Zero is the score of a ticker where adds and trims cancelled, and
+  // "institutions were indifferent" is not a confirming catalyst. It read as harmless until the
+  // column was fixed: before that, `>= 0` matched 18 rows in the whole universe and this preset
+  // returned nothing at all.
+  'Multiple Catalysts':        { ...EQUITY, insiderBuy90d: { eq: true }, fundNetQoq: { min: 1 }, hasMaterial8k: { eq: true } },
 
   // ── Technical ──
   'Unusual Volume':            { ...EQUITY, relVol: { min: 2 } },

@@ -1146,15 +1146,54 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
       ),
       -- 4. ONE SCORE PER FILER. The filer's whole position in the ticker is built first, then scored
       --    once, so a filer holding two share classes cannot vote twice.
+      -- ⚠️ ONLY MANAGERS WHO REPORTED BOTH QUARTERS, AND WITHOUT THIS THE SIGNAL IS NOT A SIGNAL.
+      --
+      -- A filer absent from q0 produced cur = 0, which scored as a complete sell-out — so every
+      -- manager who simply had not filed yet counted as a seller. 13F is due 45 days after quarter
+      -- end and arrives in a long tail, so for most of each quarter the comparison was a mostly-
+      -- unfiled quarter against a fully-filed one. Measured on the live corpus:
+      --
+      --   2026-09-30   137 filers        2026-06-30   8,934 filers
+      --
+      -- fund_net_qoq therefore ranged from -6,194 to +8 across 18,056 tickers: exactly ONE row in
+      -- the entire universe scored >= 2, so the "Institutional Accumulation" preset — which asks for
+      -- >= 2 — returned a single stock, and read as "almost nothing is being accumulated" rather
+      -- than as a broken comparison.
+      --
+      -- A manager who has not filed has not told us anything. Restricting to CIKs present in BOTH
+      -- quarters asks the question the column's name claims: of the managers who reported both, how
+      -- many added and how many trimmed. It is correct while a quarter fills AND after it is full.
+      filed_both as (
+        select cik from per_security where quarter = ${q0}
+        intersect
+        select cik from per_security where quarter = ${prevQ}
+      ),
       per_filer as (
         select ticker, cik,
                coalesce(sum(shares) filter (where quarter = ${q0}), 0) as cur,
                coalesce(sum(shares) filter (where quarter = ${prevQ}), 0) as prev
           from per_security group by ticker, cik
       )
-      select ticker, sum(case when cur > prev then 1 when cur < prev then -1 else 0 end)::int as net
-        from per_filer group by ticker`);
-    for (const r of (rows.rows ?? rows)) fundNet.set(r.ticker, Number(r.net) || 0);
+      -- ⚠️ EVERY TICKER IS STILL RETURNED; ONLY THE SCORING IS RESTRICTED. Joining filed_both into
+      -- per_filer instead dropped the tickers whose holders had not filed q0 — and this map is one of
+      -- the sources the screener UNIVERSE is built from, so the board lost 1,768 securities. Narrowing
+      -- a signal must not narrow the population: those are different questions, and conflating them
+      -- turned "we cannot score this yet" into "this security does not exist".
+      --
+      -- A ticker no both-quarter filer covers gets NULL rather than 0, because 0 would read as
+      -- "balanced buying and selling" when the truth is that nobody comparable has reported.
+      select pf.ticker,
+             case when count(*) filter (where fb.cik is not null) = 0 then null
+                  else sum(case when fb.cik is null then 0
+                                when pf.cur > pf.prev then 1
+                                when pf.cur < pf.prev then -1 else 0 end)::int end as net
+        from per_filer pf
+        left join filed_both fb on fb.cik = pf.cik
+       group by pf.ticker`);
+    // ⚠️ `Number(r.net) || 0` WOULD ERASE THE NULL the query is careful to produce — Number(null) is
+    // 0 and `0 || 0` is 0, so "no comparable filer reported" would be stored as "perfectly balanced".
+    // The ticker still joins the universe either way; what differs is whether it carries a score.
+    for (const r of (rows.rows ?? rows)) fundNet.set(r.ticker, r.net === null || r.net === undefined ? null : Number(r.net));
   }
 
   // Pit Consensus score per ticker (bull).

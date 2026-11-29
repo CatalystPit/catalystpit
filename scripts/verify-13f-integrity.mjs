@@ -132,7 +132,7 @@ L('⚠️ report period and filing date are separate clocks');
   ok('⚠️ the QoQ pair is the two latest QUARTERS',
     /select quarter from fund_filings group by quarter order by quarter desc limit 2/.test(qoq),
     'ordering the pair by filed_date compares whatever was filed last, not the last two periods');
-  const inst = readFileSync(new URL('../src/app/api/institutions/route.js', import.meta.url), 'utf8');
+  const inst = readFileSync(new URL('../src/lib/institutions-queries.mjs', import.meta.url), 'utf8');
   ok('⚠️ the previous quarter is the fund\'s own prior REPORT PERIOD',
     /lag\(quarter\) over \(partition by cik order by quarter\)/.test(inst),
     'a filing-date lag would compare against whatever was filed before, not the prior period');
@@ -154,7 +154,11 @@ L('⚠️ point-in-time: the quarter is the event, the filing date is when it be
 
 L('⚠️ QoQ classification, and why no percentage can be infinite');
 {
-  const inst = readFileSync(new URL('../src/app/api/institutions/route.js', import.meta.url), 'utf8');
+  // ⚠️ THE QUERIES MOVED, AND THESE ASSERTIONS STAYED. They read src/app/api/institutions/route.js
+  // and the SQL they pin now lives in src/lib/institutions-queries.mjs, so ten of them failed against
+  // code that is correct and simply somewhere else. A suite red for a stale path teaches a reader to
+  // skip the red line, which is the same failure mode as a cron that logs success while doing nothing.
+  const inst = readFileSync(new URL('../src/lib/institutions-queries.mjs', import.meta.url), 'utf8');
   ok('⚠️ absent previous side is NEW', /when prev_shares is null then 'NEW'/.test(inst));
   ok('⚠️ absent current side is EXITED', /when cur_shares is null then 'EXITED'/.test(inst));
   ok('increase and decrease carry a dead band',
