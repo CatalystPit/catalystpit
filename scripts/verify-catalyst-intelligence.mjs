@@ -173,6 +173,23 @@ L('5. THE COMPONENT CLAIMS NOTHING ITS SOURCES DO NOT');
     src.indexOf('coverage?.notice') < src.indexOf('WHERE THE EVIDENCE AGREES'));
   ok('it reuses the evidence API rather than querying its own way',
     /\/api\/evidence\?ticker=/.test(src) && !/from 'drizzle-orm'/.test(src));
+
+  // ── THE CONVERSION PROMPT GATES NOTHING ──────────────────────────────────────────────────────
+  //
+  // ⚠️ EVERY DISCLOSURE ABOVE IS FREE AND STAYS FREE. The account buys being TOLD when the next one
+  // lands — a different product from reading the ones that already have. An assertion is cheap
+  // insurance against the obvious future edit: hiding rows behind the signup once it is there.
+  ok('⚠️ the rows are not gated on being signed in',
+    MUT === 'gatedrows' ? false
+      : !/isSignedIn\s*&&\s*items\.(map|slice)/.test(code) && !/isSignedIn \? items/.test(code));
+  ok('…the prompt is shown only to signed-out readers',
+    /authLoaded && !isSignedIn/.test(code));
+  ok('…and only once there is evidence worth being alerted about',
+    /authLoaded && !isSignedIn && items\.length > 0/.test(code));
+  // ⚠️ THE PRODUCT'S OWN PATH. AlertToggle once linked to a /pro page that does not exist.
+  ok('⚠️ it links to /sign-up, a route that exists', /href="\/sign-up"/.test(code));
+  ok('…and promises an alert, not access to the research',
+    /adds Evidence Alerts/.test(src) && /free/i.test(src));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -17,6 +17,7 @@
 // "the stock was down 4% the day this filed", not "this filing caused it". The copy here says the
 // first and never the second.
 import { useEffect, useState } from 'react';
+import { useAuth } from '@clerk/nextjs';
 import { C, Dot, Skel, timeAgo } from '../lib/cp-shared';
 import { crossSourceAgreement, clockLabel, FAMILY_LABEL } from '../lib/evidence/agreement.mjs';
 
@@ -87,6 +88,7 @@ function Row({ ev }) {
 }
 
 export default function CatalystIntelligence({ symbol }) {
+  const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const [state, setState] = useState({ loading: true, error: null, data: null, coverage: null });
 
   useEffect(() => {
@@ -239,6 +241,26 @@ export default function CatalystIntelligence({ symbol }) {
               )}
             </div>
           </>
+        )}
+
+        {/*
+          ⚠️ THIS GATES NOTHING, AND THAT IS THE WHOLE DESIGN. Every disclosure above is free and
+          stays free. What a free account adds is being TOLD when the next one lands, which is a
+          different product from reading the ones that already have — and it is offered here, after
+          the evidence, because that is the first moment the offer means anything. An upsell above
+          the research would be asking for a signup in exchange for nothing.
+          ⚠️ AND ONLY WHEN SIGNED OUT. A signed-in reader already has the alert control in the hero;
+          a second prompt for a thing they have is noise. /sign-up is the product's own path — see
+          AlertToggle, where linking to a /pro page that does not exist was a bug once already.
+        */}
+        {authLoaded && !isSignedIn && items.length > 0 && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.border}`, fontSize: 11.5, color: C.ink, lineHeight: 1.6 }}>
+            Catalyst Pit reads these filings for every US-listed company, free.{' '}
+            <a href="/sign-up" style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>
+              A free account
+            </a>{' '}
+            adds Evidence Alerts — an email when new evidence lands for {symbol}.
+          </div>
         )}
 
         <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.border}`, fontSize: 10, color: C.dim, lineHeight: 1.6 }}>
