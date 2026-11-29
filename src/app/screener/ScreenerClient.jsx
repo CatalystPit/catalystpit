@@ -96,15 +96,48 @@ const viewIsProOnly = (v) => {
 const visibleCols = (v, isPro) => (VIEWS[v] || VIEWS.Overview)
   .filter((c) => isPro === true || !PRO_AGGREGATE_COLS.has(c));
 
-// Preset filter combos (all use available-now columns).
+// ═══════════════════════════════════════════════════════════════════════════
+//  PRESETS
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ EVERY EQUITY PRESET PINS assetType, AND THAT IS THE POINT OF THEM NOW. Until the asset
+// classification was restored the screener could not tell a company from a warrant on that company,
+// so "High Relative Volume" answered with SPAC rights and units — the instruments that move 200% on
+// no volume — and a user had no way to exclude them. 369 warrants, 236 units and 106 rights sit in
+// the universe. A preset that returns those is not a stock screen.
+//
+// ⚠️ AND A PRESET MUST ONLY NAME FILTERS THAT ARE AVAILABLE. A filter with no data behind it matches
+// nothing, so one dead key silently empties the whole preset — which reads as "no stocks meet your
+// criteria" rather than as a broken control. The assertions in verify-screener-presets.mjs check
+// every key here against the registry's own availability.
+const EQUITY = { assetType: { eq: 'Stock' } };
 const PRESETS = {
-  'Insider Buying':            { insiderBuy90d: { eq: true } },
-  'Congress Buying':           { congressBuy90d: { eq: true } },
-  'Institutional Accumulation':{ fundNetQoq: { min: 2 } },
-  'Oversold (RSI < 30)':       { rsi14: { max: 30 } },
-  'Above 200-day SMA':         { priceVsSma200: { op: 'above' } },
-  'Near 52-Week High':         { near52wHigh: { pct: 5 } },
-  'High Relative Volume':      { relVol: { min: 2 } },
+  // ── Catalyst Pit's own evidence, which is the differentiator ──
+  'Insider Buying':            { ...EQUITY, insiderBuy90d: { eq: true } },
+  'Insider Accumulation':      { ...EQUITY, insiderBuy90d: { eq: true }, insiderBuyers90d: { min: 2 } },
+  'Congress Buying':           { ...EQUITY, congressBuy90d: { eq: true } },
+  'Institutional Accumulation':{ ...EQUITY, fundNetQoq: { min: 2 } },
+  'Material 8-K Filed':        { ...EQUITY, hasMaterial8k: { eq: true } },
+  // ⚠️ "MULTIPLE CONFIRMING CATALYSTS" MEANS SEVERAL INDEPENDENT SOURCES AGREEING, which is the one
+  // thing a screener built on filings can do that a price screener cannot. Insiders buying, funds
+  // adding and a material filing are three different disclosures by three different parties.
+  'Multiple Catalysts':        { ...EQUITY, insiderBuy90d: { eq: true }, fundNetQoq: { min: 0 }, hasMaterial8k: { eq: true } },
+
+  // ── Technical ──
+  'Unusual Volume':            { ...EQUITY, relVol: { min: 2 } },
+  'Oversold (RSI < 30)':       { ...EQUITY, rsi14: { max: 30 } },
+  'Overbought (RSI > 70)':     { ...EQUITY, rsi14: { min: 70 } },
+  'Momentum (above 200-day)':  { ...EQUITY, priceVsSma200: { op: 'above' }, perf3m: { min: 10 } },
+  'Breakout (near 52w high)':  { ...EQUITY, near52wHigh: { pct: 5 }, relVol: { min: 1.5 } },
+
+  // ── Fundamental, restored with the SEC XBRL pipeline ──
+  'Profitable & Growing':      { ...EQUITY, netMargin: { min: 5 }, revGrowthTtm: { min: 10 } },
+  'High Return on Equity':     { ...EQUITY, roe: { min: 20 } },
+  'Low Leverage':              { ...EQUITY, debtEquity: { max: 0.5 }, currentRatio: { min: 1.5 } },
+
+  // ── And a way to find the instruments the others exclude, rather than only hiding them ──
+  'Warrants & Rights':         { assetType: { eq: 'WARRANT' } },
+  'ETFs':                      { assetType: { eq: 'ETF' } },
 };
 
 const inputStyle = { width: 72, height: 26, borderRadius: 5, border: `1px solid ${C.border}`, padding: '0 7px', fontSize: 11.5, fontFamily: "'DM Sans',sans-serif", outline: 'none' };
@@ -352,6 +385,14 @@ export default function ScreenerClient({ initialData = null }) {
               {saved.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           )}
+          {/*
+            ⚠️ THE EXPORT IS THE SAME URL WITH format=csv, so what downloads is exactly the screen on
+            screen — same filters, same sort, same server-side entitlement gate. Building a second
+            query here is how an export drifts from the board it claims to be a copy of, and how an
+            entitlement check gets forgotten in exactly one place.
+          */}
+          <a href={`/api/screener?${qs}&format=csv`} download style={{ ...selStyle, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', color: C.ink }}
+            title="Download these results as CSV (up to 1,000 rows)">Export CSV</a>
           <span style={{ fontSize: 10, color: C.dim }}>ORDER</span>
           <select value={sort} onChange={(e) => setSort(e.target.value)} style={selStyle}>
             {Object.keys(COL).filter((k) => COL[k].sort).map((k) => <option key={k} value={COL[k].sort}>{COL[k].label}</option>)}

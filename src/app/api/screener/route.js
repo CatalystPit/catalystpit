@@ -199,8 +199,21 @@ export async function GET(request) {
     // primary value ties, which after this change is most of the table.
     const dirSql = sp.get('dir') === 'asc' ? sql`asc` : sql`desc`;
     const orderPrimary = sql`${sortCol} ${dirSql} nulls last`;
-    const pageSize = Math.min(100, Math.max(10, parseInt(sp.get('pageSize') || '50', 10) || 50));
-    const page = Math.max(0, parseInt(sp.get('page') || '0', 10) || 0);
+    // ⚠️ CSV IS THE SAME QUERY, THE SAME FILTERS, THE SAME SORT AND THE SAME GATE — only the
+    // serialisation differs. An export endpoint that built its own query is an export endpoint that
+    // drifts from the board the user is looking at, and worse, one where an entitlement check can be
+    // forgotten in exactly one place. It shares every line below with the JSON path.
+    //
+    // ⚠️ AND IT IS BOUNDED. 1,000 rows is 20 pages of the maximum page size: a user can already reach
+    // every one of them by paging, so this hands over nothing they are not already served, while
+    // stopping the endpoint becoming a bulk extract of the whole 18,056-row table. A screen narrow
+    // enough to act on is far below the cap; one that is not is a prompt to add a filter.
+    const wantCsv = sp.get('format') === 'csv';
+    const CSV_MAX_ROWS = 1000;
+    const pageSize = wantCsv
+      ? CSV_MAX_ROWS
+      : Math.min(100, Math.max(10, parseInt(sp.get('pageSize') || '50', 10) || 50));
+    const page = wantCsv ? 0 : Math.max(0, parseInt(sp.get('page') || '0', 10) || 0);
 
     // Build queries without ever passing .where(undefined) (some Drizzle builds error on it).
     let rowsQ = db.select().from(screenerStocks);
@@ -218,6 +231,38 @@ export async function GET(request) {
     // only if somebody also adds it to the non-gated set, rather than by default.
     // Nothing is stripped: the aggregate fields are part of the public research product now.
     const safeRows = rows;
+
+    if (wantCsv) {
+      // ⚠️ EVERY FIELD IS QUOTED AND EVERY QUOTE DOUBLED. Company names carry commas ("Agilent
+      // Technologies, Inc."), quotes and the occasional newline, and an unquoted CSV of those is a
+      // file that opens misaligned — the column shifts silently, so the spreadsheet is wrong rather
+      // than broken. A leading =, +, - or @ is prefixed with a quote as well: a spreadsheet treats
+      // those as formulas, which is how a downloaded CSV becomes an injection vector.
+      const cell = (v) => {
+        if (v === null || v === undefined) return '';
+        const s = String(v);
+        const safe = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+        return `"${safe.replace(/"/g, '""')}"`;
+      };
+      const cols = Object.keys(safeRows[0] || { ticker: null });
+      const header = cols.join(',');
+      const body = safeRows.map((r) => cols.map((c) => cell(r[c])).join(',')).join('\r\n');
+      const stamp = new Date().toISOString().slice(0, 10);
+      // ⚠️ THE FILE SAYS WHAT IT IS AND WHEN. A screener export read six months later is a set of
+      // numbers with no date and no basis; the trailing note is one line and makes it self-describing.
+      const note = `\r\n${cell(`Catalyst Pit screener export · ${stamp} · ${safeRows.length} of ${n} matching rows`
+        + `${n > CSV_MAX_ROWS ? ` (capped at ${CSV_MAX_ROWS} — narrow the filters for the rest)` : ''}`
+        + ' · fundamentals from SEC XBRL filings · prices are licensed end-of-day unless your plan says otherwise')}`;
+      return new Response(`${header}\r\n${body}${note}\r\n`, {
+        status: 200,
+        headers: {
+          ...PRIVATE_NO_STORE,
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="catalystpit-screener-${stamp}.csv"`,
+        },
+      });
+    }
+
     return Response.json({
       rows: safeRows, total: n, page, pageSize, activeCount, pro,
       // Told, not silently substituted: the caller asked for something they cannot have, and a client
