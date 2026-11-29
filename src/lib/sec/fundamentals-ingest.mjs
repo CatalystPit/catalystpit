@@ -26,8 +26,13 @@ import { CONCEPTS, QUARTERLY_KEYS, INSTANT_KEYS, ANNUAL_ONLY_KEYS, PE_EPS_BASIS 
 import { fetchFrame, recentQuarterFrames, recentAnnualFrame, SecThrottled } from './xbrl-frames.mjs';
 import {
   resolveChain, validateDuration, validateInstant, computeTtm, deriveFourthQuarter,
-  computeMarketCap, computePe, computeFreeCashFlow, fiscalLabel, detectFiscalYearEndMonth,
+  fiscalLabel, detectFiscalYearEndMonth,
 } from './xbrl-facts.mjs';
+
+// ⚠️ RE-EXPORTED, NOT REDEFINED. deriveFundamentals is pure and now lives in xbrl-facts.mjs so the
+// verification suite can import it without a database; every existing caller imports it from here and
+// keeps working. One definition, two doors.
+export { deriveFundamentals } from './xbrl-facts.mjs';
 
 export const FACT_SOURCE = 'sec:xbrl-frames';
 export const FUNDAMENTALS_SOURCE = 'sec';
@@ -77,7 +82,18 @@ export async function ensureFactTables() {
  * return empty results that read as "no data". The caller gets what was fetched plus `throttled: true`,
  * and partial data is still useful because every fact is written independently.
  */
-export async function fetchAllFrames({ now = new Date(), fetchImpl = fetch, onProgress = null, quarterCount = 8 } = {}) {
+export async function fetchAllFrames({ now = new Date(), fetchImpl = fetch, onProgress = null, quarterCount = 12 } = {}) {
+  // ⚠️ TWELVE QUARTERS, AND EACH STEP UP WAS FORCED BY A MEASUREMENT RATHER THAN CHOSEN FOR HEADROOM.
+  //
+  // EIGHT is what the current TTM needs, for the Q4 reason set out below. TWELVE is what YEAR-OVER-YEAR
+  // GROWTH needs, and the arithmetic is the same trap one year further back: the prior-year TTM also
+  // contains a fourth quarter, and deriving THAT one needs its own fiscal year's Q1–Q3, which sit
+  // before the prior window. Measured on the live frames API at eight quarters: AAPL, MSFT, NVDA, KO
+  // and WMT each returned ELEVEN usable revenue quarters at twelve and SEVEN at eight — the current
+  // TTM consumed four and left three, so computePriorTtm reported insufficient-quarters for every
+  // filer in the market and revenue growth was null across the board. At twelve, all five resolve a
+  // prior window ending exactly one year before the current one.
+  //
   // ⚠️ EIGHT QUARTERS, NOT FOUR, AND THE REASON IS THE Q4 DERIVATION RATHER THAN THE TTM ITSELF.
   //
   // A TTM needs four quarters, so four frames looks sufficient. It is not: one of those four is always a
@@ -304,98 +320,4 @@ export async function storeFacts(facts) {
     written += batch.length;
   }
   return written;
-}
-
-/**
- * Derive the published metrics for one ticker from its stored facts.
- *
- * @param facts  rows for ONE ticker, as stored
- * @param ctx    { price, priceDate, filerType }
- * @returns a fundamentals row plus a `reasons` map explaining every field that is null
- */
-export function deriveFundamentals(facts, ctx = {}) {
-  const byConcept = new Map();
-  for (const f of facts) {
-    if (!byConcept.has(f.concept)) byConcept.set(f.concept, []);
-    byConcept.get(f.concept).push(f);
-  }
-  const quarters = (k) => (byConcept.get(k) || [])
-    .filter((f) => f.kind === 'duration' && f.period_start)
-    .map((f) => ({ start: String(f.period_start).slice(0, 10), end: String(f.period_end).slice(0, 10), val: Number(f.val), accn: f.accn, tag: f.tag }));
-  const newestInstant = (k) => {
-    const rows = (byConcept.get(k) || []).filter((f) => f.kind === 'instant')
-      .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end)));
-    return rows[0] || null;
-  };
-  const newestAnnual = (k) => {
-    const rows = (byConcept.get(k) || []).filter((f) => f.kind === 'duration')
-      .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end)));
-    return rows[0] || null;
-  };
-
-  const reasons = {};
-  const ttmOf = (k) => {
-    const r = computeTtm(quarters(k));
-    if (!r.ok) reasons[`${k}Ttm`] = r.reason;
-    return r;
-  };
-
-  const revTtm = ttmOf('revenue');
-  const niTtm = ttmOf('netIncome');
-  const oiTtm = ttmOf('operatingIncome');
-  const epsDilutedTtm = ttmOf('epsDiluted');
-  const epsBasicTtm = ttmOf('epsBasic');
-
-  const shares = newestInstant('sharesOutstanding');
-  const assets = newestInstant('assets');
-  const liabilities = newestInstant('liabilities');
-  const equity = newestInstant('equity');
-  const cash = newestInstant('cash');
-  const ocf = newestAnnual('operatingCashFlow');
-  const capex = newestAnnual('capex');
-
-  const filerType = ctx.filerType || null;
-  const mcap = computeMarketCap({
-    price: ctx.price,
-    priceDate: ctx.priceDate,
-    shares: shares ? Number(shares.val) : null,
-    sharesAsOf: shares ? String(shares.period_end).slice(0, 10) : null,
-    filesDomestic: filerType === 'domestic',
-    filesForeign: filerType === 'foreign',
-  });
-  if (!mcap.ok) reasons.marketCap = mcap.reason;
-
-  // ⚠️ P/E USES THE TTM OF THE DECLARED BASIS, never a quarterly figure and never the other basis.
-  const peBasisTtm = PE_EPS_BASIS === 'epsDiluted' ? epsDilutedTtm : epsBasicTtm;
-  const pe = computePe({ price: ctx.price, epsTtm: peBasisTtm.ok ? peBasisTtm.value : null });
-  if (!pe.ok) reasons.pe = pe.reason;
-
-  const fcf = computeFreeCashFlow({
-    operatingCashFlow: ocf ? Number(ocf.val) : null,
-    capex: capex ? Number(capex.val) : null,
-  });
-  if (!fcf.ok) reasons.freeCashFlow = fcf.reason;
-
-  return {
-    revenueTtm: revTtm.ok ? revTtm.value : null,
-    netIncomeTtm: niTtm.ok ? niTtm.value : null,
-    operatingIncomeTtm: oiTtm.ok ? oiTtm.value : null,
-    epsDilutedTtm: epsDilutedTtm.ok ? epsDilutedTtm.value : null,
-    epsBasicTtm: epsBasicTtm.ok ? epsBasicTtm.value : null,
-    sharesOutstanding: shares ? Number(shares.val) : null,
-    sharesAsOf: shares ? String(shares.period_end).slice(0, 10) : null,
-    assets: assets ? Number(assets.val) : null,
-    liabilities: liabilities ? Number(liabilities.val) : null,
-    equity: equity ? Number(equity.val) : null,
-    cash: cash ? Number(cash.val) : null,
-    cashTag: cash ? cash.tag : null,
-    operatingCashFlow: ocf ? Number(ocf.val) : null,
-    capex: capex ? Number(capex.val) : null,
-    freeCashFlow: fcf.ok ? fcf.value : null,
-    marketCap: mcap.ok ? mcap.value : null,
-    pe: pe.ok ? pe.value : null,
-    peBasis: pe.ok ? pe.basis : null,
-    ttmEndDate: peBasisTtm.ok ? peBasisTtm.endDate : (revTtm.ok ? revTtm.endDate : null),
-    reasons,
-  };
 }

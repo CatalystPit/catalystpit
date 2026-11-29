@@ -78,6 +78,26 @@ export const CONCEPTS = Object.freeze({
     taxonomy: 'us-gaap',
     chain: ['OperatingIncomeLoss'],
   },
+  // ⚠️ GROSS PROFIT IS READ, AND ONLY DERIVED FROM COST WHEN THE FILER DID NOT REPORT IT.
+  //
+  // A service company with no cost of revenue and a manufacturer that reports only cost are different
+  // shapes, and `revenue - cost` is a different number from a reported GrossProfit whenever the filer
+  // puts anything else in between. The reported fact wins; the subtraction is the fallback, and the
+  // margin records which one answered so two companies can be compared knowingly.
+  grossProfit: {
+    label: 'Gross profit',
+    kind: DURATION,
+    unit: 'USD',
+    taxonomy: 'us-gaap',
+    chain: ['GrossProfit'],
+  },
+  costOfRevenue: {
+    label: 'Cost of revenue',
+    kind: DURATION,
+    unit: 'USD',
+    taxonomy: 'us-gaap',
+    chain: ['CostOfRevenue', 'CostOfGoodsAndServicesSold', 'CostOfGoodsSold', 'CostOfServices'],
+  },
   netIncome: {
     label: 'Net income',
     kind: DURATION,
@@ -131,6 +151,70 @@ export const CONCEPTS = Object.freeze({
     chain: [
       'CashAndCashEquivalentsAtCarryingValue',
       'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+    ],
+  },
+
+  // ── WORKING CAPITAL (instant) ────────────────────────────────────────────
+  //
+  // ⚠️ A CLASSIFIED BALANCE SHEET IS NOT UNIVERSAL. Banks, insurers and many REITs present an
+  // UNCLASSIFIED balance sheet with no current/non-current split at all, and they therefore report
+  // neither of these tags. That is an absence, not a zero: a liquidity ratio is simply not defined for
+  // those filers and must stay NULL rather than be computed from total assets as if it were.
+  assetsCurrent: {
+    label: 'Current assets', kind: INSTANT, unit: 'USD', taxonomy: 'us-gaap', chain: ['AssetsCurrent'],
+  },
+  liabilitiesCurrent: {
+    label: 'Current liabilities', kind: INSTANT, unit: 'USD', taxonomy: 'us-gaap', chain: ['LiabilitiesCurrent'],
+  },
+  inventory: {
+    label: 'Inventory', kind: INSTANT, unit: 'USD', taxonomy: 'us-gaap',
+    chain: ['InventoryNet', 'InventoryFinishedGoods'],
+  },
+
+  // ── DEBT (instant) ───────────────────────────────────────────────────────
+  //
+  // ⚠️ TOTAL DEBT IS NOT TOTAL LIABILITIES, and the two must never be swapped to improve coverage.
+  // Liabilities include payables, deferred revenue, leases and pension obligations; debt is the
+  // borrowed, interest-bearing portion, and it is what a debt/equity ratio is about. We read the two
+  // halves separately because almost no filer tags a single combined figure.
+  //
+  // ⚠️ AND AN ABSENT HALF IS NOT A ZERO — the same rule capex already states. A company that reports
+  // long-term debt and does not tag a current portion may have none, or may have tagged it under a
+  // name we did not ask for, and those two are indistinguishable from here. See computeTotalDebt for
+  // the rule that follows from it.
+  // ⚠️ THESE CHAINS WERE MEASURED AGAINST THE LIVE FRAMES, NOT RECALLED. A first version asked only for
+  // LongTermDebtNoncurrent / LongTermDebt / LongTermDebtCurrent / DebtCurrent / ShortTermBorrowings and
+  // returned NO DEBT AT ALL for Coca-Cola, which plainly has some. Counting filers per tag on the
+  // CY2026Q2I instant frame showed why — the capital-lease variants are what the largest issuers use:
+  //
+  //   LongTermDebtNoncurrent                         1511 filers   WMT AAPL
+  //   LongTermDebt                                   1637          AAPL
+  //   LongTermDebtAndCapitalLeaseObligations          384          KO GE PEP VZ T XOM
+  //   LongTermDebtCurrent                            1182          PEP WMT AAPL VZ
+  //   DebtCurrent                                     297          GE T XOM
+  //   LongTermDebtAndCapitalLeaseObligationsCurrent   291          KO
+  //
+  // A tag with 384 filers was carrying six of the ten mega-caps probed. Filer COUNT is the wrong way to
+  // rank a chain; which companies a tag answers for is the right one.
+  debtNoncurrent: {
+    label: 'Long-term debt', kind: INSTANT, unit: 'USD', taxonomy: 'us-gaap',
+    // ⚠️ LongTermDebt IS LAST BECAUSE IT IS THE INCLUSIVE ONE. In us-gaap it is the carrying amount of
+    // all long-term borrowings INCLUDING current maturities, so it answers a different question from
+    // the other two and computeTotalDebt has to treat it differently. Preferring it would silently
+    // fold the current portion in and then add it again.
+    chain: ['LongTermDebtNoncurrent', 'LongTermDebtAndCapitalLeaseObligations', 'LongTermDebt'],
+  },
+  debtCurrent: {
+    label: 'Short-term debt', kind: INSTANT, unit: 'USD', taxonomy: 'us-gaap',
+    // ⚠️ ONE TAG ANSWERS, NOT THE SUM OF EVERY TAG PRESENT. PepsiCo reports LongTermDebtCurrent,
+    // ShortTermBorrowings AND CommercialPaper, and those overlap — commercial paper is a borrowing, and
+    // adding all three counts the same obligation two or three times. Chain order prefers the most
+    // comprehensive line, and total_debt_basis records which answered, so an understatement is visible
+    // rather than an invented total being plausible.
+    chain: [
+      'LongTermDebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent', 'DebtCurrent',
+      'ShortTermBorrowings', 'NotesPayableCurrent', 'LinesOfCreditCurrent', 'LoansPayableCurrent',
+      'CommercialPaper',
     ],
   },
 

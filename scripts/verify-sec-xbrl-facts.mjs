@@ -14,9 +14,12 @@ import {
   spanDays, isQuarterSpan, isAnnualSpan, fiscalOf, fiscalLabel, resolveChain,
   validateDuration, validateInstant, computeTtm, computeMarketCap, computePe,
   computeFreeCashFlow, detectFiscalYearEndMonth, deriveFourthQuarter,
+  computePercentOf, computeRatio, computeTotalDebt, computeGrowth, computePriorTtm,
+  deriveFundamentals,
 } from '../src/lib/sec/xbrl-facts.mjs';
 import { CONCEPTS, CONCEPT_KEYS, QUARTERLY_KEYS, INSTANT_KEYS, ANNUAL_ONLY_KEYS, isAllowedTaxonomy, PE_EPS_BASIS } from '../src/lib/sec/xbrl-concepts.mjs';
 import { recentQuarterFrames, recentAnnualFrame } from '../src/lib/sec/xbrl-frames.mjs';
+import fs from 'node:fs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
@@ -104,7 +107,18 @@ L('3. THE AAPL STALE-REVENUES TRAP');
     naiveReordered.tag === 'Revenues' && naiveReordered.fact.end === '2018-09-29',
     `${naiveReordered.tag} @ ${naiveReordered.fact.end}`);
 
-  const won = resolveChain(MUT === 'firstwins' ? [candidates[1], candidates[0]] : candidates);
+  // ⚠️ THE HOOK SUBSTITUTES THE WRONG RULE, NOT A DIFFERENT INPUT ORDER.
+  //
+  // It used to pass `[candidates[1], candidates[0]]` to resolveChain, which can never go red: the
+  // correct implementation is order-independent — the assertion three lines down proves exactly that —
+  // so reordering its input leaves every answer identical and `--mutate=firstwins` reported 0 failed
+  // while claiming to test the rule the whole section exists for. A hook that cannot fail is worse than
+  // no hook, because the suite is read as if it had one. This replaces the SELECTOR with the naive
+  // position-based rule, which is the defect being guarded against.
+  const pick = (cands) => (MUT === 'firstwins'
+    ? cands.slice().sort((a, b) => a.chainIndex - b.chainIndex).find((c) => c.fact.val != null)
+    : resolveChain(cands));
+  const won = pick(candidates);
   ok('⚠️ the LIVE tag wins, not the first in the chain',
     won?.tag === 'RevenueFromContractWithCustomerExcludingAssessedTax', won?.tag);
   ok('⚠️ …and the stale 2018 value is not what is returned',
@@ -121,7 +135,7 @@ L('3. THE AAPL STALE-REVENUES TRAP');
   // replaces the whole rule with chain position survives every other assertion in this section. Measured
   // reality makes this case real rather than hypothetical: NVDA's live revenue tag is `Revenues`, which
   // sits at chain index 1, and a filer in that position may also carry a stale index-0 series.
-  const liveTagIsLaterInChain = resolveChain([
+  const liveTagIsLaterInChain = pick([
     { tag: 'RevenueFromContractWithCustomerExcludingAssessedTax', chainIndex: 0, fact: { end: '2019-01-27', val: 11_716_000_000 } },
     { tag: 'Revenues', chainIndex: 1, fact: { end: '2026-04-26', val: 44_062_000_000 } },
   ]);
@@ -431,6 +445,212 @@ L('11. REGRESSIONS — every real failure found while building this');
       { start: '2025-12-28', end: '2026-03-28', val: 1 },
       { start: '2026-03-29', end: '2026-06-27', val: 1 },
     ]).ok);
+}
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+L('11. THE DERIVED SURFACE — margins, returns, leverage and growth');
+{
+  // ⚠️ WHY THIS SECTION EXISTS. Every column below used to be filled by the retired provider and left
+  // untouched by the SEC upsert, which nevertheless stamped the row `source='sec'`. Measured before the
+  // fix: 4,104 of 6,422 SEC-labelled rows carried at least one of those values, and the Screener's read
+  // gate — which trusts that column and nothing else — served them as SEC figures. The derivations here
+  // are what let the pipeline own every column it labels instead of inheriting someone else's.
+
+  // ── margins and ratios refuse what they cannot honestly compute ──────────────────────────────
+  ok('a margin needs a numerator', !computePercentOf(null, 100).ok);
+  ok('…and a denominator', !computePercentOf(10, null).ok);
+  ok('⚠️ a NEGATIVE base produces no margin, it does not flip the sign',
+    !computePercentOf(10, -100).ok);
+  ok('…and a zero base produces none either', !computePercentOf(10, 0).ok);
+  ok('⚠️ but a negative numerator is a real margin — a loss-making company has one',
+    computePercentOf(-25, 100).ok && computePercentOf(-25, 100).value === -25);
+  ok('a margin is a percentage, not a fraction', computePercentOf(25, 100).value === 25);
+  ok('a ratio is unscaled', computeRatio(2, 4).value === 0.5);
+  ok('a ratio refuses a non-positive denominator', !computeRatio(2, 0).ok && !computeRatio(2, -4).ok);
+
+  // ── total debt: both halves, or neither ──────────────────────────────────────────────────────
+  {
+    const both = computeTotalDebt({ noncurrent: 70e9, noncurrentTag: 'LongTermDebtNoncurrent', current: 12e9 });
+    ok('total debt sums its two halves', both.ok && both.value === 82e9 && both.basis === 'noncurrent+current');
+
+    // ⚠️ THE MUTATION THAT MATTERS: treating an absent current portion as zero. It is the capex=0 error
+    // in a leverage ratio, and it errs in the one direction a leverage ratio must not — understating
+    // debt makes a company look safer than it is.
+    const missing = computeTotalDebt(MUT === 'absentdebtiszero'
+      ? { noncurrent: 70e9, noncurrentTag: 'LongTermDebtNoncurrent', current: 0 }
+      : { noncurrent: 70e9, noncurrentTag: 'LongTermDebtNoncurrent', current: null });
+    ok('⚠️ an ABSENT current portion is not a zero one — no total is published',
+      !missing.ok && missing.reason === 'no-current-debt-fact');
+
+    ok('no debt facts at all is refused', !computeTotalDebt({ noncurrent: null, current: null }).ok);
+
+    // ⚠️ us-gaap LongTermDebt ALREADY includes current maturities, so asking for a second half and
+    // adding it would count the current portion twice.
+    const incl = computeTotalDebt({ noncurrent: 50e9, noncurrentTag: 'LongTermDebt', current: null });
+    ok('⚠️ the inclusive LongTermDebt tag is a total on its own, not half of one',
+      incl.ok && incl.value === 50e9 && incl.basis === 'LongTermDebt-inclusive');
+  }
+
+  // ── the chains name the tags the largest issuers actually use ────────────────────────────────
+  //
+  // ⚠️ PINNED BECAUSE A PLAUSIBLE CHAIN RETURNED NOTHING FOR COCA-COLA. Counted on the live CY2026Q2I
+  // instant frame, LongTermDebtAndCapitalLeaseObligations had only 384 filers but carried KO, GE, PEP,
+  // VZ, T and XOM; the tags with four times the filer count carried none of them.
+  ok('⚠️ the long-term debt chain includes the capital-lease variant (KO, GE, PEP, VZ, T, XOM)',
+    CONCEPTS.debtNoncurrent.chain.includes('LongTermDebtAndCapitalLeaseObligations'));
+  ok('…and the short-term chain includes its current counterpart',
+    CONCEPTS.debtCurrent.chain.includes('LongTermDebtAndCapitalLeaseObligationsCurrent'));
+  ok('⚠️ the inclusive LongTermDebt tag is LAST in its chain, never preferred',
+    CONCEPTS.debtNoncurrent.chain.indexOf('LongTermDebt')
+      === CONCEPTS.debtNoncurrent.chain.length - 1);
+  ok('gross profit and its cost fallback are both quarterly duration concepts',
+    QUARTERLY_KEYS.includes('grossProfit') && QUARTERLY_KEYS.includes('costOfRevenue'));
+  ok('the working-capital and debt concepts are instants',
+    ['assetsCurrent', 'liabilitiesCurrent', 'inventory', 'debtNoncurrent', 'debtCurrent']
+      .every((k) => INSTANT_KEYS.includes(k)));
+  ok('every new concept stays inside the allowed taxonomies',
+    ['grossProfit', 'costOfRevenue', 'assetsCurrent', 'liabilitiesCurrent', 'inventory',
+      'debtNoncurrent', 'debtCurrent'].every((k) => isAllowedTaxonomy(CONCEPTS[k].taxonomy)));
+
+  // ── growth: two windows, exactly a year apart ────────────────────────────────────────────────
+  {
+    // Apple's real fiscal quarters, from the live frames API.
+    const q = (start, end, val) => ({ start, end, val });
+    const aapl = [
+      q('2024-06-30', '2024-09-28', 94), q('2024-09-29', '2024-12-28', 124),
+      q('2024-12-29', '2025-03-29', 95), q('2025-03-30', '2025-06-28', 94),
+      q('2025-06-29', '2025-09-27', 102), q('2025-09-28', '2025-12-27', 137),
+      q('2025-12-28', '2026-03-28', 105), q('2026-03-29', '2026-06-27', 104),
+    ];
+    const cur = computeTtm(aapl);
+    const pri = computePriorTtm(aapl, cur);
+    ok('the current TTM is the newest four quarters', cur.ok && cur.endDate === '2026-06-27');
+    // The prior window is built from the quarters ending BEFORE the current window starts, so its end
+    // is the quarter immediately preceding 2025-06-29 — not the one a calendar year back.
+    ok('⚠️ the prior TTM ends a year earlier and does NOT overlap the current one',
+      pri.ok && pri.endDate === '2025-06-28' && pri.endDate < cur.startDate);
+    const g = computeGrowth(cur, pri);
+    ok('growth between them is published', g.ok);
+    ok('…and it is the right arithmetic',
+      Math.abs(g.value - ((cur.value - pri.value) / pri.value) * 100) < 1e-9);
+
+    // ⚠️ THE MUTATION THAT MATTERS: comparing two windows that are not a year apart. Both are valid
+    // TTMs, the division succeeds, and the result is a plausible percentage that is not year-over-year
+    // growth of anything. Nothing downstream could tell.
+    // ⚠️ THE MUTATION SWAPS IN A WINDOW THAT *IS* A YEAR APART, so this assertion goes red if it ever
+    // stops depending on the gap rule. A hook that merely substitutes a different wrong gap would pass
+    // either way and prove nothing — which is what the first version of it did.
+    const notAYear = { ok: true, value: 300, startDate: '2024-06-30',
+      endDate: MUT === 'anywindow' ? '2025-06-28' : '2025-03-29' };
+    ok('⚠️ two windows that are not a year apart produce no growth figure',
+      !computeGrowth(cur, notAYear).ok);
+
+    ok('⚠️ growth from a NEGATIVE base is refused, not reported as a percentage',
+      !computeGrowth({ ok: true, value: 50, endDate: '2026-06-27' },
+        { ok: true, value: -20, endDate: '2025-06-28' }).ok);
+    ok('a missing prior window yields no growth',
+      !computeGrowth(cur, { ok: false, reason: 'insufficient-quarters' }).ok);
+    ok('a prior window built from nothing earlier is refused',
+      !computePriorTtm(aapl.slice(-4), computeTtm(aapl.slice(-4))).ok);
+  }
+
+  // ── the derivation end to end, on a real filer's shape ───────────────────────────────────────
+  {
+    const f = (concept, kind, period_start, period_end, val, tag) =>
+      ({ concept, kind, period_start, period_end, val, tag: tag || concept });
+    const rows = [
+      f('revenue', 'duration', '2025-06-29', '2025-09-27', 100),
+      f('revenue', 'duration', '2025-09-28', '2025-12-27', 100),
+      f('revenue', 'duration', '2025-12-28', '2026-03-28', 100),
+      f('revenue', 'duration', '2026-03-29', '2026-06-27', 100),
+      f('netIncome', 'duration', '2025-06-29', '2025-09-27', 5),
+      f('netIncome', 'duration', '2025-09-28', '2025-12-27', 5),
+      f('netIncome', 'duration', '2025-12-28', '2026-03-28', 5),
+      f('netIncome', 'duration', '2026-03-29', '2026-06-27', 5),
+      f('grossProfit', 'duration', '2025-06-29', '2025-09-27', 40),
+      f('grossProfit', 'duration', '2025-09-28', '2025-12-27', 40),
+      f('grossProfit', 'duration', '2025-12-28', '2026-03-28', 40),
+      f('grossProfit', 'duration', '2026-03-29', '2026-06-27', 40),
+      f('assets', 'instant', null, '2026-06-27', 1000),
+      f('equity', 'instant', null, '2026-06-27', 200),
+      f('assetsCurrent', 'instant', null, '2026-06-27', 300),
+      f('liabilitiesCurrent', 'instant', null, '2026-06-27', 150),
+      f('inventory', 'instant', null, '2026-06-27', 60),
+      f('debtNoncurrent', 'instant', null, '2026-06-27', 70, 'LongTermDebtNoncurrent'),
+      f('debtCurrent', 'instant', null, '2026-06-27', 30, 'LongTermDebtCurrent'),
+    ];
+    const d = deriveFundamentals(rows, { price: 10, priceDate: '2026-06-27', filerType: 'domestic' });
+    ok('gross margin is gross profit TTM over revenue TTM', Math.abs(d.grossMargin - 40) < 1e-9);
+    ok('…and records that the filer reported it rather than it being derived',
+      d.grossProfitBasis === 'reported');
+    ok('net margin is net income TTM over revenue TTM', Math.abs(d.netMargin - 5) < 1e-9);
+    ok('ROE is net income TTM over ending equity', Math.abs(d.roe - 10) < 1e-9);
+    ok('ROA is net income TTM over total assets', Math.abs(d.roa - 2) < 1e-9);
+    ok('the current ratio is current assets over current liabilities', Math.abs(d.currentRatio - 2) < 1e-9);
+    ok('⚠️ the quick ratio removes inventory from current assets, and is therefore lower',
+      Math.abs(d.quickRatio - 1.6) < 1e-9 && d.quickRatio < d.currentRatio);
+    ok('total debt is both halves', d.totalDebt === 100 && d.totalDebtBasis === 'noncurrent+current');
+    ok('debt/equity divides it by equity', Math.abs(d.debtEquity - 0.5) < 1e-9);
+    ok('long-term debt/equity uses only the long-term half', Math.abs(d.ltDebtEquity - 0.35) < 1e-9);
+
+    // ⚠️ GROSS PROFIT FALLS BACK TO revenue - cost ONLY when the filer reported no GrossProfit, and
+    // says so. Walmart is the real case: no GrossProfit tag, CostOfRevenue present.
+    const noGp = rows.filter((r) => r.concept !== 'grossProfit').concat([
+      f('costOfRevenue', 'duration', '2025-06-29', '2025-09-27', 75),
+      f('costOfRevenue', 'duration', '2025-09-28', '2025-12-27', 75),
+      f('costOfRevenue', 'duration', '2025-12-28', '2026-03-28', 75),
+      f('costOfRevenue', 'duration', '2026-03-29', '2026-06-27', 75),
+    ]);
+    const d2 = deriveFundamentals(noGp, { price: 10, priceDate: '2026-06-27', filerType: 'domestic' });
+    ok('gross profit falls back to revenue less cost', Math.abs(d2.grossMargin - 25) < 1e-9);
+    ok('…and the basis says so, because the two are not the same measurement',
+      d2.grossProfitBasis === 'revenue-less-cost');
+
+    // ⚠️ AN UNCLASSIFIED BALANCE SHEET GETS NO LIQUIDITY RATIO. Banks and insurers present no
+    // current/non-current split; computing one from total assets would invent it.
+    const noWc = rows.filter((r) => !['assetsCurrent', 'liabilitiesCurrent'].includes(r.concept));
+    const d3 = deriveFundamentals(noWc, { price: 10, priceDate: '2026-06-27', filerType: 'domestic' });
+    ok('⚠️ a filer with no classified balance sheet gets no current ratio',
+      d3.currentRatio === null && d3.quickRatio === null);
+    ok('…but still gets the margins and returns its filings do support',
+      d3.netMargin !== null && d3.roe !== null);
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+L('12. THE PIPELINE IS ACTUALLY SCHEDULED');
+{
+  // ⚠️ THE DEFECT THIS GUARDS IS NOT A WRONG NUMBER, IT IS A JOB THAT DOES NOTHING AND SAYS IT WORKED.
+  //
+  // /api/cron/screener-fundamentals called backfillFundamentals(), whose provider had been retired, so
+  // it returned {disabled:true, saved:0} without a request. The cron fired nightly for 59 nights,
+  // logged success, and wrote nothing, while the only working extractor sat in scripts/ waiting to be
+  // typed by hand. Everything was green. Nothing was running.
+  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const cron = read('../src/app/api/cron/screener-fundamentals/route.js');
+  const vercel = JSON.parse(read('../vercel.json'));
+
+  // ⚠️ COMMENTS STRIPPED FIRST. The note above the handler explains the defect by name, so a plain
+  // text search for `backfillFundamentals` matches the explanation and reports the bug it describes.
+  // An assertion has to read the code, not the prose about the code.
+  const code = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^[ \t]*\/\/.*$/gm, '');
+  const cronCode = code(cron);
+  ok('⚠️ the nightly cron calls the SEC ingest', /runSecFundamentalsIngest\(/.test(cronCode));
+  ok('⚠️ …and no longer calls the retired-provider backfill',
+    !/backfillFundamentals/.test(cronCode));
+  ok('⚠️ …and a run that declines to work returns a failure, not ok:true',
+    /if \(!res\.ok\) return Response\.json\(\{ ok: false/.test(cron));
+  ok('the route is actually in the cron schedule',
+    (vercel.crons || []).some((c) => c.path === '/api/cron/screener-fundamentals'),
+    (vercel.crons || []).filter((c) => /fundamentals/.test(c.path)).map((c) => c.schedule).join(','));
+
+  // ⚠️ THE DISABLED POLYGON PATH STAYS DISABLED. It is kept for its documentation value; a future
+  // change that flips the flag would put a retired provider's fundamentals back on the board.
+  const sd = read('../src/lib/screener-data.js');
+  ok('⚠️ the retired-provider ingest is still switched off',
+    /export const FUNDAMENTALS_INGEST_ENABLED = false;/.test(sd));
+  ok('…and the Screener still serves only SEC-sourced fundamentals',
+    /r\.source === 'sec'/.test(sd));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

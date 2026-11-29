@@ -1,0 +1,289 @@
+// ═══════════════════════════════════════════════════════════════════════════
+//  THE SEC FUNDAMENTALS INGEST, AS A FUNCTION
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ EXTRACTED SO IT CAN BE SCHEDULED. This flow existed only as the top-level body of
+// scripts/ingest-sec-fundamentals.mjs — a command somebody had to type. Nothing ran it: the nightly
+// /api/cron/screener-fundamentals called backfillFundamentals(), which has returned
+// {disabled:true, saved:0} on every run since the retired provider was removed. Measured on
+// production, the whole fundamental surface had been written ONCE, on 2026-10-01, and the newest
+// period end on the site was 2026-08-14 — 59 days stale, with every Q3 10-K and 10-Q unread.
+//
+// ⚠️ AND THE CALLER DECIDES WHAT "ALL OF IT" MEANS. A full run measured 3m26s end to end, inside the
+// 300s ceiling a Vercel cron gets but not by a wide margin, so limit/filers stay as parameters rather
+// than being fixed here.
+import { db } from '../db';
+import { sql } from 'drizzle-orm';
+import {
+  fetchAllFrames, selectFacts, storeFacts, deriveFundamentals, ensureFactTables, FUNDAMENTALS_SOURCE,
+} from './fundamentals-ingest.mjs';
+import { secTickerIndex } from '../market/sec-classification.mjs';
+import { loadFilerTypes, resolveFilerType, ensureFilerTypeTable } from './sec-filer-type.mjs';
+import { ensureScreenerTables } from '../screener-data.js';
+
+/**
+ * Fetch SEC XBRL frames, select and store facts, derive fundamentals, write them.
+ *
+ * @param {{limit?:number, filers?:number, dry?:boolean, log?:(s:string)=>void}} opts
+ * @returns a summary of what was fetched, derived and written
+ */
+export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = false, log = () => {} } = {}) {
+  const LIMIT = limit, FILERS = filers, DRY = dry;
+  await ensureFactTables();
+  await ensureFilerTypeTable();
+  await ensureScreenerTables();
+  // The provenance columns this pipeline writes, on the tables it writes them to.
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS source TEXT`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS ttm_end_date DATE`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS revenue_ttm_sec DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS net_income_ttm DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS eps_diluted_ttm DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS eps_basic_ttm DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS operating_cash_flow DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS capex DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS free_cash_flow DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS pe_basis TEXT`);
+  // Balance-sheet totals and the basis columns the derived surface needs to be read honestly.
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS assets DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS liabilities DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS assets_current DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS liabilities_current DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS inventory DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS gross_profit_ttm DOUBLE PRECISION`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS gross_profit_basis TEXT`);
+  await db.execute(sql`ALTER TABLE screener_fundamentals ADD COLUMN IF NOT EXISTS total_debt_basis TEXT`);
+  // ⚠️ THE SAME DATABASE-LEVEL REFUSAL THE OTHER TABLES GOT. A row this pipeline writes must name its
+  // source; Postgres is what makes that true rather than a convention.
+  await db.execute(sql`DO $$ BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_screener_fundamentals_source') THEN
+      ALTER TABLE screener_fundamentals ADD CONSTRAINT ck_screener_fundamentals_source
+        CHECK (source IS NULL OR source = 'sec');
+    END IF;
+  END $$`);
+
+  // ── 1. Our universe, and SEC's own ticker→CIK index ─────────────────────────
+  const uni = await db.execute(sql`select ticker from screener_stocks order by ticker`);
+  const tickers = (uni.rows ?? uni).map((r) => r.ticker);
+  const index = await secTickerIndex();
+  if (!index) { log('SEC ticker index unavailable — nothing written'); return { ok: false, reason: 'no-sec-ticker-index' }; }
+
+  const cikToTickers = new Map();
+  let matched = 0;
+  for (const t of tickers) {
+    // SEC spells share classes with a dash; our canonical symbol may use a dot. Both are tried, and the
+    // row is stored under OUR symbol because every join in the product keys on that.
+    const cik = index.get(t) || index.get(t.replace(/\./g, '-')) || index.get(t.replace(/-/g, '.'));
+    if (!cik) continue;
+    matched++;
+    const k = Number(cik);
+    if (!cikToTickers.has(k)) cikToTickers.set(k, []);
+    cikToTickers.get(k).push(t);
+  }
+  log(`universe ${tickers.length} · resolved to a CIK ${matched} · distinct CIKs ${cikToTickers.size}`);
+
+  // ── 2. The frames ──────────────────────────────────────────────────────────
+  log('fetching frames…');
+  const frames = await fetchAllFrames({});
+  log(`frames: quarterly ${frames.quarterly.length} · instant ${frames.instant.length} · annual ${frames.annual.length} · annual-for-quarterly ${(frames.annualForQuarterly || []).length}${frames.throttled ? ' · THROTTLED' : ''}`);
+
+  // ── 3. Selection ───────────────────────────────────────────────────────────
+  const facts = selectFacts({ frames, cikToTickers });
+  const factTickers = [...new Set(facts.map((f) => f.ticker))];
+  log(`facts selected ${facts.length} across ${factTickers.length} tickers`);
+
+  const chosen = LIMIT ? factTickers.slice(0, LIMIT) : factTickers;
+  const factsToStore = LIMIT ? facts.filter((f) => chosen.includes(f.ticker)) : facts;
+  if (LIMIT) log(`LIMITED to the first ${chosen.length} tickers`);
+
+  if (!DRY) {
+    const n = await storeFacts(factsToStore);
+    log(`facts stored ${n}`);
+  } else {
+    log('[DRY] facts not stored');
+  }
+
+  // ── 4. Filer types, for the market-cap guard ────────────────────────────────
+  const known = await loadFilerTypes();
+  const needType = [...new Set(factsToStore.map((f) => f.cik))].filter((c) => !known.has(c));
+  const typeBudget = FILERS || needType.length;
+  log(`filer types known ${known.size} · needed ${needType.length} · resolving up to ${typeBudget}`);
+  let resolved = 0, throttledOut = false;
+  for (const cik of needType.slice(0, typeBudget)) {
+    const r = await resolveFilerType(cik);
+    if (r.ok) { known.set(cik, { filerType: r.filerType, forms: r.forms }); resolved++; continue; }
+    if (r.throttled) { log('⚠️ SEC throttled — stopping filer-type resolution and keeping what we have'); throttledOut = true; break; }
+  }
+  log(`filer types resolved ${resolved}${throttledOut ? ' (stopped early)' : ''}`);
+
+  // ── 5. Licensed prices, from our own store ─────────────────────────────────
+  const px = await db.execute(sql`
+    select s.ticker, s.price, (select max(date)::text from ticker_daily_candles c where c.ticker = s.ticker) as price_date
+      from screener_stocks s where s.price is not null`);
+  const priceBy = new Map((px.rows ?? px).map((r) => [r.ticker, { price: Number(r.price), priceDate: r.price_date }]));
+  log(`licensed prices available for ${priceBy.size} tickers`);
+
+  // ── 6. Derive and write ────────────────────────────────────────────────────
+  // ⚠️ DERIVED FROM THE FACTS IN MEMORY, NOT RE-READ FROM THE DATABASE. The first version queried
+  // sec_xbrl_facts back with a `ticker = any(ARRAY[...])` literal over several thousand symbols — a
+  // statement tens of kilobytes long — and in --dry mode it read an empty table and reported "derived for
+  // 0 tickers", which made the dry run useless for exactly the inspection it exists to support. The facts
+  // are already in hand; reading them back only added a way for the two to differ.
+  const byTicker = new Map();
+  for (const f of factsToStore) {
+    if (!byTicker.has(f.ticker)) byTicker.set(f.ticker, []);
+    byTicker.get(f.ticker).push({
+      ticker: f.ticker, concept: f.concept, kind: f.kind, tag: f.tag, taxonomy: f.taxonomy, unit: f.unit,
+      period_start: f.periodStart, period_end: f.periodEnd, val: f.val, accn: f.accn, fiscal_label: f.fiscalLabel,
+    });
+  }
+
+  const counts = { rows: 0, revenue: 0, eps: 0, pe: 0, mcap: 0, shares: 0, fcf: 0 };
+  // The derived surface, counted so a run reports coverage rather than only failures.
+  const DERIVED = ['grossMargin', 'operMargin', 'netMargin', 'roe', 'roa', 'currentRatio', 'quickRatio',
+    'totalDebt', 'debtEquity', 'ltDebtEquity', 'revGrowthTtm', 'epsGrowthTtm', 'assets', 'liabilities'];
+  const derivedCounts = Object.fromEntries(DERIVED.map((k) => [k, 0]));
+  const reasonTally = new Map();
+  const writes = [];
+  for (const [ticker, rows] of byTicker) {
+    const cik = Number(rows.length ? (factsToStore.find((f) => f.ticker === ticker)?.cik ?? 0) : 0);
+    const p = priceBy.get(ticker) || {};
+    const d = deriveFundamentals(rows, {
+      price: p.price ?? null, priceDate: p.priceDate ?? null,
+      filerType: known.get(cik)?.filerType ?? null,
+    });
+    for (const [k, v] of Object.entries(d.reasons || {})) reasonTally.set(`${k}:${v}`, (reasonTally.get(`${k}:${v}`) || 0) + 1);
+    if (d.revenueTtm != null) counts.revenue++;
+    if (d.epsDilutedTtm != null) counts.eps++;
+    if (d.pe != null) counts.pe++;
+    if (d.marketCap != null) counts.mcap++;
+    if (d.sharesOutstanding != null) counts.shares++;
+    if (d.freeCashFlow != null) counts.fcf++;
+    for (const k of DERIVED) if (d[k] != null) derivedCounts[k]++;
+    counts.rows++;
+    writes.push({ ticker, cik, d });
+  }
+
+  log(`\nderived for ${counts.rows} tickers:`);
+  log(`  revenue TTM ${counts.revenue} · EPS diluted TTM ${counts.eps} · P/E ${counts.pe} · market cap ${counts.mcap} · shares ${counts.shares} · FCF ${counts.fcf}`);
+  log('derived surface:');
+  for (const k of DERIVED) log(`  ${k.padEnd(14)} ${String(derivedCounts[k]).padStart(5)}`);
+  log('\ntop reasons a field is unavailable:');
+  for (const [k, v] of [...reasonTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14)) log(`  ${String(v).padStart(6)}  ${k}`);
+
+  if (DRY) { log('\n[DRY] nothing written to screener_fundamentals or screener_meta'); process.exit(0); }
+
+  // ⚠️ CAPTURED BEFORE THE FIRST WRITE, NOT AFTER THE LAST. The sweep below deletes the values on every
+  // 'sec' row older than this mark, and the write loop takes minutes — so a mark taken at the END would
+  // sit after the early batches' own now() and sweep the rows this run had just written.
+  const RUN_START = new Date();
+  let wrote = 0;
+  for (let i = 0; i < writes.length; i += 300) {
+    const batch = writes.slice(i, i + 300);
+    // ⚠️ revenue_ttm IS WRITTEN FROM THE SEC TTM AS WELL AS revenue_ttm_sec, and the duplication is
+    // deliberate. The Screener computes P/S and EV/Sales from `revenue_ttm` — the column the retired
+    // provider filled — so leaving it alone while stamping the row `source='sec'` published a Polygon
+    // revenue under SEC provenance. One of the two columns has to be the published one; this makes both
+    // the same SEC figure rather than leaving a second, older answer sitting behind the first.
+    const values = batch.map(({ ticker, d }) => sql`(${ticker}, ${d.revenueTtm}, ${d.revenueTtm}, ${d.netIncomeTtm},
+      ${d.epsDilutedTtm}, ${d.epsBasicTtm}, ${d.epsDilutedTtm}, ${d.equity}, ${d.cash},
+      ${d.assets}, ${d.liabilities}, ${d.assetsCurrent}, ${d.liabilitiesCurrent}, ${d.inventory},
+      ${d.grossProfitTtm}, ${d.grossProfitBasis}, ${d.totalDebt}, ${d.totalDebtBasis},
+      ${d.grossMargin}, ${d.operMargin}, ${d.netMargin}, ${d.roe}, ${d.roa},
+      ${d.currentRatio}, ${d.quickRatio}, ${d.debtEquity}, ${d.ltDebtEquity},
+      ${d.revGrowthTtm}, ${d.epsGrowthTtm},
+      ${d.operatingCashFlow}, ${d.capex}, ${d.freeCashFlow}, ${d.peBasis}, ${d.ttmEndDate}::date,
+      ${FUNDAMENTALS_SOURCE}, now())`);
+    await db.execute(sql`
+      insert into screener_fundamentals
+        (ticker, revenue_ttm_sec, revenue_ttm, net_income_ttm, eps_diluted_ttm, eps_basic_ttm, eps_ttm,
+         equity, cash, assets, liabilities, assets_current, liabilities_current, inventory,
+         gross_profit_ttm, gross_profit_basis, total_debt, total_debt_basis,
+         gross_margin, oper_margin, net_margin, roe, roa,
+         current_ratio, quick_ratio, debt_equity, lt_debt_equity,
+         rev_growth_ttm, eps_growth_ttm,
+         operating_cash_flow, capex, free_cash_flow, pe_basis, ttm_end_date, source, updated_at)
+      values ${sql.join(values, sql`, `)}
+      on conflict (ticker) do update set
+        revenue_ttm_sec = excluded.revenue_ttm_sec, revenue_ttm = excluded.revenue_ttm,
+        net_income_ttm = excluded.net_income_ttm,
+        eps_diluted_ttm = excluded.eps_diluted_ttm, eps_basic_ttm = excluded.eps_basic_ttm,
+        eps_ttm = excluded.eps_ttm, equity = excluded.equity, cash = excluded.cash,
+        assets = excluded.assets, liabilities = excluded.liabilities,
+        assets_current = excluded.assets_current, liabilities_current = excluded.liabilities_current,
+        inventory = excluded.inventory,
+        gross_profit_ttm = excluded.gross_profit_ttm, gross_profit_basis = excluded.gross_profit_basis,
+        total_debt = excluded.total_debt, total_debt_basis = excluded.total_debt_basis,
+        gross_margin = excluded.gross_margin, oper_margin = excluded.oper_margin,
+        net_margin = excluded.net_margin, roe = excluded.roe, roa = excluded.roa,
+        current_ratio = excluded.current_ratio, quick_ratio = excluded.quick_ratio,
+        debt_equity = excluded.debt_equity, lt_debt_equity = excluded.lt_debt_equity,
+        rev_growth_ttm = excluded.rev_growth_ttm, eps_growth_ttm = excluded.eps_growth_ttm,
+        operating_cash_flow = excluded.operating_cash_flow, capex = excluded.capex,
+        free_cash_flow = excluded.free_cash_flow, pe_basis = excluded.pe_basis,
+        ttm_end_date = excluded.ttm_end_date, source = excluded.source, updated_at = now(),
+        -- ⚠️ THE COLUMNS THIS PIPELINE CANNOT COMPUTE ARE CLEARED, NOT LEFT ALONE.
+        --
+        -- This is the defect that made the change necessary. The upsert set source='sec' on a row that
+        -- still held the retired provider's values in every column the SEC derivation did not write, and
+        -- the Screener's read gate — which trusts that column and nothing else — then served them as SEC
+        -- figures. Measured before this change: 4,104 of 6,422 'sec' rows carried at least one such
+        -- value, across margins, ROE/ROA, both liquidity ratios, both leverage ratios and every growth
+        -- field. Writing a row now means owning ALL of it; a metric we cannot derive reads "—".
+        ebitda = NULL, roic = NULL,
+        eps_growth_qoq = NULL, sales_growth_qoq = NULL,
+        eps_growth_3y = NULL, sales_growth_3y = NULL,
+        eps_growth_5y = NULL, sales_growth_5y = NULL,
+        eps_growth_this_yr = NULL`);
+    wrote += batch.length;
+  }
+  log(`\nscreener_fundamentals rows written ${wrote} with source '${FUNDAMENTALS_SOURCE}'`);
+
+  // ── A ROW THIS RUN DID NOT WRITE MUST NOT KEEP SERVING WHAT AN EARLIER ONE LEFT THERE ──────────
+  //
+  // ⚠️ MEASURED, NOT ANTICIPATED. After the first full run of the extended pipeline, 6,556 rows were
+  // written but 6,747 carried source='sec' — 191 rows from an earlier run that no longer resolve to a
+  // CIK or no longer have facts. The read gate trusts the source column alone, so each of those was
+  // still publishing the retired provider's margins, ROE, ratios and growth under SEC provenance: the
+  // exact defect this change exists to end, surviving in the rows nobody wrote.
+  //
+  // `updated_at < RUN_START` is what distinguishes them, because every row written above set now().
+  const swept = await db.execute(sql`
+    update screener_fundamentals set
+      revenue_ttm = NULL, revenue_ttm_sec = NULL, net_income_ttm = NULL,
+      eps_ttm = NULL, eps_diluted_ttm = NULL, eps_basic_ttm = NULL,
+      equity = NULL, cash = NULL, assets = NULL, liabilities = NULL,
+      assets_current = NULL, liabilities_current = NULL, inventory = NULL,
+      gross_profit_ttm = NULL, gross_profit_basis = NULL,
+      total_debt = NULL, total_debt_basis = NULL, ebitda = NULL,
+      gross_margin = NULL, oper_margin = NULL, net_margin = NULL, roe = NULL, roa = NULL, roic = NULL,
+      current_ratio = NULL, quick_ratio = NULL, debt_equity = NULL, lt_debt_equity = NULL,
+      rev_growth_ttm = NULL, eps_growth_ttm = NULL,
+      eps_growth_qoq = NULL, sales_growth_qoq = NULL,
+      eps_growth_3y = NULL, sales_growth_3y = NULL, eps_growth_5y = NULL, sales_growth_5y = NULL,
+      eps_growth_this_yr = NULL,
+      operating_cash_flow = NULL, capex = NULL, free_cash_flow = NULL,
+      pe_basis = NULL, ttm_end_date = NULL, updated_at = now()
+    where source = ${FUNDAMENTALS_SOURCE} and updated_at < ${RUN_START.toISOString()}::timestamptz`);
+  log(`stale 'sec' rows cleared (not written by this run): ${swept.rowCount ?? swept.rows?.length ?? 0}`);
+
+  // ⚠️ SHARES AND MARKET CAP GO TO screener_meta, which is where the Screener and the ticker page already
+  // read them from, and only for rows whose provenance is already approved — a market cap written onto an
+  // unknown-provenance row would be served by nothing and confuse the next audit.
+  let metaWrote = 0;
+  const withCap = writes.filter((w) => w.d.sharesOutstanding != null);
+  for (let i = 0; i < withCap.length; i += 300) {
+    const batch = withCap.slice(i, i + 300);
+    const values = batch.map(({ ticker, d }) => sql`(${ticker}, ${d.sharesOutstanding}, ${d.marketCap}, 'sec+tiingo', now())`);
+    await db.execute(sql`
+      insert into screener_meta (ticker, shares_out, market_cap, source, updated_at)
+      values ${sql.join(values, sql`, `)}
+      on conflict (ticker) do update set
+        shares_out = excluded.shares_out, market_cap = excluded.market_cap,
+        source = excluded.source, updated_at = now()`);
+    metaWrote += batch.length;
+  }
+  log(`screener_meta rows updated with SEC shares/market cap ${metaWrote}`);
+
+  return { ok: true, derived: counts.rows, written: wrote, swept: swept.rowCount ?? 0,
+    metaWritten: metaWrote, ...counts, derivedCounts };
+}

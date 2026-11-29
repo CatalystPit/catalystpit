@@ -210,12 +210,20 @@ async function fetchFinancialsRetiredPolygonShape(t, q = [], a = []) {
  * that unavailable beats invented.
  *
  * So the ingest stops, nothing is written, and the read gate stops serving the Polygon-derived rows
- * that remain on disk. The Screener's fundamental columns read "—" until a SEC extractor is built and
- * verified on its own. That work is scoped, not vague: extract the concept maps and period logic from
- * src/app/api/financials/route.js into a shared module, prove it against the ticker pages that already
- * render those statements, then write with source 'sec'.
+ * that remain on disk.
  *
  * ⚠️ AND THE ROWS ARE NOT DELETED. They stay for the inventory, auditable, and unreachable.
+ *
+ * ── THE REPLACEMENT EXISTS, AND THIS FUNCTION IS NOT IT ──────────────────────────────────────────
+ *
+ * The SEC extractor this comment once described as future work is built, verified and scheduled:
+ * src/lib/sec/run-fundamentals-ingest.mjs, driven nightly by /api/cron/screener-fundamentals, writing
+ * source='sec'. It owns every column it writes and clears the ones it cannot derive.
+ *
+ * ⚠️ THIS FUNCTION STAYS DISABLED AND STAYS HERE. It is the only remaining description of what the
+ * retired provider used to supply, which is the thing a future reader will want when they ask why a
+ * column is blank. Deleting it would delete the explanation along with the code. Nothing calls it —
+ * the cron that used to was pointed at the SEC pipeline — and the flag below is what keeps it inert.
  */
 export const FUNDAMENTALS_INGEST_ENABLED = false;
 

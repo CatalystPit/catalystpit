@@ -710,6 +710,32 @@ export const screenerFundamentals = pgTable('screener_fundamentals', {
   source:        text('source'),
   /** The period end of the trailing-twelve-month window these values describe. */
   ttmEndDate:    date('ttm_end_date', { mode: 'string' }),
+  /**
+   * ── THE SEC-DERIVED SURFACE ────────────────────────────────────────────────
+   *
+   * ⚠️ DECLARED HERE FOR THE REASON THE source COMMENT ABOVE GIVES. These columns are created by an
+   * ALTER in scripts/ingest-sec-fundamentals.mjs, and a column drizzle does not know about is a column
+   * drizzle silently drops from every insert and select it builds — which is exactly how 896 rows were
+   * once written with a NULL provenance by a pipeline that set it.
+   */
+  revenueTtmSec:  doublePrecision('revenue_ttm_sec'),
+  netIncomeTtm:   doublePrecision('net_income_ttm'),
+  epsDilutedTtm:  doublePrecision('eps_diluted_ttm'),
+  epsBasicTtm:    doublePrecision('eps_basic_ttm'),
+  assets:         doublePrecision('assets'),
+  liabilities:    doublePrecision('liabilities'),
+  assetsCurrent:  doublePrecision('assets_current'),
+  liabilitiesCurrent: doublePrecision('liabilities_current'),
+  inventory:      doublePrecision('inventory'),
+  grossProfitTtm: doublePrecision('gross_profit_ttm'),
+  /** 'reported' when the filer tagged GrossProfit, 'revenue-less-cost' when it was derived. */
+  grossProfitBasis: text('gross_profit_basis'),
+  /** 'noncurrent+current', or 'LongTermDebt-inclusive' when one tag already covered both halves. */
+  totalDebtBasis: text('total_debt_basis'),
+  operatingCashFlow: doublePrecision('operating_cash_flow'),
+  capex:          doublePrecision('capex'),
+  freeCashFlow:   doublePrecision('free_cash_flow'),
+  peBasis:        text('pe_basis'),
   updatedAt:     timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

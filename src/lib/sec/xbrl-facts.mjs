@@ -405,4 +405,327 @@ export function deriveFourthQuarter({ annual, quarters }) {
   };
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  RATIOS, MARGINS AND GROWTH
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ EVERY FUNCTION BELOW RETURNS {ok,reason} RATHER THAN A NUMBER OR NaN, for the reason the free
+// cash flow note already gives: an absent input coerced through Number() becomes 0, and 0 is finite.
+// A margin computed from a missing cost is not a margin, it is a flattering mistake, and the whole
+// point of this pipeline is that a blank beats a plausible wrong number.
+
+/** Present means "actually a number", excluding null, undefined, '' and NaN. */
+const present = (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v));
+
+/**
+ * A percentage of a base: 100 * part / base.
+ *
+ * ⚠️ THE BASE MUST BE POSITIVE, not merely non-zero. A negative revenue (contra-revenue reversals do
+ * occur) flips the sign of every margin derived from it and produces a "profit margin" that reads as
+ * the opposite of what happened. A negative numerator is fine and meaningful — a loss-making company
+ * has a negative margin — but a negative denominator makes the ratio meaningless.
+ */
+export function computePercentOf(part, base) {
+  if (!present(part)) return { ok: false, reason: 'no-numerator' };
+  if (!present(base)) return { ok: false, reason: 'no-denominator' };
+  const b = Number(base);
+  if (!(b > 0)) return { ok: false, reason: 'non-positive-denominator' };
+  return { ok: true, value: (Number(part) / b) * 100 };
+}
+
+/** A plain ratio, same rules as above but unscaled (current ratio, debt/equity). */
+export function computeRatio(numerator, denominator) {
+  if (!present(numerator)) return { ok: false, reason: 'no-numerator' };
+  if (!present(denominator)) return { ok: false, reason: 'no-denominator' };
+  const d = Number(denominator);
+  if (!(d > 0)) return { ok: false, reason: 'non-positive-denominator' };
+  return { ok: true, value: Number(numerator) / d };
+}
+
+/**
+ * TOTAL DEBT, from its two halves.
+ *
+ * ⚠️ BOTH HALVES, OR NEITHER — and this is a deliberate coverage sacrifice. Treating an absent current
+ * portion as zero understates total debt for every filer that tags its short-term borrowings under a
+ * name this chain does not ask for, and understated debt makes a company look safer than it is. That
+ * is the capex=0 error wearing a different hat, and it is the one direction of error a leverage ratio
+ * must never make.
+ *
+ * The one exception is explicit: `LongTermDebt` in us-gaap is defined as the carrying amount of ALL
+ * long-term borrowings INCLUDING the portion due within a year, so when that is the tag that answered,
+ * it already is the total and asking for a second half would double-count the current portion.
+ */
+export function computeTotalDebt({ noncurrent, noncurrentTag, current }) {
+  if (!present(noncurrent) && !present(current)) return { ok: false, reason: 'no-debt-facts' };
+  if (noncurrentTag === 'LongTermDebt' && present(noncurrent)) {
+    return { ok: true, value: Number(noncurrent), basis: 'LongTermDebt-inclusive' };
+  }
+  if (!present(noncurrent)) return { ok: false, reason: 'no-long-term-debt-fact' };
+  if (!present(current)) return { ok: false, reason: 'no-current-debt-fact' };
+  return { ok: true, value: Number(noncurrent) + Number(current), basis: 'noncurrent+current' };
+}
+
+/**
+ * YEAR-OVER-YEAR GROWTH BETWEEN TWO TRAILING-TWELVE-MONTH FIGURES.
+ *
+ * ⚠️ THE TWO WINDOWS MUST ACTUALLY BE A YEAR APART, which is why this takes the computeTtm results
+ * rather than two bare numbers. Eight quarters of frames can yield a "prior" window that overlaps the
+ * current one, or that sits five quarters back because a quarter was missing in between; dividing
+ * those two produces a number that is not a year's growth and nothing downstream could tell.
+ *
+ * ⚠️ AND THE BASE MUST BE POSITIVE. Growth from a LOSS to a smaller loss computes as a positive
+ * percentage and growth from a loss to a profit computes as negative — both are arithmetic nonsense
+ * dressed as a performance figure. A company whose prior-year EPS was negative gets no growth number,
+ * which is the honest answer and the one Finviz's own blank cells also give.
+ */
+export function computeGrowth(currentTtm, priorTtm) {
+  if (!currentTtm?.ok) return { ok: false, reason: 'no-current-ttm' };
+  if (!priorTtm?.ok) return { ok: false, reason: 'no-prior-ttm' };
+  const curEnd = Date.parse(`${currentTtm.endDate}T00:00:00Z`);
+  const priEnd = Date.parse(`${priorTtm.endDate}T00:00:00Z`);
+  const apart = (curEnd - priEnd) / DAY;
+  // A 52/53-week calendar moves the year end by up to a week; anything further is a different gap.
+  if (!(apart >= 350 && apart <= 380)) return { ok: false, reason: 'windows-not-one-year-apart', apart };
+  const base = Number(priorTtm.value);
+  if (!(base > 0)) return { ok: false, reason: 'non-positive-base' };
+  return {
+    ok: true,
+    value: ((Number(currentTtm.value) - base) / base) * 100,
+    from: priorTtm.endDate, to: currentTtm.endDate,
+  };
+}
+
+/**
+ * The trailing twelve months ENDING ONE YEAR BEFORE a given TTM window.
+ *
+ * ⚠️ BUILT BY EXCLUSION, THEN RE-VALIDATED BY computeTtm, so the prior window gets exactly the same
+ * adjacency, duplicate and span checks as the current one rather than a looser copy of them. Passing
+ * the quarters that end on or before the current window's START means the two cannot overlap by
+ * construction — the failure mode that would otherwise produce a quiet, plausible, wrong growth rate.
+ */
+export function computePriorTtm(facts, currentTtm) {
+  if (!currentTtm?.ok) return { ok: false, reason: 'no-current-ttm' };
+  const cutoff = currentTtm.startDate;
+  const earlier = (facts || []).filter((f) => f && f.end && String(f.end) < String(cutoff));
+  if (!earlier.length) return { ok: false, reason: 'no-earlier-quarters' };
+  return computeTtm(earlier);
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  THE WHOLE DERIVATION FOR ONE TICKER
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// ⚠️ MOVED HERE FROM fundamentals-ingest.mjs, WHICH OPENS A DATABASE AT IMPORT. This function is
+// pure — facts in, numbers and reasons out — but living beside the ingest meant the verification suite
+// could not import it without a DATABASE_URL, so the arithmetic behind every published margin, return,
+// ratio and growth rate was the one part of the pipeline no assertion could reach. The ingest module
+// re-exports it, so nothing that imports it from there has to change.
+/**
+ * Derive the published metrics for one ticker from its stored facts.
+ *
+ * @param facts  rows for ONE ticker, as stored
+ * @param ctx    { price, priceDate, filerType }
+ * @returns a fundamentals row plus a `reasons` map explaining every field that is null
+ */
+export function deriveFundamentals(facts, ctx = {}) {
+  const byConcept = new Map();
+  for (const f of facts) {
+    if (!byConcept.has(f.concept)) byConcept.set(f.concept, []);
+    byConcept.get(f.concept).push(f);
+  }
+  const quarters = (k) => (byConcept.get(k) || [])
+    .filter((f) => f.kind === 'duration' && f.period_start)
+    .map((f) => ({ start: String(f.period_start).slice(0, 10), end: String(f.period_end).slice(0, 10), val: Number(f.val), accn: f.accn, tag: f.tag }));
+  const newestInstant = (k) => {
+    const rows = (byConcept.get(k) || []).filter((f) => f.kind === 'instant')
+      .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end)));
+    return rows[0] || null;
+  };
+  const newestAnnual = (k) => {
+    const rows = (byConcept.get(k) || []).filter((f) => f.kind === 'duration')
+      .sort((a, b) => String(b.period_end).localeCompare(String(a.period_end)));
+    return rows[0] || null;
+  };
+
+  const reasons = {};
+  const ttmOf = (k) => {
+    const r = computeTtm(quarters(k));
+    if (!r.ok) reasons[`${k}Ttm`] = r.reason;
+    return r;
+  };
+
+  const revTtm = ttmOf('revenue');
+  const niTtm = ttmOf('netIncome');
+  const oiTtm = ttmOf('operatingIncome');
+  const epsDilutedTtm = ttmOf('epsDiluted');
+  const epsBasicTtm = ttmOf('epsBasic');
+
+  const grossProfitTtm = ttmOf('grossProfit');
+  const costOfRevenueTtm = ttmOf('costOfRevenue');
+
+  const shares = newestInstant('sharesOutstanding');
+  const assets = newestInstant('assets');
+  const liabilities = newestInstant('liabilities');
+  const equity = newestInstant('equity');
+  const cash = newestInstant('cash');
+  const assetsCurrent = newestInstant('assetsCurrent');
+  const liabilitiesCurrent = newestInstant('liabilitiesCurrent');
+  const inventory = newestInstant('inventory');
+  const debtNoncurrent = newestInstant('debtNoncurrent');
+  const debtCurrent = newestInstant('debtCurrent');
+  const ocf = newestAnnual('operatingCashFlow');
+  const capex = newestAnnual('capex');
+
+  const filerType = ctx.filerType || null;
+  const mcap = computeMarketCap({
+    price: ctx.price,
+    priceDate: ctx.priceDate,
+    shares: shares ? Number(shares.val) : null,
+    sharesAsOf: shares ? String(shares.period_end).slice(0, 10) : null,
+    filesDomestic: filerType === 'domestic',
+    filesForeign: filerType === 'foreign',
+  });
+  if (!mcap.ok) reasons.marketCap = mcap.reason;
+
+  // ⚠️ P/E USES THE TTM OF THE DECLARED BASIS, never a quarterly figure and never the other basis.
+  const peBasisTtm = PE_EPS_BASIS === 'epsDiluted' ? epsDilutedTtm : epsBasicTtm;
+  const pe = computePe({ price: ctx.price, epsTtm: peBasisTtm.ok ? peBasisTtm.value : null });
+  if (!pe.ok) reasons.pe = pe.reason;
+
+  const fcf = computeFreeCashFlow({
+    operatingCashFlow: ocf ? Number(ocf.val) : null,
+    capex: capex ? Number(capex.val) : null,
+  });
+
+  // ── MARGINS ────────────────────────────────────────────────────────────────
+  //
+  // ⚠️ ALL THREE ARE TTM OVER TTM, never a quarter over a year. Mixing the periods produces a margin
+  // four times too small and nothing downstream could tell, because the result is still a plausible
+  // percentage. Each numerator here is the twelve-month figure whose window computeTtm already
+  // validated for adjacency and span, and the denominator is the revenue TTM from that same engine.
+  //
+  // ⚠️ GROSS PROFIT PREFERS THE REPORTED FACT. `revenue - cost` is only used when the filer reported a
+  // cost of revenue and no GrossProfit, and `grossProfitBasis` records which answered, because the two
+  // are not interchangeable for a filer that reports anything between the two lines.
+  let grossProfitValue = null, grossProfitBasis = null;
+  if (grossProfitTtm.ok) {
+    grossProfitValue = grossProfitTtm.value; grossProfitBasis = 'reported';
+  } else if (revTtm.ok && costOfRevenueTtm.ok) {
+    grossProfitValue = revTtm.value - costOfRevenueTtm.value; grossProfitBasis = 'revenue-less-cost';
+  } else {
+    reasons.grossProfit = grossProfitTtm.reason || 'no-gross-profit-or-cost';
+  }
+
+  const grossMargin = computePercentOf(grossProfitValue, revTtm.ok ? revTtm.value : null);
+  if (!grossMargin.ok) reasons.grossMargin = grossMargin.reason;
+  const operMargin = computePercentOf(oiTtm.ok ? oiTtm.value : null, revTtm.ok ? revTtm.value : null);
+  if (!operMargin.ok) reasons.operMargin = operMargin.reason;
+  const netMargin = computePercentOf(niTtm.ok ? niTtm.value : null, revTtm.ok ? revTtm.value : null);
+  if (!netMargin.ok) reasons.netMargin = netMargin.reason;
+
+  // ── RETURNS ────────────────────────────────────────────────────────────────
+  //
+  // ⚠️ ENDING BALANCE, NOT AVERAGE, AND THE PRODUCT MUST SAY SO. Textbook ROE divides by AVERAGE equity
+  // over the period; we hold one instant frame per balance-sheet concept, so an average is not
+  // available without a second instant we do not fetch. Ending-balance ROE is a standard, widely
+  // published convention — it is what the ratio is called on most screeners — but it differs from the
+  // average-balance version for a company whose equity moved sharply, so RETURNS_BASIS travels with it
+  // to the UI rather than being folded away here.
+  const roe = computePercentOf(niTtm.ok ? niTtm.value : null, equity ? Number(equity.val) : null);
+  if (!roe.ok) reasons.roe = roe.reason;
+  const roa = computePercentOf(niTtm.ok ? niTtm.value : null, assets ? Number(assets.val) : null);
+  if (!roa.ok) reasons.roa = roa.reason;
+
+  // ── LIQUIDITY AND LEVERAGE ─────────────────────────────────────────────────
+  const currentRatio = computeRatio(
+    assetsCurrent ? Number(assetsCurrent.val) : null,
+    liabilitiesCurrent ? Number(liabilitiesCurrent.val) : null);
+  if (!currentRatio.ok) reasons.currentRatio = currentRatio.reason;
+
+  // ⚠️ AN ABSENT INVENTORY IS NOT A ZERO INVENTORY, with one exception that the data itself settles:
+  // a filer presenting a CLASSIFIED balance sheet (it reported current assets) and no InventoryNet tag
+  // is a service business holding none, which is why the quick ratio is allowed to proceed there. A
+  // filer with no classified balance sheet at all gets no quick ratio, because it already gets no
+  // current ratio — the denominator is missing, not the inventory.
+  const quickAssets = assetsCurrent
+    ? Number(assetsCurrent.val) - (inventory ? Number(inventory.val) : 0)
+    : null;
+  const quickRatio = computeRatio(quickAssets, liabilitiesCurrent ? Number(liabilitiesCurrent.val) : null);
+  if (!quickRatio.ok) reasons.quickRatio = quickRatio.reason;
+
+  const totalDebt = computeTotalDebt({
+    noncurrent: debtNoncurrent ? Number(debtNoncurrent.val) : null,
+    noncurrentTag: debtNoncurrent ? debtNoncurrent.tag : null,
+    current: debtCurrent ? Number(debtCurrent.val) : null,
+  });
+  if (!totalDebt.ok) reasons.totalDebt = totalDebt.reason;
+
+  const debtEquity = computeRatio(
+    totalDebt.ok ? totalDebt.value : null, equity ? Number(equity.val) : null);
+  if (!debtEquity.ok) reasons.debtEquity = debtEquity.reason;
+
+  // ⚠️ LONG-TERM DEBT / EQUITY IS PUBLISHED ONLY WHEN THE LONG-TERM HALF IS SEPARATELY KNOWN. When the
+  // inclusive `LongTermDebt` tag answered, its current portion is folded in and cannot be removed, so
+  // the long-term-only ratio would silently be the total-debt ratio under another name.
+  const ltDebtEquity = (totalDebt.ok && totalDebt.basis === 'noncurrent+current')
+    ? computeRatio(debtNoncurrent ? Number(debtNoncurrent.val) : null, equity ? Number(equity.val) : null)
+    : { ok: false, reason: 'long-term-portion-not-separable' };
+  if (!ltDebtEquity.ok) reasons.ltDebtEquity = ltDebtEquity.reason;
+
+  // ── GROWTH ─────────────────────────────────────────────────────────────────
+  //
+  // Year-over-year, TTM against the TTM ending a year earlier. computePriorTtm builds the earlier
+  // window by exclusion and re-validates it through the same engine, and computeGrowth refuses a pair
+  // that is not actually a year apart or whose base is not positive.
+  const revPrior = computePriorTtm(quarters('revenue'), revTtm);
+  const revGrowthTtm = computeGrowth(revTtm, revPrior);
+  if (!revGrowthTtm.ok) reasons.revGrowthTtm = revGrowthTtm.reason;
+  const epsPrior = computePriorTtm(quarters('epsDiluted'), epsDilutedTtm);
+  const epsGrowthTtm = computeGrowth(epsDilutedTtm, epsPrior);
+  if (!epsGrowthTtm.ok) reasons.epsGrowthTtm = epsGrowthTtm.reason;
+  if (!fcf.ok) reasons.freeCashFlow = fcf.reason;
+
+  return {
+    revenueTtm: revTtm.ok ? revTtm.value : null,
+    netIncomeTtm: niTtm.ok ? niTtm.value : null,
+    operatingIncomeTtm: oiTtm.ok ? oiTtm.value : null,
+    epsDilutedTtm: epsDilutedTtm.ok ? epsDilutedTtm.value : null,
+    epsBasicTtm: epsBasicTtm.ok ? epsBasicTtm.value : null,
+    sharesOutstanding: shares ? Number(shares.val) : null,
+    sharesAsOf: shares ? String(shares.period_end).slice(0, 10) : null,
+    assets: assets ? Number(assets.val) : null,
+    liabilities: liabilities ? Number(liabilities.val) : null,
+    equity: equity ? Number(equity.val) : null,
+    cash: cash ? Number(cash.val) : null,
+    cashTag: cash ? cash.tag : null,
+    assetsCurrent: assetsCurrent ? Number(assetsCurrent.val) : null,
+    liabilitiesCurrent: liabilitiesCurrent ? Number(liabilitiesCurrent.val) : null,
+    inventory: inventory ? Number(inventory.val) : null,
+    operatingCashFlow: ocf ? Number(ocf.val) : null,
+    capex: capex ? Number(capex.val) : null,
+    freeCashFlow: fcf.ok ? fcf.value : null,
+    // Derived surface. Every one of these is null unless its own inputs were present and valid.
+    grossProfitTtm: grossProfitValue,
+    grossProfitBasis,
+    grossMargin: grossMargin.ok ? grossMargin.value : null,
+    operMargin: operMargin.ok ? operMargin.value : null,
+    netMargin: netMargin.ok ? netMargin.value : null,
+    roe: roe.ok ? roe.value : null,
+    roa: roa.ok ? roa.value : null,
+    currentRatio: currentRatio.ok ? currentRatio.value : null,
+    quickRatio: quickRatio.ok ? quickRatio.value : null,
+    totalDebt: totalDebt.ok ? totalDebt.value : null,
+    totalDebtBasis: totalDebt.ok ? totalDebt.basis : null,
+    debtEquity: debtEquity.ok ? debtEquity.value : null,
+    ltDebtEquity: ltDebtEquity.ok ? ltDebtEquity.value : null,
+    revGrowthTtm: revGrowthTtm.ok ? revGrowthTtm.value : null,
+    epsGrowthTtm: epsGrowthTtm.ok ? epsGrowthTtm.value : null,
+    marketCap: mcap.ok ? mcap.value : null,
+    pe: pe.ok ? pe.value : null,
+    peBasis: pe.ok ? pe.basis : null,
+    ttmEndDate: peBasisTtm.ok ? peBasisTtm.endDate : (revTtm.ok ? revTtm.endDate : null),
+    reasons,
+  };
+}
+
 export { CONCEPTS, DURATION, INSTANT };
