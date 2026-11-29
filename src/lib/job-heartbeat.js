@@ -143,6 +143,12 @@ export const TRACKED_JOBS = Object.freeze([
   { name: 'score-conviction', label: 'Insider conviction scoring', maxAgeHours: 26 },
   { name: 'screener',       label: 'Screener rebuild',        maxAgeHours: 26 },
   { name: 'screener-technicals', label: 'Screener technicals backfill', maxAgeHours: 26 },
+  // ⚠️ ADDED BECAUSE ITS ABSENCE HERE IS WHAT MADE THE OUTAGE INVISIBLE. The nightly fundamentals
+  // cron called a function disabled on licensing grounds, which returned {disabled:true, saved:0}
+  // without a request, and reported success. It did that for 59 consecutive nights while every
+  // fundamental on the site stayed frozen at its 2026-10-01 values. Nothing was red, because the one
+  // job whose silence mattered was the one job not listed here.
+  { name: 'screener-fundamentals', label: 'SEC XBRL fundamentals', maxAgeHours: 26 },
   { name: 'institutions-ownership', label: '13F ownership rollup', maxAgeHours: 26 },
   { name: 'dividends',      label: 'Dividend calendar',       maxAgeHours: 26 },
   // Every minute. 2h of silence is ~120 missed runs — late enough to survive a deploy or a cold

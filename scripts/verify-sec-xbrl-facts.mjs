@@ -638,11 +638,23 @@ L('12. THE PIPELINE IS ACTUALLY SCHEDULED');
   ok('⚠️ the nightly cron calls the SEC ingest', /runSecFundamentalsIngest\(/.test(cronCode));
   ok('⚠️ …and no longer calls the retired-provider backfill',
     !/backfillFundamentals/.test(cronCode));
+  // ⚠️ THE RULE, NOT THE LINE. The first version matched the exact text
+  // `if (!res.ok) return Response.json({ ok: false` and went red the moment a heartbeat call was
+  // added inside that branch — correct code, extended, failing an assertion that was measuring its
+  // spelling rather than its behaviour. What matters is that the declining branch exists and 500s.
   ok('⚠️ …and a run that declines to work returns a failure, not ok:true',
-    /if \(!res\.ok\) return Response\.json\(\{ ok: false/.test(cron));
+    cronCode.includes('if (!res.ok)')
+      && /ok: false[^;]*status: 500/s.test(cronCode));
   ok('the route is actually in the cron schedule',
     (vercel.crons || []).some((c) => c.path === '/api/cron/screener-fundamentals'),
     (vercel.crons || []).filter((c) => /fundamentals/.test(c.path)).map((c) => c.schedule).join(','));
+
+  // ⚠️ AND IT MUST BE WATCHED. A job absent from the heartbeat registry is a job whose silence is
+  // invisible, which is the whole reason the outage lasted 59 nights with every dashboard green.
+  ok('⚠️ the fundamentals job is in the heartbeat registry',
+    /name: 'screener-fundamentals'/.test(read('../src/lib/job-heartbeat.js')));
+  ok('…and the cron records one on every outcome',
+    (cronCode.match(/recordJobRun\('screener-fundamentals'/g) || []).length >= 3);
 
   // ⚠️ THE DISABLED POLYGON PATH STAYS DISABLED. It is kept for its documentation value; a future
   // change that flips the flag would put a retired provider's fundamentals back on the board.

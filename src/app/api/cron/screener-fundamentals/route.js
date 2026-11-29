@@ -1,5 +1,6 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { runSecFundamentalsIngest } from '../../../../lib/sec/run-fundamentals-ingest.mjs';
+import { recordJobRun } from '../../../../lib/job-heartbeat';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -57,10 +58,24 @@ export async function GET(request) {
       derived: res.derived, written: res.written, swept: res.swept, metaWritten: res.metaWritten,
     })}`);
     // ⚠️ A RUN THAT WROTE NOTHING IS A FAILURE, NOT A QUIET SUCCESS. See the note above the handler.
-    if (!res.ok) return Response.json({ ok: false, secs, ...res }, { status: 500 });
+    // ⚠️ AND IT RECORDS A HEARTBEAT EITHER WAY, so /api/health notices a job that stops working. The
+    // absence of this job from the heartbeat registry is why the outage lasted two months unseen.
+    if (!res.ok) {
+      await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: res.reason || 'declined' });
+      return Response.json({ ok: false, secs, ...res }, { status: 500 });
+    }
+    // A dry run proves the machinery works but writes nothing; it must not look like a fresh ingest.
+    if (!dry) {
+      await recordJobRun('screener-fundamentals', {
+        ok: true, seen: res.written || 0,
+        note: `derived ${res.derived} · wrote ${res.written} · swept ${res.swept} · ${secs}s`,
+      });
+    }
     return Response.json({ ok: true, secs, ...res });
   } catch (e) {
-    console.log(`[screener-fund] failed after ${Math.round((Date.now() - started) / 1000)}s: ${e.message}`);
+    const secs = Math.round((Date.now() - started) / 1000);
+    console.log(`[screener-fund] failed after ${secs}s: ${e.message}`);
+    await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: e.message }).catch(() => {});
     return Response.json({ ok: false, error: e.message }, { status: 500 });
   }
 }
