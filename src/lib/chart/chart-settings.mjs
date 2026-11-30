@@ -169,7 +169,28 @@ export const DEFAULT_VIEW = {
   // Lower-pane sizes the user has DRAGGED to, as a share of the plot per indicator instance key.
   // Empty by default: a pane nobody has resized takes the compact default in chart-panes.mjs.
   paneShares: {},
+  // Symbols overlaid for percent-performance comparison. Empty by default: a comparison is a
+  // question the reader asked, never a chart that opens with someone else's second symbol on it.
+  //
+  // ⚠️ STORED AS SYMBOLS, VALIDATED TWICE. The shape is checked here, on read, because this value
+  // survives the code that wrote it and goes on to build an API request. WHICH symbols are usable
+  // is checked again in CPChart by normaliseCompareList, because that is the only place that knows
+  // the base symbol — a saved layout from AAPL carries MSFT, and opening it on MSFT's own page
+  // would otherwise compare a security against itself.
+  compare: [],
 };
+
+const SYMBOL_OK = /^[A-Z][A-Z0-9.\-]{0,9}$/;
+/** The stored compare list, reduced to well-formed distinct symbols and capped. */
+function sanitizeCompare(list) {
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    const s = String(raw || '').toUpperCase().trim();
+    if (SYMBOL_OK.test(s) && !out.includes(s)) out.push(s);
+    if (out.length >= 4) break;
+  }
+  return out;
+}
 
 export function loadView() {
   if (!isBrowser()) return { ...DEFAULT_VIEW };
@@ -199,6 +220,7 @@ export function loadView() {
       legendCollapsed: v.legendCollapsed === true,
       // Absent or junk means no manual sizes, so every pane takes its default rather than a bad one.
       paneShares: sanitizePaneShares(v.paneShares),
+      compare: sanitizeCompare(v.compare),
     };
   } catch {
     return { ...DEFAULT_VIEW };

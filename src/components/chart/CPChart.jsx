@@ -8,6 +8,10 @@ import {
 } from '../../lib/chart/chart-source.mjs';
 import { chartOptions, palette, indicatorColor, CHART_ATTRIBUTION, CHART_ATTRIBUTION_HREF } from '../../lib/chart/chart-theme.mjs';
 import { createSessionShading } from '../../lib/chart/session-shading.mjs';
+import {
+  MAX_COMPARE, COMPARE_SCALE_ID, compareColor, comparePercentSeries, basePercentSeries,
+  compareLegend, formatPercent, refusalText, addCompare, removeCompare, normaliseCompareList,
+} from '../../lib/chart/chart-compare.mjs';
 
 /**
  * ONE DOWNLOAD PER UNDERLYING SERIES, shared across the intervals folded from it.
@@ -258,6 +262,23 @@ export default function CPChart({
   // View options and drawings, both persisted. Loaded on mount for the same reason the indicators
   // are: localStorage does not exist during server rendering.
   const [view, setView] = useState(DEFAULT_VIEW);
+  // ── SYMBOL COMPARISON ───────────────────────────────────────────────────────
+  //
+  // The list, each symbol's bars, and the legend rows the reader sees — including the rows for
+  // symbols that could NOT be compared, which is the part a comparison feature usually omits.
+  //
+  // ⚠️ THE LIST IS RE-NORMALISED AGAINST THE CURRENT SYMBOL, NOT JUST LOADED. The same saved view
+  // is used on every ticker page, so a layout saved while reading AAPL carries MSFT — and opening
+  // it on MSFT would otherwise draw MSFT against itself, a flat 0% line presented as a comparison.
+  const [compare, setCompare] = useState([]);
+  const [compareRows, setCompareRows] = useState([]);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [compareDraft, setCompareDraft] = useState('');
+  const compareBarsRef = useRef(new Map());        // SYMBOL -> normalised bars
+  const compareRef = useRef([]);
+  const compareRowsRef = useRef([]);
+  useEffect(() => { compareRef.current = compare; }, [compare]);
+  useEffect(() => { compareRowsRef.current = compareRows; }, [compareRows]);
   const [drawings, setDrawings] = useState([]);
   const [activeTool, setActiveTool] = useState(null);
   /**
@@ -678,6 +699,23 @@ export default function CPChart({
   }, [view]);
   const patchView = useCallback((next) => { viewDirty.current = true; setView((v) => ({ ...v, ...next })); }, []);
 
+  // ⚠️ THE STORED LIST IS NEVER USED AS STORED. It is re-validated against the symbol on screen
+  // every time either changes: chart-settings checks the SHAPE of each entry (it builds an API
+  // request), and this checks its MEANING (a security cannot be compared with itself). Reading the
+  // list straight out of storage is how a saved AAPL layout draws a flat 0% "MSFT vs MSFT" line.
+  useEffect(() => {
+    setCompare((cur) => {
+      const next = normaliseCompareList(view.compare, sym);
+      return next.length === cur.length && next.every((s, i) => s === cur[i]) ? cur : next;
+    });
+  }, [view.compare, sym]);
+
+  const setCompareList = useCallback((next) => {
+    setCompare(next);
+    viewDirty.current = true;
+    setView((v) => ({ ...v, compare: next }));
+  }, []);
+
   /**
    * STABLE IDENTITIES for the props handed to the memoised children.
    *
@@ -1097,6 +1135,67 @@ export default function CPChart({
         visible: entry.visible !== false,
       });
     }
+    // ── SYMBOL COMPARISON ─────────────────────────────────────────────────────
+    //
+    // ⚠️ PERCENT GETS ITS OWN AXIS, AND THE BASE JOINS IT. Drawing a comparison line on the price
+    // scale puts "+18%" and "$214.30" on one axis, where the point at which two lines cross means
+    // nothing at all and looks like it means everything. So when comparison is on, the base is
+    // drawn a second time as a percent line on the percent scale, from the same baseline rule, and
+    // the candles stay exactly where they are for everything else the chart is for.
+    //
+    // The series live in overlaysRef, so the existing teardown at the top of draw() removes them
+    // with the indicators and no second lifecycle is introduced.
+    const cmpList = compareRef.current;
+    if (cmpList.length) {
+      const baseSeries = basePercentSeries(bars);
+      const rows = [];
+      if (!baseSeries.refused && baseSeries.points.length) {
+        const s = chart.addSeries(lwc.LineSeries, {
+          color: palette(th).text,
+          lineWidth: 1.5,
+          priceScaleId: COMPARE_SCALE_ID,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          crosshairMarkerVisible: false,
+          priceFormat: { type: 'custom', formatter: (v) => formatPercent(v) },
+        }, 0);
+        s.setData(baseSeries.points);
+        overlaysRef.current.push(s);
+        rows.push({
+          ...compareLegend(barsSymRef.current || symRef.current, baseSeries, { baseBaselineTime: baseSeries.baselineTime }),
+          color: palette(th).text, isBase: true,
+        });
+      }
+      cmpList.forEach((cs, i) => {
+        const series = comparePercentSeries(bars, compareBarsRef.current.get(cs) || []);
+        const color = compareColor(i);
+        // ⚠️ A REFUSED SYMBOL STILL GETS A ROW. The reader asked for it; "no trading days in common
+        // with the period shown" is an answer, and a chip that silently stops drawing is not. See
+        // REFUSALS in chart-compare.mjs for why each reason is its own sentence.
+        if (series.refused) { rows.push({ symbol: cs, color, refused: series.refused, text: refusalText(series.refused), percent: null, partial: false }); return; }
+        const s = chart.addSeries(lwc.LineSeries, {
+          color,
+          lineWidth: 1.5,
+          priceScaleId: COMPARE_SCALE_ID,
+          priceLineVisible: false,
+          lastValueVisible: true,
+          crosshairMarkerVisible: false,
+          priceFormat: { type: 'custom', formatter: (v) => formatPercent(v) },
+        }, 0);
+        s.setData(series.points);
+        overlaysRef.current.push(s);
+        rows.push({ ...compareLegend(cs, series, { baseBaselineTime: baseSeries.baselineTime }), color });
+      });
+      try {
+        chart.priceScale(COMPARE_SCALE_ID).applyOptions({
+          visible: true, scaleMargins: { top: 0.1, bottom: volumeOnRef.current ? 0.26 : 0.1 },
+        });
+      } catch { /* the scale appears with its first series; options are presentation only */ }
+      setCompareRows(rows);
+    } else if (compareRowsRef.current.length) {
+      setCompareRows([]);
+    }
+
     // EVERY lower pane, whatever the study — RSI, MACD, ATR and anything added later go through the
     // same allocation, once the full set is known, because each pane's default depends on how many.
     sizePanes(lowerKeys);
@@ -1563,6 +1662,42 @@ export default function CPChart({
 
   useEffect(() => { load(); }, [load]);
 
+  // ── load the comparison symbols ─────────────────────────────────────────────
+  //
+  // ⚠️ THE SAME ENDPOINT, THE SAME TIMEFRAME, THE SAME SESSION AS THE BASE. `barsUrl` is the only
+  // door to price history in this component, and a comparison symbol goes through it unchanged —
+  // so a comparison inherits the base's licensed source, its entitlement, its adjusted prices and
+  // its "this interval is not servable" answer. Reaching for a second feed here, or asking for a
+  // different interval than the base is drawn at, would be comparing two different measurements.
+  //
+  // ⚠️ AND A FAILED SYMBOL IS NOT A FAILED CHART. Each fetch settles independently; one 404 costs
+  // its own line and its own legend row, with the reason, and leaves the base series untouched.
+  useEffect(() => {
+    if (!compare.length) {
+      if (compareBarsRef.current.size) { compareBarsRef.current = new Map(); draw(); }
+      setCompareRows([]);
+      return undefined;
+    }
+    let alive = true;
+    const forSym = sym;
+    (async () => {
+      const next = new Map();
+      await Promise.all(compare.map(async (cs) => {
+        const url = barsUrl(cs, tf, { session: extended ? 'extended' : 'regular' });
+        if (!url) { next.set(cs, []); return; }
+        try {
+          const json = await fetchPayload(url);
+          next.set(cs, normalizeBars(json, tf).bars);
+        } catch { next.set(cs, []); }
+      }));
+      // The base may have changed while these were in flight; a comparison belongs to one base.
+      if (!alive || forSym !== symRef.current) return;
+      compareBarsRef.current = next;
+      draw();
+    })();
+    return () => { alive = false; };
+  }, [compare, sym, tf, extended, draw]);
+
   // The indicator set, its settings, or the theme changed: recompute and redraw. Bars are already in
   // memory, so this never refetches.
   useEffect(() => {
@@ -1756,6 +1891,24 @@ export default function CPChart({
                 </span>
               </>
             )}
+            </ToolButton>
+          )}
+
+          {/* COMPARE. In the spirit of Indicators: one control, everything behind it. Hidden at
+              the narrowest widths for the same reason Indicators is — a second toolbar row costs
+              chart height, which is the one thing this surface cannot spend. The chips themselves
+              render over the chart, where the lines they describe are. */}
+          {!overflowed && (
+            <ToolButton theme={theme} width={narrow ? 30 : 88} title="Compare symbols"
+              active={compareOpen || compare.length > 0} onClick={() => setCompareOpen((o) => !o)}>
+              {narrow ? '⇄' : (
+                <>
+                  <span>⇄</span><span>Compare</span>
+                  <span style={{ width: 10, textAlign: 'right', opacity: compare.length ? 1 : 0 }}>
+                    {compare.length || ''}
+                  </span>
+                </>
+              )}
             </ToolButton>
           )}
 
@@ -1976,6 +2129,90 @@ export default function CPChart({
             onSettingsIndicator={(key) => { setFocusIndicator(key); setBrowserOpen(true); }}
             onRemoveIndicator={(key) => setActive((list) => list.filter((a) => a.key !== key))}
           />
+        )}
+
+        {/* ── COMPARISON CHIPS AND THE ADD BOX ───────────────────────────────────
+            One row per symbol on the chart, in the line's own colour, with its percent change over
+            the period shown — and a row for every symbol that could NOT be compared, carrying the
+            reason. `partial` is the honest bit: a symbol whose history starts inside the window has
+            outperformed over a DIFFERENT period, and two numbers side by side would otherwise read
+            as an answer to one question.
+
+            Positioned under the legend and over the chart, so the figures sit beside the lines they
+            describe, and sized in the same small type the legend uses so it reads on a phone. */}
+        {(compareOpen || compareRows.length > 1) && (
+          <div style={{
+            position: 'absolute', left: 8, top: compareOpen ? 86 : 74, zIndex: 7,
+            maxWidth: 'min(92%, 320px)', display: 'flex', flexDirection: 'column', gap: 4,
+            pointerEvents: 'auto',
+          }}>
+            {compareOpen && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const next = addCompare(compare, compareDraft, sym);
+                  if (next !== compare) setCompareList(next);
+                  setCompareDraft('');
+                }}
+                style={{ display: 'flex', gap: 4, alignItems: 'center' }}
+              >
+                <input
+                  value={compareDraft}
+                  onChange={(e) => setCompareDraft(e.target.value.toUpperCase().slice(0, 10))}
+                  placeholder={compare.length >= MAX_COMPARE ? `${MAX_COMPARE} maximum` : 'Add symbol'}
+                  disabled={compare.length >= MAX_COMPARE}
+                  aria-label="Add a symbol to compare"
+                  autoFocus
+                  style={{
+                    width: 112, fontSize: 11, padding: '4px 6px', borderRadius: 4,
+                    border: `1px solid ${palette(theme).grid}`, background: palette(theme).background,
+                    color: palette(theme).text, outline: 'none',
+                  }}
+                />
+                <button type="submit" disabled={!compareDraft || compare.length >= MAX_COMPARE}
+                  style={{
+                    fontSize: 11, padding: '4px 8px', borderRadius: 4, cursor: 'pointer',
+                    border: `1px solid ${palette(theme).grid}`, background: palette(theme).background,
+                    color: palette(theme).text,
+                  }}>Add</button>
+                <button type="button" onClick={() => { setCompareOpen(false); setCompareDraft(''); }}
+                  aria-label="Close compare" title="Close"
+                  style={{
+                    fontSize: 11, padding: '4px 7px', borderRadius: 4, cursor: 'pointer',
+                    border: `1px solid ${palette(theme).grid}`, background: palette(theme).background,
+                    color: palette(theme).text,
+                  }}>×</button>
+              </form>
+            )}
+            {compareRows.map((row) => (
+              <div key={row.symbol + (row.isBase ? ':base' : '')} style={{
+                display: 'flex', alignItems: 'center', gap: 6, fontSize: 11,
+                background: palette(theme).background, border: `1px solid ${palette(theme).grid}`,
+                borderRadius: 4, padding: '3px 6px', color: palette(theme).text,
+              }}>
+                <span style={{ width: 9, height: 2, background: row.color, flex: '0 0 auto' }} />
+                <span style={{ fontWeight: 600 }}>{row.symbol}</span>
+                {row.refused ? (
+                  <span style={{ opacity: 0.75 }}>{row.text}</span>
+                ) : (
+                  <>
+                    <span>{formatPercent(row.percent)}</span>
+                    {/* ⚠️ NOT A WARNING ICON — A PERIOD. "from 2026-06-11" is the only thing that
+                        makes this row's number comparable to the one above it. */}
+                    {row.partial && <span style={{ opacity: 0.7 }}>from {String(row.from)}</span>}
+                  </>
+                )}
+                {!row.isBase && (
+                  <button type="button" title={`Remove ${row.symbol}`} aria-label={`Remove ${row.symbol}`}
+                    onClick={() => setCompareList(removeCompare(compare, row.symbol))}
+                    style={{
+                      marginLeft: 'auto', border: 'none', background: 'transparent', cursor: 'pointer',
+                      color: palette(theme).text, opacity: 0.6, fontSize: 12, lineHeight: 1, padding: '0 2px',
+                    }}>×</button>
+                )}
+              </div>
+            ))}
+          </div>
         )}
 
         {/* THE TIMEFRAME BOX. Small, centred over the chart, and gone the moment it is done with —
