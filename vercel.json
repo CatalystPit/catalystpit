@@ -102,7 +102,7 @@
     },
     {
       "path": "/api/cron/institutions-ownership",
-      "schedule": "30 6 * * *"
+      "schedule": "30 */6 * * *"
     },
     {
       "path": "/api/cron/congress-sync",

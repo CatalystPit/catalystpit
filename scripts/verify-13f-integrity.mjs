@@ -350,6 +350,78 @@ L('live ingestion applies the same rule going forward');
     /DELETE FROM ticker_institutional_ownership/.test(code));
 }
 
+L('⚠️ the pass has to finish inside the function that runs it');
+{
+  // ── THE JOB THAT RAN, WROTE, AND DIED ─────────────────────────────────────
+  //
+  // The start-beat added this morning proved it within the hour: job:institutions read note
+  // 'started' with last_success five hours old, while fund_filings kept gaining ~100 filings an
+  // hour. Measured one phase at a time against production — ingest behind a 190s wall, then
+  // classify 30s, apply 46s (38,446 rows), names 6s — the pass needed more than its 300 seconds.
+  //
+  // ⚠️ AND IT WAS SELF-SUSTAINING. A killed pass skips its tail, the backlog it would have drained
+  // grows, and the next pass's tail is bigger. 769 unclassified positions and 38,446 unapplied
+  // ticker mappings are what two days of that look like — and an unclassified convertible note is
+  // not excluded from the ownership ratio, which is the defect two sections below.
+  //
+  // A full pass with the budget below, measured end to end: 144s. classify 11.8s, apply 7.6s,
+  // tickers 2.3s, names 4.3s, nothing skipped.
+  const route = readFileSync(new URL('../src/app/api/cron/institutions-universe/route.js', import.meta.url), 'utf8');
+  const num = (src, name) => {
+    const m = new RegExp(`${name}\\s*=\\s*([\\d_]+)`).exec(src);
+    return m ? Number(m[1].replace(/_/g, '')) : null;
+  };
+  const maxDuration = num(route, 'maxDuration') * 1000;
+  const ingest = num(SRC, 'INGEST_WALL');
+  const hard = num(SRC, 'HARD_WALL');
+  const budgets = [...SRC.matchAll(/(classify|apply|tickers|names):\s*([\d_]+)/g)]
+    .map((m) => Number(m[2].replace(/_/g, '')));
+  ok('the route states a maxDuration and the lib states its walls',
+    maxDuration === 300_000 && ingest > 0 && hard > 0 && budgets.length === 4,
+    `maxDuration=${maxDuration} ingest=${ingest} hard=${hard} budgets=${budgets.join(',')}`);
+  // ⚠️ THE ARITHMETIC, NOT THE INTENT. The ingest wall plus every tail step's own budget has to
+  // fit inside the function's lifetime, with room left for the response and the heartbeat. This is
+  // the assertion the 190s wall would have failed: 190 + 60 + 70 + 40 + 20 = 380 > 300.
+  const needed = ingest + budgets.reduce((a, b) => a + b, 0);
+  ok('⚠️ the ingest wall plus every tail budget fits inside maxDuration',
+    needed <= maxDuration, `needs ${Math.round(needed / 1000)}s of ${Math.round(maxDuration / 1000)}s`);
+  ok('…and the hard wall leaves the response and the heartbeat their own room',
+    hard < maxDuration && maxDuration - hard >= 10_000, `${Math.round((maxDuration - hard) / 1000)}s reserved`);
+
+  const tail = SRC.slice(SRC.indexOf('const left = () =>'));
+  ok('⚠️ nothing in the tail starts unless its own budget fits',
+    /const fits = \(need\) => left\(\) >= need/.test(tail)
+    && /if \(!fits\(need\)\) \{ skipped\.push\(name\); return fallback; \}/.test(tail));
+  // ⚠️ THE CORRECTNESS GATE GOES FIRST. A ticker left NULL this hour is picked up next hour; an
+  // unclassified convertible note publishes its face value as a share count in the meantime.
+  ok('⚠️ classification runs before the backlog drainers, not after them',
+    tail.indexOf("timed('classify'") < tail.indexOf("timed('apply'")
+    && tail.indexOf("timed('classify'") < tail.indexOf("timed('tickers'")
+    && tail.indexOf("timed('classify'") > 0);
+  ok('a skipped step is named in the result rather than passing silently',
+    /skipped, ms: Date\.now\(\) - t0/.test(SRC) && /skipped \$\{res\.skipped\.join/.test(route));
+  ok('⚠️ and the phase timings reach the public heartbeat note',
+    /res\?\.phase \? ` · \$\{Object\.entries\(res\.phase\)/.test(route));
+  ok('the clock still moves before the work', /recordJobRun\('institutions', \{ ok: false, note: 'started' \}\)/.test(route));
+
+  // ── ⚠️ AND THE TWO CLOCKS HAVE TO BE WITHIN SIGHT OF EACH OTHER ───────────
+  //
+  // The ingest runs hourly; the ownership rollup that reads what it writes ran ONCE A DAY, at
+  // 06:30. So for up to 24 hours a published ownership percentage could rest on a holdings set
+  // that had grown since it was computed — and it did: NBFC was serving 92.3% against a single
+  // reported position of 1,892,725 shares on 1,500,001 outstanding, which the rollup's own
+  // impossible-denominator guard withholds the moment it runs again. The guard was never broken;
+  // it was simply a day behind the data.
+  //
+  // Six-hourly costs four runs of an 87-second job and no new code: the full rebuild stays the one
+  // definition of the number, rather than a second scoped path that "happens to agree today".
+  const sched = (JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')).crons || [])
+    .find((c) => c.path.includes('institutions-ownership'))?.schedule || '';
+  const everyNHours = /^\d+ \*\/(\d+) \* \* \*$/.exec(sched);
+  ok('⚠️ the ownership rollup runs at least every 6 hours, because the ingest runs hourly',
+    !!everyNHours && Number(everyNHours[1]) <= 6, sched);
+}
+
 L('⚠️ a manager we have not read yet is not a manager who sold');
 {
   // ── THE THIRD DEFECT, AND THE MOST VISIBLE ONE ────────────────────────────

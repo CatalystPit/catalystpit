@@ -75,7 +75,14 @@ export async function GET(request) {
       // ⚠️ THE NOTE CARRIES THE PASS, NOT THE ARGUMENT. "indexes 2" was constant on every run, so
       // the one public line about this job said nothing about whether it did anything. A pass that
       // ingests 0 filers with 6,574 outstanding is now visibly different from a quiet quarter.
-      note: `${res?.ingestedNow ?? 0} filers · ${res?.storedNow ?? 0} filings · ${res?.classified ?? 0} classified · ${res?.filersRemaining ?? '?'} outstanding · ${Math.round((res?.ms ?? 0) / 1000)}s`,
+      // ⚠️ THE PHASES AND THE SKIPS ARE IN THE NOTE, because this job's failure mode was invisible
+      // for weeks: it ran, wrote filings, and was killed before it could report. /api/health is
+      // where that has to be legible without a local experiment.
+      note: `${res?.ingestedNow ?? 0} filers · ${res?.storedNow ?? 0} filings · ${res?.classified ?? 0} classified`
+        + ` · ${res?.filersRemaining ?? '?'} outstanding`
+        + (res?.phase ? ` · ${Object.entries(res.phase).map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' ')}` : '')
+        + (res?.skipped?.length ? ` · skipped ${res.skipped.join(',')}` : '')
+        + ` · ${Math.round((res?.ms ?? 0) / 1000)}s`,
     });
     return Response.json({ ok: true, ...res });
   } catch (e) {

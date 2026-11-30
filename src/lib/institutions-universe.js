@@ -817,8 +817,14 @@ export async function ingestFiler(cik, cutoff, { skipUnchanged = false } = {}) {
  * marked `status = 'resolved'` — it resolves nothing itself, guesses nothing from issuer names,
  * and leaves a genuinely unresolved security NULL so it keeps its fallback. Idempotent: rows that
  * already have a ticker are untouched, so it is safe on every cron pass.
+ *
+ * ⚠️ THE CAP IS A TIME BUDGET, NOT A LIMIT ON AMBITION. It was 200,000. Measured on 2026-11-30,
+ * draining a backlog left by two days of killed passes, 38,446 rows took 46 seconds inside a
+ * function with 300 — and the apply sits behind the ingest in the same pass. 60,000 keeps the step
+ * inside the budget TAIL_BUDGET.apply allows; steady state is a few hundred rows, and whatever is
+ * left over is picked up by the next hourly pass.
  */
-export async function applyResolvedCusipMap({ cap = 200000 } = {}) {
+export async function applyResolvedCusipMap({ cap = 60000 } = {}) {
   // ⚠️ COUNT BY MEASURING, NOT BY TRUSTING rowCount. This driver does not surface a row count for
   // a tagged-template UPDATE — it reads 0 even when rows changed, which is the trap documented in
   // scripts/apply-cusip-map.mjs, where it silently ended a chunked loop after one pass. Reporting
@@ -1011,14 +1017,47 @@ export async function cleanupBadTickers() {
 // classifyNewPositions() in the tail. These two walls split the window so the correctness-critical
 // step and the heartbeat always have room, and they are stated here rather than hidden in
 // arithmetic at the call site.
-/** Stop fetching new filers after this. The filings already stored are kept either way. */
-const INGEST_WALL = 190_000;
+// ⚠️ AND "DON'T START AFTER 240s" WAS STILL NOT ENOUGH. The start-beat added in the same commit
+// proved it within the hour: job:institutions read note 'started' with last_success five hours old,
+// while fund_filings kept gaining ~100 filings an hour. The pass was running, writing, and dying.
+//
+// Measured against production, one phase at a time (home latency, so an upper bound):
+//
+//   ensureUniverseTables + buildFeaturedMap + discoverFilers    6s
+//   classifyNewPositions                                       30s   (769 positions; the gap scan
+//                                                                     alone is 8s over 19M rows)
+//   applyResolvedCusipMap                                      46s   (38,446 rows applied)
+//   resolveHoldingsByName                                       6s
+//
+// So the tail cost ~82s behind a 190s ingest wall, and 272s plus the ingest's own overrun exceeded
+// 300. Worse, it was SELF-SUSTAINING: a killed pass skips the tail, the backlog it would have
+// drained grows, and the next pass's tail is bigger. 769 unclassified positions and 38,446
+// unapplied ticker mappings are what two days of killed tails look like.
+//
+// Each step now has to FIT before it starts, against its measured cost. The ingest wall gives way
+// first because a filing already stored is kept whatever happens next, while skipping the
+// classification publishes a convertible note's face value as a share count.
+
+/** Stop fetching new filers after this, so the tail has its measured budget. */
+const INGEST_WALL = 140_000;
 /**
- * The whole pass's wall: nothing new is STARTED after it, leaving 60s of the function's 300 for a
- * query already in flight, the classification and the heartbeat. A drainer begun with no time left
- * does not buy a partial result — it buys a killed run, and the write-down is what gets lost.
+ * The pass must RETURN by here, leaving 15s of the function's 300 for the response and the
+ * heartbeat. Nothing starts unless its own measured budget fits inside what is left.
  */
-const PASS_WALL = 240_000;
+const HARD_WALL = 285_000;
+/**
+ * What each tail step is given, from the measurements above plus headroom. A step that does not fit
+ * is skipped and SAID to be skipped — see the heartbeat note — rather than started in the hope that
+ * it finishes. A drainer begun with no time left does not buy a partial result; it buys a killed
+ * run, and the write-down is what gets lost.
+ */
+// Each is roughly double the worst measured cost — classify 30s, apply 46s, names 6s, and the
+// ticker resolver carries its own internal budget. verify-13f-integrity adds the ingest wall to
+// this sum and fails if it does not fit inside the route's maxDuration, which is the assertion the
+// 190s wall would have failed: 190 + 60 + 70 + 40 + 20 = 380 against 300.
+const TAIL_BUDGET = Object.freeze({ classify: 40_000, apply: 60_000, tickers: 25_000, names: 15_000 });
+/** Still exported shape-compatibly: the whole-pass budget a caller may narrow. */
+const PASS_WALL = HARD_WALL;
 
 export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tickerCap = 500, timeBudgetMs = PASS_WALL, tickerOnly = false, cleanup = false, disputed = false } = {}) {
   await ensureUniverseTables();
@@ -1131,27 +1170,29 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   // CORRECTNESS GATE: skip it and the ownership aggregate and the screener's 13F column both
   // publish arithmetic nobody filed. When there is not enough time for everything, the gate goes
   // first — and it is cheap, one grouped select and batched inserts.
-  const classed = await classifyNewPositions();
+  // ⚠️ EVERY TAIL STEP HAS TO FIT BEFORE IT STARTS, against its own measured cost — see
+  // TAIL_BUDGET. `fits` is the whole difference between a pass that reports what it did and a pass
+  // that is killed mid-query with nothing written down.
+  const left = () => Math.min(timeBudgetMs, HARD_WALL) - (Date.now() - t0);
+  const fits = (need) => left() >= need;
+  const skipped = [];
+  const phase = {};
+  const timed = async (name, need, run, fallback) => {
+    if (!fits(need)) { skipped.push(name); return fallback; }
+    const t = Date.now();
+    try { return await run(); }
+    catch (e) { console.log(`[institutions-universe] ${name} failed: ${e?.message}`); return fallback; }
+    finally { phase[name] = Date.now() - t; }
+  };
 
-  // ⚠️ AND EACH DRAINER IS SKIPPED ONCE THE BUDGET IS SPENT, instead of being started in the hope
-  // that it finishes. Starting a 20-second query with 5 seconds left does not buy a partial result;
-  // it buys a killed function, and everything after it is lost.
-  const spent = () => Date.now() - t0 > timeBudgetMs;
+  const classed = await timed('classify', TAIL_BUDGET.classify, () => classifyNewPositions(), { classified: 0 });
   // This pass has just INGESTED filings, every row of which was inserted with ticker: null. Apply
   // the mappings we already hold before anything else, or those rows wait for a resolver that by
   // design will never look at them. See applyResolvedCusipMap.
-  if (!spent()) {
-    try { applied = await applyResolvedCusipMap(); }
-    catch (e) { console.log(`[institutions-universe] cusip-map apply failed: ${e?.message}`); }
-  }
-  if (!spent()) {
-    try { tick = await resolveHoldingTickers({ cap: tickerCap, timeBudgetMs, t0 }); }
-    catch (e) { console.log(`[institutions-universe] ticker resolve failed: ${e?.message}`); }
-  }
-  if (!spent()) {
-    try { named = await resolveHoldingsByName({ cap: tickerCap }); }
-    catch (e) { console.log(`[institutions-universe] name resolve failed: ${e?.message}`); }
-  }
+  applied = await timed('apply', TAIL_BUDGET.apply, () => applyResolvedCusipMap(), applied);
+  tick = await timed('tickers', TAIL_BUDGET.tickers,
+    () => resolveHoldingTickers({ cap: tickerCap, timeBudgetMs: Math.min(timeBudgetMs, HARD_WALL), t0 }), tick);
+  named = await timed('names', TAIL_BUDGET.names, () => resolveHoldingsByName({ cap: tickerCap }), named);
   // ⚠️ CLASSIFY WHAT WAS JUST INGESTED, HERE, RATHER THAN LEAVING IT TO THE DAILY ROLLUP.
   //
   // security_position_class is read by TWO consumers on different clocks: the ownership aggregate
@@ -1166,5 +1207,15 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   //
   // (The call itself has moved ABOVE the resolvers — see the note there. This comment stays with
   // the reason it exists at all.)
-  return { ...out, cutoff, ...disc, filersRemaining: todo.length, ingestedNow, storedNow, failedNow, errorsSample, classified: classed.classified, mapApplied: applied.applied, tickersResolved: tick.resolved, namesResolved: named.resolved, ms: Date.now() - t0 };
+  // ⚠️ THE PHASE TIMINGS AND THE SKIPS ARE RETURNED, because the route publishes them. Working out
+  // that this pass was being killed took three separate local measurements of code that had been
+  // in production for weeks; a run that says "ingest 150s · classify 9s · apply 4s · 170s" makes
+  // the next slow phase visible instead of inferable.
+  return {
+    ...out, cutoff, ...disc,
+    filersRemaining: todo.length, ingestedNow, storedNow, failedNow, errorsSample,
+    classified: classed.classified, mapApplied: applied.applied,
+    tickersResolved: tick.resolved, namesResolved: named.resolved,
+    phase, skipped, ms: Date.now() - t0,
+  };
 }
