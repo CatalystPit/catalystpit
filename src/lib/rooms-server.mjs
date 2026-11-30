@@ -551,13 +551,26 @@ export async function readInstitutionsRoom({ now = Date.now() } = {}) {
  */
 export async function readConsensusRoom() {
   try {
-    const [{ boardKey, LAST_GOOD_KEY }, { displayFacts }] = await Promise.all([
+    const [{ boardKey, LAST_GOOD_KEY }, { displayFacts }, { projectRow }] = await Promise.all([
       import('./consensus/materialization.mjs'),
       import('./consensus/board-display.mjs'),
+      import('./consensus/board-projection.mjs'),
     ]);
     const board = (await kvGet(boardKey())) || (await kvGet(LAST_GOOD_KEY));
     if (!board || !Array.isArray(board.rows)) return null;
-    const rows = board.rows.map(displayFacts);
+    // ⚠️ THE PRERENDERED COPY IS PROJECTED, AND THIS IS WHERE MOST OF THE 3.5 MB WAS.
+    //
+    // These rows are serialised into /consensus's HTML as `initialBoard`, so the page carried all
+    // 178 rows in full — 2.62 MB of JSON inside the document, including _significant (read only by
+    // the homepage module), _consensusFamilies (a build input to whyThisIsHere) and three evidence
+    // layers no pixel on this page reads. Measured at 1.52 MB for the same 178 rows through the
+    // board view: 1.05 MB that every visitor and every crawler downloaded before the first paint.
+    //
+    // THE SAME PROJECTION THE ROUTE USES, deliberately. The client refetches on mount and replaces
+    // this copy; if the two disagreed about which fields exist, a card would change what it says on
+    // hydration — the same class of defect that gave the crawler a different lead story than the
+    // reader on the homepage.
+    const rows = board.rows.map(displayFacts).map((r) => projectRow(r, 'board'));
     return {
       rows,
       universe: board.universe ?? null,

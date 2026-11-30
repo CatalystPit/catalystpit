@@ -115,7 +115,13 @@ export default function ConsensusClient({ initialBoard = null }) {
     else setLoading(true);
     (async () => {
       try {
-        const r = await fetch('/api/consensus-board', { cache: 'no-store' });
+        // ⚠️ `view=board` IS THE FIELDS THIS PAGE READS, AND NOTHING ELSE. The unprojected response
+        // carried 2.62 MB for 178 rows, of which _significant (426 KB, read only by the homepage
+        // module), _consensusFamilies (361 KB, a build input to whyThisIsHere), evidence_layer,
+        // reaction_layer, join_layer and consensusV1 are read by nothing that renders here —
+        // 1.05 MB of parse and allocation on a phone, for fields no pixel depends on. The stored
+        // board still carries all of them; see lib/consensus/board-projection.mjs.
+        const r = await fetch('/api/consensus-board?view=board', { cache: 'no-store' });
         const j = await r.json().catch(() => null);
         if (!alive) return;
         if (r.status === 503 && j?.status === 'degraded') { setDegraded(true); setData(null); setLoadError(false); }

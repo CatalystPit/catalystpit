@@ -140,7 +140,12 @@ export default function ConsensusTeaser({ initialRows = null }) {
         // only — it queried action='BUY' for the bull board — so it could never see opposing
         // evidence. That is how GOLD appeared here as clean accumulation on one insider purchase
         // while five insiders had sold $7.0M and the canonical engine read the ticker as a conflict.
-        const r = await fetch('/api/consensus-board', { cache: 'no-store' });
+        // ⚠️ THREE ROWS ARE REQUESTED, NOT TAKEN FROM 178. This read `/api/consensus-board` whole
+        // and then `.slice(0, 3)` — 2,624,773 bytes fetched, decompressed and JSON.parsed on every
+        // visit to the front page of the site, to render three rows the server had already
+        // rendered into the HTML above. Measured at 17,310 bytes for the same three rows with the
+        // teaser projection: the module's own fields, the module's own row count.
+        const r = await fetch('/api/consensus-board?view=teaser&limit=3', { cache: 'no-store' });
         const j = r.ok ? await r.json() : null;
         if (alive) setRows((j?.rows || []).slice(0, 3));
       } catch { if (alive) setRows([]); }

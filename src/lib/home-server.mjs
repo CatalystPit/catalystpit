@@ -107,14 +107,22 @@ export async function readConsensusTop(limit = 3) {
   // are imported, never re-derived here. Its own `kvGetJson` is not used because it reads with
   // `cache: 'no-store'`, which is right for a request-time read and would make this page dynamic;
   // see the note on kvGet above. Same keys, same fallback order, same fail-soft, cacheable read.
-  const [{ boardKey, LAST_GOOD_KEY }, { displayFacts }] = await Promise.all([
+  const [{ boardKey, LAST_GOOD_KEY }, { displayFacts }, { projectRow }] = await Promise.all([
     import('./consensus/materialization.mjs'),
     import('./consensus/board-display.mjs'),
+    import('./consensus/board-projection.mjs'),
   ]);
   const board = (await kvGet(boardKey())) || (await kvGet(LAST_GOOD_KEY));
   if (!board || !Array.isArray(board.rows)) return null;
   try {
-    return board.rows.slice(0, limit).map(displayFacts);
+    // ⚠️ THE SERVER-RENDERED COPY IS PROJECTED TOO, for the same reason the fetch is: these rows
+    // are serialised into the homepage's HTML as the teaser's `initialRows`, so every field the
+    // module does not read is bytes in the document every visitor and every crawler downloads
+    // before anything renders. Three full rows measured 42 KB of the page; three teaser rows
+    // measure 17 KB. The projection is the SAME function the route uses, so the server-rendered
+    // board and the refetched one cannot disagree about which fields exist — which is exactly the
+    // class of bug that put a different lead story in the crawler's copy than in the reader's.
+    return board.rows.slice(0, limit).map(displayFacts).map((r) => projectRow(r, 'teaser'));
   } catch {
     return null;
   }

@@ -3,6 +3,7 @@ import { displayFacts } from '../../../lib/consensus/board-display.mjs';
 import { readPublishedBoard } from '../../../lib/consensus/refresh';
 import { MATERIALIZATION_VERSION } from '../../../lib/consensus/materialization.mjs';
 import { claimRefreshAttempt } from '../../../lib/market/refresh-policy.mjs';
+import { parseBoardQuery, projectBoard } from '../../../lib/consensus/board-projection.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 20;
@@ -64,7 +65,12 @@ function scheduleRebuild(reason) {
   });
 }
 
-export async function GET() {
+export async function GET(request) {
+  // ⚠️ THE PROJECTION IS A TRANSPORT DECISION, NOT AN EVIDENCE ONE. Every row is still built, read
+  // and ordered in full; `view` only decides which of its fields are put on the wire for the
+  // surface that asked. See lib/consensus/board-projection.mjs for the measurement that motivated
+  // it — above all the homepage module, which was fetching 2.6 MB to render three rows.
+  const { view, limit } = parseBoardQuery(new URL(request.url).searchParams);
   const { payload: board, status: readStatus } = await readPublishedBoard();
 
   if (!board) {
@@ -90,8 +96,10 @@ export async function GET() {
   // board is computed once for everyone, and tier only decides how much of it is returned. Nothing
   // market-data-entitled is involved — this is public disclosure evidence — so no realtime
   // entitlement can leak through it.
-  const rows = full; // First-party evidence intelligence is free for all visitors.
   const lockedCount = 0;
+  // First-party evidence intelligence is free for all visitors; `full` here is the whole board,
+  // and the projection below narrows only the FIELDS and, when asked, the row count.
+  const { rows, total, truncated } = projectBoard(full, { view, limit });
 
   return Response.json({
     status: readStatus === 'ok' && !full.length ? 'empty' : readStatus,
@@ -109,6 +117,12 @@ export async function GET() {
     methodologyCurrent: board.materializationVersion === MATERIALIZATION_VERSION,
     rows,
     lockedCount,
+    // ⚠️ A SLICE MUST NOT READ AS THE BOARD. `candidates` and `universe` above describe the whole
+    // run; these describe what this response carries, so a caller asking for three rows knows it
+    // is holding the three strongest of `total` and can say so.
+    total,
+    truncated,
+    view,
   // ALWAYS no-store: the slice depends on who is asking, so a shared cache could hand one
     // viewer's truncated board to another.
   }, { headers: NO_STORE });
