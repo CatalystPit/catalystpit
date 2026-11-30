@@ -1,6 +1,6 @@
 import { db } from '../../../lib/db';
 import { sql } from 'drizzle-orm';
-import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate } from '../../../lib/job-heartbeat';
+import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate, jobIsLate, jobSilence, inActiveWindow } from '../../../lib/job-heartbeat';
 import { TRADEABLE_ASSET_TYPES } from '../../../lib/heatmap/heatmap-universe.mjs';
 
 export const runtime = 'nodejs';
@@ -234,12 +234,17 @@ export async function GET(request) {
     // than none, because it reports an outage it caused. It costs nothing running alongside.
     run('jobs.heartbeats', async () => {
       const beats = await readJobHeartbeats();
-      const weekend = [0, 6].includes(new Date().getUTCDay());
+      const now = new Date();
       const out = TRACKED_JOBS.map((j) => {
         const b = beats.get(j.name) || null;
         const age = hoursSince(b?.last_success_at);
-        // A weekday-only job is idle by design at the weekend, not late.
-        const idleByDesign = !!j.weekdaysOnly && weekend;
+        const lastMs = b?.last_success_at ? new Date(b.last_success_at).getTime() : NaN;
+        // ⚠️ SILENCE IS COUNTED ON THE JOB'S OWN CLOCK — see jobIsLate. A windowed job outside its
+        // window is idle by design; the old rule asked only whether today was a weekend, and so
+        // reported `alerts` as an outage every Monday morning before its first firing.
+        const silence = jobSilence(j, lastMs, now);
+        const late = jobIsLate(j, lastMs, now);
+        const idleByDesign = !!j.activeWindow && !inActiveWindow(j.activeWindow, now) && !late;
         const failures = Number(b?.consecutive_failures ?? 0);
         // ⚠️ AN EVENT-DRIVEN JOB IS NEVER LATE, ONLY BROKEN. It has no schedule to miss, so age
         // carries no information about its health — a quiet week is a quiet market, not an outage.
@@ -249,6 +254,9 @@ export async function GET(request) {
           job: j.name, label: j.label,
           lastSuccess: b?.last_success_at ?? null,
           ageHours: age, maxAgeHours: j.maxAgeHours ?? null,
+          // Published only where it differs from the wall clock, so "61.9h ago, 0h of session
+          // time" is legible as a rule rather than looking like a contradiction.
+          ...(silence.windowed ? { silentHoursInWindow: silence.hours } : {}),
           eventDriven: !!j.eventDriven,
           consecutiveFailures: b?.consecutive_failures ?? null,
           note: b?.note ?? null,
@@ -261,8 +269,8 @@ export async function GET(request) {
           state: b == null ? (neverRanIsLate(j) ? 'late' : 'never')
             : failing ? 'failing'
               : j.eventDriven ? 'ok'
-                : idleByDesign ? 'idle_by_design'
-                  : age != null && age <= j.maxAgeHours ? 'ok' : 'late',
+                : late ? 'late'
+                  : idleByDesign ? 'idle_by_design' : 'ok',
         };
       });
       const late = out.filter((j) => j.state === 'late');

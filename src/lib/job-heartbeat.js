@@ -101,8 +101,16 @@ export async function recordJobRun(name, { ok = true, seen = 0, note = null } = 
  * run successfully", never "how new is the data". That is why weekend-quiet SEC jobs still carry
  * tight windows: EDGAR publishes nothing on a Sunday, but the poller is still supposed to poll.
  *
- * `weekdaysOnly` marks jobs whose cron deliberately does not run at weekends, so a Sunday check
- * reports them as idle-by-design rather than broken.
+ * ⚠️ `activeWindow` IS THE HOURS THE CRON CAN ACTUALLY FIRE IN, and maxAgeHours is then counted
+ * only inside them. It replaced `weekdaysOnly`, which excused a job for being quiet on a Saturday
+ * and then reported it broken at one minute past midnight on Monday with its next firing thirteen
+ * hours away — see jobIsLate in job-health-rules.mjs for the measurement. A windowed job can carry
+ * a far TIGHTER budget as a result: `alerts` went from 24 flat hours to 3 session hours, so a stall
+ * during the trading day is now caught the same session.
+ *
+ * ⚠️ AND THE WINDOW MUST MATCH THE CRON, NOT THE INTUITION. `refresh-content` was marked
+ * weekdays-only while vercel.json gives it a three-hourly Saturday/Sunday schedule of its own — it
+ * runs all weekend. The flag was silently waiving its liveness check two days of every week.
  *
  * ⚠️ `trackedSince` IS WHAT MAKES A JOB THAT HAS NEVER RUN ALARM, and its absence was a hole big
  * enough to hide a two-month outage. A job with no heartbeat at all reported state 'never', and
@@ -122,7 +130,8 @@ export async function recordJobRun(name, { ok = true, seen = 0, note = null } = 
 
 // ⚠️ RE-EXPORTED, NOT REDEFINED. The rule is pure and lives in job-health-rules.mjs so a suite
 // without a DATABASE_URL can test it; this module opens a database at import. One definition, two doors.
-export { neverRanIsLate, NEVER_RAN_GRACE_HOURS } from './job-health-rules.mjs';
+export { neverRanIsLate, NEVER_RAN_GRACE_HOURS, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, WEEKDAY_SESSION } from './job-health-rules.mjs';
+import { WEEKDAY_SESSION } from './job-health-rules.mjs';
 
 export const TRACKED_JOBS = Object.freeze([
   { name: 'form4',          label: 'Insiders / Form 4',      maxAgeHours: 2, trackedSince: '2026-11-29' },
@@ -131,10 +140,17 @@ export const TRACKED_JOBS = Object.freeze([
   { name: 'institutions',   label: '13F universe',           maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'consensus-board', label: 'Consensus materialize', maxAgeHours: 2, trackedSince: '2026-11-29' },
   { name: 'quotes',         label: 'Quotes / EOD candles',   maxAgeHours: 26, trackedSince: '2026-11-29' },
-  { name: 'alerts',         label: 'Alerts evaluation',      maxAgeHours: 24, weekdaysOnly: true, trackedSince: '2026-11-29' },
+  // ⚠️ 3 SESSION HOURS, NOT 24 FLAT ONES. The cron is `*/5 13-21 * * 1-5`, so Friday 21:55 to
+  // Monday 13:00 is 63 hours of legitimate silence, and a flat budget called that an outage every
+  // Monday morning. Counted inside the window, three hours is a far tighter guarantee than the old
+  // twenty-four — and it never fires at a weekend.
+  { name: 'alerts',         label: 'Alerts evaluation',      maxAgeHours: 3, activeWindow: WEEKDAY_SESSION, trackedSince: '2026-11-29' },
   { name: 'insider-alerts', label: 'Insider alert emails',   maxAgeHours: 2, trackedSince: '2026-11-29' },
   { name: 'evidence-alerts', label: 'Evidence alerts',       maxAgeHours: 2, trackedSince: '2026-11-29' },
-  { name: 'refresh-content', label: 'News enrichment',       maxAgeHours: 24, weekdaysOnly: true, trackedSince: '2026-11-29' },
+  // NO WINDOW, DELIBERATELY: vercel.json gives this `0 13-21 * * 1-5` AND `0 */3 * * 6,0`, so it
+  // runs all weekend. The weekdays-only flag it used to carry waived its liveness check from Friday
+  // night to Monday morning — two days a week in which it could have been dead, unnoticed.
+  { name: 'refresh-content', label: 'News enrichment',       maxAgeHours: 24, trackedSince: '2026-11-29' },
   // ⚠️ THIS ONE RECORDS A VERDICT, NOT JUST A TICK. The heatmap rollover check writes ok:false when
   // it FINDS something — a completed session whose EOD data never loaded — so a green clock here
   // means both "the check ran" and "the board is on the session it should be on". Every other job

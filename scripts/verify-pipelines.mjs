@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIngestableTicker, isRenderableTicker } from '../src/lib/security-identity.mjs';
-import { neverRanIsLate } from '../src/lib/job-health-rules.mjs';
+import { neverRanIsLate, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, WEEKDAY_SESSION } from '../src/lib/job-health-rules.mjs';
 
 const L = (s = '') => console.log(s);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate')) || '').split('=')[1]
@@ -48,8 +48,11 @@ function trackedJobs() {
     if (src[i] === '[') depth++;
     else if (src[i] === ']' && --depth === 0) { end = i + 1; break; }
   }
+  // ⚠️ THE TABLE REFERENCES ONE CONSTANT, SO THE EVAL HAS TO BE GIVEN IT. Inlining the window
+  // object literal into every windowed entry instead would let the table and the rule drift apart,
+  // which is the thing reading the real source is here to prevent.
   // eslint-disable-next-line no-new-func
-  return new Function(`return ${src.slice(open, end)}`)();
+  return new Function('WEEKDAY_SESSION', `return ${src.slice(open, end)}`)(WEEKDAY_SESSION);
 }
 
 const JOBS = trackedJobs();
@@ -225,11 +228,52 @@ L('\n=== THE SILENCE BUDGETS ARE SANE ===');
   const inst = JOBS.find((j) => j.name === 'institutions');
   ok('13F gets a day, because it is quarterly by nature',
     mut('tight13f') ? false : inst.maxAgeHours >= 24, String(inst?.maxAgeHours));
-  // Weekday-only crons must be declared, or a Sunday check reports them as broken.
-  const weekdayOnly = JOBS.filter((j) => j.weekdaysOnly).map((j) => j.name);
-  ok('weekday-only jobs are marked as such',
-    mut('unmarked') ? false : weekdayOnly.includes('alerts') && weekdayOnly.includes('refresh-content'),
-    weekdayOnly.join(', '));
+  // ── A JOB'S BUDGET IS MEASURED IN HOURS ITS CRON CAN FIRE IN ──────────────
+  //
+  // ⚠️ THE FLAT BUDGET FAILED EVERY MONDAY. `alerts` runs */5 13-21 Mon-Fri, so its longest honest
+  // silence is Friday 21:55 → Monday 13:00 = 63.1h. Against 24 flat hours that is an outage report
+  // for a day and a half of every week, and the old `weekdaysOnly` excuse expired at midnight on
+  // Monday with the next firing still thirteen hours out.
+  const alerts = JOBS.find((j) => j.name === 'alerts');
+  ok('⚠️ a session-only job declares the hours its cron can fire in',
+    mut('unmarked') ? false : !!alerts?.activeWindow && alerts.activeWindow.fromHour === 13 && alerts.activeWindow.toHour === 22,
+    JSON.stringify(alerts?.activeWindow));
+  ok('…and buys a TIGHTER budget with it, not a looser one',
+    mut('loosewindow') ? false : alerts.maxAgeHours <= 4, String(alerts?.maxAgeHours));
+
+  // ⚠️ AND A WINDOW MUST MATCH THE CRON, NOT THE INTUITION. refresh-content was marked
+  // weekdays-only while vercel.json gives it `0 */3 * * 6,0`: it runs all weekend, and the flag
+  // waived its liveness check from Friday night to Monday morning.
+  const weekendPaths = (vercel.crons || []).filter((c) => / 6,0$| 0,6$|\* \* \*$/.test(c.schedule)).map((c) => c.path);
+  const rc = JOBS.find((j) => j.name === 'refresh-content');
+  ok('⚠️ a job with a weekend cron is NOT excused at weekends',
+    mut('wrongwindow') ? !!rc.activeWindow : !rc.activeWindow,
+    `weekend crons include ${weekendPaths.includes('/api/refresh-content')}`);
+
+  // The arithmetic itself, against the exact window that produced the false alarm.
+  const FRI_2155 = Date.UTC(2026, 10, 27, 21, 55);
+  const MON_1149 = Date.UTC(2026, 10, 30, 11, 49);
+  const MON_1700 = Date.UTC(2026, 10, 30, 17, 0);
+  // 0.1h, not 0: Friday's window stays open until 22:00, so five minutes of it count. The point is
+  // the order of magnitude — 61.9 wall-clock hours was being compared against a 24-hour budget.
+  ok('⚠️ Friday 21:55 → Monday 11:49 is 0.1 session hours, not 61.9',
+    jobSilence(alerts, FRI_2155, new Date(MON_1149)).hours === 0.1,
+    String(jobSilence(alerts, FRI_2155, new Date(MON_1149)).hours));
+  ok('…so the job that produced the failure is not late',
+    jobIsLate(alerts, FRI_2155, new Date(MON_1149)) === false);
+  ok('⚠️ but four session hours of silence IS late, within the same session',
+    jobIsLate(alerts, Date.UTC(2026, 10, 30, 13, 0), new Date(MON_1700)) === true);
+  ok('…and an unwindowed job still counts wall-clock hours',
+    jobIsLate({ name: 'x', maxAgeHours: 2 }, MON_1149 - 3 * 3600e3, new Date(MON_1149)) === true
+    && jobIsLate({ name: 'x', maxAgeHours: 2 }, MON_1149 - 1 * 3600e3, new Date(MON_1149)) === false);
+  ok('…and a weekend hour is never a session hour',
+    activeMsBetween(Date.UTC(2026, 10, 28, 0, 0), Date.UTC(2026, 10, 29, 23, 59), WEEKDAY_SESSION) === 0);
+  ok('…while the window is open at 13:00 Monday and shut at 22:00',
+    inActiveWindow(WEEKDAY_SESSION, new Date(Date.UTC(2026, 10, 30, 13, 1))) === true
+    && inActiveWindow(WEEKDAY_SESSION, new Date(Date.UTC(2026, 10, 30, 22, 1))) === false);
+  // ⚠️ AN EVENT-DRIVEN JOB IS NEVER LATE, whatever its silence. Same rule as neverRanIsLate.
+  ok('…and an event-driven job is still never late',
+    jobIsLate({ name: 'stripe-webhook', eventDriven: true, maxAgeHours: 1 }, 0, new Date(MON_1149)) === false);
 }
 
 L('\n=== A HEARTBEAT CAN NEVER BREAK THE JOB IT DESCRIBES ===');
@@ -276,10 +320,15 @@ L('\n=== /api/health REPORTS LIVENESS SEPARATELY FROM FRESHNESS ===');
   // not on the product.
   ok('…and reports them as their own block',
     mut('foldedin') ? false : /^\s*jobs,\s*$/m.test(health));
-  // A weekday-only job at the weekend is idle, not late — otherwise the check cries wolf every
-  // Saturday and gets ignored by Monday.
-  ok('a weekday-only job is idle-by-design at the weekend',
-    mut('cryingwolf') ? false : /idle_by_design/.test(health) && /getUTCDay\(\)/.test(health));
+  // A session-only job outside its window is idle, not late — otherwise the check cries wolf for a
+  // day and a half every week and gets ignored by the time it is right.
+  //
+  // ⚠️ IT ASKS FOR THE RULE, NOT FOR getUTCDay(). The previous version of this assertion was
+  // satisfied by `[0,6].includes(new Date().getUTCDay())`, which is exactly the weekend-shaped
+  // excuse that reported `alerts` as an outage at 00:01 on Monday. Passing it required only that
+  // the route mention a day of the week.
+  ok('a session-only job is idle-by-design while its cron window is shut',
+    mut('cryingwolf') ? false : /idle_by_design/.test(health) && /inActiveWindow\(j\.activeWindow/.test(health));
   // ⚠️ THIS ASSERTION USED TO PIN THE HOLE IN PLACE. It read "a job that has never run is not
   // reported as an outage" and matched `state: b == null ? 'never'` — which was true, permanent,
   // and the reason a job that never worked once stayed green forever. The intent behind it was
@@ -507,22 +556,29 @@ if (process.env.DATABASE_URL) {
   const rows = await sql.query(
     `select feed_key, last_success_at, consecutive_failures, note from feed_state where feed_key like 'job:%'`);
   const beats = new Map(rows.map((r) => [String(r.feed_key).replace(/^job:/, ''), r]));
-  const weekend = [0, 6].includes(new Date().getUTCDay());
 
   for (const j of JOBS) {
     const b = beats.get(j.name);
     if (!b) {
-      // Not a failure: the heartbeat only exists once the job has run since this shipped.
-      L(`  --   ${j.name} has no heartbeat yet (not deployed long enough)`);
+      // ⚠️ NOT A FREE PASS ANY MORE. The heartbeat only exists once the job has run since tracking
+      // shipped — but that excuse expires, or a job that has never worked stays green forever. The
+      // live check asks the same rule /api/health asks.
+      if (neverRanIsLate(j)) { ok(`${j.name} has reported a first run`, false, 'no heartbeat, past its grace period'); continue; }
+      L(`  --   ${j.name} has no heartbeat yet (${j.eventDriven ? 'event-driven, nothing to wait for' : 'still inside its grace period'})`);
       continue;
     }
-    const age = (Date.now() - new Date(b.last_success_at).getTime()) / 36e5;
-    if (j.weekdaysOnly && weekend) {
-      L(`  --   ${j.name} idle by design (weekday-only cron, today is a weekend)`);
+    const lastMs = new Date(b.last_success_at).getTime();
+    const age = (Date.now() - lastMs) / 36e5;
+    // ⚠️ THE SUITE AND /api/health MUST ASK THE SAME QUESTION. They used to disagree by construction
+    // — the route had a weekend excuse, this file had the same one spelled differently — and either
+    // could pass while the other failed. Both now call jobIsLate.
+    const silence = jobSilence(j, lastMs);
+    if (j.activeWindow && !inActiveWindow(j.activeWindow) && !jobIsLate(j, lastMs)) {
+      L(`  --   ${j.name} idle by design (cron window shut; ${silence.hours}h of session silence)`);
       continue;
     }
-    ok(`${j.name} succeeded within ${j.maxAgeHours}h`,
-      Number.isFinite(age) && age <= j.maxAgeHours, `${age.toFixed(1)}h ago`);
+    ok(`${j.name} succeeded within ${j.maxAgeHours}h${silence.windowed ? ' of session time' : ''}`,
+      !jobIsLate(j, lastMs), `${silence.windowed ? `${silence.hours}h in-window, ` : ''}${age.toFixed(1)}h ago`);
   }
 } else {
   L('\n(skipping live heartbeat ages — no DATABASE_URL; run with --env-file=.env.local)');

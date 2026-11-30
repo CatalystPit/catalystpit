@@ -34,6 +34,17 @@ export async function GET(request) {
   if (!authorized) authorized = await isAdmin();
   if (!authorized) return Response.json({ error: 'Unauthorized' }, { status: 401 });
 
+  // ⚠️ THE CLOCK MOVES BEFORE THE WORK, because the alternative left no trace at all.
+  //
+  // On 2026-11-30 this job's row read last_polled_at === last_success_at === 2026-11-29 08:31 — the
+  // route body had not executed since the previous morning, so the 08:30 firing either never
+  // arrived or was killed before its first statement, and NOTHING in the record could tell those
+  // two apart. The catch below only records a failure the function lives long enough to reach; a
+  // 300-second timeout or an OOM reaches nothing. A `started` beat makes the next occurrence
+  // self-describing: polled today and never succeeded is a run that died, polled yesterday is a
+  // firing that never came. Same fix fear-greed needed, same reason.
+  await beat(false, 0, 'started');
+
   try {
     const res = await rebuildScreener();
     console.log(`[screener] rebuild: ${res.universe} tickers · ${res.technicals} w/ technicals · ${res.upserts} upserts`);

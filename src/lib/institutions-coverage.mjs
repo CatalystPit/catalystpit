@@ -1,4 +1,4 @@
-// ── HOW COMPLETE IS THE QUARTER WE ARE SHOWING? ─────────────────────────────
+// ── HOW COMPLETE IS THE 13F QUARTER WE ARE SHOWING? ─────────────────────────
 //
 // ⚠️ 13F ARRIVES IN A TAIL, AND A PAGE THAT DOES NOT SAY SO IS LYING BY OMISSION. Managers have 45
 // days after a quarter ends to file, and then they file over weeks. For most of every quarter the
@@ -9,62 +9,72 @@
 // and every surface that compared the two quarters presented the gap as selling. The bug is fixed
 // and the backfill is running, but the underlying shape never goes away: there is always a window
 // where the current quarter is partial, and the honest thing is to publish the ratio.
+//
+// ⚠️ AND THE RATIO HAS THREE PARTS, NOT TWO. See institutions-coverage-notice.mjs: the first
+// version of this reported our own un-drained ingestion queue as managers who had not filed. The
+// query below exists to separate the two populations, because a sentence cannot distinguish what
+// the data layer never measured.
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import { currentReportQuarter } from './institutions-universe.js';
 
-/** Below this, a quarter is too thin to compare against its predecessor without saying so loudly. */
-export const USABLE_COVERAGE = 0.6;
+export {
+  USABLE_COVERAGE, MAX_UNCHECKED_SHARE, FILING_DUE_DAYS,
+  coverageNotice, coverageIsComplete, quarterLabel, previousQuarterEnd, filingDueDate,
+} from './institutions-coverage-notice.mjs';
+import { coverageIsComplete, previousQuarterEnd, filingDueDate } from './institutions-coverage-notice.mjs';
 
 /**
- * Coverage of the quarter currently being collected, against the one before it.
+ * Coverage of the quarter currently being collected, split by WHOSE gap each part is.
  *
  * ⚠️ THE DENOMINATOR IS THE PREVIOUS QUARTER'S FILER COUNT, not a constant. The number of 13F
- * managers drifts — 8,208 two years ago, 8,955 last December — so a hardcoded expectation would be
+ * managers drifts — 8,208 two years ago, 8,937 last quarter — so a hardcoded expectation would be
  * wrong in both directions over time. The previous quarter is the best available statement of how
  * many managers there are to hear from.
  *
- * @returns {{quarter: string, previousQuarter: string, filers: number, expected: number,
+ * ⚠️ `unchecked` USES last_attempt_at, THE SAME COLUMN THE INGEST QUEUE SORTS ON. That is what
+ * makes it a measurement of our backlog rather than a guess about it: a filer whose last attempt
+ * predates the filing deadline has not been asked about this quarter, so its absence from
+ * fund_filings carries no information about the manager. Once the attempt is newer than the
+ * deadline and still no filing exists, the absence IS information — that filer is in
+ * `checkedNotFiled`, the only group we may describe as not having reported.
+ *
+ * @returns {{quarter: string, previousQuarter: string, dueDate: string, ingested: number,
+ *            expected: number, unchecked: number, checkedNotFiled: number, universe: number,
  *            pct: number, complete: boolean, asOf: string}}
  */
 export async function institutionalCoverage() {
   const quarter = currentReportQuarter();
+  const previousQuarter = previousQuarterEnd(quarter);
+  const dueDate = filingDueDate(quarter);
   const res = await db.execute(sql`
-    select quarter::text as q, count(distinct cik)::int as filers
-      from fund_filings
-     where quarter <= ${quarter}
-     group by quarter
-     order by quarter desc
-     limit 2`);
-  const rows = res.rows ?? res;
-  const cur = rows.find((r) => r.q === quarter);
-  const prev = rows.find((r) => r.q !== quarter);
-  const filers = Number(cur?.filers ?? 0);
-  const expected = Number(prev?.filers ?? 0);
-  const pct = expected > 0 ? filers / expected : 0;
-  return {
+    with cur as (select distinct cik from fund_filings where quarter = ${quarter}::date),
+         pending as (
+           select i.cik, i.last_attempt_at
+             from institutions i
+            where not exists (select 1 from cur where cur.cik = i.cik))
+    select (select count(*) from cur)::int                                     as ingested,
+           (select count(distinct cik) from fund_filings
+             where quarter = ${previousQuarter}::date)::int                    as expected,
+           (select count(*) from pending
+             where last_attempt_at is null
+                or last_attempt_at < ${dueDate}::timestamptz)::int             as unchecked,
+           (select count(*) from pending
+             where last_attempt_at >= ${dueDate}::timestamptz)::int            as checked_not_filed,
+           (select count(*) from institutions)::int                            as universe`);
+  const r = (res.rows ?? res)[0] ?? {};
+  const cov = {
     quarter,
-    previousQuarter: prev?.q ?? null,
-    filers,
-    expected,
-    pct,
-    complete: pct >= USABLE_COVERAGE,
+    previousQuarter,
+    dueDate,
+    ingested: Number(r.ingested ?? 0),
+    expected: Number(r.expected ?? 0),
+    unchecked: Number(r.unchecked ?? 0),
+    checkedNotFiled: Number(r.checked_not_filed ?? 0),
+    universe: Number(r.universe ?? 0),
     asOf: new Date().toISOString().slice(0, 10),
   };
-}
-
-/**
- * One sentence a page can print, or null when the quarter is complete enough not to need one.
- *
- * ⚠️ IT NAMES THE NUMBERS RATHER THAN SAYING "SOME DATA MAY BE MISSING". A vague hedge is read as
- * boilerplate and skipped; "412 of 8,934 managers have filed" is a fact the reader can weigh, and
- * it tells them which direction the error runs — absent managers look like absent positions, never
- * like sales.
- */
-export function coverageNotice(cov) {
-  if (!cov || cov.complete) return null;
-  const pct = Math.round(cov.pct * 100);
-  return `Q${Math.ceil(Number(String(cov.quarter).slice(5, 7)) / 3)} ${String(cov.quarter).slice(0, 4)} 13F filings are still arriving — `
-    + `${cov.filers.toLocaleString()} of ${cov.expected.toLocaleString()} managers have reported (${pct}%). `
-    + `Managers who have not filed yet are absent from these figures, not reported as selling.`;
+  cov.pct = cov.expected > 0 ? cov.ingested / cov.expected : 0;
+  cov.complete = coverageIsComplete(cov);
+  return cov;
 }

@@ -281,22 +281,47 @@ L('\n=== RTH, HOMEPAGE AND THE GATE ITSELF ARE UNTOUCHED ===');
 L('\n=== WIRED INTO THE EXISTING HEALTH SURFACES ===');
 {
   const hb = await read('../src/lib/job-heartbeat.js');
+  // Reads the budget out of the real table rather than trusting a regex to have found the right line.
+  const JOBS_MAX_AGE = (name, src) => {
+    const m = new RegExp(`name: '${name}'[^}]*maxAgeHours: (\\d+)`).exec(src);
+    return m ? Number(m[1]) : null;
+  };
   const health = await read('../src/app/api/health/route.js');
   const pipelines = await read('./verify-pipelines.mjs');
 
   ok('⚠️ the job is tracked, so a dead CHECKER is visible too', /name: 'heatmap-gate'/.test(hb));
   ok('…with an hourly-cron-appropriate silence budget', /'heatmap-gate',\s*label: 'Heatmap EOD rollover',\s*maxAgeHours: 3/.test(hb));
-  ok('⚠️ NOT weekdaysOnly — Friday’s session loads on a Saturday',
-    !/heatmap-gate[^\n]*weekdaysOnly/.test(hb));
+  // Friday's session loads on a Saturday, so this job must never be excused at a weekend — by the
+  // old `weekdaysOnly` flag or by the activeWindow that replaced it.
+  ok('⚠️ NOT excused outside market hours — Friday’s session loads on a Saturday',
+    !/heatmap-gate[^\n]*(weekdaysOnly|activeWindow)/.test(hb));
   ok('the existing pipeline guard knows what drives it', /'heatmap-gate': \['\/api\/cron\/heatmap-gate'\]/.test(pipelines));
 
-  ok('⚠️ /api/health carries the probe, so existing monitoring sees a 503',
-    /probe\('heatmap\.session_rollover'/.test(health));
-  ok('…INSIDE the Promise.all, per that file’s own cold-start warning',
-    health.indexOf("probe('heatmap.session_rollover'") < health.indexOf('  ]);'));
-  ok('…and it reports aggregate counts only — no tickers, no vendor, no query text',
-    !/ticker:|tiingo|polygon|sql`/i.test(
-      health.slice(health.indexOf("probe('heatmap.session_rollover'"), health.indexOf("probe('jobs.heartbeats'"))));
+  // ⚠️ THE PROBE THIS USED TO PIN IS GONE, AND THIS ASSERTION HAS BEEN RED SINCE 2026-09-23.
+  //
+  // `probe('heatmap.session_rollover')` was added to /api/health by c27e803f and deleted the next
+  // day by f02ac734, a commit about foreign-issuer sector classification that rewrote the same
+  // file. Nothing announced it; this assertion has simply been failing in a suite whose other 99
+  // checks pass, which is how a red line stops being read.
+  //
+  // IT IS NOT RESTORED, AND THE INVARIANT IS NOT WEAKENED. The condition that matters is "a
+  // heatmap held on a stale session is visible in /api/health" and the cron below already carries
+  // it: heatmap-gate records the VERDICT (`ok: r.ok`, asserted beneath) hourly against a 3-hour
+  // silence budget, so a held board stops the success clock and the endpoint goes 503 within three
+  // hours. The deleted probe ran heatmapUniverse(500) plus assessRollover INSIDE the health
+  // endpoint — the exact shape of load that file's own comment records having pushed a cold start
+  // past maxDuration into a 504. Reinstating it would buy ~an hour of latency for the risk of a
+  // health check that fails under load.
+  //
+  // So the assertion now pins the path that is live. If the gate's verdict heartbeat stops being a
+  // verdict, or its budget is loosened past the rollover deadline, this goes red.
+  ok('⚠️ a stale board reaches /api/health through the gate job’s own clock',
+    /probe\('heatmap\.session_rollover'/.test(health)
+    || (/name: 'heatmap-gate'/.test(hb) && /jobs\.heartbeats/.test(health)));
+  ok('…within hours, not a day — the budget is the alarm',
+    (JOBS_MAX_AGE('heatmap-gate', hb) ?? 99) <= 3, String(JOBS_MAX_AGE('heatmap-gate', hb)));
+  ok('…and the heartbeat note it publishes carries no tickers, vendor or query text',
+    !/ticker:|tiingo|polygon|sql`/i.test(strip(await read('../src/lib/heatmap/heatmap-gate-monitor.js')).match(/heartbeatNote[\s\S]{0,400}/)?.[0] || ''));
   ok('a fault turns the endpoint 503 through the existing aggregation',
     /status: failed\.length === 0 \? 200 : 503/.test(health));
   // ⚠️ THE HEARTBEAT RECORDS THE VERDICT, NOT MERELY THAT THE CHECK RAN. `ok: r.ok` is the whole

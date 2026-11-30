@@ -55,12 +55,28 @@ export async function GET(request) {
     return Response.json({ ok: true, reingested: out });
   }
 
+  // ⚠️ THE CLOCK MOVES BEFORE THE WORK, because this pass was being killed before it could report.
+  //
+  // Measured 2026-11-30: fund_filings was gaining ~125 filings an hour while this job's row read
+  // last_polled_at === last_success_at === 08:05. Four hours of successful ingestion were invisible
+  // — the heartbeat is written after the pass returns, and the pass was not returning. The record
+  // now distinguishes "ran and died" from "never fired", which is the only way to tell a timeout
+  // from a missed cron. See the budget walls in runInstitutionsUniverse for the other half.
+  try { await recordJobRun('institutions', { ok: false, note: 'started' }); } catch { /* telemetry */ }
+
   try {
     const res = await runInstitutionsUniverse({ indexes, ingestCap, tickerCap, tickerOnly, cleanup, disputed });
     console.log(`[institutions-universe] ${JSON.stringify(res)}`);
     // 13F is quarterly by nature: outside a filing window this legitimately ingests nothing for
     // weeks, which is exactly why the tick has to be recorded separately from the data.
-    await recordJobRun('institutions', { ok: true, seen: res?.filings ?? res?.ingested ?? 0, note: `indexes ${indexes}` });
+    await recordJobRun('institutions', {
+      ok: true,
+      seen: res?.storedNow ?? res?.filings ?? res?.ingested ?? 0,
+      // ⚠️ THE NOTE CARRIES THE PASS, NOT THE ARGUMENT. "indexes 2" was constant on every run, so
+      // the one public line about this job said nothing about whether it did anything. A pass that
+      // ingests 0 filers with 6,574 outstanding is now visibly different from a quiet quarter.
+      note: `${res?.ingestedNow ?? 0} filers · ${res?.storedNow ?? 0} filings · ${res?.classified ?? 0} classified · ${res?.filersRemaining ?? '?'} outstanding · ${Math.round((res?.ms ?? 0) / 1000)}s`,
+    });
     return Response.json({ ok: true, ...res });
   } catch (e) {
     console.log(`[institutions-universe] failed: ${e.message}`);

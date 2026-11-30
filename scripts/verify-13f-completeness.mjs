@@ -19,7 +19,13 @@
 import { infoTableDetector, infoTableBlocks, fieldMatcher, splitSubmissionDocuments } from '../src/lib/institutions-quarter.mjs';
 import { readFileSync } from 'node:fs';
 import { currentReportQuarter } from '../src/lib/institutions-universe.js';
+// The pure half of the coverage disclosure — no database, so the sentence a reader actually sees is
+// testable here. See institutions-coverage-notice.mjs for why it is split out.
+import {
+  coverageNotice, coverageIsComplete, quarterLabel, previousQuarterEnd, filingDueDate,
+} from '../src/lib/institutions-coverage-notice.mjs';
 
+const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
 let pass = 0, fail = 0;
 const ok = (n, c) => { if (c) pass++; else { fail++; console.error(`  FAIL ${n}`); } };
 
@@ -188,6 +194,71 @@ console.log('\n=== the splitter never turns a readable filing into an unreadable
   ok('it rolls across a year boundary',
     f(new Date('2027-02-20T00:00:00Z')) === '2026-12-31');
   ok('the quarter end is a real last-day-of-month', /2026-(03-31|06-30|09-30|12-31)/.test(f(new Date('2026-11-29T00:00:00Z'))));
+}
+
+// ⚠️ 5. THE FIFTH WAY, AND IT IS A SENTENCE RATHER THAN A QUERY: the disclosure that admits the
+// quarter is partial blamed the wrong party. It read
+//
+//   "2,593 of 8,937 managers have reported (29%). Managers who have not filed yet are absent from
+//    these figures, not reported as selling."
+//
+// Both numbers were right and the claim was false. 2,593 was the count CATALYST PIT HAD INGESTED.
+// Measured the same morning: 6,574 of those "managers who have not filed" had never been asked —
+// they were sitting in our own queue, and their filings may well have been at the SEC already.
+// Only 846 had been checked since the deadline and genuinely had no 13F-HR on file.
+//
+// Reporting our backlog as an SEC reporting gap is worse than saying nothing, because a reader who
+// believes 6,574 managers went quiet draws a market-wide conclusion out of our ingestion queue.
+{
+  console.log('\n=== 5. the coverage notice says WHOSE gap each number is ===');
+  const LIVE = { quarter: '2026-09-30', previousQuarter: '2026-06-30', ingested: 2593, expected: 8937, unchecked: 6574, checkedNotFiled: 846, universe: 10013 };
+  // ⚠️ --mutate=blameexternal SUBSTITUTES THE SENTENCE THIS SECTION EXISTS TO HAVE REMOVED — the
+  // literal string production served on 2026-11-30 — so the assertions are tested against the real
+  // regression rather than against a flag. Four of them must go red on it.
+  const SHIPPED_AND_WRONG = 'Q3 2026 13F filings are still arriving — 2,593 of 8,937 managers have '
+    + 'reported (29%). Managers who have not filed yet are absent from these figures, not reported as selling.';
+  const n = MUT === 'blameexternal' ? SHIPPED_AND_WRONG : coverageNotice(LIVE);
+
+  // ⚠️ THE VERB IS THE WHOLE CORRECTION. "We have ingested" is a statement about our pipeline;
+  // "managers have reported" is a statement about the market, and we cannot make it.
+  ok('⚠️ the ingested count is attributed to Catalyst Pit, not to the managers',
+    /Catalyst Pit has ingested 2,593/.test(n) && !/managers have reported/.test(n));
+
+  // The two absent populations are different facts and may never be added together.
+  ok('⚠️ our backlog is named as ours, separately',
+    /6,574[^.]*have not been checked by our ingestion/.test(n));
+  ok('…and described as filings that may already exist at the SEC',
+    /may already be at the SEC/.test(n));
+  ok('⚠️ the checked-and-genuinely-absent group is counted on its own',
+    /846 we have checked[^.]*no 13F-HR on file at the SEC/.test(n));
+  ok('⚠️ the two are never merged into one number',
+    !n.includes((6574 + 846).toLocaleString('en-US')));
+  ok('the direction of the error is still stated',
+    /has not been shown to have sold/.test(n));
+  ok('…and the percentage keeps its own denominator',
+    /2,593 of the 8,937 managers who filed for Q2 2026 \(29%\)/.test(n));
+
+  // ⚠️ A BACKLOG IS ITSELF A REASON TO KEEP TALKING. Coverage can cross the usable threshold with
+  // thousands of filers still unexamined; if the notice vanished there, the figures would still be
+  // moving daily and nothing on the page would say so.
+  const nearlyDone = { ...LIVE, ingested: 7000, unchecked: 2500, checkedNotFiled: 500 };
+  ok('⚠️ a high percentage with a big backlog is NOT complete',
+    MUT === 'pctalone' ? coverageIsComplete({ ...nearlyDone, unchecked: 0 }) === false
+      : coverageIsComplete(nearlyDone) === false && coverageNotice(nearlyDone) !== null);
+  ok('…and a quarter that really is in needs no notice',
+    coverageIsComplete({ ...LIVE, ingested: 8000, unchecked: 300, checkedNotFiled: 600 }) === true
+    && coverageNotice({ ...LIVE, ingested: 8000, unchecked: 300, checkedNotFiled: 600 }) === null);
+  // A failed query must never read as completeness.
+  ok('⚠️ no denominator is not the same as complete',
+    coverageIsComplete({ quarter: '2026-09-30', ingested: 0, expected: 0, unchecked: 0, universe: 0 }) === false);
+  ok('…and a missing object is not complete either', coverageIsComplete(null) === false && coverageNotice(null) === null);
+
+  // The quarter arithmetic the three-way split depends on.
+  ok('the previous quarter is derived, not guessed', previousQuarterEnd('2026-09-30') === '2026-06-30'
+    && previousQuarterEnd('2026-03-31') === '2025-12-31' && previousQuarterEnd('2026-12-31') === '2026-09-30');
+  ok('⚠️ the deadline that splits unchecked from not-filed is the 45-day rule',
+    filingDueDate('2026-09-30') === '2026-11-14');
+  ok('the quarter label reads as a quarter', quarterLabel('2026-09-30') === 'Q3 2026' && quarterLabel('2026-12-31') === 'Q4 2026');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1588,5 +1588,9 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   // ⚠️ THE FIELDS WERE NAMED AFTER THE VENDOR, and a job result that says `polygon: 13390` is exactly
   // the kind of thing the next audit will read as a live Polygon dependency. They now describe what they
   // measure: how many securities the licensed end-of-day read covered, and which session it came from.
-  return { universe: tickers.length, technicals: tech.size, metaWithheld, fundWithheld, licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot };
+  // ⚠️ `upserts` IS RETURNED BECAUSE THE CALLER PUBLISHES IT. The cron's note read
+  // "18056 tickers · undefined upserts" on every run and its heartbeat recorded seen: 0 — so a
+  // rebuild that wrote nothing at all was indistinguishable from one that wrote the whole universe,
+  // on the one counter whose job is to tell them apart.
+  return { universe: tickers.length, upserts, technicals: tech.size, metaWithheld, fundWithheld, licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot };
 }

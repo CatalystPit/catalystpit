@@ -1004,7 +1004,23 @@ export async function cleanupBadTickers() {
 // Orchestrate one run: discover → ingest a bounded batch of not-yet-ingested filers → resolve tickers.
 // tickerOnly: skip discovery/ingestion and just drain the ticker-resolution backlog (fast logo fill).
 // cleanup: one-time purge of junk tickers before resolving.
-export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tickerCap = 500, timeBudgetMs = 250000, tickerOnly = false, cleanup = false, disputed = false } = {}) {
+// ── THE FUNCTION'S LIFETIME IS A BUDGET, AND IT HAS TO BE DIVIDED ──────────
+//
+// maxDuration on the route is 300s, which is the Vercel Pro ceiling. A pass that spends all of it
+// fetching is a pass that never gets to write down what it found: see the note above
+// classifyNewPositions() in the tail. These two walls split the window so the correctness-critical
+// step and the heartbeat always have room, and they are stated here rather than hidden in
+// arithmetic at the call site.
+/** Stop fetching new filers after this. The filings already stored are kept either way. */
+const INGEST_WALL = 190_000;
+/**
+ * The whole pass's wall: nothing new is STARTED after it, leaving 60s of the function's 300 for a
+ * query already in flight, the classification and the heartbeat. A drainer begun with no time left
+ * does not buy a partial result — it buys a killed run, and the write-down is what gets lost.
+ */
+const PASS_WALL = 240_000;
+
+export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tickerCap = 500, timeBudgetMs = PASS_WALL, tickerOnly = false, cleanup = false, disputed = false } = {}) {
   await ensureUniverseTables();
   const t0 = Date.now();
   const out = {};
@@ -1076,7 +1092,7 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   const queue = [...todo];
   const worker = async () => {
     for (;;) {
-      if (Date.now() - t0 > timeBudgetMs || secBlocked()) return;
+      if (Date.now() - t0 > Math.min(timeBudgetMs, INGEST_WALL) || secBlocked()) return;
       const f = queue.shift();
       if (!f) return;
       try {
@@ -1097,15 +1113,45 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   };
   await Promise.all(Array.from({ length: Math.max(1, POOL) }, worker));
   let tick = { resolved: 0 }, named = { resolved: 0 }, applied = { applied: 0 };
+
+  // ⚠️ CLASSIFICATION RUNS BEFORE THE BACKLOG DRAINERS, BECAUSE THE FUNCTION DOES NOT ALWAYS LIVE
+  // LONG ENOUGH TO REACH THE END OF THIS LIST.
+  //
+  // Measured on 2026-11-30: fund_filings was gaining ~125 filings an hour — the ingest was plainly
+  // running — while job:institutions had last_polled_at === last_success_at === 08:05. The route
+  // records its heartbeat after this function returns, so four hours of successful ingestion left
+  // no trace at all: the pass was being killed at maxDuration before it could return, and the two
+  // things that live at the end of it — the heartbeat and the classification — were lost on every
+  // one of those runs. 678 held positions were unclassified, and an unclassified convertible note
+  // is NOT excluded from the ownership ratio, so four published percentages were back to resting on
+  // face value read as a share count.
+  //
+  // The three resolvers below are a BACKLOG DRAIN: a ticker left NULL this hour is picked up next
+  // hour and nothing downstream reads a wrong number in the meantime. Classification is a
+  // CORRECTNESS GATE: skip it and the ownership aggregate and the screener's 13F column both
+  // publish arithmetic nobody filed. When there is not enough time for everything, the gate goes
+  // first — and it is cheap, one grouped select and batched inserts.
+  const classed = await classifyNewPositions();
+
+  // ⚠️ AND EACH DRAINER IS SKIPPED ONCE THE BUDGET IS SPENT, instead of being started in the hope
+  // that it finishes. Starting a 20-second query with 5 seconds left does not buy a partial result;
+  // it buys a killed function, and everything after it is lost.
+  const spent = () => Date.now() - t0 > timeBudgetMs;
   // This pass has just INGESTED filings, every row of which was inserted with ticker: null. Apply
   // the mappings we already hold before anything else, or those rows wait for a resolver that by
   // design will never look at them. See applyResolvedCusipMap.
-  try { applied = await applyResolvedCusipMap(); }
-  catch (e) { console.log(`[institutions-universe] cusip-map apply failed: ${e?.message}`); }
-  try { tick = await resolveHoldingTickers({ cap: tickerCap, timeBudgetMs, t0 }); }
-  catch (e) { console.log(`[institutions-universe] ticker resolve failed: ${e?.message}`); }
-  try { named = await resolveHoldingsByName({ cap: tickerCap }); }
-  catch (e) { console.log(`[institutions-universe] name resolve failed: ${e?.message}`); }
+  if (!spent()) {
+    try { applied = await applyResolvedCusipMap(); }
+    catch (e) { console.log(`[institutions-universe] cusip-map apply failed: ${e?.message}`); }
+  }
+  if (!spent()) {
+    try { tick = await resolveHoldingTickers({ cap: tickerCap, timeBudgetMs, t0 }); }
+    catch (e) { console.log(`[institutions-universe] ticker resolve failed: ${e?.message}`); }
+  }
+  if (!spent()) {
+    try { named = await resolveHoldingsByName({ cap: tickerCap }); }
+    catch (e) { console.log(`[institutions-universe] name resolve failed: ${e?.message}`); }
+  }
   // ⚠️ CLASSIFY WHAT WAS JUST INGESTED, HERE, RATHER THAN LEAVING IT TO THE DAILY ROLLUP.
   //
   // security_position_class is read by TWO consumers on different clocks: the ownership aggregate
@@ -1117,6 +1163,8 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
   //
   // Classifying at the point of arrival makes the rollup's own call a no-op safety net rather than
   // the only line of defence, and shrinks the window from a day to the length of one pass.
-  const classed = await classifyNewPositions();
+  //
+  // (The call itself has moved ABOVE the resolvers — see the note there. This comment stays with
+  // the reason it exists at all.)
   return { ...out, cutoff, ...disc, filersRemaining: todo.length, ingestedNow, storedNow, failedNow, errorsSample, classified: classed.classified, mapApplied: applied.applied, tickersResolved: tick.resolved, namesResolved: named.resolved, ms: Date.now() - t0 };
 }

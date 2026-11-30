@@ -91,8 +91,14 @@ L('⚠️ weekends and empty results are not outages');
 {
   const hb = read('../src/lib/job-heartbeat.js');
   const health = read('../src/app/api/health/route.js');
-  ok('⚠️ a weekday-only job is idle by design at the weekend, not late',
-    /idleByDesign/.test(health) && /weekdaysOnly/.test(hb));
+  // ⚠️ AND THE EXCUSE HAS TO COVER THE WHOLE SILENT WINDOW, NOT JUST SATURDAY AND SUNDAY. The
+  // weekend-only form of this reported `alerts` as an outage at 00:01 on Monday with its next
+  // firing thirteen hours away. The rule now counts silence in hours the cron can fire in.
+  ok('⚠️ a session-only job is idle by design outside its window, not late',
+    /idleByDesign/.test(health) && /inActiveWindow\(j\.activeWindow/.test(health)
+    && /activeWindow: WEEKDAY_SESSION/.test(hb));
+  ok('…and the budget is counted on the job’s own clock, not the wall clock',
+    /jobIsLate\(j, lastMs/.test(health) && !/age != null && age <= j\.maxAgeHours/.test(health));
   ok('⚠️ a successful run with nothing to write still ticks the clock',
     /seen: 0` is a perfectly healthy|0 is healthy and expected/.test(hb));
   // The Pit Wire is the one most likely to be misread as dead on a quiet hour.
