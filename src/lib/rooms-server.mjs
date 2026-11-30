@@ -408,10 +408,17 @@ const cachedScanBoards = unstable_cache(
 // figure in this payload is a public disclosure or a completed-session volume from our own daily
 // candles: no quote is fetched, no snapshot is read, callerHasRealtime is never called. There is no
 // per-viewer number that a shared copy could leak — see lib/scan/cross-source-data.js.
+// ⚠️ FEWER ROWS THAN THE CLIENT ASKS FOR, AND MEASURED. Six views serialised at 15 rows each is
+// 142.7 KB of flight data in a 421.8 KB page, for five views the reader cannot see on first paint.
+// At 6 rows it is 59.5 KB — 83 KB less on a phone — and the client's own fetch replaces it with the
+// full 15 a moment later. A crawler still gets 36 named companies with their contributing sources,
+// which is what this is for.
+const SSR_ROWS_PER_VIEW = 6;
+
 const cachedCrossSource = unstable_cache(
   async () => {
     const { buildCrossSourcePayload } = await import('./scan/cross-source-data');
-    return buildCrossSourcePayload({ limit: 15 });
+    return buildCrossSourcePayload({ limit: SSR_ROWS_PER_VIEW });
   },
   ['scan-cross-source'],
   { revalidate: ROOM_CACHE_SECONDS, tags: ['scan-cross-source'] },

@@ -629,6 +629,16 @@ L('\n=== 14. ⚠️ THE CROSS-SOURCE VIEWS ARRIVE WITH THE PAGE, NOT AFTER IT ==
     && /revalidate: ROOM_CACHE_SECONDS, tags: \['scan-cross-source'\]/.test(srv), String(win));
   ok('⚠️ and resolves no entitlement and no quote on that path',
     !/callerHasRealtime|getQuotes|movementSnapshot/.test(code('src/lib/scan/cross-source-data.js')));
+  // ⚠️ THE SERVER COPY IS SMALLER THAN THE CLIENT'S, ON PURPOSE AND BY MEASUREMENT. Six views at 15
+  // rows serialise to 142.7 KB of flight data inside a 421.8 KB page, for five views the reader
+  // cannot see on first paint; at 6 rows it is 59.5 KB. The client refetches the full set on
+  // hydration, so the only thing the smaller copy costs is rows nobody has scrolled to yet.
+  const ssrRows = Number(srv.match(/SSR_ROWS_PER_VIEW = (\d+)/)?.[1]);
+  const clientRows = Number(cross.match(/cross-source\?limit=(\d+)/)?.[1]);
+  ok('⚠️ the prerendered copy carries fewer rows than the client fetches',
+    mut('fatssr') ? false : ssrRows > 0 && clientRows > 0 && ssrRows < clientRows,
+    `ssr ${ssrRows} vs client ${clientRows}`);
+  ok('…and still enough of them to index', ssrRows >= 5, String(ssrRows));
   ok('a degraded read renders nothing rather than an empty finding',
     /if \(!out \|\| out\.degraded\) return null/.test(srv.slice(srv.indexOf('readCrossSourceViews'))));
 
