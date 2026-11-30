@@ -23,6 +23,7 @@
 // number would read as a league table of expected performance.
 
 import { useEffect, useState } from 'react';
+import { useAuth } from '@clerk/nextjs';
 import { C, TickerLogo } from '../../lib/cp-shared';
 import { CROSS_VIEWS, UNUSUAL_RELVOL } from '../../lib/scan/cross-source.mjs';
 
@@ -144,6 +145,7 @@ function Row({ r }) {
 }
 
 export default function CrossSourceBoards() {
+  const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const [view, setView] = useState(CROSS_VIEWS[0].id);
   const [state, setState] = useState({ loading: true, error: null, data: null, coverage: null });
 
@@ -226,6 +228,24 @@ export default function CrossSourceBoards() {
               )}
             </>
           )
+        )}
+
+        {/* ⚠️ IT GATES NOTHING, AND IT SITS AFTER THE RESEARCH. Every name, every source and every
+            filing above stays free and signed out. What an account buys is being TOLD when the next
+            disclosure lands on one of these names, which is a different product from reading the
+            ones already on the screen — and this is the first moment that offer means anything. An
+            upsell above the list would be asking for a signup in exchange for nothing.
+            ⚠️ AND ONLY WHEN SIGNED OUT: a signed-in reader already has the alert controls. */}
+        {authLoaded && !isSignedIn && !loading && !error && (current?.rows?.length ?? 0) > 0 && (
+          <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.border}`,
+            fontSize: 11, color: C.ink, lineHeight: 1.6 }}>
+            These boards are rebuilt as filings arrive, free and without an account.{' '}
+            <a href="/sign-up" style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>
+              A free account
+            </a>{' '}
+            adds Evidence Alerts, so the next disclosure on one of these names reaches you instead of
+            waiting here for you to come back.
+          </div>
         )}
 
         <div style={{ marginTop: 12, fontSize: 10, color: C.dim, lineHeight: 1.6 }}>

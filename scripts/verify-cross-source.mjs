@@ -261,7 +261,29 @@ L('11. THE 13F GAP TRAVELS WITH THE FAMILY THAT HAS IT');
     crossSourceRow(row(base({ families: [fam('institutions', 'POSITIVE')] }))).institutionsCoverage === null);
 }
 
-L('12. THE ROUTE CANNOT CACHE SOMETHING SUBSCRIBER-SPECIFIC');
+L('12. THE SIGNUP PROMPT GATES NOTHING');
+{
+  // ⚠️ THE ONE EDIT THIS SURFACE MUST NEVER ACCEPT is "show three rows to a signed-out reader".
+  // The research is free; what an account buys is being told when the NEXT filing lands. These
+  // assertions exist because the obvious future change is to slice the list.
+  const ui = readFileSync(new URL('../src/components/scan/CrossSourceBoards.jsx', import.meta.url), 'utf8');
+  // ⚠️ THE TEST IS "NOTHING TRUNCATES THE LIST", not a pattern about the word isSignedIn — the
+  // first version of this matched the prompt's OWN visibility condition, which reads rows.length to
+  // decide whether there is anything to offer alerts about. The component slices nothing at all,
+  // and the server already capped the view, so there is no truncation for auth to influence.
+  ok('⚠️ the component never truncates the list, for anyone',
+    !/\.slice\(/.test(ui));
+  ok('⚠️ the rows rendered do not depend on auth at all',
+    /current\.rows\.map\(\(r\) => <Row/.test(ui));
+  ok('the prompt is signed-out only, after the rows',
+    ui.indexOf('authLoaded && !isSignedIn') > ui.indexOf('current.rows.map'));
+  ok('…and points at the product’s own signup path',
+    /href="\/sign-up"/.test(ui) && !/\/pro"/.test(ui));
+  ok('no price, tier or paywall word appears in the prompt',
+    !/\$9\.99|upgrade|paywall|unlock/i.test(ui));
+}
+
+L('13. THE ROUTE CANNOT CACHE SOMETHING SUBSCRIBER-SPECIFIC');
 {
   const route = readFileSync(new URL('../src/app/api/scan/cross-source/route.js', import.meta.url), 'utf8');
   const data = readFileSync(new URL('../src/lib/scan/cross-source-data.js', import.meta.url), 'utf8');
