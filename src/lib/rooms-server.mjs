@@ -396,6 +396,43 @@ const cachedScanBoards = unstable_cache(
   { revalidate: ROOM_CACHE_SECONDS, tags: ['scan-boards-eod'] },
 );
 
+// ── /scan — THE CROSS-SOURCE VIEWS ─────────────────────────────────────────
+//
+// ⚠️ THE SAME DEFECT THE THREE BOARDS ABOVE WERE FIXED FOR, ON A SECTION ADDED AFTERWARDS. Six
+// screens of named companies and their contributing sources arrived only after JavaScript, so a
+// crawler on a priority room saw a heading and nothing under it — and a reader saw "Reading the
+// evidence board…" on first paint while a request went out for something the page could have
+// carried.
+//
+// ⚠️ AND IT IS CACHEABLE WITHOUT AN ENTITLEMENT QUESTION, which the price boards are not. Every
+// figure in this payload is a public disclosure or a completed-session volume from our own daily
+// candles: no quote is fetched, no snapshot is read, callerHasRealtime is never called. There is no
+// per-viewer number that a shared copy could leak — see lib/scan/cross-source-data.js.
+const cachedCrossSource = unstable_cache(
+  async () => {
+    const { buildCrossSourcePayload } = await import('./scan/cross-source-data');
+    return buildCrossSourcePayload({ limit: 15 });
+  },
+  ['scan-cross-source'],
+  { revalidate: ROOM_CACHE_SECONDS, tags: ['scan-cross-source'] },
+);
+
+/**
+ * The cross-source views for the shared, cached /scan page, or null.
+ *
+ * null on a degraded read, deliberately: the client's own fetch owns that state and says it is a
+ * fault on our side rather than an absence of activity. A server-rendered empty section would be a
+ * claim about the market.
+ */
+export async function readCrossSourceViews() {
+  try {
+    const out = await cachedCrossSource();
+    if (!out || out.degraded) return null;
+    const any = Object.values(out.views || {}).some((v) => (v?.rows || []).length);
+    return any ? out : null;
+  } catch { return null; }
+}
+
 /**
  * All three completed-session Scan boards, or null.
  * @returns {Promise<{boards: object, degraded: boolean}|null>}

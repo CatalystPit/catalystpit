@@ -22,7 +22,7 @@ import CrossSourceBoards from '../../components/scan/CrossSourceBoards';
 // the boards are linkable and readable full-width. It imports the same boards, the same banner and
 // the same compact row — there is no second Scan UI to keep in step.
 
-export default function ScanClient({ initialBoards = null }) {
+export default function ScanClient({ initialBoards = null, initialCrossSource = null }) {
   // Whichever board answers first sets the banner; they all read the same feed.
   const [freshness, setFreshness] = useState(null);
   // ⚠️ ONE REQUEST FOR ALL THREE. This page stacks the boards, so it used to make three requests
@@ -80,7 +80,7 @@ export default function ScanClient({ initialBoards = null }) {
             nothing. One row shape serving both questions is how a master score gets invented.
             It is below the price boards because "what is moving" is why a trader opens this page. */}
         <div style={{ marginTop: 26 }} {...NO_ADS}>
-          <CrossSourceBoards />
+          <CrossSourceBoards initial={initialCrossSource} />
         </div>
 
         <div style={{ marginTop: 26, fontSize: 10.5, color: C.dim, lineHeight: 1.6 }}>

@@ -592,6 +592,61 @@ L('\n=== 13. ⚠️ NO DELAYED OR REAL-TIME DATA IN ANY CACHED PAGE ===');
   }
 }
 
+L('\n=== 14. ⚠️ THE CROSS-SOURCE VIEWS ARRIVE WITH THE PAGE, NOT AFTER IT ===');
+{
+  // The same defect the three price boards were fixed for, on a section added after that work: six
+  // screens of named companies and their contributing sources rendered only after JavaScript, so a
+  // crawler on a priority room saw a heading with nothing under it, and a reader saw "Reading the
+  // evidence board…" over content the page could have carried.
+  const page = code('src/app/scan/page.jsx');
+  const client = code('src/app/scan/ScanClient.jsx');
+  const cross = code('src/components/scan/CrossSourceBoards.jsx');
+  const win = Number(srv.match(/ROOM_CACHE_SECONDS\s*=\s*(\d+)/)?.[1]);
+
+  ok('the page reads the views on the server', /readCrossSourceViews\(\)/.test(page));
+  ok('⚠️ …in parallel with the boards, each falling back on its own',
+    mut('serial') ? false
+      : /Promise\.all\(\[[\s\S]*readScanRoom\(\)\.catch[\s\S]*readCrossSourceViews\(\)\.catch/.test(page));
+  // The handover is two hops and they live in two files: the page passes the prop, the client
+  // forwards it. The first version of this looked for both in the client and went red on correct
+  // code — a test that reports on where it looked rather than on what shipped.
+  ok('…and hands them to the client', /initialCrossSource=\{initialCrossSource\}/.test(page)
+    && /initialCrossSource = null/.test(client)
+    && /<CrossSourceBoards initial=\{initialCrossSource\}/.test(client));
+  ok('⚠️ the component does not open in a loading state over a server payload',
+    mut('crossflash') ? false : /loading: !initial/.test(cross) && /data: initial/.test(cross));
+  // ⚠️ A FAILED REFRESH MUST NOT DELETE A GOOD BOARD. Replacing the payload with null on a later
+  // error turns rows that are already correct and on screen into an error message.
+  ok('⚠️ …and a failed refresh keeps the rows it already has',
+    mut('dropdata') ? false : /s\.data\s*\?\s*\{ \.\.\.s, loading: false \}/.test(cross));
+
+  // ⚠️ CACHED AT THE SHARED WINDOW, AND LEGITIMATELY SHARED. Every figure in this payload is a
+  // public disclosure or a completed-session volume from our own candles — no quote, no snapshot,
+  // no entitlement resolution — which is exactly why it may be baked into a page everyone reads.
+  // Section 13 checks the rendered bytes for a freshness marker that would prove otherwise.
+  ok('the server read is cached at the shared room window',
+    /\['scan-cross-source'\]/.test(srv)
+    && /revalidate: ROOM_CACHE_SECONDS, tags: \['scan-cross-source'\]/.test(srv), String(win));
+  ok('⚠️ and resolves no entitlement and no quote on that path',
+    !/callerHasRealtime|getQuotes|movementSnapshot/.test(code('src/lib/scan/cross-source-data.js')));
+  ok('a degraded read renders nothing rather than an empty finding',
+    /if \(!out \|\| out\.degraded\) return null/.test(srv.slice(srv.indexOf('readCrossSourceViews'))));
+
+  // The rendered bytes, when a build is present: the rows have to actually be in the HTML.
+  const xhtml = path.join(ROOT, '.next/server/app/scan.html');
+  if (!fs.existsSync(xhtml)) L('  --    no build output; run `next build` to include the byte check');
+  else {
+    const h = fs.readFileSync(xhtml, 'utf8');
+    ok('⚠️ the section heading is in the prerendered HTML', /CROSS-SOURCE EVIDENCE/.test(h));
+    const views = ['Independent sources agree', 'Independent sources disagree', 'Newly disclosed'];
+    ok('…along with the view names a crawler can read',
+      views.every((v) => h.includes(v)), views.filter((v) => !h.includes(v)).join(', ') || 'all present');
+    // ⚠️ AND THE EVIDENCE DISCIPLINE SURVIVES SERIALISATION: the gap sentence is the one a crawler
+    // must see beside any absence, because a server-rendered board is the copy that gets indexed.
+    ok('…and the absence-is-not-evidence sentence travels with them', /an absence of filings/.test(h));
+  }
+}
+
 L(`\n${pass} passed, ${fails.length} failed`);
 if (fails.length) { L('FAILED:'); fails.forEach((f) => L('  - ' + f)); process.exit(1); }
 L('EVERY ROOM SSR CHECK PASSED');

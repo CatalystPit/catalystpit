@@ -1,5 +1,5 @@
 import ScanClient from './ScanClient';
-import { readScanRoom } from '../../lib/rooms-server.mjs';
+import { readScanRoom, readCrossSourceViews } from '../../lib/rooms-server.mjs';
 import { pageMeta } from '../../lib/seo';
 
 // ⚠️ THIS ROUTE WAS TELLING GOOGLE IT IS A DUPLICATE OF THE HOMEPAGE.
@@ -38,6 +38,13 @@ export const metadata = pageMeta({
 export const revalidate = 300;
 
 export default async function ScanPage() {
-  const initialBoards = await readScanRoom().catch(() => null);
-  return <ScanClient initialBoards={initialBoards} />;
+  // ⚠️ IN PARALLEL, AND EACH ONE FALLS BACK TO null ON ITS OWN. Two independent cached reads: a
+  // cross-source failure must not cost the page its price boards, and the reverse. Both clients
+  // fetch for themselves on hydration, so null here is a slower first paint, never a missing
+  // section.
+  const [initialBoards, initialCrossSource] = await Promise.all([
+    readScanRoom().catch(() => null),
+    readCrossSourceViews().catch(() => null),
+  ]);
+  return <ScanClient initialBoards={initialBoards} initialCrossSource={initialCrossSource} />;
 }

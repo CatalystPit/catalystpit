@@ -144,10 +144,14 @@ function Row({ r }) {
   );
 }
 
-export default function CrossSourceBoards() {
+export default function CrossSourceBoards({ initial = null }) {
   const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const [view, setView] = useState(CROSS_VIEWS[0].id);
-  const [state, setState] = useState({ loading: true, error: null, data: null, coverage: null });
+  // ⚠️ NOT `loading: true` WHEN THE SERVER ALREADY ANSWERED. Starting in the loading state with a
+  // server-rendered payload in hand makes the section flash "Reading the evidence board…" over
+  // content that is already on screen — and a crawler that runs no JavaScript sees the rows either
+  // way. Same rule ConsensusClient follows for its own server-rendered board.
+  const [state, setState] = useState({ loading: !initial, error: null, data: initial, coverage: null });
 
   useEffect(() => {
     let alive = true;
@@ -157,7 +161,15 @@ export default function CrossSourceBoards() {
       fetch('/api/institutions/coverage').then((r) => (r.ok ? r.json() : null)).catch(() => null),
     ])
       .then(([d, cov]) => { if (alive) setState({ loading: false, error: null, data: d, coverage: cov }); })
-      .catch((e) => { if (alive) setState({ loading: false, error: String(e.message || e), data: null, coverage: null }); });
+      // ⚠️ A FAILED REFRESH MUST NOT THROW AWAY A GOOD SERVER-RENDERED BOARD. Replacing `data` with
+      // null here would turn rows that are already correct and on screen into an error message,
+      // because a later request failed — the reader loses research they already had. The refresh
+      // only ever REPLACES the payload; it never empties it.
+      .catch((e) => {
+        if (alive) setState((s) => (s.data
+          ? { ...s, loading: false }
+          : { loading: false, error: String(e.message || e), data: null, coverage: null }));
+      });
     return () => { alive = false; };
   }, []);
 
