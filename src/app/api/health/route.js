@@ -1,6 +1,6 @@
 import { db } from '../../../lib/db';
 import { sql } from 'drizzle-orm';
-import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate, jobIsLate, jobSilence, inActiveWindow } from '../../../lib/job-heartbeat';
+import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate, jobIsLate, jobSilence, inActiveWindow, jobIsFailing } from '../../../lib/job-heartbeat';
 import { TRADEABLE_ASSET_TYPES } from '../../../lib/heatmap/heatmap-universe.mjs';
 
 export const runtime = 'nodejs';
@@ -249,7 +249,13 @@ export async function GET(request) {
         // ⚠️ AN EVENT-DRIVEN JOB IS NEVER LATE, ONLY BROKEN. It has no schedule to miss, so age
         // carries no information about its health — a quiet week is a quiet market, not an outage.
         // It is judged on whether the runs it DID have failed.
-        const failing = j.eventDriven && failures > 0;
+        //
+        // ⚠️ AND SO IS EVERY OTHER JOB NOW, which this line used not to ask. It read
+        // `j.eventDriven && failures > 0`, so a scheduled job's consecutive failures were never
+        // read: an hourly job dying on every run reported `ok` until its 26-hour silence budget
+        // expired. Measured at 13:48 today, an hour after the institutions start beat shipped:
+        // "state=ok failures=1 note=started". See jobIsFailing for why the threshold is three.
+        const failing = jobIsFailing(j, failures);
         return {
           job: j.name, label: j.label,
           lastSuccess: b?.last_success_at ?? null,

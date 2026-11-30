@@ -59,6 +59,37 @@ export function neverRanIsLate(job, now = new Date()) {
 // hours instead of a flat twenty-four — a genuine stall now shows up the same session rather than
 // the next day — and the weekend costs it nothing.
 
+// ── A JOB CAN BE FAILING LONG BEFORE IT IS LATE ─────────────────────────────
+//
+// ⚠️ THE THIRD BLIND SPOT, AND THE START BEAT MADE IT VISIBLE WITHIN A DAY. `failing` was computed
+// as `j.eventDriven && failures > 0`, so a NON-event-driven job's consecutive failures were not
+// read at all — it was judged only on how old its last success was. Measured on 2026-11-30 at
+// 13:48, with the institutions start beat one hour old:
+//
+//   institutions: state=ok failures=1 age=5.7h note=started
+//
+// An hourly job that dies on every run accumulates a failure an hour and keeps reporting `ok` until
+// its 26-hour silence budget expires — more than a day of a known-broken job looking healthy. The
+// clock-before-work beat is what makes the count mean something: a run that completes resets it to
+// zero, so a streak is exactly "this many consecutive runs did not finish".
+/**
+ * How many consecutive unfinished runs before a job is reported as failing.
+ *
+ * ⚠️ NOT ONE. A start beat means a run IN FLIGHT legitimately shows 1, and a job slower than the
+ * gap to its next firing can show 2. Three consecutive runs that never completed is not a
+ * coincidence, and at hourly cadence it is three hours rather than twenty-six.
+ */
+export const FAILING_STREAK = 3;
+
+/** Is this job failing on its runs, as opposed to merely quiet? */
+export function jobIsFailing(job, consecutiveFailures) {
+  const n = Number(consecutiveFailures ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return false;
+  // An event-driven job has no schedule to miss, so its ONLY health signal is whether its runs
+  // worked — a single failure counts, and it has no start beat to inflate the number.
+  return job?.eventDriven ? n > 0 : n >= FAILING_STREAK;
+}
+
 /** Hours a job is expected to be running: UTC weekdays (0=Sun) and a [fromHour, toHour) UTC range. */
 export const WEEKDAY_SESSION = { days: [1, 2, 3, 4, 5], fromHour: 13, toHour: 22 };
 

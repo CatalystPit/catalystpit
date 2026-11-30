@@ -19,7 +19,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isIngestableTicker, isRenderableTicker } from '../src/lib/security-identity.mjs';
-import { neverRanIsLate, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, WEEKDAY_SESSION } from '../src/lib/job-health-rules.mjs';
+import { neverRanIsLate, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, jobIsFailing, FAILING_STREAK, WEEKDAY_SESSION } from '../src/lib/job-health-rules.mjs';
 
 const L = (s = '') => console.log(s);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate')) || '').split('=')[1]
@@ -287,6 +287,31 @@ L('\n=== THE SILENCE BUDGETS ARE SANE ===');
     neverRanIsLate(flat, SAT_2300) === true);
   ok('…and the session-only job alarms once its own hours have passed',
     neverRanIsLate(windowed, new Date(Date.UTC(2026, 11, 2, 23, 0))) === true);
+
+  // ── ⚠️ A JOB CAN BE FAILING LONG BEFORE IT IS LATE ────────────────────────
+  //
+  // `failing` was `j.eventDriven && failures > 0`, so a scheduled job's consecutive failures were
+  // never read: it was judged only on the age of its last SUCCESS. An hourly job dying on every run
+  // therefore reported ok for twenty-six hours. Measured at 13:48 on 2026-11-30, one hour after the
+  // institutions start beat shipped: "state=ok failures=1 note=started".
+  ok('⚠️ a scheduled job with a streak of unfinished runs is failing, not ok',
+    mut('failstreak') ? false
+      : jobIsFailing({ name: 'x', maxAgeHours: 26 }, FAILING_STREAK) === true
+        && jobIsFailing({ name: 'x', maxAgeHours: 26 }, 0) === false);
+  // ⚠️ AND NOT ON ONE. The clock-before-work beat means a run IN FLIGHT shows exactly 1, and a job
+  // slower than the gap to its next firing can show 2. Alarming on those would make every normal
+  // run of every instrumented job an outage.
+  ok('…but a run in flight is not an outage',
+    jobIsFailing({ name: 'x', maxAgeHours: 26 }, 1) === false
+    && jobIsFailing({ name: 'x', maxAgeHours: 26 }, 2) === false
+    && FAILING_STREAK === 3);
+  // An event-driven job has no start beat and no schedule, so its only signal is the one failure.
+  ok('⚠️ …while a single failure on an event-driven job still counts',
+    jobIsFailing({ name: 'stripe-webhook', eventDriven: true }, 1) === true);
+  const healthSrc = read('src/app/api/health/route.js');
+  ok('…and the health route asks the rule rather than inlining it',
+    /const failing = jobIsFailing\(j, failures\)/.test(healthSrc)
+    && !/const failing = j\.eventDriven && failures > 0/.test(healthSrc));
 }
 
 L('\n=== A HEARTBEAT CAN NEVER BREAK THE JOB IT DESCRIBES ===');

@@ -130,7 +130,7 @@ export async function recordJobRun(name, { ok = true, seen = 0, note = null } = 
 
 // ⚠️ RE-EXPORTED, NOT REDEFINED. The rule is pure and lives in job-health-rules.mjs so a suite
 // without a DATABASE_URL can test it; this module opens a database at import. One definition, two doors.
-export { neverRanIsLate, NEVER_RAN_GRACE_HOURS, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, WEEKDAY_SESSION } from './job-health-rules.mjs';
+export { neverRanIsLate, NEVER_RAN_GRACE_HOURS, jobIsLate, jobSilence, inActiveWindow, activeMsBetween, jobIsFailing, FAILING_STREAK, WEEKDAY_SESSION } from './job-health-rules.mjs';
 import { WEEKDAY_SESSION } from './job-health-rules.mjs';
 
 export const TRACKED_JOBS = Object.freeze([
