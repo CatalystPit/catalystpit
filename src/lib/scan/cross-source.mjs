@@ -72,6 +72,49 @@ const CONFLICTED = new Set(['POSITIVE_LEAN_WITH_CONFLICT', 'NEGATIVE_LEAN_WITH_C
 const CONF_RANK = { Low: 0, Medium: 1, High: 2 };
 const num = (v) => (Number.isFinite(v) ? v : null);
 
+/**
+ * What a link IS, read from the URL rather than from the family that cited it.
+ *
+ * ⚠️ MEASURED, BECAUSE THE FAMILY IS NOT THE SOURCE. Across the 344 evidence records on one live
+ * board: 205 sec.gov, 1 disclosures-clerk.house.gov, 1 efdsearch.senate.gov and 1 prnewswire.com.
+ * Labelling by family would have put "SEC filing" on a press release and on two congressional
+ * disclosures, which is a false citation on a surface whose whole promise is that the reader can go
+ * and check. The host is the only thing that knows.
+ */
+export function sourceLabel(url) {
+  let host = '';
+  try { host = new URL(String(url)).hostname.toLowerCase(); } catch { return null; }
+  if (host === 'sec.gov' || host.endsWith('.sec.gov')) return 'SEC filing';
+  if (host.endsWith('house.gov') || host.endsWith('senate.gov')) return 'Congressional disclosure';
+  return 'Source';
+}
+
+/**
+ * The primary sources a row can hand the reader, from the evidence records the board already holds.
+ *
+ * ⚠️ NO QUERY, AND NO ACCESSION LOOKUP. The first version of this resolved each family's cited
+ * accession against eightk_filings and insider_trades to find a URL — a database round trip on a
+ * read path, for a URL the published row was already carrying on every evidence record
+ * (`row.families[family][].url`, 208 of 344 records on a live board). Reusing what the board
+ * publishes removes a query, a module and a failure mode.
+ *
+ * One link per KIND. Four undifferentiated "SEC filing" links are not four sources, and they are
+ * the same mistake as counting four filings from one family as four sources.
+ */
+export function primarySources(row, { max = 3 } = {}) {
+  const groups = row?.families && !Array.isArray(row.families) ? Object.values(row.families) : [];
+  const out = [];
+  for (const list of groups) {
+    for (const ev of (list || [])) {
+      const label = ev?.url ? sourceLabel(ev.url) : null;
+      if (!label || out.some((l) => l.label === label)) continue;
+      out.push({ label, url: ev.url });
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
+}
+
 /** A family's contribution, flattened for display. Never invents a state it was not given. */
 const contributor = (f) => ({
   family: f.family,
@@ -158,7 +201,7 @@ export function crossSourceRow(row, extras = {}) {
     relVolSession: extras.relVolSession ?? null,
     changePct: num(extras.changePct),
     priceSession: extras.priceSession ?? null,
-    links: Array.isArray(extras.links) ? extras.links : [],
+    links: primarySources(row),
     evidenceUrl: `/ticker/${encodeURIComponent(row.ticker)}`,
   };
 }

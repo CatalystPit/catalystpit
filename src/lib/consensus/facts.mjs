@@ -96,7 +96,17 @@ function insiderFacts(ev) {
   }
   if (detail.length) lines.push(detail.join(' · '));
 
-  return { lines, dates: null };
+  // ⚠️ A FORM 4 HAS TWO CLOCKS TOO, AND THIS RETURNED null. Measured on one live board: every one
+  // of the 36 insider records on it showed no dates at all, while institutions showed 136 and
+  // catalysts 117. A Form 4 is due within two business days of the transaction, so the gap is small
+  // — and small is exactly why it gets collapsed: "Insider open-market purchase of $5.0M · Public
+  // 24 days ago" reads as one event 24 days ago, when the trade was 26 days ago and the disclosure
+  // 24. The engine already carries both instants on every record; only this builder dropped them.
+  const traded = shortDate(ev.eventTime);
+  const filed = shortDate(ev.publicTime);
+  const dates = traded && filed && traded !== filed ? `Traded ${traded} · disclosed ${filed}` : null;
+
+  return { lines, dates };
 }
 
 /**

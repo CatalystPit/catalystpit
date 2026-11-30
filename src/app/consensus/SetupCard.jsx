@@ -26,6 +26,11 @@
 
 import { useState } from 'react';
 import { C, TickerLogo } from '../../lib/cp-shared';
+// One definition of what a link is, shared with Pit Scan's cross-source views.
+import { sourceLabel } from '../../lib/scan/cross-source.mjs';
+
+/** The family trend words worth printing. STABLE says nothing and is omitted. */
+const TREND_WORD = { NEW: 'new', STRENGTHENING: 'strengthening', WEAKENING: 'fading' };
 
 const DIR = {
   POSITIVE: { fg: C.green, bg: C.greenLight, label: 'Positive' },
@@ -103,6 +108,23 @@ function FamilyBlock({ f, compact }) {
               two actions into the same evidence, competing for the same click. The foot action is
               the single path now. Source and public time are untouched. */}
           Public {f.publicAgo}
+          {/* ⚠️ THE REGULATOR'S COPY IS NOT THE SAME DESTINATION AS OURS, which is why this is not
+              the "Verify →" link that was removed. That one went to another page of Catalyst Pit,
+              competing with "Open evidence →" for the same click. This goes OUT, to the filing
+              itself, and it is the thing a product built on primary sources has to hand over.
+              Expanded state only, so the compact card keeps one action.
+              ⚠️ LABELLED FROM THE HOST, NEVER FROM THE FAMILY. Measured across 344 records on one
+              live board: 205 sec.gov, 1 house.gov, 1 senate.gov, 1 prnewswire.com. "SEC filing" on
+              a press release would be a false citation. */}
+          {f.url && sourceLabel(f.url) && (
+            <>
+              {' · '}
+              <a href={f.url} target="_blank" rel="noopener noreferrer"
+                style={{ color: C.muted, textDecoration: 'underline' }}>
+                {sourceLabel(f.url)} ↗
+              </a>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -128,6 +150,22 @@ export default function SetupCard({ row, bindTicker = null }) {
 
   // The two strongest families by default. The engine already ranked them; this only truncates.
   const shown = open ? fams : fams.slice(0, 2);
+
+  // ── WHAT THE CARD WAS NOT SAYING ──────────────────────────────────────────
+  //
+  // All three of these were already computed and carried on the row, and none of them was rendered.
+  // Structure is price behaviour on its own axis and is never one of the disclosure sources.
+  const canonFams = (k?.families || []).filter((f) => f.family !== 'structure');
+  // ⚠️ A FAMILY THAT FILED NOTHING IS A GAP, NOT A SILENCE. `fams` above lists only families WITH
+  // records, so a reader saw two sources and had no way to know whether the other two had been
+  // consulted and agreed. coverage.inactiveFamilies has carried the reasons all along.
+  const missing = canonFams.filter((f) => !f.active);
+  // ⚠️ WHAT CHANGED SINCE LAST TIME. The trend words existed only inside the V2.1 chips this card
+  // replaced, so the newest fact on the row had nowhere to appear.
+  const changed = canonFams.filter((f) => f.active && TREND_WORD[f.trend]);
+  // ⚠️ AND THE 13F QUARTER'S OWN INCOMPLETENESS, on the rows that use 13F. A manager who has not
+  // filed yet is not a seller — see consensus/evidence.js for what counting them cost.
+  const instCoverage = canonFams.find((f) => f.family === 'institutions' && f.active)?.coverage || null;
 
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
@@ -225,6 +263,33 @@ export default function SetupCard({ row, bindTicker = null }) {
           <FamilyBlock key={f.evidenceId} f={f} compact={!open} />
         )))}
       </div>
+
+      {/* ── WHAT CHANGED ── */}
+      {changed.length > 0 && (
+        <div style={{ fontSize: 11, color: C.muted, marginTop: 8, lineHeight: 1.45 }}>
+          <span style={{ fontWeight: 700, color: C.ink }}>Recently changed</span>{' · '}
+          {changed.map((f) => `${f.label} ${TREND_WORD[f.trend]}`).join(', ')}
+        </div>
+      )}
+
+      {/* ── WHAT IS MISSING ──
+          On the card, not behind the expander: a reader who never expands would otherwise take
+          two named sources for the whole picture. */}
+      {missing.length > 0 && (
+        <div style={{ fontSize: 11, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>
+          No current evidence from {missing.map((f) => f.label).join(', ')} — an absence of filings,
+          not a view about the company.
+        </div>
+      )}
+
+      {/* ── THE 13F QUARTER IS STILL ARRIVING ── */}
+      {instCoverage?.notYetReported > 0 && (
+        <div style={{ fontSize: 11, color: C.dim, marginTop: 5, lineHeight: 1.45 }}>
+          Institutional counts cover {Number(instCoverage.comparableManagers || 0).toLocaleString('en-US')} managers
+          who reported for both quarters; {Number(instCoverage.notYetReported).toLocaleString('en-US')} more
+          held the position last quarter and have not reported yet — they are not counted as sellers.
+        </div>
+      )}
 
       {/* ── REACTION TO EVIDENCE — what price did AFTER it became public. Nothing else. ── */}
       <div style={{ marginTop: 10, paddingTop: 9, borderTop: `1px solid ${C.surface}` }}>

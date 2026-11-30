@@ -25,6 +25,7 @@ import { evidenceFacts, familyFactSheet, shortDate, publicAgo, usd } from '../sr
 import { levelFacts, marketNarrative, MEANINGFUL_MOVE_PCT } from '../src/lib/consensus/market-facts.js';
 import { CONSENSUS_STATE, MARKET } from '../src/lib/consensus/synthesis.mjs';
 import { FAMILY } from '../src/lib/evidence/model.mjs';
+import { readFileSync } from 'node:fs';
 
 const L = (s = '') => console.log(s);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate')) || '').split('=')[1]
@@ -114,6 +115,18 @@ L('\n=== FAMILY FACTS COME FROM CANONICAL FIELDS ONLY ===');
     i.headline === 'CEO AND PRESIDENT open-market purchase of $1.0M');
   ok('the insider title and name are shown', i.lines.some((l) => /CEO AND PRESIDENT/.test(l)));
   ok('verification uses the stored URL', i.url.startsWith('https://www.sec.gov/'));
+
+  // ⚠️ A FORM 4 HAS TWO CLOCKS AND THIS BUILDER RETURNED null FOR BOTH. Measured on one live board,
+  // every one of 36 insider records showed no dates while institutions showed 136 and catalysts
+  // 117. The gap is only a day or two, which is exactly why it got collapsed — and "purchase ·
+  // public 24 days ago" reads as one event when the trade was 26 days back and the filing 24.
+  const traded = evidenceFacts(insiderBuy(2, { eventTime: ago(4) }), { now: NOW });
+  ok('⚠️ an insider trade shows the transaction date AND the filing date',
+    mut('insiderclock') ? false : /^Traded .+ · disclosed .+$/.test(traded.dates || ''), traded.dates);
+  ok('…and nothing is printed when the two fall on the same day',
+    evidenceFacts(insiderBuy(2, { eventTime: ago(2) }), { now: NOW }).dates === null);
+  ok('…or when the record carries no transaction date at all',
+    evidenceFacts(insiderBuy(2), { now: NOW }).dates === null);
 
   const n = evidenceFacts(institution(45), { now: NOW });
   ok('institutions show the manager delta', n.lines.some((l) => /15 more institutions reported holding it/.test(l)), n.lines.join(' | '));
@@ -273,6 +286,42 @@ L('\n=== FILTERS MAP TO REAL ARCHETYPES ===');
     !/\b(best|top|pick|picks|buy|buys|sell|sells|strongest|winner)\b/i.test(
       SETUP_FILTERS.map((f) => f.label).join(' ')),
     SETUP_FILTERS.map((f) => f.label).join(' | '));
+}
+
+
+L('\n=== THE CARD RENDERS WHAT THE ROW ALREADY CARRIED ===');
+{
+  // ⚠️ THIS SECTION EXISTS BECAUSE FOUR ADDITIONS WERE MADE TO THE WRONG COMPONENT.
+  //
+  // ConsensusClient imports ConsensusRow and uses only STATE_UI from it; every row on the board is
+  // a SetupCard. On 2026-11-30 what-changed, what-is-missing, both-clocks-per-family and
+  // primary-source links were added to ConsensusRow, passed a build and a suite, and a browser
+  // check on production found none of them on the page. The assertions below name the live
+  // component, so the same mistake fails here instead of in production.
+  const card = readFileSync(new URL('../src/app/consensus/SetupCard.jsx', import.meta.url), 'utf8');
+  const client = readFileSync(new URL('../src/app/consensus/ConsensusClient.jsx', import.meta.url), 'utf8');
+
+  ok('⚠️ SetupCard is the component the board renders',
+    /list\.map\(\(r\) => <SetupCard/.test(client));
+  ok('…and ConsensusRow says it is not rendered, so the note survives the next edit',
+    /NOT RENDERED ANYWHERE/.test(readFileSync(new URL('../src/app/consensus/ConsensusRow.jsx', import.meta.url), 'utf8')));
+
+  ok('⚠️ a family that filed nothing is named on the card as a gap',
+    mut('hidegaps') ? false
+      : /No current evidence from \{missing\.map/.test(card) && /an absence of filings/.test(card));
+  ok('⚠️ …and its own reason is read from the canonical families, not guessed',
+    /const missing = canonFams\.filter\(\(f\) => !f\.active\)/.test(card));
+  ok('what changed is the family’s own trend word, and STABLE is omitted',
+    /TREND_WORD\[f\.trend\]/.test(card) && !/STABLE:/.test(card));
+  ok('⚠️ price behaviour is never counted as one of the disclosure sources',
+    /f\.family !== 'structure'/.test(card));
+  ok('⚠️ the 13F quarter’s incompleteness is stated where 13F is used',
+    mut('hidecoverage') ? false
+      : /notYetReported > 0/.test(card) && /not counted as sellers/.test(card));
+  ok('the primary source is linked, outward, in the expanded card only',
+    /f\.url && sourceLabel\(f\.url\)/.test(card) && /target="_blank"/.test(card));
+  ok('⚠️ …and labelled from the host rather than from the family that cited it',
+    /sourceLabel\(f\.url\)/.test(card) && !/SEC filing ↗/.test(card));
 }
 
 L(`\n${pass} passed, ${fail} failed`);

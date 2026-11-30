@@ -22,12 +22,15 @@ import { readFileSync } from 'node:fs';
 import {
   CROSS_VIEWS, CROSS_VIEW_IDS, crossSourceRow, buildCrossView, buildCrossViews,
   nameList, MIN_AGREEING_FAMILIES, MULTI_SOURCE_FAMILIES, UNUSUAL_RELVOL, CROSS_VERSION,
+  sourceLabel, primarySources,
 } from '../src/lib/scan/cross-source.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
+/** Source assertions must read CODE. A comment describing a rule must not satisfy or break it. */
+const stripComments = (t) => String(t).replace(/^[ \t]*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
 
 const fam = (family, state, extra = {}) => ({
   family, label: family[0].toUpperCase() + family.slice(1), active: true, state,
@@ -302,15 +305,41 @@ L('13. THE ROUTE CANNOT CACHE SOMETHING SUBSCRIBER-SPECIFIC');
   ok('relative volume is computed from our own daily candles', /ticker_daily_candles/.test(data));
   ok('⚠️ …and a thin baseline withholds the figure rather than publishing it',
     /RELVOL_MIN_SESSIONS/.test(data) && /sessions >= RELVOL_MIN_SESSIONS/.test(data));
-  // ⚠️ IN ITS OWN MODULE, so the Consensus board build and these views share one definition rather
-  // than two that agree today. consensus/board.mjs resolves the same links at build time, because
-  // the board's read route may not import a database at all.
-  const flinks = readFileSync(new URL('../src/lib/sec/filing-links.mjs', import.meta.url), 'utf8');
-  ok('⚠️ a link is resolved from the stored filing URL, never built from a template',
-    /filing_url/.test(flinks) && !/Archives\/edgar\/data/.test(flinks.replace(/^[ \t]*\/\/.*$/gm, '')));
-  ok('…and both callers use the same resolver',
-    /filing-links\.mjs/.test(data)
-    && /filing-links\.mjs/.test(readFileSync(new URL('../src/lib/consensus/board.mjs', import.meta.url), 'utf8')));
+  // ── A LINK IS READ OFF THE ROW, NOT RESOLVED FROM AN ACCESSION ────────────
+  //
+  // ⚠️ THE FIRST VERSION OF THIS QUERIED THE DATABASE FOR SOMETHING THE ROW WAS CARRYING. It took
+  // each family's cited accession, looked it up in eightk_filings and insider_trades, and built a
+  // link map — a round trip per request, plus a module, plus a failure mode. Every V3 evidence
+  // record on a published row already holds its own finished `url`: 208 of 344 records on one live
+  // board. It also produced nothing on 159 of 159 rows when the board build tried it.
+  const pure = readFileSync(new URL('../src/lib/scan/cross-source.mjs', import.meta.url), 'utf8');
+  ok('⚠️ no query, no accession lookup and no URL template anywhere in this path',
+    // ⚠️ COMMENTS STRIPPED BOTH WAYS — line AND block — because the prose here describes the very
+    // identifiers the assertion forbids. Three assertions in this session went red on their own
+    // explanatory comment, which is an assertion that gets "fixed" by deleting the documentation.
+    !/filing_url|Archives\/edgar\/data/.test(stripComments(data))
+    && !/accession/i.test(stripComments(pure)));
+  ok('…the link comes from the evidence record the board published',
+    /row\.families/.test(pure) && /ev\?\.url/.test(pure));
+  // ⚠️ AND IT IS LABELLED FROM THE HOST. 205 of 208 links on that board were sec.gov — the other
+  // three were two congressional disclosures and a press release, and "SEC filing" on any of them
+  // would be a false citation on the one surface whose promise is "go and check".
+  ok('⚠️ a link is labelled from its host, never from the family that cited it',
+    sourceLabel('https://www.sec.gov/Archives/edgar/data/1/2-index.htm') === 'SEC filing'
+    && sourceLabel('https://disclosures-clerk.house.gov/x.pdf') === 'Congressional disclosure'
+    && sourceLabel('https://efdsearch.senate.gov/y') === 'Congressional disclosure'
+    && sourceLabel('https://prnewswire.com/z') === 'Source');
+  ok('…and a host that only LOOKS like the regulator is not called a filing',
+    sourceLabel('https://sec.gov.evil.example/x') === 'Source'
+    && sourceLabel('https://notsec.gov/x') === 'Source'
+    && sourceLabel('not a url') === null);
+  ok('one link per kind, so four identical filings are not four sources',
+    primarySources({ families: { insider: [
+      { url: 'https://www.sec.gov/a' }, { url: 'https://www.sec.gov/b' },
+    ], congress: [{ url: 'https://disclosures-clerk.house.gov/c' }] } })
+      .map((l) => l.label).join('|') === 'SEC filing|Congressional disclosure');
+  ok('a row with no evidence records has no links, and does not throw',
+    primarySources({}).length === 0 && primarySources(null).length === 0);
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -348,8 +377,15 @@ if (process.env.DATABASE_URL) {
     ok('⚠️ every relative-volume figure names the session it belongs to',
       vols.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(String(r.relVolSession))), `${vols.length} figures`);
     const linked = Object.values(p.views).flatMap((v) => v.rows).flatMap((r) => r.links);
-    ok('every primary-source link is an sec.gov URL',
-      linked.every((l) => /^https:\/\/www\.sec\.gov\//.test(l.url)), `${linked.length} links`);
+    // ⚠️ THE CLAIM, NOT THE HOST. Links reach three kinds of primary source — EDGAR, the House and
+    // Senate disclosure systems, and occasionally an issuer press release the engine cited. What
+    // must hold is that a link CALLED a filing is one: "SEC filing" on a press release is a false
+    // citation, which is worse than the generic label.
+    ok('⚠️ every link labelled an SEC filing is on sec.gov',
+      linked.filter((l) => l.label === 'SEC filing')
+        .every((l) => /^https:\/\/([a-z0-9-]+\.)*sec\.gov\//.test(l.url)), `${linked.length} links`);
+    ok('…and every link is https, with a label',
+      linked.every((l) => /^https:\/\//.test(l.url) && l.label), `${linked.length} links`);
     ok('…and no row repeats one form type',
       Object.values(p.views).every((v) => v.rows.every((r) =>
         new Set(r.links.map((l) => l.label)).size === r.links.length)));

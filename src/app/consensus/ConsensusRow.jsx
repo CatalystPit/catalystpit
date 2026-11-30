@@ -1,6 +1,19 @@
 'use client';
 
-// ONE ROW OF THE CONSENSUS BOARD.
+// ⚠️ THIS COMPONENT IS NOT RENDERED ANYWHERE. READ THIS BEFORE EDITING IT.
+//
+// ConsensusClient imports it — `import ConsensusRow, { STATE_UI } from './ConsensusRow'` — and uses
+// only STATE_UI. The board renders SetupCard for every row (`list.map((r) => <SetupCard …>)`), which
+// is the V3 setup model; the default export below is the V2.1 row it replaced and still reads
+// `r.canonical`, a different shape.
+//
+// This cost an hour on 2026-11-30: four additions were made here — what changed, what is missing,
+// both clocks for every family, primary-source links — they passed a build and a suite, and a
+// browser check on production found none of them on the page, because nothing renders this. The
+// additions were moved to SetupCard. The file is left intact rather than deleted, because STATE_UI
+// is a live import and deleting a component to move one constant is a bigger change than the note.
+//
+// ONE ROW OF THE CONSENSUS BOARD (historical).
 //
 // ── WHY THIS IS COMPACT ─────────────────────────────────────────────────────
 //
@@ -72,24 +85,6 @@ export default function ConsensusRow({ r }) {
   const tone = TONE[ui.tone];
   const market = MARKET_UI[k.market.confirmation] || MARKET_UI.UNAVAILABLE;
 
-  // Structure is price behaviour on its own axis, never one of the independent disclosure sources.
-  const disclosure = (k.families || []).filter((f) => f.family !== 'structure');
-  const changed = disclosure.filter((f) => f.active && TREND[f.trend]);
-  const missing = disclosure.filter((f) => !f.active);
-  const instCoverage = disclosure.find((f) => f.family === 'institutions' && f.active)?.coverage || null;
-  // ⚠️ BOTH CLOCKS FOR EVERY FAMILY THAT HOLDS THEM, not just 13F. A congressional trade is
-  // disclosed up to 45 days after it happens, and the row used to print only its disclosure date —
-  // which makes a trade from six weeks ago read as news. Printed only where the two dates differ,
-  // because "traded Nov 9 · disclosed Nov 9" is noise.
-  const clocks = disclosure.filter((f) => f.active).map((f) => ({
-    family: f.family,
-    label: f.label,
-    verb: f.family === 'institutions' ? 'position as of' : 'traded',
-    event: f.dates?.quarterEnd ?? f.dates?.latestTransaction ?? null,
-    disclosed: f.dates?.disclosedAt ?? f.dates?.latestDisclosure ?? f.dates?.latestFiling ?? null,
-  })).filter((c) => c.event && c.disclosed
-    && String(c.event).slice(0, 10) !== String(c.disclosed).slice(0, 10));
-
   return (
     <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 9 }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, padding: '11px 13px' }}>
@@ -149,52 +144,10 @@ export default function ConsensusRow({ r }) {
           {/* 7. WHY — deterministic, from the families. */}
           <div style={{ fontSize: 11.5, color: C.text, marginTop: 6, lineHeight: 1.45 }}>{k.why}</div>
 
-          {/* ── WHAT CHANGED ─────────────────────────────────────────────────
-              ⚠️ THE TREND WORDS WERE ONLY EVER INSIDE THE CHIPS, where "Insiders Negative · New"
-              reads as part of the label rather than as the newest thing on the row. A reader
-              scanning a market-wide board for what is DIFFERENT today had no line to scan. STABLE
-              is omitted: printing "unchanged" on every family is noise that hides the one that is
-              not. */}
-          {changed.length > 0 && (
-            <div style={{ fontSize: 10.5, color: C.muted, marginTop: 5, lineHeight: 1.45 }}>
-              <span style={{ fontWeight: 700, color: C.ink }}>Recently changed</span>{' · '}
-              {changed.map((f) => `${f.label} ${TREND[f.trend].toLowerCase()}`).join(', ')}
-            </div>
-          )}
-
-          {/* ── WHAT IS MISSING ──────────────────────────────────────────────
-              ⚠️ ON THE ROW, NOT ONLY BEHIND "DETAILS". A family that filed nothing is a gap in what
-              we can see, and a reader who never opens the details panel would otherwise assume
-              every source had been consulted and agreed. coverage.inactiveFamilies has carried
-              these reasons all along and nothing rendered them. */}
-          {missing.length > 0 && (
-            <div style={{ fontSize: 10.5, color: C.dim, marginTop: 4, lineHeight: 1.45 }}>
-              No current evidence from {missing.map((f) => f.label).join(', ')} — an absence of
-              filings, not a view about the company.
-            </div>
-          )}
-
-          {/* ⚠️ AND THE 13F QUARTER'S OWN INCOMPLETENESS, where this row uses 13F. While the
-              quarter is still arriving, these counts describe the managers who have reported. The
-              managers who have not are not sellers. */}
-          {instCoverage?.notYetReported > 0 && (
-            <div style={{ fontSize: 10.5, color: C.dim, marginTop: 4, lineHeight: 1.45 }}>
-              Institutional counts cover {instCoverage.comparableManagers?.toLocaleString('en-US')} managers
-              who reported for both quarters; {instCoverage.notYetReported.toLocaleString('en-US')} more
-              held the position last quarter and have not reported yet.
-            </div>
-          )}
-
           {/* 8. OPEN EVIDENCE — into the ticker experience, not a duplicate viewer here. */}
           <div style={{ display: 'flex', gap: 14, marginTop: 8, alignItems: 'center' }}>
             <a href={`/ticker/${encodeURIComponent(r.ticker)}`}
               style={{ fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>Open evidence →</a>
-            {/* ⚠️ THE FILING ITSELF, not another page of ours. A board that claims every statement
-                is traceable to a primary source has to hand the reader the primary source. */}
-            {(r.sourceLinks || []).map((l) => (
-              <a key={l.url} href={l.url} target="_blank" rel="noopener noreferrer"
-                style={{ fontSize: 10.5, color: C.muted, textDecoration: 'underline' }}>{l.label} at SEC ↗</a>
-            ))}
             <button type="button" onClick={() => setOpen((v) => !v)}
               style={{ fontSize: 10.5, color: C.muted, background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
               {open ? 'Hide details' : 'Details'} {open ? '▴' : '▾'}
@@ -216,16 +169,16 @@ export default function ConsensusRow({ r }) {
                   )}
                 </div>
               ))}
-              {/* ⚠️ EVERY FAMILY'S TWO CLOCKS, NOT ONLY 13F's. Dates are never collapsed: a 13F
-                  published yesterday can describe a position ~135 days old, and a congressional
-                  disclosure can arrive 45 days after the trade. This block used to read only the
-                  institutions family, so a Congress row printed one date and that date was the
-                  wrong one to trade off. */}
-              {clocks.map((c) => (
-                <div key={c.family} style={{ fontSize: 10.5, color: C.dim, marginTop: 5 }}>
-                  {c.label}: {c.verb} {String(c.event).slice(0, 10)} · disclosed {String(c.disclosed).slice(0, 10)}
+              {/* 13F dates are never collapsed: a filing published yesterday can describe a
+                  position up to ~135 days old. */}
+              {k.families.find((f) => f.family === 'institutions')?.dates?.quarterEnd && (
+                <div style={{ fontSize: 10.5, color: C.dim, marginTop: 5 }}>
+                  Institutional holdings as of quarter ended{' '}
+                  {k.families.find((f) => f.family === 'institutions').dates.quarterEnd}
+                  {k.families.find((f) => f.family === 'institutions').dates.disclosedAt
+                    && <> · disclosed {k.families.find((f) => f.family === 'institutions').dates.disclosedAt}</>}
                 </div>
-              ))}
+              )}
               <div style={{ fontSize: 10.5, color: C.dim, marginTop: 6 }}>{k.market.text}</div>
             </div>
           )}

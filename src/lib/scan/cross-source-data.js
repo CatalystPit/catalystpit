@@ -13,9 +13,6 @@
 // resolved, and nothing realtime can reach the cache. See the route's Cache-Control.
 import { readPublishedBoard } from '../consensus/refresh';
 import { buildCrossViews, crossSourceRow, CROSS_VERSION } from './cross-source.mjs';
-import { sourceLinks } from '../sec/filing-links.mjs';
-
-export { sourceLinks };
 
 /** How many sessions of history the relative-volume baseline averages over. */
 const RELVOL_BASELINE = 30;
@@ -87,37 +84,18 @@ export async function buildCrossSourcePayload({ limit = 15 } = {}) {
 
   const [{ db }, { sql }] = await Promise.all([import('../db'), import('drizzle-orm')]);
   // Both are best effort: a missing volume figure or a missing link omits a field, never a row.
-  // ⚠️ BEST EFFORT, BUT NEVER SILENT. Both of these failed for a week of development because an
-  // array was bound as a JS value instead of a Postgres array literal, and the catch turned a
-  // broken query into a column that was simply always absent. A swallowed error that removes
-  // information from the page has to say so somewhere.
-  const [vol, links] = await Promise.all([
-    relativeVolume(db, sql, tickers)
-      .catch((e) => { console.log(`[cross-source] relative volume unavailable: ${e.message}`); return new Map(); }),
-    sourceLinks(db, sql, rows.flatMap((r) => (r.canonical?.families || []).flatMap((f) => f.refs || [])))
-      .catch((e) => { console.log(`[cross-source] source links unavailable: ${e.message}`); return new Map(); }),
-  ]);
+  // ⚠️ BEST EFFORT, BUT NEVER SILENT. This failed silently for an afternoon because an array was
+  // bound as a JS value instead of a Postgres array literal, and the catch turned a broken query
+  // into a column that was simply always absent. A swallowed error that removes information from
+  // the page has to say so somewhere.
+  const vol = await relativeVolume(db, sql, tickers)
+    .catch((e) => { console.log(`[cross-source] relative volume unavailable: ${e.message}`); return new Map(); });
 
-  const prepared = rows.map((r) => {
-    const v = vol.get(r.ticker) || null;
-    const refs = (r.canonical?.families || []).flatMap((f) => (f.refs || []).map((a) => ({ family: f.family, accession: a })));
-    // ⚠️ ONE LINK PER FORM TYPE, NOT FOUR IDENTICAL ONES. The first pass produced
-    // "Form 4 · Form 4 · Form 4 · Form 4" — four undifferentiated links a reader cannot choose
-    // between, and the same mistake as counting four filings from one family as four sources. The
-    // newest filing of each kind is the one worth opening; everything else is on the ticker page.
-    const rowLinks = [];
-    for (const { accession } of refs) {
-      const hit = links.get(accession);
-      if (!hit || rowLinks.some((l) => l.label === hit.kind)) continue;
-      rowLinks.push({ label: hit.kind, url: hit.url });
-      if (rowLinks.length >= 3) break;
-    }
-    return crossSourceRow(r, {
-      relVol: v?.relVol ?? null,
-      relVolSession: v?.session ?? null,
-      links: rowLinks,
-    });
-  }).filter(Boolean);
+  // ⚠️ LINKS COME OFF THE ROW, NOT OUT OF A QUERY — see primarySources in cross-source.mjs.
+  const prepared = rows.map((r) => crossSourceRow(r, {
+    relVol: vol.get(r.ticker)?.relVol ?? null,
+    relVolSession: vol.get(r.ticker)?.session ?? null,
+  })).filter(Boolean);
 
   return {
     version: CROSS_VERSION,
