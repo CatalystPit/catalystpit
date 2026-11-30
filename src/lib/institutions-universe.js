@@ -876,15 +876,36 @@ export async function resolveHoldingTickers({ cap = 500, timeBudgetMs = 200000, 
   const cusips = (res?.rows || []).map((r) => r.cusip).filter(Boolean);
   if (!cusips.length) return { resolved: 0, checked: 0 };
   let resolved = 0, checked = 0;
-  for (let i = 0; i < cusips.length; i += 500) {
+  // ── ⚠️ THE STEP THAT EVERY LOCAL MEASUREMENT MISSED ───────────────────────
+  //
+  // This loop chunked by 500 and checked the deadline ONCE PER CHUNK, then issued one UPDATE per
+  // resolved CUSIP — up to 500 round trips against a 19-million-row table, unbounded, inside a step
+  // the pass budgets at 25 seconds. Measured locally it took one or two seconds every time, which
+  // is exactly why it survived: by then the backlog was drained, `cusips` came back EMPTY and the
+  // function returned at the line above. In production, immediately after ingesting 21,000
+  // holdings, there are hundreds of never-seen CUSIPs and the loop has real work.
+  //
+  // Three changes, no change to what gets resolved: a hundred per chunk so the deadline is
+  // consulted five times as often, the deadline checked again before each write pass, and the
+  // writes themselves collapsed into ONE statement per chunk instead of one per CUSIP.
+  const CHUNK = 100;
+  for (let i = 0; i < cusips.length; i += CHUNK) {
     if (Date.now() - t0 > timeBudgetMs) break;
-    const chunk = cusips.slice(i, i + 500);
-    const map = await resolveCusips(chunk, { maxLookups: 500 });
+    const chunk = cusips.slice(i, i + CHUNK);
+    const map = await resolveCusips(chunk, { maxLookups: CHUNK });
     checked += chunk.length;
-    for (const [cusip, ticker] of map) {
-      await db.update(fundHoldings).set({ ticker }).where(and(eq(fundHoldings.cusip, cusip), isNull(fundHoldings.ticker)));
-      resolved++;
-    }
+    const pairs = [...map].filter(([, t]) => t);
+    if (!pairs.length) continue;
+    if (Date.now() - t0 > timeBudgetMs) break;
+    // ⚠️ ONE STATEMENT, NOT ONE PER CUSIP. A VALUES join applies a different ticker to each CUSIP in
+    // a single round trip, and `ticker is null` keeps it as idempotent as the loop it replaces: a
+    // holding that already has a ticker is never overwritten by this path.
+    const vals = sql.join(pairs.map(([c, t]) => sql`(${c}, ${t})`), sql`, `);
+    await db.execute(sql`
+      update fund_holdings h set ticker = v.ticker
+        from (values ${vals}) as v(cusip, ticker)
+       where h.cusip = v.cusip and h.ticker is null`);
+    resolved += pairs.length;
   }
   return { resolved, checked };
 }

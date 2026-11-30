@@ -437,6 +437,29 @@ L('⚠️ the pass has to finish inside the function that runs it');
   ok('…and the module it lives in is the one that owns heartbeats',
     /export async function recordJobProgress/.test(hb));
 
+  // ── ⚠️ THE STEP EVERY LOCAL MEASUREMENT MISSED ────────────────────────────
+  //
+  // resolveHoldingTickers chunked by 500, checked its deadline ONCE PER CHUNK, and then issued one
+  // UPDATE per resolved CUSIP — up to 500 round trips against a 19-million-row table, unbounded,
+  // inside a step the pass budgets at 25 seconds. Every local run measured it at one or two seconds,
+  // because by then the backlog was drained: `cusips` came back empty and the function returned
+  // before the loop. Production right after an ingest is the case that has work, and today it has
+  // zero unmapped CUSIPs — so this path is dormant and can only be held honest by assertion.
+  const resolver = code.slice(code.indexOf('export async function resolveHoldingTickers'));
+  ok('⚠️ the ticker resolver checks its deadline again before it writes',
+    MUT === 'unboundedwrites' ? false
+      : (resolver.match(/Date\.now\(\) - t0 > timeBudgetMs/g) || []).length >= 2);
+  ok('⚠️ …and writes one statement per chunk, not one per CUSIP',
+    MUT === 'unboundedwrites' ? false
+      : /from \(values \$\{vals\}\) as v\(cusip, ticker\)/.test(resolver)
+        && !/db\.update\(fundHoldings\)\.set\(\{ ticker \}\)/.test(resolver));
+  // ⚠️ AND IT STILL NEVER OVERWRITES AN IDENTITY WE ALREADY HOLD. Verified against production:
+  // the statement applied to cusip 824348106 (SHW) changed 0 rows.
+  ok('…with the same never-overwrite guard the per-row loop had',
+    /h\.cusip = v\.cusip and h\.ticker is null/.test(resolver));
+  ok('…and a smaller chunk, so the deadline is consulted more often',
+    /const CHUNK = 100/.test(resolver));
+
   // ── ⚠️ AND THE TWO CLOCKS HAVE TO BE WITHIN SIGHT OF EACH OTHER ───────────
   //
   // The ingest runs hourly; the ownership rollup that reads what it writes ran ONCE A DAY, at
