@@ -95,6 +95,37 @@ export async function recordJobRun(name, { ok = true, seen = 0, note = null } = 
 }
 
 /**
+ * HOW FAR A RUN GOT, written while it is still running.
+ *
+ * ── ⚠️ THE DIAGNOSTIC THAT ONLY ARRIVED ON SUCCESS ──────────────────────────
+ *
+ * The institutions pass publishes its phase timings in its note — and only when it completes, which
+ * is precisely the case that needed no explanation. Measured on 2026-11-30: the 14:00 pass wrote
+ * filings at 14:00, 14:01, 14:02 and 14:03 and then stopped, with its note still reading 'started'.
+ * The ingest plainly finished; something after it did not, and the record could not say which step.
+ * Working that out meant three local experiments against production data.
+ *
+ * A progress note is the same trick as the clock-before-work beat, one level down: the LAST note a
+ * killed run left behind names the phase it died in.
+ *
+ * ⚠️ IT MUST NOT TOUCH THE FAILURE COUNTER, which is why this is not recordJobRun({ok: false}).
+ * Four progress notes per pass would drive consecutive_failures to four on every NORMAL run, and
+ * jobIsFailing reports three consecutive unfinished runs as an outage — the instrumentation would
+ * manufacture the alarm it exists to explain. This moves last_polled_at and the note, nothing else:
+ * not the success clock, not the status, not the counter.
+ */
+export async function recordJobProgress(name, note) {
+  const key = jobKey(name);
+  try {
+    await db.execute(sql`
+      update feed_state set last_polled_at = now(), note = ${safeNote(note)}
+       where feed_key = ${key}`);
+  } catch (e) {
+    console.log(`[heartbeat] ${key} progress not recorded: ${e.message}`);
+  }
+}
+
+/**
  * The jobs whose clocks are expected to tick, and how long a silence is tolerable.
  *
  * `maxAgeHours` is the SILENCE budget, not a freshness budget — it asks "when did this job last

@@ -1,6 +1,6 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { runInstitutionsUniverse, ingestFiler } from '../../../../lib/institutions-universe';
-import { recordJobRun } from '../../../../lib/job-heartbeat';
+import { recordJobRun, recordJobProgress } from '../../../../lib/job-heartbeat';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -65,7 +65,13 @@ export async function GET(request) {
   try { await recordJobRun('institutions', { ok: false, note: 'started' }); } catch { /* telemetry */ }
 
   try {
-    const res = await runInstitutionsUniverse({ indexes, ingestCap, tickerCap, tickerOnly, cleanup, disputed });
+    const res = await runInstitutionsUniverse({
+      indexes, ingestCap, tickerCap, tickerOnly, cleanup, disputed,
+      // ⚠️ THE PASS SAYS HOW FAR IT GOT WHILE IT IS STILL GOING. recordJobProgress moves the note
+      // and last_polled_at only — never the success clock and never the failure counter, or four
+      // notes a run would make jobIsFailing report every normal pass as an outage.
+      onPhase: (note) => recordJobProgress('institutions', note),
+    });
     console.log(`[institutions-universe] ${JSON.stringify(res)}`);
     // 13F is quarterly by nature: outside a filing window this legitimately ingests nothing for
     // weeks, which is exactly why the tick has to be recorded separately from the data.

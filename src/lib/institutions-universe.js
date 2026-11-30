@@ -1059,7 +1059,12 @@ const TAIL_BUDGET = Object.freeze({ classify: 40_000, apply: 60_000, tickers: 25
 /** Still exported shape-compatibly: the whole-pass budget a caller may narrow. */
 const PASS_WALL = HARD_WALL;
 
-export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tickerCap = 500, timeBudgetMs = PASS_WALL, tickerOnly = false, cleanup = false, disputed = false } = {}) {
+export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tickerCap = 500, timeBudgetMs = PASS_WALL, tickerOnly = false, cleanup = false, disputed = false,
+  // ⚠️ A WAY TO SAY HOW FAR IT GOT, SUPPLIED BY THE CALLER. The route passes recordJobProgress; a
+  // script or a test passes nothing and the pass is unchanged. Keeping the heartbeat out of this
+  // module is what lets it be called from anywhere without inventing a run that nobody scheduled.
+  onPhase = async () => {},
+} = {}) {
   await ensureUniverseTables();
   const t0 = Date.now();
   const out = {};
@@ -1151,6 +1156,9 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, POOL) }, worker));
+  // The ingest is the half that writes filings, and the half most likely to overrun. Said out loud
+  // before the tail starts, so "ingest finished, tail did not" is readable from the record alone.
+  await onPhase(`ingest ${Math.round((Date.now() - t0) / 1000)}s · ${ingestedNow} filers · ${storedNow} filings`);
   let tick = { resolved: 0 }, named = { resolved: 0 }, applied = { applied: 0 };
 
   // ⚠️ CLASSIFICATION RUNS BEFORE THE BACKLOG DRAINERS, BECAUSE THE FUNCTION DOES NOT ALWAYS LIVE
@@ -1182,7 +1190,16 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
     const t = Date.now();
     try { return await run(); }
     catch (e) { console.log(`[institutions-universe] ${name} failed: ${e?.message}`); return fallback; }
-    finally { phase[name] = Date.now() - t; }
+    finally {
+      phase[name] = Date.now() - t;
+      // ⚠️ WRITTEN AS IT GOES, NOT AT THE END. The 14:00 pass on 2026-11-30 wrote filings for three
+      // minutes and then stopped with its note still reading 'started': the ingest had plainly
+      // finished and something after it had not, and nothing in the record could say which step.
+      // The phase timings were published only in the SUCCESS note — the one case that needs no
+      // explanation. Now the last note a killed run leaves behind names the phase it died in.
+      await onPhase(`${Object.entries(phase).map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' · ')}`
+        + ` · ${Math.round((Date.now() - t0) / 1000)}s elapsed`);
+    }
   };
 
   const classed = await timed('classify', TAIL_BUDGET.classify, () => classifyNewPositions(), { classified: 0 });

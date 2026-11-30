@@ -21,6 +21,9 @@ import { readFileSync } from 'node:fs';
 import { neon } from '@neondatabase/serverless';
 
 const sql = neon(process.env.DATABASE_URL);
+// Module scope, because assertions in more than one section read it. It was declared inside one of
+// those sections, so an assertion added to another threw ReferenceError instead of failing.
+const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
@@ -404,6 +407,36 @@ L('⚠️ the pass has to finish inside the function that runs it');
     /res\?\.phase \? ` · \$\{Object\.entries\(res\.phase\)/.test(route));
   ok('the clock still moves before the work', /recordJobRun\('institutions', \{ ok: false, note: 'started' \}\)/.test(route));
 
+  // ── ⚠️ AND THE DIAGNOSTIC MUST NOT ARRIVE ONLY ON SUCCESS ─────────────────
+  //
+  // The phase timings went into the note of a COMPLETED run — the one case that needs no
+  // explanation. Measured on 2026-11-30: the 14:00 pass wrote filings at 14:00, 14:01, 14:02 and
+  // 14:03 and then stopped, note still 'started', consecutive failures 2. The ingest had plainly
+  // finished and something after it had not, and the record could not say which step. Three local
+  // experiments were needed to narrow it; a progress note makes the next one unnecessary.
+  const hb = readFileSync(new URL('../src/lib/job-heartbeat.js', import.meta.url), 'utf8');
+  ok('⚠️ the pass reports each phase as it finishes it',
+    MUT === 'noprogress' ? false : /onPhase\(/.test(SRC) && /onPhase: \(note\) => recordJobProgress\('institutions', note\)/.test(route));
+  ok('…from inside the timed wrapper, so a step that dies is named by the last note written',
+    /finally \{[\s\S]{0,900}?await onPhase\(/.test(SRC));
+  // ⚠️ AND A PROGRESS NOTE MUST NOT MOVE THE COUNTERS. Four notes a run through recordJobRun({ok:
+  // false}) would drive consecutive_failures to four every NORMAL pass, and jobIsFailing reports
+  // three as an outage — the instrumentation would manufacture the alarm it exists to explain.
+  // ⚠️ THE FUNCTION BODY, NOT THE REST OF THE FILE. Slicing from the declaration to the end caught
+  // readJobHeartbeats' own SELECT of last_success_at further down and failed on correct code.
+  const progressBody = (() => {
+    const i = hb.indexOf('export async function recordJobProgress');
+    if (i < 0) return '';
+    const j = hb.indexOf('\n}', i);
+    return j < 0 ? hb.slice(i) : hb.slice(i, j);
+  })();
+  ok('⚠️ a progress note touches the note and the poll clock, nothing else',
+    MUT === 'progressfails' ? false
+      : /update feed_state set last_polled_at = now\(\), note = \$\{safeNote\(note\)\}/.test(progressBody)
+        && !/consecutive_failures|last_success_at|last_status/.test(progressBody));
+  ok('…and the module it lives in is the one that owns heartbeats',
+    /export async function recordJobProgress/.test(hb));
+
   // ── ⚠️ AND THE TWO CLOCKS HAVE TO BE WITHIN SIGHT OF EACH OTHER ───────────
   //
   // The ingest runs hourly; the ownership rollup that reads what it writes ran ONCE A DAY, at
@@ -444,7 +477,6 @@ L('⚠️ a manager we have not read yet is not a manager who sold');
   // backlog — the exact failure the product's first rule names.
   const EV = readFileSync(new URL('../src/lib/consensus/evidence.js', import.meta.url), 'utf8');
   const CTX = readFileSync(new URL('../src/lib/consensus/build-context.mjs', import.meta.url), 'utf8');
-  const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
 
   // ⚠️ BOTH PATHS, BECAUSE THERE ARE TWO COPIES OF THIS QUERY. The per-ticker one serves the ticker
   // page; the batched one builds the board. verify-consensus-batch-equivalence proves they agree,
