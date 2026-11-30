@@ -978,17 +978,67 @@ async function companyIdentityFromFilings() {
   return byTicker;
 }
 
-export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
+// ⚠️ THE WALLS EXIST BECAUSE THIS FUNCTION DIED IN SILENCE AND LEFT NO TRACE OF HAVING RUN.
+//
+// Measured in production 2026-11-30 22:17 UTC: job:screener read
+// last_polled_at === last_success_at === 2026-11-29 08:31:39 with consecutive_failures 0, and all
+// 18,056 screener_stocks rows carried one identical updated_at of 2026-11-29 15:04:08 — a manual
+// rebuild. So the 08:30 firing on the 30th wrote no row and recorded no beat, and the table was
+// untouched, which places the death BEFORE the delete at the end of the read phase. A 300-second
+// kill there is indistinguishable in the record from a cron that never fired at all.
+//
+// Three changes make the next occurrence self-describing instead of inferable: the start beat in
+// the route (polled-today-never-succeeded is a run that died; polled-yesterday is a firing that
+// never came), the phase clock below, published in the heartbeat note, and these walls — every
+// phase that is an IMPROVEMENT to the universe now yields its budget to the write, rather than
+// competing with it and taking the whole rebuild down. A rebuild that skips enrichment and writes
+// is a good night; a rebuild that enriches and is killed is an outage.
+//
+// The sum is deliberate: 210s is the last wall, leaving 90 of maxDuration 300 for the write pass
+// (90 batches of 200 upserts measured at ~35s) and the prune. verify-screener-outage pins it.
+const REBUILD_BUDGET_MS = 230_000;
+const PHASE_WALLS = { identity: 45_000, confluence: 140_000, technicals: 190_000, quotes: 210_000 };
+
+export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBUILD_BUDGET_MS } = {}) {
+  const t0 = Date.now();
+  const phase = {};
+  const skipped = [];
+  const elapsed = () => Date.now() - t0;
+  // Every millisecond of the run is meant to land in exactly one phase: `timed`/`optional` claim
+  // their own span, `mark` claims everything since the previous boundary. The runner prints the
+  // accounted total beside `ms` for exactly that reason — a gap means a span escaped the clock,
+  // which is the failure this instrumentation exists to prevent. Measured 2026-11-30: 71.3s
+  // accounted of 74.0s, the remainder being the DDL in ensureScreenerTables, which `tables` now
+  // claims.
+  let lastMark = 0;
+  const mark = (name) => { const e = elapsed(); phase[name] = (phase[name] || 0) + (e - lastMark); lastMark = e; };
+  const timed = async (name, run) => {
+    const s = Date.now();
+    try { return await run(); } finally { phase[name] = (phase[name] || 0) + (Date.now() - s); lastMark = elapsed(); }
+  };
+  // ⚠️ OPTIONAL MEANS "IMPROVES THE UNIVERSE", NEVER "BUILDS IT". The insider, congress, 13F and
+  // short-interest aggregates are the screener; they are timed but never skipped, because a
+  // rebuild without them would publish a universe with every proprietary column blank and call it
+  // a success. What may be skipped is enrichment that the row survives without: a stale name, a
+  // carried-forward technical, a missing consensus score.
+  const optional = async (name, wall, run, fallback) => {
+    if (elapsed() > wall) { skipped.push(name); lastMark = elapsed(); return fallback; }
+    try { return await timed(name, run); } catch (e) {
+      skipped.push(`${name}(failed)`);
+      console.log(`[screener] ${name} failed, continuing: ${e.message}`);
+      return fallback;
+    }
+  };
+
   await ensureScreenerTables();
+  mark('tables');
   // IDENTITY FIRST, so the rebuild's company column is filled from the freshly-resolved master.
   // Wrapped: identity is an improvement to the rebuild, never a precondition for it, and a bad night
   // at SEC must not cost us the nightly screener.
-  try {
+  await optional('identity', PHASE_WALLS.identity, async () => {
     const id = await refreshSecurityIdentity();
     console.log(`[screener] security identity: ${JSON.stringify(id)}`);
-  } catch (e) {
-    console.log(`[screener] security identity refresh failed, using the stored master: ${e.message}`);
-  }
+  }, null);
   const runTs = new Date();     // rows written this run get this exact stamp; stale rows are pruned
   const since90 = sql`current_date - make_interval(days => ${WINDOW})`;
 
@@ -1056,7 +1106,53 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
       --    The primary CUSIP is the one carrying the most positions for the ticker. It only ever
       --    PROTECTS a security from exclusion; it never assigns a ticker to one, so it does not
       --    touch the separate cross-issuer mapping defect.
-      with primary_cusip as (
+      with
+      -- ⚠️ 0. COMPARABILITY, DEFINED FIRST AND ATTACHED LOWEST, BECAUSE WHERE THIS JOIN HAPPENS
+      --    DECIDED WHETHER THE NIGHTLY SCREENER FINISHED.
+      --
+      -- This test used to sit at the TOP of the query: per_filer LEFT JOIN filed_both ON cik,
+      -- immediately under the final group-by-ticker. Semantically identical to its position here.
+      -- Operationally it was the outage of 2026-11-30.
+      --
+      -- kept is a five-column hash join (cik, quarter, cusip, class, accession) whose selectivity
+      -- Postgres underestimates to rows=1, and every node above it inherits that estimate. So with
+      -- the join at the top the planner saw a one-row outer side and chose a Nested Loop, with
+      -- filed_both's seq scan of fund_filings on the INNER side — re-executed against each of
+      -- 2,499,954 per-filer rows. Measured: the chain through per_filer completes in 27 seconds and
+      -- the statement with that join does not complete in 240, on a route whose ceiling is 300.
+      -- Materialising filed_both does not help; re-scanning 3,484 cached rows 2.5M times is the
+      -- same shape of mistake.
+      --
+      -- Attached inside scoped, the outer side is a Parallel Seq Scan of fund_holdings with an
+      -- estimate of 1,197,255 — a number the planner gets RIGHT — so it chooses a hash join, and
+      -- the flag then rides through latest/kept/per_filer as an ordinary column. The question asked
+      -- is unchanged, to the row.
+      --
+      -- ⚠️ A FLAG, NEVER A FILTER. Restricting scoped to comparable filers would drop the tickers
+      -- whose holders have not filed the current quarter — and this map is one of the sources the
+      -- screener UNIVERSE is built from, so the board lost 1,768 securities when that was tried.
+      -- Narrowing a signal must not narrow the population.
+      --
+      -- ⚠️ AND IT IS ASKED OF fund_filings, NOT OF per_security. "Did this manager report both
+      -- quarters" is a question about FILINGS, and fund_filings records filings: 70,745 rows
+      -- against fund_holdings' 19,239,250, one index lookup per cik. It is also the definition
+      -- src/lib/consensus/evidence.js already uses for the same test, so the Screener column and
+      -- the Consensus institutions family now agree by construction rather than by coincidence.
+      -- The two definitions differ on one population: a manager who FILED a quarter but reported no
+      -- qualifying share position in it (an all-options or all-debt filing). fund_filings calls
+      -- that manager comparable and scores their disappearance from a ticker as the exit it is;
+      -- per_security called them incomparable and dropped the evidence. Measured 2026-11-30: 3,484
+      -- comparable managers by filings against 3,408 by qualifying position — the filings test is
+      -- the more inclusive of the two by 76 managers, and it is the inclusive direction that is
+      -- correct here, because a manager who reported is a manager who told us something.
+      filed_both as (
+        select f.cik
+          from fund_filings f
+         where f.quarter = ${q0}
+           and exists (select 1 from fund_filings g where g.cik = f.cik and g.quarter = ${prevQ})
+         group by f.cik
+      ),
+      primary_cusip as (
         select distinct on (ticker) ticker, cusip
           from (select h.ticker, h.cusip, count(*)::int c
                   from fund_holdings h
@@ -1096,12 +1192,15 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
              > count(*) filter (where coalesce(f.put_call, '') = '')
       ),
       scoped as (
-        select h.ticker, h.cik, h.quarter, h.cusip, h.class, h.shares, h.accession, h.filed_date
+        select h.ticker, h.cik, h.quarter, h.cusip, h.class, h.shares, h.accession, h.filed_date,
+               (fb.cik is not null) as comparable
           from fund_holdings h
           left join primary_cusip p on p.ticker = h.ticker
           left join security_position_class s
             on s.cusip = h.cusip and s.cls = h.class and s.put_call = h.put_call
           left join mislabelled_option m on m.cusip = h.cusip and m.class = h.class
+          -- See CTE 0: a LEFT JOIN, so no row is removed; only the flag is set.
+          left join filed_both fb on fb.cik = h.cik
          where (h.quarter = ${q0} or h.quarter = ${prevQ})
            and h.ticker is not null and h.put_call = ''
            -- a derivative most filers label as one is never a share position, whose CUSIP it sits on
@@ -1131,19 +1230,30 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
          order by cik, quarter, cusip, class, filed_date desc nulls last, accession desc
       ),
       kept as (
-        select sc.ticker, sc.cik, sc.quarter, sc.cusip, sc.shares
+        select sc.ticker, sc.cik, sc.quarter, sc.cusip, sc.shares, sc.comparable
           from scoped sc
           join latest l on l.cik = sc.cik and l.quarter = sc.quarter
                        and l.cusip = sc.cusip and l.class = sc.class
                        and l.accession = sc.accession
       ),
-      -- 3. MANAGER LINES. 13F lets one filer report a security across several internal managers, one
-      --    line each — 10,349 groups do. Those lines ARE one position, and this is the only level
-      --    where summing belongs.
-      per_security as (
-        select ticker, cik, quarter, cusip, sum(shares)::numeric as shares
-          from kept group by ticker, cik, quarter, cusip
-      ),
+      -- 3. MANAGER LINES, AND 4. THE FILER'S WHOLE POSITION — now one aggregation instead of two.
+      --
+      -- 13F lets one filer report a security across several internal managers, one line each
+      -- (10,349 groups do), and those lines ARE one position. That summing used to happen in a
+      -- per_security CTE grouped by (ticker, cik, quarter, cusip), which per_filer then summed
+      -- again by (ticker, cik).
+      --
+      -- ⚠️ THE TWO LEVELS COLLAPSE AND THE NUMBER CANNOT CHANGE. Summing by a finer key and then
+      -- summing those subtotals is the same value as summing once by the coarser key: addition is
+      -- associative, and every row of kept lands in exactly one group either way. What it removes
+      -- is a sort and an aggregate over 3.4 million rows, on a Neon compute whose work_mem is 4 MB.
+      -- The collapse only became available when the comparability test stopped reading
+      -- per_security: a CTE referenced once is inlined, referenced three times it is materialised,
+      -- and that extra materialisation was half of what made this query unfinishable.
+      --
+      -- ⚠️ comparable IS CONSTANT WITHIN A cik, so bool_or over the group is exact rather than a
+      -- summary: every row for one filer carries the same flag, set by the join in scoped.
+      --
       -- 4. ONE SCORE PER FILER. The filer's whole position in the ticker is built first, then scored
       --    once, so a filer holding two share classes cannot vote twice.
       -- ⚠️ ONLY MANAGERS WHO REPORTED BOTH QUARTERS, AND WITHOUT THIS THE SIGNAL IS NOT A SIGNAL.
@@ -1158,37 +1268,37 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
       -- fund_net_qoq therefore ranged from -6,194 to +8 across 18,056 tickers: exactly ONE row in
       -- the entire universe scored >= 2, so the "Institutional Accumulation" preset — which asks for
       -- >= 2 — returned a single stock, and read as "almost nothing is being accumulated" rather
-      -- than as a broken comparison.
+      -- than as a broken comparison. Measured after this fix, 2026-11-30: 12,840 of 14,288 tickers
+      -- scored, range -1,061..+1,087, and 4,632 meet the preset.
       --
       -- A manager who has not filed has not told us anything. Restricting to CIKs present in BOTH
       -- quarters asks the question the column's name claims: of the managers who reported both, how
       -- many added and how many trimmed. It is correct while a quarter fills AND after it is full.
-      filed_both as (
-        select cik from per_security where quarter = ${q0}
-        intersect
-        select cik from per_security where quarter = ${prevQ}
-      ),
+      --
+      -- The flag itself is set in CTE 0 and scoped, at the only depth in this query where the
+      -- planner's row estimates are right. Read that note before moving this test anywhere.
       per_filer as (
-        select ticker, cik,
+        select ticker, cik, bool_or(comparable) as comparable,
                coalesce(sum(shares) filter (where quarter = ${q0}), 0) as cur,
                coalesce(sum(shares) filter (where quarter = ${prevQ}), 0) as prev
-          from per_security group by ticker, cik
+          from kept group by ticker, cik
       )
-      -- ⚠️ EVERY TICKER IS STILL RETURNED; ONLY THE SCORING IS RESTRICTED. Joining filed_both into
-      -- per_filer instead dropped the tickers whose holders had not filed q0 — and this map is one of
-      -- the sources the screener UNIVERSE is built from, so the board lost 1,768 securities. Narrowing
-      -- a signal must not narrow the population: those are different questions, and conflating them
-      -- turned "we cannot score this yet" into "this security does not exist".
+      -- ⚠️ EVERY TICKER IS STILL RETURNED; ONLY THE SCORING IS RESTRICTED. Making the comparability
+      -- test a FILTER anywhere in this chain dropped the tickers whose holders had not filed q0 —
+      -- and this map is one of the sources the screener UNIVERSE is built from, so the board lost
+      -- 1,768 securities. Narrowing a signal must not narrow the population: those are different
+      -- questions, and conflating them turned "we cannot score this yet" into "this security does
+      -- not exist". That is why scoped LEFT joins filed_both and carries a boolean rather than
+      -- joining it away, and why this aggregate reads the boolean instead of a row's presence.
       --
       -- A ticker no both-quarter filer covers gets NULL rather than 0, because 0 would read as
       -- "balanced buying and selling" when the truth is that nobody comparable has reported.
       select pf.ticker,
-             case when count(*) filter (where fb.cik is not null) = 0 then null
-                  else sum(case when fb.cik is null then 0
+             case when count(*) filter (where pf.comparable) = 0 then null
+                  else sum(case when not pf.comparable then 0
                                 when pf.cur > pf.prev then 1
                                 when pf.cur < pf.prev then -1 else 0 end)::int end as net
         from per_filer pf
-        left join filed_both fb on fb.cik = pf.cik
        group by pf.ticker`);
     // ⚠️ `Number(r.net) || 0` WOULD ERASE THE NULL the query is careful to produce — Number(null) is
     // 0 and `0 || 0` is 0, so "no comparable filer reported" would be stored as "perfectly balanced".
@@ -1198,7 +1308,20 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
 
   // Pit Consensus score per ticker (bull).
   const consensus = new Map();
-  try { for (const r of await computeConfluence('bull')) consensus.set(r.ticker, r.score); } catch { /* non-fatal */ }
+  mark('aggregates');
+  // ⚠️ SKIPPABLE, NOT OPTIONAL IN MEANING. consensus_score is the only column here that is a
+  // DERIVED reading of the other families rather than a fact about a filing, so a run that is
+  // already late leaves yesterday's score in place (the upsert's `excluded.consensus_score` would
+  // otherwise write null market-wide) rather than spending its remaining budget recomputing it.
+  await optional('consensus', PHASE_WALLS.confluence, async () => {
+    for (const r of await computeConfluence('bull')) consensus.set(r.ticker, r.score);
+  }, null);
+  // ⚠️ THE CARRY-FORWARD IS CONDITIONAL, AND THAT DISTINCTION IS THE WHOLE POINT. computeConfluence
+  // returns only the tickers that HAVE bullish confluence, so when it ran, an absent ticker means
+  // "no confluence today" and must publish null. Only when the phase was skipped does the absence
+  // mean "not computed", and only then may yesterday's score stand. Carrying forward
+  // unconditionally would turn a score that legitimately expired into one that never expires.
+  const consensusStale = skipped.some((s) => s.startsWith('consensus'));
 
   // Recent material 8-K (last 7d).
   const ek = await db.select({ ticker: eightkFilings.ticker }).from(eightkFilings)
@@ -1318,6 +1441,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   // FINRA breadth, filtered to clean, liquid common-stock symbols (signal tickers are already in).
   si.forEach((r) => { if (r.ticker && CLEAN_SYM.test(r.ticker) && (r.avg || 0) >= MIN_LIQUID_VOL) addTicker(r.ticker); });
 
+  mark('enrich');
   // Polygon grouped-daily → market-wide EOD price/volume/change (the real universe + prices).
   const poly = await licensedEod();
   if (poly) poly.map.forEach((_, t) => { if (CLEAN_SYM.test(t)) addTicker(t); });
@@ -1326,11 +1450,22 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
 
   const candleTickers = (await db.selectDistinct({ ticker: tickerDailyCandles.ticker }).from(tickerDailyCandles)).map((r) => r.ticker);
   candleTickers.forEach((t) => addTicker(t));
+  mark('eod');
 
   // 3) Technicals from candles (chunked). Only for tickers we have candles for.
+  //
+  // ⚠️ THE DEADLINE IS CHECKED PER CHUNK, NOT PER PASS. Each iteration transfers roughly 150
+  // tickers × 274 sessions of OHLCV, so the loop's cost scales with the candle table and has grown
+  // every week since the Tiingo backfill started — it is the single phase most likely to be holding
+  // the function when the platform kills it. Stopping early costs a ticker nothing visible: the
+  // carried-forward prevTech values below are exactly what a ticker outside maxCandleTickers has
+  // always been served, and the screener-technicals cron recomputes the tail on its own schedule.
   const tech = new Map();
   const candleSet = candleTickers.slice(0, maxCandleTickers);
+  let techChunks = 0;
   for (let i = 0; i < candleSet.length; i += 150) {
+    if (elapsed() > PHASE_WALLS.technicals) { skipped.push(`technicals(${techChunks}/${Math.ceil(candleSet.length / 150)} chunks)`); break; }
+    techChunks++;
     const batch = candleSet.slice(i, i + 150);
     const rows = await db.select({ ticker: tickerDailyCandles.ticker, date: tickerDailyCandles.date, high: tickerDailyCandles.high, low: tickerDailyCandles.low, close: tickerDailyCandles.close, volume: tickerDailyCandles.volume })
       .from(tickerDailyCandles).where(inArray(tickerDailyCandles.ticker, batch)).orderBy(tickerDailyCandles.ticker, tickerDailyCandles.date);
@@ -1383,14 +1518,18 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   const isSignal = (t) => insByT.has(t) || conByT.has(t) || consensus.has(t) || fundNet.has(t) || has8k.has(t);
   const prioritize = (a, bb) => { const sa = isSignal(a) ? 0 : 1, sb = isSignal(bb) ? 0 : 1; return sa !== sb ? sa - sb : (siByT.get(bb)?.avg || 0) - (siByT.get(a)?.avg || 0); };
   const priceMap = new Map();
-  // Only fall back to the KV cache when Polygon didn't provide a price for this ticker.
+  // Only fall back to the licensed quote cache when the EOD read didn't price this ticker.
+  mark('technicals');
   if (!poly) {
-    const needPrice = tickers.filter((t) => !tech.has(t)).sort(prioritize);
-    for (let i = 0; i < Math.min(needPrice.length, KV_READ_CAP); i += 50) {
-      const batch = needPrice.slice(i, i + 50);
-      const got = await Promise.all(batch.map(kvGetQuote));
-      got.forEach((q, j) => { if (q) priceMap.set(batch[j], q); });
-    }
+    await optional('quotes', PHASE_WALLS.quotes, async () => {
+      const needPrice = tickers.filter((t) => !tech.has(t)).sort(prioritize);
+      for (let i = 0; i < Math.min(needPrice.length, KV_READ_CAP); i += 50) {
+        if (elapsed() > PHASE_WALLS.quotes) break;
+        const batch = needPrice.slice(i, i + 50);
+        const got = await Promise.all(batch.map(kvGetQuote));
+        got.forEach((q, j) => { if (q) priceMap.set(batch[j], q); });
+      }
+    }, null);
   }
 
   // TECHNICALS SURVIVE THE REBUILD. They belong to backfillTechnicals, which owns twenty-two columns
@@ -1414,11 +1553,25 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
     volatility: screenerStocks.volatility, beta: screenerStocks.beta,
     high20d: screenerStocks.high20d, high50d: screenerStocks.high50d, allTimeHigh: screenerStocks.allTimeHigh,
     candlestick: screenerStocks.candlestick, pattern: screenerStocks.pattern,
+    // Read for the SKIPPED case only — see consensusStale. A run that computed confluence writes
+    // its own answer, including the null that means "no longer in confluence".
+    consensusScore: screenerStocks.consensusScore,
   }).from(screenerStocks)).map((r) => [r.ticker, r]));
+  const prevCount = prevTech.size;
+  mark('prevtech');
 
-  // Clean rebuild: clear the table, then insert the fresh universe. Prevents any accumulation of
-  // delisted/junk tickers across runs (why the count was stuck at 25k).
-  await db.delete(screenerStocks);
+  // ⚠️ THE TABLE IS NO LONGER EMPTIED BEFORE IT IS REFILLED.
+  //
+  // `await db.delete(screenerStocks)` stood here, followed by ninety insert batches. Between those
+  // two the Screener — our most-used discovery surface — served a table that was empty, then
+  // partial, for as long as the write pass took; and a run killed anywhere in that window left it
+  // that way until the next night. The 2026-11-30 outage died BEFORE this line, which is the only
+  // reason 18,056 rows were still being served 38 hours later. It was luck, not design.
+  //
+  // The upsert below already carries a complete `set` clause for every column, so the delete was
+  // never what made the rebuild correct — it only pruned rows that had left the universe. That
+  // pruning now happens AFTER the write, keyed on the run stamp, and only when the write looks like
+  // a whole universe (see the guard). Readers see yesterday's full table or today's; never neither.
 
   // 4) Insert the universe FIRST (fast, no network) so stocks always land even if the later quote
   // pass is slow/times out.
@@ -1494,7 +1647,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
       insiderNet90d: i?.net ?? null, insiderBuyers90d: i?.buyers ?? null, insiderBuy90d: !!i?.buy, insiderSell90d: !!i?.sell,
       congressNet90d: c?.net ?? null, congressBuy90d: !!c?.buy,
       instOwnPct: ownPctByT.get(t) ?? null,
-      fundNetQoq: fundNet.get(t) ?? null, consensusScore: consensus.get(t) ?? null,
+      fundNetQoq: fundNet.get(t) ?? null,
+      consensusScore: consensus.get(t) ?? (consensusStale ? pv?.consensusScore ?? null : null),
       hasMaterial8k: has8k.has(t), newsRecent: has8k.has(t),
       newsCategory: newsCat.get(t) ?? null, breakingToday: breaking.has(t),
       updatedAt: runTs,
@@ -1510,8 +1664,15 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
         // The old clause coalesced the incoming name with the row's existing one, to keep a
         // previously-known name when a run produced none — but now that null is a MEANING ("no SEC
         // filing names this issuer") rather than an absence, preserving the old value would let a
-        // retired or contaminated name survive a correction forever. The rebuild deletes the table
-        // first, so this path is not normally taken; it must still be correct when it is.
+        // retired or contaminated name survive a correction forever.
+        //
+        // ⚠️ THIS IS NOW THE NORMAL PATH, NOT THE EXCEPTIONAL ONE. It used to be unreachable for
+        // every existing ticker because the table was deleted first, so the `set` clause was only
+        // as correct as nobody needing it. Since the delete moved after the write, every one of
+        // these ~18,000 rows goes through here on every run, and anything stale left in the clause
+        // would now be published market-wide. The carry-forward decisions (price, volume, and the
+        // conditional consensus_score) are therefore made in `rowsOut`, where both the incoming and
+        // the previous value are in hand, rather than half here and half there.
         company: sql`excluded.company`,
         exchange: sql`excluded.exchange`, sector: sql`excluded.sector`, industry: sql`excluded.industry`, sicCode: sql`excluded.sic_code`, country: sql`excluded.country`, assetType: sql`excluded.asset_type`, marketCap: sql`excluded.market_cap`, ipoDate: sql`excluded.ipo_date`,
         pe: sql`excluded.pe`, ps: sql`excluded.ps`, pb: sql`excluded.pb`, pCash: sql`excluded.p_cash`, evSales: sql`excluded.ev_sales`, evEbitda: sql`excluded.ev_ebitda`,
@@ -1544,6 +1705,33 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
     });
     upserts += batch.length;
   }
+  mark('write');
+
+  // 4a) PRUNE WHAT THIS RUN DID NOT WRITE — guarded, because the delete it replaces was the thing
+  // that could empty the Screener.
+  //
+  // A row older than runTs is a ticker that left the universe (delisted, reclassified, refused as a
+  // test symbol). Removing it is the whole reason the old code cleared the table. But a prune is
+  // still a delete, so it runs only when the write it is pruning against looks like a complete
+  // universe: at least PRUNE_FLOOR rows and at least 80% of what was there before. A rebuild whose
+  // read phase was crippled — a provider outage, an aggregate that came back empty — would
+  // otherwise publish a 200-row universe and then delete the 17,800 good rows it failed to rebuild,
+  // which is precisely the kind of quiet catastrophe the old delete-first order invited.
+  const PRUNE_FLOOR = 5_000;
+  let pruned = 0;
+  const prunable = upserts >= PRUNE_FLOOR && (!prevCount || upserts >= prevCount * 0.8);
+  if (prunable) {
+    const [{ n: stale }] = await db.select({ n: sql`count(*)`.mapWith(Number) })
+      .from(screenerStocks).where(sql`${screenerStocks.updatedAt} < ${runTs}`);
+    if (stale) {
+      await db.delete(screenerStocks).where(sql`${screenerStocks.updatedAt} < ${runTs}`);
+      pruned = stale;
+    }
+  } else {
+    skipped.push(`prune(${upserts} upserts vs ${prevCount} existing)`);
+    console.log(`[screener] prune withheld: ${upserts} upserts is not a whole universe against ${prevCount} existing rows`);
+  }
+  mark('prune');
 
   // 4b) REMOVED — THE CANDLE TABLE IS NOW AN INPUT HERE, NOT AN OUTPUT.
   //
@@ -1578,12 +1766,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   // nightly rebuild that the whole product depends on. A missed day is a missed day; a broken
   // screener is an outage.
   let snapshot = null;
-  try {
-    snapshot = await captureFundamentalSnapshot();
-    console.log(`[screener] fundamental snapshot: ${JSON.stringify(snapshot)}`);
-  } catch (e) {
-    console.log(`[screener] fundamental snapshot failed (non-fatal): ${e.message}`);
-  }
+  snapshot = await optional('snapshot', budgetMs, () => captureFundamentalSnapshot(), null);
+  if (snapshot) console.log(`[screener] fundamental snapshot: ${JSON.stringify(snapshot)}`);
 
   // ⚠️ THE FIELDS WERE NAMED AFTER THE VENDOR, and a job result that says `polygon: 13390` is exactly
   // the kind of thing the next audit will read as a live Polygon dependency. They now describe what they
@@ -1592,5 +1776,15 @@ export async function rebuildScreener({ maxCandleTickers = 2500 } = {}) {
   // "18056 tickers · undefined upserts" on every run and its heartbeat recorded seen: 0 — so a
   // rebuild that wrote nothing at all was indistinguishable from one that wrote the whole universe,
   // on the one counter whose job is to tell them apart.
-  return { universe: tickers.length, upserts, technicals: tech.size, metaWithheld, fundWithheld, licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot };
+  // ⚠️ `phase` AND `skipped` ARE RETURNED BECAUSE THE CALLER PUBLISHES THEM IN THE HEARTBEAT.
+  // The one public line about this job said "18056 tickers · undefined upserts" — which did not
+  // say where the 300 seconds went, what the run gave up to finish, or whether it wrote anything.
+  // /api/health is where a kill has to be legible without a local experiment, so the shape of the
+  // run travels with its result: same fix the 13F pass needed, same reason.
+  mark('tail');
+  return {
+    universe: tickers.length, upserts, pruned, technicals: tech.size, metaWithheld, fundWithheld,
+    licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot,
+    phase, skipped, ms: elapsed(),
+  };
 }

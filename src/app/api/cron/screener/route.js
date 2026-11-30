@@ -48,8 +48,20 @@ export async function GET(request) {
   try {
     const res = await rebuildScreener();
     console.log(`[screener] rebuild: ${res.universe} tickers · ${res.technicals} w/ technicals · ${res.upserts} upserts`);
-    await beat(true, res.upserts, `${res.universe} tickers · ${res.upserts} upserts`);
-    return Response.json({ ok: true, ...res });
+    // ⚠️ A REBUILD THAT WROTE NOTHING IS A FAILED REBUILD, AND IT USED TO RECORD SUCCESS.
+    //
+    // `beat(true, res.upserts, …)` ran unconditionally, and `res.upserts` was undefined for months,
+    // so seen fell to 0 and the note read "undefined upserts" — meaning the single counter whose
+    // job is to distinguish "rebuilt the whole market" from "wrote not one row" reported the same
+    // value for both, with state: ok either way. The screener can legitimately find fewer tickers
+    // on a quiet night; it cannot legitimately find none, because its inputs are our own tables.
+    const wrote = Number(res?.upserts) > 0;
+    const note = `${res.universe} tickers · ${res.upserts} upserts · ${res.pruned ?? 0} pruned`
+      + (res.phase ? ` · ${Object.entries(res.phase).filter(([, v]) => v >= 500).map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' ')}` : '')
+      + (res.skipped?.length ? ` · skipped ${res.skipped.join(',')}` : '')
+      + ` · ${Math.round((res.ms ?? 0) / 1000)}s`;
+    await beat(wrote, res.upserts, wrote ? note : `WROTE NOTHING · ${note}`);
+    return Response.json({ ok: wrote, ...res }, wrote ? undefined : { status: 500 });
   } catch (e) {
     console.log(`[screener] rebuild failed: ${e.message}`);
     await beat(false, 0, e.message);
