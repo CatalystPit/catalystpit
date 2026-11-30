@@ -84,6 +84,10 @@ export async function GET() {
   // but it is never described as current, and it asks for its own replacement.
   if (readStatus === 'stale-methodology') scheduleRebuild('stale-methodology');
 
+  // ⚠️ `sourceLinks` ARRIVES ON THE ROW, RESOLVED AT BUILD TIME. See buildConsensusBoard: a filing
+  // URL needs the filer's CIK, which needs a database, and this route must never import one — the
+  // read path exists so that traffic cannot turn into queries. displayFacts spreads the row, so the
+  // links pass through with everything else, and a board built before they existed simply has none.
   const full = (board.rows || []).map(displayFacts);
 
   // ENTITLEMENT GATES THE SLICE, NOT THE EVIDENCE. Identical to the board this replaces: the whole

@@ -248,6 +248,38 @@ export async function buildConsensusBoard(db, sql, { limit = BOARD_LIMIT, now = 
 
   const ok = built.filter((r) => r && !r.error);
   const failed = built.filter((r) => r && r.error).length;
+
+  // ── PRIMARY-SOURCE LINKS, RESOLVED AT BUILD TIME ──────────────────────────
+  //
+  // ⚠️ HERE AND NOT IN THE READ ROUTE. A board that claims every statement is traceable to a filing
+  // has to hand the reader the filing, and the accessions are already on the row — only the URL was
+  // missing. Resolving it needs a database, and /api/consensus-board must not import one: the whole
+  // read path is built so that a thousand visitors cannot cost a thousand queries, and
+  // verify-consensus-materialization asserts the route cannot reach the database at all. A filing's
+  // URL never changes, so build time is where it belongs.
+  //
+  // ⚠️ AND IT IS RESOLVED, NEVER TEMPLATED. An EDGAR archive path needs the filer's CIK as well as
+  // the accession; a guessed CIK gives a 404 on the one surface whose promise is "go and check".
+  // eightk_filings and insider_trades already store the finished URL.
+  try {
+    const { sourceLinks } = await import('../sec/filing-links.mjs');
+    const links = await sourceLinks(db, sql, ok.flatMap((r) => (r.canonical?.families || []).flatMap((f) => f.refs || [])));
+    for (const r of ok) {
+      const out = [];
+      for (const a of (r.canonical?.families || []).flatMap((f) => f.refs || [])) {
+        const hit = links.get(a);
+        // One link per form type: four undifferentiated "Form 4" links are not four sources.
+        if (!hit || out.some((l) => l.label === hit.kind)) continue;
+        out.push({ label: hit.kind, url: hit.url });
+        if (out.length >= 3) break;
+      }
+      r.sourceLinks = out;
+    }
+  } catch (e) {
+    // Additive and best effort: no links is a board without links, never a board without rows.
+    console.log(`[consensus-board] source links unavailable: ${e?.message}`);
+  }
+
   return {
     rows: orderBoard(ok),
     candidates: candidates.length,

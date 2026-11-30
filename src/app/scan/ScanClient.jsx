@@ -16,6 +16,7 @@ import { C, BrandStyles, TopNav, Footer } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import AdSlot from '../../components/ads/AdSlot';
 import { ScanBoard, FeedBanner, BOARD_TABS, useScanBoards } from '../../components/scan/ScanBoardRows';
+import CrossSourceBoards from '../../components/scan/CrossSourceBoards';
 
 // ⚠️ A THIN WRAPPER, NOT A SECOND SCAN. Pit Scan's home is the Terminal panel; this page exists so
 // the boards are linkable and readable full-width. It imports the same boards, the same banner and
@@ -73,10 +74,20 @@ export default function ScanClient({ initialBoards = null }) {
           ))}
         </div>
 
+        {/* ⚠️ A SEPARATE SECTION, NOT A FOURTH TAB. The three boards above answer a question about
+            PRICE and share a row built around a quote; these answer a question about EVIDENCE and
+            their rows have to name which sources contributed, which disagreed and which said
+            nothing. One row shape serving both questions is how a master score gets invented.
+            It is below the price boards because "what is moving" is why a trader opens this page. */}
+        <div style={{ marginTop: 26 }} {...NO_ADS}>
+          <CrossSourceBoards />
+        </div>
+
         <div style={{ marginTop: 26, fontSize: 10.5, color: C.dim, lineHeight: 1.6 }}>
-          Evidence accounting, not a prediction. No score, no target, no recommendation. Volume-based
-          measures are unavailable on the current market-data entitlement and are omitted rather
-          than estimated.
+          Evidence accounting, not a prediction. No score, no target, no recommendation. Intraday
+          relative volume is unavailable on the current market-data entitlement and is omitted rather
+          than estimated; the cross-source views above use completed-session volume against its
+          30-session average, from our own licensed daily data, with the session printed.
         </div>
       </div>
 

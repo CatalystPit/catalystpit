@@ -144,8 +144,13 @@ L('\n=== 8. THE PUBLIC READ PATH ===');
   ok('…with status ok', j.status === 'ok', j.status);
   ok('…serving the board this script just republished',
     j.builtAt === (await R.readPublishedBoard()).payload.builtAt, j.builtAt);
-  ok('the entitlement gate is intact for an anonymous reader',
-    j.rows.length === 5 && j.lockedCount > 0, `${j.rows.length} rows, ${j.lockedCount} locked`);
+  // ⚠️ INVERTED, BECAUSE THE GATE WAS DELIBERATELY REMOVED AND THIS HAD BEEN RED EVER SINCE. It
+  // read "5 rows and lockedCount > 0", written when a signed-out reader saw a teaser. First-party
+  // evidence intelligence is free for every visitor now, so the assertion was failing on correct
+  // code — and a red line in a suite nobody can make green is a line nobody reads. What is worth
+  // pinning is the promise as it stands: the whole board, to everyone, with nothing locked.
+  ok('⚠️ the whole board reaches an anonymous reader, with nothing locked',
+    j.rows.length > 5 && (j.lockedCount ?? 0) === 0, `${j.rows.length} rows, ${j.lockedCount} locked`);
   ok('…and the response is not shared-cacheable',
     (r.headers.get('cache-control') || '').includes('no-store'), r.headers.get('cache-control'));
 

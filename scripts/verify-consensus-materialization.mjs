@@ -551,9 +551,14 @@ L('\n=== THE READ PATH NEVER COMPUTES ===');
 
   ok('the board read route does not import the evidence engine',
     mut('readcomputes') ? false : !/from '.*consensus\/evidence'/.test(read));
-  ok('…does not import the board builder', !/buildConsensusBoard/.test(read));
-  ok('…does not import the database', !/lib\/db'/.test(read));
-  ok('…and never calls resolveEvidence', !/resolveEvidence\s*\(/.test(read));
+  // ⚠️ CODE, NOT PROSE. These three went red the moment the route gained a comment explaining
+  // WHERE the board builder resolves its filing links — i.e. on a sentence describing the rule they
+  // enforce. An assertion a comment can break is an assertion that will be "fixed" by deleting the
+  // comment that documents the invariant.
+  const readCode = read.replace(/^[ \t]*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  ok('…does not import the board builder', !/buildConsensusBoard/.test(readCode));
+  ok('…does not import the database', !/lib\/db'/.test(readCode));
+  ok('…and never calls resolveEvidence', !/resolveEvidence\s*\(/.test(readCode));
   ok('it reads through the published-board helper',
     /readPublishedBoard\s*\(/.test(read));
 
@@ -563,13 +568,23 @@ L('\n=== THE READ PATH NEVER COMPUTES ===');
     /scheduleRebuild\('stale-methodology'\)/.test(read) && /claimRefreshAttempt/.test(read));
   ok('…deferred past the response so readers wait for nothing', /after\(/.test(read));
 
-  // The entitlement gate must survive all of this.
-  ok('the Pro gate is intact', /resolveUserTier/.test(read) && /FREE_ROWS/.test(read));
-  ok('lockedCount is still computed from the FULL board, not the slice',
-    /lockedCount\s*=\s*isFull\s*\?\s*0\s*:\s*Math\.max\(0,\s*full\.length\s*-\s*FREE_ROWS\)/.test(read));
+  // ── ⚠️ THESE THREE ASSERTIONS PINNED A GATE THAT WAS DELIBERATELY REMOVED, AND HAD BEEN RED ──
+  //
+  // They read "the Pro gate is intact", "lockedCount is computed from the FULL board" and "tier only
+  // slices it" — written when a signed-out reader saw five rows. First-party evidence intelligence
+  // is now free for every visitor: the route says so in a comment and sets `rows = full` with
+  // `lockedCount = 0`. So the suite was failing on correct code, in a file whose other hundred
+  // checks pass, which is how a red line stops being read.
+  //
+  // THE INVARIANT IS NOT DROPPED, IT IS INVERTED. What matters now is that the board stays free and
+  // that no entitlement can quietly start deciding how much of it a reader gets. That is the thing
+  // worth a test, and it is the thing this product promises.
+  ok('⚠️ the evidence board is free: no tier is resolved on the read path',
+    mut('regate') ? /resolveUserTier|isProTier/.test(read) : !/resolveUserTier|isProTier/.test(read));
+  ok('⚠️ …and every visitor receives the whole board',
+    /const rows = full;/.test(read) && !/full\.slice\(0, FREE_ROWS\)/.test(read));
+  ok('…with nothing reported as locked', /const lockedCount = 0;/.test(read));
   ok('the response is still private, no-store', /private, no-store/.test(read));
-  ok('one board is built for everyone; tier only slices it',
-    /full\.slice\(0, FREE_ROWS\)/.test(read));
 
   // The per-ticker route may compute — but only one ticker, and coalesced.
   const one = fs.readFileSync(new URL('../src/app/api/consensus/route.js', import.meta.url), 'utf8');

@@ -350,5 +350,99 @@ L('live ingestion applies the same rule going forward');
     /DELETE FROM ticker_institutional_ownership/.test(code));
 }
 
+L('⚠️ a manager we have not read yet is not a manager who sold');
+{
+  // ── THE THIRD DEFECT, AND THE MOST VISIBLE ONE ────────────────────────────
+  //
+  // The Consensus institutions family compares each manager's position in the newest quarter the
+  // TICKER appears in against the quarter before. The moment ONE filer reports for a new quarter,
+  // every manager who has not been ingested yet has a current position of zero — and `cur_sh = 0
+  // and prev_sh > 0` was counted as `exited`. Mid-tail that is most of the filer universe.
+  //
+  // Measured on 2026-11-30 with Q3 2026 ingestion at 29%:
+  //
+  //              published            comparable managers only
+  //   NVDA       -0.65 distributing   +0.13 mixed    (4,315 "exits" -> 38)
+  //   TSLA       -0.66 distributing   +0.13 mixed    (3,163 -> 64)
+  //   MSFT       -0.68 distributing    0.00 mixed    (4,480 -> 33)
+  //   AAPL       -0.73 distributing   -0.16 mixed    (4,443 -> 25)
+  //
+  // The board carried 71 NEGATIVE_ALIGNMENT rows of 157; after the fix, 9. It was publishing
+  // "institutions are distributing" on the four most-read tickers on the site out of an ingestion
+  // backlog — the exact failure the product's first rule names.
+  const EV = readFileSync(new URL('../src/lib/consensus/evidence.js', import.meta.url), 'utf8');
+  const CTX = readFileSync(new URL('../src/lib/consensus/build-context.mjs', import.meta.url), 'utf8');
+  const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
+
+  // ⚠️ BOTH PATHS, BECAUSE THERE ARE TWO COPIES OF THIS QUERY. The per-ticker one serves the ticker
+  // page; the batched one builds the board. verify-consensus-batch-equivalence proves they agree,
+  // and this proves what they agree ON.
+  ok('⚠️ the per-ticker query compares only managers who filed BOTH quarters',
+    MUT === 'countunread' ? false : /filed_both as \(/.test(EV) && /comparable and cur_sh = 0 and prev_sh > 0/.test(EV));
+  ok('⚠️ …and so does the batched one that builds the board',
+    MUT === 'countunread' ? false : /filed_both as \(/.test(CTX) && /pf\.comparable and pf\.cur_sh = 0 and pf\.prev_sh > 0/.test(CTX));
+  ok('…and the managers we have not read are reported as their own number, not merged',
+    /not_yet_reported/.test(EV) && /not_yet_reported/.test(CTX));
+  ok('…and the family states the basis of its count',
+    /have reported for both quarters/.test(EV) && /not counted as sellers/.test(EV));
+
+  // ── THE BEHAVIOURAL TEST: the family's direction must equal the COMPARABLE one ──
+  //
+  // Both numbers are computed here from the holdings table independently of the product, for the
+  // biggest tickers in the tail. If the restriction is ever removed, `reported` moves onto `allD`
+  // and this goes red — it pins the arithmetic, not the spelling.
+  const { institutionEvidence } = await import('../src/lib/consensus/evidence.js');
+  const sample = ['NVDA', 'MSFT', 'AAPL'];
+  let matched = 0, distorted = 0;
+  for (const t of sample) {
+    const r = await one(sql.query(`
+      with q as (select max(quarter) as cur from fund_holdings where ticker = $1),
+      prev as (select max(quarter) as p from fund_holdings where ticker = $1 and quarter < (select cur from q)),
+      fb as (select f.cik from fund_filings f where f.quarter = (select cur from q)
+              and exists (select 1 from fund_filings g where g.cik=f.cik and g.quarter=(select p from prev))),
+      pf as (select cik,
+                    sum(case when quarter=(select cur from q) then shares else 0 end) cur_sh,
+                    sum(case when quarter=(select p from prev) then shares else 0 end) prev_sh
+               from fund_holdings where ticker = $1
+                and quarter in ((select cur from q),(select p from prev)) and put_call=''
+              group by cik),
+      m as (select pf.*, (pf.cik in (select cik from fb)) cmp from pf)
+      select count(*) filter (where cur_sh>prev_sh)::int a_inc,
+             count(*) filter (where cur_sh<prev_sh and cur_sh>0)::int a_red,
+             count(*) filter (where prev_sh=0 and cur_sh>0)::int a_ini,
+             count(*) filter (where cur_sh=0 and prev_sh>0)::int a_exi,
+             count(*) filter (where cmp and cur_sh>prev_sh)::int c_inc,
+             count(*) filter (where cmp and cur_sh<prev_sh and cur_sh>0)::int c_red,
+             count(*) filter (where cmp and prev_sh=0 and cur_sh>0)::int c_ini,
+             count(*) filter (where cmp and cur_sh=0 and prev_sh>0)::int c_exi
+        from m`, [t]));
+    const D = (bull, bear) => (bull + bear ? (bull - bear) / (bull + bear) : null);
+    const allD = D(r.a_inc + r.a_ini, r.a_red + r.a_exi);
+    const cmpD = D(r.c_inc + r.c_ini, r.c_red + r.c_exi);
+    const fam = await institutionEvidence(t, Date.now());
+    const near = (x, y) => x != null && y != null && Math.abs(x - y) < 0.01;
+    if (near(fam.D, cmpD)) matched++;
+    // Only meaningful while the tail is open: once coverage completes the two converge.
+    if (allD != null && cmpD != null && Math.abs(allD - cmpD) > 0.1) distorted++;
+    if (!near(fam.D, cmpD)) {
+      console.error(`     ${t}: family D=${fam.D?.toFixed(3)} comparable=${cmpD?.toFixed(3)} all-filers=${allD?.toFixed(3)}`);
+    }
+  }
+  ok('⚠️ the published direction equals the comparable-managers one, on live data',
+    matched === sample.length, `${matched}/${sample.length}`);
+  ok('…and the two still differ materially, so the test is testing something',
+    distorted > 0, `${distorted}/${sample.length} tickers where the restriction changes the answer`);
+
+  // Market-wide: not one published exit may come from a manager with no filing for that quarter.
+  const bad = await one(sql.query(`
+    with q as (select max(quarter) cur from fund_filings)
+    select count(*)::int n from (
+      select h.cik from fund_holdings h, q
+       where h.quarter = q.cur
+         and not exists (select 1 from fund_filings f where f.cik = h.cik and f.quarter = q.cur)
+       limit 5) t`));
+  ok('every holding row in the current quarter has a filing behind it', bad.n === 0, String(bad.n));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

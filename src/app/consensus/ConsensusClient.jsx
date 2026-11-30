@@ -94,6 +94,20 @@ export default function ConsensusClient({ initialBoard = null }) {
   // populated board into a skeleton for the length of one fetch — the reader watches the research
   // disappear and come back. Only the first run is special-cased: a reload the user asked for
   // still shows that it is working.
+  // ⚠️ THE 13F QUARTER'S COMPLETENESS, FETCHED SEPARATELY AND DELIBERATELY. Half the rows on this
+  // board rest partly on institutional evidence, and while a quarter is still arriving those counts
+  // describe the managers who have reported — not institutions. Its own request, so a failure here
+  // cannot take the board down; and if it fails the board simply has no notice, never a false one.
+  const [coverage, setCoverage] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/institutions/coverage')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive) setCoverage(j); })
+      .catch(() => { /* a missing disclosure is not a broken board */ });
+    return () => { alive = false; };
+  }, []);
+
   const serverRendered = useRef(!!initialBoard);
   useEffect(() => {
     let alive = true;
@@ -147,6 +161,15 @@ export default function ConsensusClient({ initialBoard = null }) {
           fresh filing, historically unusual insider activity, or price moving against the
           disclosures. Evidence accounting, not a prediction.
         </p>
+
+        {/* ⚠️ ABOVE THE BOARD, NOT UNDER IT. A reader who meets the caveat after the rows has
+            already formed an impression — the same placement rule the ticker page follows. */}
+        {coverage?.notice && (
+          <div style={{ background: '#fdf6e3', border: `1px solid ${C.border}`, borderRadius: 8,
+            padding: '8px 12px', fontSize: 11, color: '#6b5312', lineHeight: 1.5, marginBottom: 14 }}>
+            {coverage.notice}
+          </div>
+        )}
 
         {/* DISCOVERY CONTROLS. Every filter maps to canonical states, so a filter can never show a
             row whose own label contradicts it. None of these ranks securities by expected return. */}

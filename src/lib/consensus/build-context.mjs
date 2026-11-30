@@ -202,6 +202,22 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
         select ticker, cur as quarter, true as is_cur from tq2
         union all
         select ticker, prev, false from tq2 where prev is not null),
+      -- ⚠️ ONLY MANAGERS WHO REPORTED FOR BOTH QUARTERS ARE COMPARABLE, and this must stay
+      -- byte-for-byte equivalent to the per-ticker query in consensus/evidence.js — that file
+      -- carries the measurement of what counting the others cost (NVDA -0.65 → +0.13).
+      --
+      -- Keyed on the DISTINCT (cur, prev) pairs in the chunk rather than per ticker: almost every
+      -- ticker shares one pair, so this is a few thousand rows instead of a filer list per name.
+      -- Measured warm against production at the size the board actually builds — 160 tickers —
+      -- 5.9s against 6.4s before, i.e. no regression; at the CHUNK maximum of 400 it is 10.7s
+      -- against 9.1s. The cron publishes its own duration, so a chunk that grows into a problem
+      -- says so on the heartbeat.
+      pairs as (select distinct cur, prev from tq2 where prev is not null),
+      filed_both as (
+        select p.cur, p.prev, f.cik
+          from pairs p
+          join fund_filings f on f.quarter = p.cur
+         where exists (select 1 from fund_filings g where g.cik = f.cik and g.quarter = p.prev)),
       per_fund as (
         select h.ticker, h.cik,
                sum(case when tq3.is_cur then h.shares else 0 end) as cur_sh,
@@ -209,16 +225,23 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
           from tq3
           join fund_holdings h on h.quarter = tq3.quarter and h.ticker = tq3.ticker
          where h.put_call = ''
-         group by h.ticker, h.cik)
+         group by h.ticker, h.cik),
+      marked as (
+        select pf.*, (fb.cik is not null) as comparable
+          from per_fund pf
+          join tq2 on tq2.ticker = pf.ticker
+          left join filed_both fb
+            on fb.cur = tq2.cur and fb.prev = tq2.prev and fb.cik = pf.cik)
       select tq2.ticker,
              tq2.cur::text as quarter_end,
              (select max(f.filed_date) from fund_filings f where f.quarter = tq2.cur)::text as disclosed_at,
-             count(*) filter (where pf.cur_sh > pf.prev_sh)::int as increased,
-             count(*) filter (where pf.cur_sh < pf.prev_sh and pf.cur_sh > 0)::int as reduced,
-             count(*) filter (where pf.prev_sh = 0 and pf.cur_sh > 0)::int as initiated,
-             count(*) filter (where pf.cur_sh = 0 and pf.prev_sh > 0)::int as exited,
-             count(*) filter (where pf.cur_sh > 0)::int as holders
-        from tq2 left join per_fund pf on pf.ticker = tq2.ticker
+             count(*) filter (where pf.comparable and pf.cur_sh > pf.prev_sh)::int as increased,
+             count(*) filter (where pf.comparable and pf.cur_sh < pf.prev_sh and pf.cur_sh > 0)::int as reduced,
+             count(*) filter (where pf.comparable and pf.prev_sh = 0 and pf.cur_sh > 0)::int as initiated,
+             count(*) filter (where pf.comparable and pf.cur_sh = 0 and pf.prev_sh > 0)::int as exited,
+             count(*) filter (where pf.cur_sh > 0)::int as holders,
+             count(*) filter (where not pf.comparable and pf.prev_sh > 0 and pf.cur_sh = 0)::int as not_yet_reported
+        from tq2 left join marked pf on pf.ticker = tq2.ticker
        group by tq2.ticker, tq2.cur`),
 
     // ── evidence/resolve.js ──────────────────────────────────────────────────

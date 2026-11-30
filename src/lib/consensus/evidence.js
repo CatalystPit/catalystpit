@@ -228,6 +228,28 @@ function insiderTrend(r, now) {
  * theirs, but forty managers independently reaching the same conclusion is the stronger evidence.
  * Counting managers rather than dollars also keeps a single index fund's mechanical rebalance from
  * dominating the family.
+ *
+ * ── ⚠️ A MANAGER WE HAVE NOT READ YET WAS BEING COUNTED AS A MANAGER WHO SOLD ─────────────────
+ *
+ * `cur` is the newest quarter the ticker appears in, so the moment ONE filer reports for a new
+ * quarter, every other manager's prior position is compared against a current position of zero —
+ * and `cur_sh = 0 and prev_sh > 0` was counted as `exited`. Mid-tail, that is almost the entire
+ * filer universe. Measured on 2026-11-30 with Q3 2026 ingestion at 29%:
+ *
+ *             published        comparable managers only
+ *   NVDA      -0.65 distributing   +0.13 mixed      (4,315 "exits" → 38)
+ *   TSLA      -0.66 distributing   +0.13 mixed      (3,163 → 64)
+ *   MSFT      -0.68 distributing    0.00 mixed      (4,480 → 33)
+ *   AAPL      -0.73 distributing   -0.16 mixed      (4,443 → 25)
+ *
+ * So Pit Consensus was publishing "institutions are distributing" on the four most-read tickers on
+ * the site, with 71 of 157 board rows at NEGATIVE_ALIGNMENT, out of an ingestion backlog. This is
+ * the exact failure the product's first rule names: missing data is not negative evidence.
+ *
+ * ⚠️ THE RESTRICTION IS UNCONDITIONAL, NOT "WHEN COVERAGE IS LOW". A manager who has not filed for
+ * the quarter is not evidence of selling at 99% coverage either — 13F arrives in a tail forever, so
+ * there is no coverage level at which absence becomes a disposal. Comparing only managers who filed
+ * BOTH quarters is the same correction fund_net_qoq needed in the screener, for the same reason.
  */
 export async function institutionEvidence(ticker, now, ctx = null) {
   const pre = ctx?.rows('consensus.institution', ticker);
@@ -239,6 +261,15 @@ export async function institutionEvidence(ticker, now, ctx = null) {
       select max(quarter) as p from fund_holdings
        where ticker = ${ticker} and quarter < (select cur from q)
     ),
+    -- ⚠️ ONLY A MANAGER WHO REPORTED FOR BOTH QUARTERS CAN BE COMPARED. A manager absent from the
+    -- current quarter has not sold anything; we have not read their filing yet. See the note above
+    -- institutionEvidence for what counting them cost.
+    filed_both as (
+      select f.cik from fund_filings f
+       where f.quarter = (select cur from q)
+         and exists (select 1 from fund_filings g
+                      where g.cik = f.cik and g.quarter = (select p from prev))
+    ),
     per_fund as (
       select cik,
              sum(case when quarter = (select cur from q) then shares else 0 end) as cur_sh,
@@ -248,16 +279,22 @@ export async function institutionEvidence(ticker, now, ctx = null) {
          and quarter in ((select cur from q), (select p from prev))
          and put_call = ''
        group by cik
+    ),
+    marked as (
+      select pf.*, (pf.cik in (select cik from filed_both)) as comparable from per_fund pf
     )
     select (select cur from q)::text as quarter_end,
            (select max(filed_date) from fund_filings f
              where f.quarter = (select cur from q))::text as disclosed_at,
-           count(*) filter (where cur_sh > prev_sh)::int as increased,
-           count(*) filter (where cur_sh < prev_sh and cur_sh > 0)::int as reduced,
-           count(*) filter (where prev_sh = 0 and cur_sh > 0)::int as initiated,
-           count(*) filter (where cur_sh = 0 and prev_sh > 0)::int as exited,
-           count(*) filter (where cur_sh > 0)::int as holders
-      from per_fund`);
+           count(*) filter (where comparable and cur_sh > prev_sh)::int as increased,
+           count(*) filter (where comparable and cur_sh < prev_sh and cur_sh > 0)::int as reduced,
+           count(*) filter (where comparable and prev_sh = 0 and cur_sh > 0)::int as initiated,
+           count(*) filter (where comparable and cur_sh = 0 and prev_sh > 0)::int as exited,
+           count(*) filter (where cur_sh > 0)::int as holders,
+           -- Held last quarter, absent this quarter, and we hold no current filing from them: the
+           -- number the old query reported as exits. Published so the gap is visible as a gap.
+           count(*) filter (where not comparable and prev_sh > 0 and cur_sh = 0)::int as not_yet_reported
+      from marked`);
   const r = rows(res)[0];
   if (!r || !r.quarter_end || !Number(r.holders)) return familyValue({ family: 'institutions', evidenceCount: 0 });
 
@@ -295,6 +332,14 @@ export async function institutionEvidence(ticker, now, ctx = null) {
   if (state === 'accumulating') reasons.push(`${upSide} positions ${asOf}`);
   else if (state === 'distributing') reasons.push(`${reduced} manager${reduced === 1 ? '' : 's'} reduced and ${exited} exited positions ${asOf}`);
   else reasons.push(`${upSide} positions, against ${downSide}, ${asOf}`);
+  // ⚠️ THE BASIS IS PART OF THE CLAIM. Every number above is drawn from managers who filed for both
+  // quarters; saying so is what stops a reader reading it as the whole 13F universe.
+  const notYetReported = Number(r.not_yet_reported) || 0;
+  if (notYetReported > 0) {
+    reasons.push(`Counted among managers who have reported for both quarters. A further `
+      + `${notYetReported.toLocaleString('en-US')} held this position last quarter and have not `
+      + `reported for ${r.quarter_end} yet — they are not counted as sellers.`);
+  }
 
   return familyValue({
     family: 'institutions', direction: D, strength: S, freshness: F, quality: Q,
@@ -303,6 +348,8 @@ export async function institutionEvidence(ticker, now, ctx = null) {
     trend: initiated > exited ? 'accumulating' : exited > initiated ? 'distributing' : 'stable',
     reasons,
     refs: [],
+    // Carried so a surface can render the gap as a gap rather than having to re-derive it.
+    coverage: { comparableManagers: movers, holders, notYetReported },
     // BOTH DATES SURVIVE, and the UI is required to show them: "as of quarter ended Mar 31,
     // disclosed May 15". Reporting only the filing date would imply live positioning.
     dates: { quarterEnd: r.quarter_end, disclosedAt: r.disclosed_at, quarterEndAgeDays: qEndAge == null ? null : Math.round(qEndAge) },
@@ -412,12 +459,18 @@ export async function catalystEvidence(ticker, now, ctx = null) {
   if (!r.length) return familyValue({ family: 'catalysts', evidenceCount: 0 });
 
   let weighted = 0, mass = 0, classified = 0;
+  // ⚠️ COUNTED SO THE REASON CAN EXPLAIN A MIXED STATE. See the reasons line below: "2 classifiable
+  // 8-K filings in the last 14 days" sat under the label Mixed and told a reader nothing about what
+  // made it mixed — opposing filings, or filings whose item codes name no direction at all. Those
+  // are different facts and the row has to be able to say which.
+  let leanUp = 0, leanDown = 0, leanNone = 0;
   for (const f of r) {
     const codes = String(f.items || '').split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
     const known = codes.map((c) => ITEM_DIRECTION[c]).filter((v) => v !== undefined);
     if (!known.length) continue;                       // unclassifiable → contributes nothing
     classified += 1;
     const dir = known.reduce((s, v) => s + v, 0) / known.length;
+    if (dir > 0.2) leanUp += 1; else if (dir < -0.2) leanDown += 1; else leanNone += 1;
     // Each filing decays on its own age, so one fresh 8-K is not diluted by a fortnight-old one.
     const w = decayFreshness(ageDays(f.filed_at, now), CONSTANTS.halfLifeDays.catalysts) * (f.material ? 1 : 0.5);
     weighted += dir * w;
@@ -439,7 +492,17 @@ export async function catalystEvidence(ticker, now, ctx = null) {
     evidenceCount: classified,
     state: D > 0.2 ? 'positive' : D < -0.2 ? 'negative' : 'mixed',
     trend: ageDays(newest, now) <= 2 ? 'fresh' : 'fading',
-    reasons: [`${classified} classifiable 8-K filing${classified === 1 ? '' : 's'} in the last ${windowDays} days`],
+    // ⚠️ A MIXED STATE HAS TO SAY WHAT MADE IT MIXED. The bare count below is the right opening
+    // fact and was the ONLY fact, so "Catalysts: Mixed" was unexplained — and the two ways to get
+    // there read completely differently to a trader: filings that disagree, or filings whose SEC
+    // item codes simply do not name a direction.
+    reasons: [
+      `${classified} classifiable 8-K filing${classified === 1 ? '' : 's'} in the last ${windowDays} days`
+      + (D > 0.2 || D < -0.2 ? ''
+        : leanUp > 0 && leanDown > 0
+          ? `: ${leanUp} pointing positive against ${leanDown} negative`
+          : `, whose item codes do not establish a direction`),
+    ],
     refs: [...new Set(r.map((f) => f.accession).filter(Boolean))].slice(0, 12),
     dates: { latestFiling: r[0]?.filed_at ?? null },
   });

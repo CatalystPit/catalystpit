@@ -127,6 +127,8 @@ export function normaliseFamily(f) {
     reasons: Array.isArray(f.reasons) ? f.reasons : [],
     refs: Array.isArray(f.refs) ? f.refs : [],
     dates: f.dates || {},
+    // Carried through so a surface can say what the family's count rests on — see familyValue.
+    coverage: f.coverage || null,
   };
 }
 

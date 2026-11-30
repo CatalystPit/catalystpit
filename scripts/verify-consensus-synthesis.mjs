@@ -153,7 +153,12 @@ L('\n=== INACTIVE FAMILIES ARE REPORTED, NOT HIDDEN ===');
 if (process.env.DATABASE_URL) {
   L('\n=== STATE vs ITS OWN REASON (real evidence) ===');
   const { resolveEvidence } = await import('../src/lib/consensus/evidence.js');
-  const MIXED_WORDS = /mixed|balanced|against|while|versus/i;
+  // ⚠️ "do not establish a direction" IS AN EXPLANATION, and the one the catalysts family needed.
+  // This assertion caught a real gap: "2 classifiable 8-K filings in the last 14 days" under the
+  // label Mixed, which names neither opposing evidence nor undeterminable evidence. Both of those
+  // readings are now stated explicitly, so both vocabularies are accepted — and a bare count still
+  // is not, which is the regression this line exists to catch.
+  const MIXED_WORDS = /mixed|balanced|against|while|versus|do not establish a direction/i;
   let checked = 0, coherent = 0;
   for (const t of ['KO', 'NVDA', 'MSFT']) {
     const fams = await resolveEvidence(t).catch(() => []);

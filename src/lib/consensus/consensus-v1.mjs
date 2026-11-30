@@ -169,11 +169,11 @@ export function institutionsFreshness({ quarterEndAgeDays, supersededByNewerVint
  * dilute the alignment of the families that DO have something to say, and confidence would rise
  * with the number of families that found nothing.
  */
-export function familyValue({ family, direction, strength, freshness, quality, evidenceCount = 0, state = null, trend = null, reasons = [], refs = [], dates = {} } = {}) {
+export function familyValue({ family, direction, strength, freshness, quality, evidenceCount = 0, state = null, trend = null, reasons = [], refs = [], dates = {}, coverage = null } = {}) {
   const inactive = (reason) => ({
     family, active: false, inactiveReason: reason,
     D: null, S: null, F: null, Q: null, E: null,
-    state: state ?? 'no-evidence', trend: null, evidenceCount: 0, reasons: [], refs: [], dates,
+    state: state ?? 'no-evidence', trend: null, evidenceCount: 0, reasons: [], refs: [], dates, coverage,
   });
 
   if (!VALID_FAMILIES.includes(family)) return inactive('unknown-family');
@@ -198,6 +198,10 @@ export function familyValue({ family, direction, strength, freshness, quality, e
     reasons: Array.isArray(reasons) ? reasons.slice(0, 6) : [],
     refs: Array.isArray(refs) ? refs.slice(0, 20) : [],
     dates: dates || {},
+    // ⚠️ WHAT THIS FAMILY'S NUMBERS REST ON, where the family can measure it. 13F is the case that
+    // forced it: a count of managers means nothing without saying how many managers were readable,
+    // and the ones we had not read were being published as sellers.
+    coverage: coverage || null,
   };
 }
 
