@@ -274,6 +274,19 @@ L('\n=== THE SILENCE BUDGETS ARE SANE ===');
   // ⚠️ AN EVENT-DRIVEN JOB IS NEVER LATE, whatever its silence. Same rule as neverRanIsLate.
   ok('…and an event-driven job is still never late',
     jobIsLate({ name: 'stripe-webhook', eventDriven: true, maxAgeHours: 1 }, 0, new Date(MON_1149)) === false);
+
+  // ⚠️ AND THE NEVER-RAN GRACE IS ON THE SAME CLOCK, or this rule reopens the hole the other just
+  // closed. A session-only job tracked on a Friday has not missed anything by Saturday night: its
+  // cron cannot fire at a weekend, so a wall-clock grace would alarm for a run it could not make.
+  const windowed = { name: 'w', maxAgeHours: 3, activeWindow: WEEKDAY_SESSION, trackedSince: '2026-11-27' };
+  const flat = { name: 'f', maxAgeHours: 3, trackedSince: '2026-11-27' };
+  const SAT_2300 = new Date(Date.UTC(2026, 10, 28, 23, 0));
+  ok('⚠️ a session-only job tracked on Friday is not "never ran" on Saturday night',
+    neverRanIsLate(windowed, SAT_2300) === false);
+  ok('…while an unwindowed job on the same budget IS, because it should have run',
+    neverRanIsLate(flat, SAT_2300) === true);
+  ok('…and the session-only job alarms once its own hours have passed',
+    neverRanIsLate(windowed, new Date(Date.UTC(2026, 11, 2, 23, 0))) === true);
 }
 
 L('\n=== A HEARTBEAT CAN NEVER BREAK THE JOB IT DESCRIBES ===');

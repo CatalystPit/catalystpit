@@ -32,7 +32,12 @@ export function neverRanIsLate(job, now = new Date()) {
   const since = Date.parse(`${job.trackedSince}T00:00:00Z`);
   if (!Number.isFinite(since)) return false;
   const budgetMs = ((job.maxAgeHours ?? 26) + NEVER_RAN_GRACE_HOURS) * 3_600_000;
-  return now.getTime() - since > budgetMs;
+  // ⚠️ ON THE JOB'S OWN CLOCK HERE TOO, OR THIS RULE REOPENS THE HOLE THE OTHER ONE CLOSED. A
+  // session-only job tracked on a Friday evening would otherwise exhaust a 27-hour wall-clock grace
+  // on Saturday night — inside a weekend it was never scheduled to run in — and alarm for a run it
+  // could not have made. Counted in hours its cron can fire in, the grace means what it says.
+  // activeMsBetween is plain elapsed time for the jobs with no window, which is all but one.
+  return activeMsBetween(since, now.getTime(), job.activeWindow ?? null) > budgetMs;
 }
 
 // ── SILENCE IS MEASURED ON THE JOB'S OWN CLOCK ──────────────────────────────
