@@ -1,7 +1,9 @@
 import { db } from '../../../lib/db';
 import { sql } from 'drizzle-orm';
 import { TRACKED_JOBS, readJobHeartbeats, neverRanIsLate, jobIsLate, jobSilence, inActiveWindow, jobIsFailing } from '../../../lib/job-heartbeat';
-import { TRADEABLE_ASSET_TYPES } from '../../../lib/heatmap/heatmap-universe.mjs';
+import {
+  TRADEABLE_ASSET_TYPES, HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_SQL, RESOLVED_ASSET_TYPE_JOIN,
+} from '../../../lib/heatmap/heatmap-universe.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 20;
@@ -187,6 +189,21 @@ export async function GET(request) {
       //
       // ⚠️ THE THRESHOLD IS UNCHANGED AT 8%. Nothing here was relaxed to go green; the measured
       // population was corrected and the coverage was actually repaired.
+      // ⚠️ AND THE DENOMINATOR WAS STILL NOT THE BOARD, FOR A SECOND REASON. The note above fixed
+      // the ADRC exclusion; this fixes the one underneath it.
+      //
+      // The probe tested `coalesce(m.asset_type,'') = any(…)`, which EXCLUDES a null, while the
+      // board's own filter admits one — and screener_meta.asset_type is null for 5,288 securities
+      // the venue calls Stock, carrying $64.6 trillion. So the alarm measured 158 securities out of
+      // a board of 4,443: a 3.6% sample, chosen by which rows happened to have that column filled.
+      // Both now use HEATMAP_ELIGIBLE_SQL, one expression in heatmap-universe.mjs, so the alarm and
+      // the picture cannot disagree about who is on it.
+      //
+      // ⚠️ AND THE WEIGHT USES THE SAME CAP AS THE MEMBERSHIP TEST. Membership read
+      // `coalesce(s.market_cap, m.market_cap) > 0` and the weight summed `s.market_cap` alone, so a
+      // security admitted on screener_meta's cap contributed 0 to the denominator and its full
+      // weight to nothing. PBR.A is such a row, and it is why this probe reported 29.2% where the
+      // same population measured on one consistent cap is 5.4%.
       const r = await one(sql`
         select count(*)::int securities,
                count(*) filter (where unclassified)::int unclassified,
@@ -195,20 +212,22 @@ export async function GET(request) {
                count(*) filter (where is_adr)::int adrs,
                count(*) filter (where is_adr and unclassified)::int adrs_unclassified
           from (
-            select s.market_cap,
+            select coalesce(s.market_cap, m.market_cap) as market_cap,
                    (coalesce(s.sector, m.sector) is null
                      or trim(coalesce(s.sector, m.sector)) = '') as unclassified,
-                   upper(coalesce(m.asset_type, '')) = 'ADRC' as is_adr
+                   upper(coalesce(${sql.raw(RESOLVED_ASSET_TYPE_SQL)}, '')) = 'ADRC' as is_adr
               from screener_stocks s
               left join screener_meta m on m.ticker = s.ticker
+              ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
              where coalesce(s.market_cap, m.market_cap) > 0
-               and coalesce(m.asset_type, '') = any(${sql`${`{${TRADEABLE_ASSET_TYPES.join(',')}}`}::text[]`})
+               and ${sql.raw(HEATMAP_ELIGIBLE_SQL)}
           ) x`);
       const pctCount = r.securities ? (100 * r.unclassified) / r.securities : 0;
       const pctWeight = r.mcap ? (100 * r.unclassified_mcap) / r.mcap : 0;
       return {
         ok: pctWeight < 8,
-        scope: `heatmap-eligible securities (${TRADEABLE_ASSET_TYPES.join(', ')}) — the population the board draws`,
+        scope: `heatmap-eligible securities (resolved type ${TRADEABLE_ASSET_TYPES.join('/')} or unknown)`
+          + ' — HEATMAP_ELIGIBLE_SQL, the same expression the board itself filters on',
         securities: r.securities,
         unclassified: r.unclassified,
         pctByCount: Math.round(pctCount * 10) / 10,

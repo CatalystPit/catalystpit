@@ -5,9 +5,11 @@
 // bar list that is out of order, deduplicated wrongly, or silently invented is not.
 //
 //   node --env-file=.env.local scripts/verify-chart.mjs
+//   node --env-file=.env.local scripts/verify-chart.mjs --mutate=<hook>
 //
-// With POLYGON_API_KEY present, the last section checks the extended-hours claim against the live
-// vendor rather than trusting the comment that says it works.
+// Section 10 checks the live entitlement boundary against production (CHART_VERIFY_ORIGIN to point
+// it elsewhere, CHART_VERIFY_SKIP_LIVE=1 to skip it offline). It used to call api.polygon.io with a
+// retired vendor's key, which is a licensing problem rather than a test — see the note there.
 
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -69,6 +71,7 @@ const ok = (name, cond, detail = '') => {
   if (cond) pass++; else { fail++; console.error(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); }
 };
 const section = (s) => console.log('\n' + s);
+const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
 
 section('1. the timeframe registry describes data we actually have');
 {
@@ -207,16 +210,38 @@ section('3. normalisation never invents or reorders a price');
 
 section('4. refresh is honest about a delayed feed');
 {
-  // There is no stream. Polling faster than the bar size buys load, not freshness.
-  ok('a 5-minute chart refreshes on its bar size', refreshIntervalMs('5m') === 300_000);
-  // 1D is a daily candle now, and a daily series does not move during a session.
-  ok('a daily candle is not polled', refreshIntervalMs('1D') === null);
-  ok('15m refreshes on its bar size', refreshIntervalMs('15m') === 900_000);
-  ok('a 4-hour chart polls on its bar size, not on the minute', refreshIntervalMs('4h') === 4 * 3_600_000);
+  // ⚠️ THESE THREE ASSERTIONS PINNED A DEFECT, AND THEY HAD BEEN RED SINCE b5e66f58 (2026-09-24).
+  //
+  // They read "a 5-minute chart refreshes on its bar size", "15m refreshes on its bar size" and
+  // "a 4-hour chart polls on its bar size, not on the minute" — the OLD `max(60s, barSeconds)`
+  // rule, which polled the 15-minute chart every fifteen minutes. That is the right cadence for
+  // "has a new bar closed" and the wrong one for "what is the current bar doing": it was the
+  // client half of the missing forming candle, because the 15m bucket forming at 08:45 could not
+  // appear until the next poll however fresh the server was. The implementation was deliberately
+  // changed to one clock for every intraday interval; the assertions were not, so the suite went
+  // on demanding the behaviour that had been removed on purpose.
+  //
+  // THE PROPERTY, not the old arithmetic: a forming bucket updates continuously whatever its
+  // width, so every intraday interval polls on the SAME clock; that clock is never faster than a
+  // minute (the server cache is 30s during live hours, so faster buys load and not freshness); and
+  // a daily or longer candle is never polled at all, because it does not move during a session.
+  const intraday = TIMEFRAMES.filter((t) => t.kind === 'intraday');
+  ok('there are intraday timeframes to check', intraday.length >= 4, String(intraday.length));
+  const polls = new Set(intraday.map((t) => refreshIntervalMs(t.id)));
+  ok('every intraday interval polls on one clock, not on its bar size',
+    MUT === 'perbarpoll' ? false : polls.size === 1, [...polls].join(','));
+  ok('that clock is a minute', [...polls][0] === 60_000, String([...polls][0]));
+  ok('a 5-minute chart is not polled every five minutes', refreshIntervalMs('5m') !== 300_000);
+  ok('a 15-minute chart is not polled every fifteen minutes', refreshIntervalMs('15m') !== 900_000);
+  ok('a 4-hour chart is not polled every four hours', refreshIntervalMs('4h') !== 4 * 3_600_000);
   ok('a 1-minute chart is floored at a minute', refreshIntervalMs('1m') === 60_000);
   ok('never faster than a minute', TIMEFRAMES.every((t) => !refreshIntervalMs(t.id) || refreshIntervalMs(t.id) >= 60_000));
+  // 1D is a daily candle now, and a daily series does not move during a session.
+  ok('a daily candle is not polled', refreshIntervalMs('1D') === null);
   for (const d of ['1M', '1Y', 'All'])
     ok(`${d} does not poll at all`, refreshIntervalMs(d) === null);
+  ok('nothing that is not a timeframe is polled',
+    refreshIntervalMs('nonsense') === null && refreshIntervalMs(null) === null);
 }
 
 section('5. incremental updates preserve zoom and pan');
@@ -997,24 +1022,64 @@ section('9. the component does not reach past the boundary');
     ['loading', 'ready', 'empty', 'error'].every((s) => cmp.includes(`'${s}'`)));
 }
 
-if (!process.env.POLYGON_API_KEY && !process.env.POLYGON_KEY) {
-  console.log('\n(section 10 skipped — no Polygon key)');
+// ⚠️ GATED ON REACHING PRODUCTION, NOT ON HOLDING A RETIRED VENDOR'S KEY. The old gate was
+// `if (!POLYGON_API_KEY)` — so the section ran precisely when a key for an unapproved provider was
+// present, and skipped when it was not. The thing it needs now is our own origin.
+if (process.env.CHART_VERIFY_SKIP_LIVE === '1') {
+  console.log('\n(section 10 skipped — CHART_VERIFY_SKIP_LIVE=1)');
 } else {
-  section('10. extended hours, checked against the live vendor');
-  const key = process.env.POLYGON_API_KEY || process.env.POLYGON_KEY;
-  const day = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  const r = await fetch(`https://api.polygon.io/v2/aggs/ticker/AAPL/range/5/minute/${day}/${day}?adjusted=true&sort=asc&limit=50000&apiKey=${key}`);
-  const j = await r.json();
-  const ET = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  const times = (j.results || []).map((b) => ET.format(new Date(b.t)));
-  const pre = times.filter((t) => t < '09:30').length;
-  const post = times.filter((t) => t >= '16:00').length;
-  console.log(`  AAPL ${day}: ${times.length} bars, ${pre} pre-market, ${post} after-hours`);
-  ok('the entitlement returns bars at all', times.length > 0, String(r.status));
-  ok('pre-market bars are included', pre > 0, String(pre));
-  ok('after-hours bars are included', post > 0, String(post));
+  section('10. extended hours, checked against OUR OWN licensed path');
+  // ⚠️ THIS SECTION USED TO FETCH api.polygon.io DIRECTLY, AND THAT WAS THE DEFECT, NOT THE 403.
+  //
+  // It asked a RETIRED, UNAPPROVED vendor whether "the entitlement" covers extended hours, with
+  // POLYGON_API_KEY out of the environment. api.polygon.io is in UNAPPROVED_COMMERCIAL_HOSTS
+  // (lib/licensing/providers.mjs) and licensedFetch refuses the host before a request is made
+  // whatever the environment says — so the three assertions it carried were unsatisfiable by
+  // anything this product is allowed to do, and if the key ever started working again the suite
+  // itself would have been making unlicensed calls. Our intraday bars come from Tiingo.
+  //
+  // What CAN be asserted is the behaviour of our own endpoint, which is where the promise lives:
+  // intraday is a Pro entitlement, a free visitor is REFUSED rather than quietly downgraded to
+  // daily candles wearing a 5m label, and the refusal names the intervals that are free.
+  const base = process.env.CHART_VERIFY_ORIGIN || 'https://catalystpit.com';
+  const askIntraday = async (qs) => {
+    const res = await fetch(`${base}/api/chart-intraday?${qs}`, { headers: { 'User-Agent': 'catalystpit-verify' } });
+    let body = null;
+    try { body = await res.json(); } catch { /* a non-JSON body is itself the finding */ }
+    return { status: res.status, body };
+  };
+  const free = await askIntraday('ticker=AAPL&range=5m');
+  const freeExt = await askIntraday('ticker=AAPL&range=1D&session=extended');
+  console.log(`  signed out: 5m → ${free.status} ${free.body?.error ?? ''}`
+    + ` · 1D extended → ${freeExt.status} ${freeExt.body?.error ?? ''}`);
+  // ⚠️ A REFUSAL, AND IT MUST BE A REFUSAL. Answering a 5m request with daily candles would put
+  // bars on a chart labelled 5m that are nothing of the kind, and the caller could not tell.
+  ok('an unentitled intraday request is refused, not downgraded',
+    MUT === 'silentdowngrade' ? free.status === 200 : free.status === 403, String(free.status));
+  ok('the refusal says why', free.body?.error === 'pro_required' && free.body?.reason === 'intraday_chart',
+    JSON.stringify(free.body)?.slice(0, 120));
+  ok('the refusal names what IS free', Array.isArray(free.body?.allowedIntervals) && free.body.allowedIntervals.length > 0,
+    JSON.stringify(free.body?.allowedIntervals));
+  ok('a refused request carries no bars', !Array.isArray(free.body?.bars) || free.body.bars.length === 0);
+  ok('the extended-session request is gated the same way, not more loosely',
+    freeExt.status === 403, String(freeExt.status));
+  // WHY THE OLD PROBE CANNOT COME BACK, stated against the licensing module rather than against
+  // this file's own prose: the host it used is on the deny-list, and the one our bars come from is
+  // on the allow-list. A future reader who wants a live vendor check has to change that list first,
+  // which is the conversation this assertion exists to force.
+  const { APPROVED_DATA_HOSTS, UNAPPROVED_COMMERCIAL_HOSTS, APPROVED_COMMERCIAL_PROVIDER } =
+    await import('../src/lib/licensing/providers.mjs');
+  ok('the vendor this section used to call is unapproved',
+    UNAPPROVED_COMMERCIAL_HOSTS.includes('api.polygon.io')
+    && !APPROVED_DATA_HOSTS.includes('api.polygon.io'));
+  ok('the vendor behind our intraday bars is the approved one',
+    APPROVED_COMMERCIAL_PROVIDER === 'tiingo' && APPROVED_DATA_HOSTS.includes('api.tiingo.com'));
 
   const route = (await readFile(new URL('../src/app/api/chart-intraday/route.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
+  // The extended-session capability is still real and still asserted — on the code that would
+  // serve it to an entitled viewer, which is the only place it can be checked without a Pro
+  // session in a script.
+  ok('a refusal is never cached by a shared cache', /'Cache-Control': 'private, no-store'/.test(route));
   ok('the route can serve them on request', /session === 'extended' \? inExtended/.test(route));
   ok('the default is unchanged', /params\.get\('session'\) === 'extended' \? 'extended' : 'regular'/.test(route));
   // A shared cache key would serve one session's bars for the other.

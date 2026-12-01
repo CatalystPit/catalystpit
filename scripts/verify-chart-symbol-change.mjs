@@ -153,7 +153,22 @@ L('\n=== THE COMPONENT IS WIRED THE WAY THIS MODEL ASSUMES ===');
   ok('the price scale is re-enabled on a symbol change',
     mut('keepsscale') ? false : /priceScale\('right'\)\.applyOptions\(\{ autoScale: true \}\)/.test(code));
   // Drawings, history and evidence were already per-symbol; this only confirms they still are.
-  ok('drawings remain per symbol', /setDrawings\(loadDrawings\(sym\)\)/.test(code));
+  //
+  // ⚠️ THE CLAIM WAS STILL TRUE AND THE PATTERN HAD GONE STALE. This read
+  // `/setDrawings\(loadDrawings\(sym\)\)/` and went red when persistence became per ACCOUNT as
+  // well as per symbol: the call is now `setDrawings(scope ? loadDrawings(sym) : [])`. A red
+  // assertion whose claim holds is worse than no assertion, because the next person reads the
+  // failure as the behaviour being broken and "fixes" the code to match the regex.
+  //
+  // So it tests the two properties instead of the old spelling: the drawings loaded are the ones
+  // for the symbol on screen, and nothing is loaded at all without a resolved account — which is
+  // the STRONGER promise, and the one that would be lost if someone dropped the scope guard to
+  // make the original regex match again.
+  ok('drawings are loaded for the symbol on screen',
+    mut('anysymbol') ? false : /setDrawings\([^)]*loadDrawings\(sym\)/.test(code));
+  ok('…and not loaded at all without a resolved account',
+    mut('unscopeddrawings') ? false : /setDrawings\(scope \?[^)]*loadDrawings\(sym\)[^)]*: \[\]\)/.test(code),
+    'per symbol AND per account: see chart-scope.mjs');
   ok('undo history remains per symbol', /historyRef\.current = emptyHistory\(\)/.test(code));
 }
 

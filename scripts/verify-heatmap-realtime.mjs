@@ -131,8 +131,20 @@ L('=== ONLY 1D, AND ONLY FOR AN ENTITLED READER ===');
     // Every early return above the batch, and the one gate that lets execution continue past it.
     return /if \(!realtime\) return none\(/.test(head);
   })());
+  // ⚠️ THE PROPERTY, NOT THE OLD SPELLING. This read
+  //     /const \{ userId \} = await auth\(\)/.test(routeCode)
+  // and went red when the two-line `isRealtime(tier) && !beta` copy that six routes carried was
+  // replaced by callerHasRealtime() — a refactor that made the answer STRICTER (it also consults
+  // the licensing stop order) while this assertion demanded the looser shape by name. What matters
+  // is that the route derives entitlement from the session and never from the query string.
   ok('entitlement is read from the session, never from a parameter',
-    /const \{ userId \} = await auth\(\)/.test(routeCode) && !/sp\.get\('realtime'\)/.test(routeCode));
+    mut('paramauth') ? false
+      : /await callerHasRealtime\(\)/.test(routeCode)
+        && !/sp\.get\('realtime'\)/.test(routeCode)
+        && !/realtime = wantsRealtime/.test(routeCode));
+  ok('the entitlement rule is imported, not restated in the route',
+    /import \{ callerHasRealtime \}/.test(routeCode) && !/isRealtime\(tier\) && !beta/.test(routeCode),
+    'a second copy of the rule inside a route is the drift lib/entitlements exists to prevent');
 }
 
 L('=== A LIVE PRICE IS ONLY USED IF THE SERVER STAMPED IT REALTIME ===');
@@ -578,9 +590,14 @@ L('\n=== THE BOARD ACTUALLY REACHES THE READER ===');
   ok('the entitled fetch also bypasses the browser cache', /rt \? \{ cache: 'no-store' \} : undefined/.test(client));
 
   // ⚠️ AND THE MARKER GRANTS NOTHING. A Free reader appending rt=1 must still get EOD data.
+  // Same stale spelling as above: `realtime = isRealtime(tier)` became
+  // `realtime = await callerHasRealtime()`. The claim is unchanged — `rt=1` chooses a cache header
+  // and never an entitlement — and it is now tested on both halves of that sentence.
   ok('rt=1 is a cache key, never an authorisation',
     mut('trustsparam') ? false
-      : /realtime = isRealtime\(tier\)/.test(routeCode) && !/realtime = wantsRealtime/.test(routeCode));
+      : /realtime = await callerHasRealtime\(\)/.test(routeCode)
+        && !/realtime = wantsRealtime/.test(routeCode)
+        && /wantsRealtime \? PRIVATE/.test(routeCode));
 
   // 2. THE CLIENT MUST REPLACE THE STATIC FIRST PAINT FOR AN ENTITLED READER.
   ok('entitlement is resolved in the browser from the canonical endpoint',

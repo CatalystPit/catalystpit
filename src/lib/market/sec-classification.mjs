@@ -67,7 +67,33 @@ export function __setTickerIndex(map) { _tickerToCik = map; }
 export async function secSicFor(ticker, { fetchImpl = fetch, index = null } = {}) {
   const idx = index || await secTickerIndex({ fetchImpl });
   if (!idx) return null;
-  const cik = idx.get(String(ticker || '').toUpperCase());
+  const want = String(ticker || '').toUpperCase();
+  // ⚠️ SEC SPELLS A SHARE CLASS WITH A HYPHEN, AND NOTHING HERE WAS ASKING IT THAT WAY.
+  //
+  // Measured against company_tickers.json on 2026-12-01: of its 10,358 entries, ZERO contain a dot
+  // and 534 contain a hyphen. The exchanges write BRK.A; SEC writes BRK-A. So every dotted symbol
+  // we hold missed the index by one character and came back unclassifiable — and they are not small:
+  //
+  //   BRK.A $1,093B   BRK.B $1,085B   PBR.A $119B   HEI.A, LEN.B, MKC.V, WSO.B, UHAL.B, TAP.A,
+  //   GEF.B, BH.A, GTN.A, BF.A, BF.B, MOG.A, MOG.B …
+  //
+  // BRK.A and BRK.B alone are $2.18 trillion of heatmap weight with no sector, drawn as "Other".
+  // The hyphen form is an EXACT match on the same security — BRK-A is cik 1067983, which is
+  // Berkshire — so this is a spelling correction, not an inference.
+  //
+  // The base symbol is tried only after it, for a dotted class whose issuer SEC lists under its
+  // primary symbol alone. That one IS inheritance: same CIK, same filings, same SIC, because "."
+  // is the exchange's convention for a share class of one issuer.
+  //
+  // ⚠️ AND A TRAILING LETTER IS STILL NOT A SUFFIX. OXSQH is a 7.75% note of Oxford Square Capital,
+  // GECCI an 8.50% note of Great Elm, PFXNZ a 5.25% note of PhenixFIN. Stripping letters until
+  // something matched would attach an operating company's SIC to a bond, which is worse than
+  // leaving it blank — those securities are not common stock and leave the board by asset type
+  // instead (heatmap-universe.mjs), which is the correct answer for them and not this function's
+  // business.
+  const cik = idx.get(want)
+    || (want.includes('.') ? idx.get(want.replace(/\./g, '-')) : null)
+    || (want.includes('.') ? idx.get(want.split('.')[0]) : null);
   if (!cik) return null;
   try {
     const r = await fetchImpl(`https://data.sec.gov/submissions/CIK${pad10(cik)}.json`, { headers: UA, cache: 'no-store' });

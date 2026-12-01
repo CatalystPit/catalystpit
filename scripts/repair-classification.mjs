@@ -1,46 +1,59 @@
-// ONE-TIME CATCH-UP for classifications already missing. Ongoing coverage is maintained by
-// backfillMeta()'s SEC fallback on the screener-meta cron; this closes the existing backlog.
-//   node --env-file=.env.local --experimental-loader ./scripts/ext-resolve-loader.mjs scripts/repair-classification.mjs [--apply] [--limit=N]
-const APPLY = process.argv.includes('--apply');
-const LIMIT = Number((process.argv.find(a=>a.startsWith('--limit='))||'').split('=')[1]) || 3000;
-const { sql } = await import('drizzle-orm');
-const { db } = await import('../src/lib/db.js');
-const { resolveClassifications } = await import('../src/lib/market/sec-classification.mjs');
-const q=async s=>(await db.execute(s)).rows??[];
+// Classifies the heatmap-eligible securities that carry no SIC, from SEC's own submissions record.
+//
+// ⚠️ THIS IS THE SWEEP backfillMeta NOW RUNS NIGHTLY, RUN ONCE BY HAND so production does not wait
+// for 07:30. It writes nothing it cannot source: resolveClassifications returns only tickers SEC
+// actually classifies, and the UPDATE coalesces, so a null from SEC can never erase a good value.
+//
+//   node --import ./scripts/lib/server-stub-hook.mjs --env-file=.env.local scripts/repair-classification.mjs [--apply] [--limit=N]
+//
+// Default is a dry run that prints what it would write.
+import { sql } from 'drizzle-orm';
+import { db } from '../src/lib/db';
+import { resolveClassifications } from '../src/lib/market/sec-classification.mjs';
+import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN } from '../src/lib/heatmap/heatmap-universe.mjs';
 
-// Prioritise by market cap: the heatmap board is the visible symptom.
-const missing = await q(sql`
-  select s.ticker from screener_stocks s
-  left join screener_meta m on m.ticker = s.ticker
-  where coalesce(s.market_cap, m.market_cap) > 0
-    and coalesce(nullif(trim(coalesce(s.sector, m.sector)),''), null) is null
-  order by coalesce(s.market_cap, m.market_cap) desc
-  limit ${LIMIT}`);
-console.log(`unclassified securities with a market cap: ${missing.length}  (apply=${APPLY})`);
-const found = await resolveClassifications(missing.map(r=>r.ticker), {
-  onProgress:(d,t,f)=>console.log(`  ${d}/${t} resolved ${f}`) });
-let withSector=0, sicOnly=0;
-for (const [,c] of found) { if (c.sector) withSector++; else sicOnly++; }
-console.log(`\nSEC returned a SIC for ${found.size}/${missing.length}`);
-console.log(`  → mapped to a sector : ${withSector}`);
-console.log(`  → SIC but unmappable : ${sicOnly}  (left Other — honest)`);
-console.log(`  → no SIC at all      : ${missing.length-found.size}  (left Other — honest)`);
-if (!APPLY) { console.log('\n(dry run — pass --apply to write)'); process.exit(0); }
-let wrote=0;
-for (const [ticker,c] of found) {
-  await db.execute(sql`insert into screener_meta (ticker, sic_code, sector, industry, updated_at)
-    values (${ticker}, ${c.sicCode}, ${c.sector}, ${c.industry}, now())
-    on conflict (ticker) do update set
-      sic_code = coalesce(screener_meta.sic_code, excluded.sic_code),
-      sector   = coalesce(nullif(trim(screener_meta.sector),''), excluded.sector),
-      industry = coalesce(nullif(trim(screener_meta.industry),''), excluded.industry),
-      updated_at = now()`);
-  await db.execute(sql`update screener_stocks set
-      sic_code = coalesce(sic_code, ${c.sicCode}),
-      sector   = coalesce(nullif(trim(sector),''), ${c.sector}),
-      industry = coalesce(nullif(trim(industry),''), ${c.industry})
-    where ticker = ${ticker}`);
-  wrote++;
+const apply = process.argv.includes('--apply');
+const limit = Number((process.argv.find((a) => a.startsWith('--limit=')) || '').slice(8)) || 600;
+
+const res = await db.execute(sql`
+  select m.ticker, coalesce(s.market_cap, m.market_cap)::float8 mcap
+    from screener_meta m
+    join screener_stocks s on s.ticker = m.ticker
+    ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
+   where m.sic_code is null
+     and coalesce(s.market_cap, m.market_cap) > 0
+     and ${sql.raw(HEATMAP_ELIGIBLE_SQL)}
+   order by coalesce(s.market_cap, m.market_cap) desc
+   limit ${limit}`);
+const rows = res.rows ?? res;
+console.log(`${rows.length} heatmap-eligible securities with no SIC`
+  + ` · ${(rows.reduce((a, r) => a + Number(r.mcap || 0), 0) / 1e9).toFixed(1)}B of weight`);
+if (!rows.length) process.exit(0);
+
+const found = await resolveClassifications(rows.map((r) => r.ticker), {
+  onProgress: (done, total, hits) => console.log(`  asked ${done}/${total}, ${hits} classified`),
+});
+console.log(`SEC classified ${found.size} of ${rows.length}`);
+
+const byTicker = new Map(rows.map((r) => [r.ticker, Number(r.mcap || 0)]));
+let wrote = 0, weight = 0;
+for (const [ticker, c] of found) {
+  console.log(`  ${ticker.padEnd(8)} sic ${String(c.sicCode).padStart(4)} ${String(c.sector ?? '(unmapped)').padEnd(22)} ${c.industry ?? ''}`);
+  weight += byTicker.get(ticker) || 0;
+  if (!apply) continue;
+  await db.execute(sql`
+    update screener_meta
+       set sic_code = coalesce(sic_code, ${c.sicCode}),
+           sector   = coalesce(nullif(trim(sector), ''), ${c.sector}),
+           industry = coalesce(nullif(trim(industry), ''), ${c.industry}),
+           updated_at = now()
+     where ticker = ${ticker}`);
+  wrote += 1;
 }
-console.log(`wrote ${wrote} rows to screener_meta (durable) and mirrored into screener_stocks (current board)`);
-process.exit(0);
+console.log(`${apply ? `wrote ${wrote}` : 'dry run — would write ' + found.size} rows`
+  + ` · ${(weight / 1e9).toFixed(2)}B of weight classified`);
+const unresolved = rows.filter((r) => !found.has(r.ticker));
+if (unresolved.length) {
+  console.log(`\n${unresolved.length} SEC could not classify (left blank rather than guessed):`);
+  for (const r of unresolved.slice(0, 40)) console.log(`  ${r.ticker.padEnd(8)} ${(Number(r.mcap) / 1e9).toFixed(2)}B`);
+}

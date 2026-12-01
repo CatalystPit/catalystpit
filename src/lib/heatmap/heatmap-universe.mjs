@@ -50,6 +50,67 @@ export const EXCLUDED_ASSET_REASONS = Object.freeze({
 export const isTradeableAssetType = (t) => TRADEABLE_ASSET_TYPES.includes(t);
 
 /**
+ * WHERE THE ASSET TYPE IS READ FROM, and why it is not `screener_meta.asset_type` alone.
+ *
+ * ⚠️ MEASURED IN PRODUCTION 2026-12-01, AND THE BOARD WAS DRAWING BONDS AS COMPANIES.
+ *
+ * `screener_meta.asset_type` is the OLDEST of three copies of this fact, and it is protected from
+ * correction: the upsert that fills it reads `coalesce(excluded.asset_type, screener_meta.asset_type)`
+ * — a guard added so a fetcher that cannot supply the field would not ERASE it, which also means a
+ * wrong value from the retired provider era can never be overwritten. The two current copies are
+ * `security_asset_type` (Nasdaq Trader's own symbol directory, with the security's name as evidence)
+ * and `screener_stocks.asset_type` (rebuilt nightly from it). They agree with each other and
+ * disagree with screener_meta on 6,000+ securities:
+ *
+ *   meta null → venue Stock    5,288 securities    meta Stock → venue NOTE    13
+ *   meta null → venue ADRC       457               meta SP    → venue NOTE     9
+ *   meta null → venue WARRANT    284               meta ETS   → venue ETF    105
+ *   meta null → venue NOTE       136               meta ETF   → venue ETN     14
+ *   meta null → venue PFD        115
+ *   meta null → venue UNIT       124
+ *   meta null → venue CEF         84
+ *
+ * The board's filter admitted `asset_type is null` by design — "excluded when we KNOW it is not an
+ * operating company, admitted when we do not know" — so every one of those nulls was admitted, and
+ * the venue's verdict of NOTE, PFD, WARRANT, UNIT, CEF or ETN was never consulted. OXSQH ("Oxford
+ * Square Capital Corp. - 7.75% Notes due 2029") was on the board at a $2.67B notional, rendered as
+ * sector "Other", beside Apple.
+ *
+ * Measured over the population the board actually draws:
+ *
+ *   filtering on screener_meta.asset_type   4,443 securities, 160 unclassified, 27.4% by weight
+ *   filtering on the RESOLVED type          3,674 securities,  62 unclassified,  0.3% by weight
+ *
+ * Nothing was newly classified to get from 27.4% to 0.3%. The 769 securities that left were bonds,
+ * warrants, units, preferreds, rights and funds — and they were carrying almost all of the missing
+ * sector weight, because an instrument that is not a company has no sector to find.
+ *
+ * ⚠️ THE PERMISSIVE `is null` SURVIVES, DELIBERATELY. The rule is still "admitted when we do not
+ * know": what changed is that we now ask all three copies before concluding we do not know, so
+ * `null` means no venue row and no rebuilt row rather than one stale column being empty.
+ *
+ * Both the board's query and the health probe that alarms on it use these literals, so the alarm
+ * cannot drift away from the population it protects — which is exactly how 113 unclassified
+ * megacaps hid behind a green check for months. verify-heatmap-classification pins that they agree.
+ */
+export const RESOLVED_ASSET_TYPE_SQL = 'coalesce(s.asset_type, a.asset_type, m.asset_type)';
+
+/** The join every reader of RESOLVED_ASSET_TYPE_SQL needs, aliased as `a`. */
+export const RESOLVED_ASSET_TYPE_JOIN = 'left join security_asset_type a on a.ticker = s.ticker';
+
+/** `Stock`/`ADRC`, as a Postgres text[] literal for raw templates. */
+export const TRADEABLE_ASSET_TYPES_SQL =
+  `ARRAY[${TRADEABLE_ASSET_TYPES.map((t) => `'${t}'`).join(',')}]::text[]`;
+
+/**
+ * The board's membership test: a known non-equity type is out, everything else is in.
+ *
+ * One expression, used by the query that draws the board AND by the probe that alarms on it.
+ */
+export const HEATMAP_ELIGIBLE_SQL =
+  `(${RESOLVED_ASSET_TYPE_SQL} is null or ${RESOLVED_ASSET_TYPE_SQL} = any(${TRADEABLE_ASSET_TYPES_SQL}))`;
+
+/**
  * The universes the page can offer.
  *
  * The sizes are chosen from MEASURED market-cap coverage of the eligible universe, so each option is

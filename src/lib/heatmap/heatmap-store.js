@@ -21,7 +21,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { anchorDateFor, pctReturn, asDay, NO_RETURN, MAX_BASELINE_GAP_DAYS, intradayRowReturn } from './heatmap-window.mjs';
-import { TRADEABLE_ASSET_TYPES } from './heatmap-universe.mjs';
+import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN } from './heatmap-universe.mjs';
 import { canonicalSession } from './heatmap-session.mjs';
 import { returnBlocked } from '../price-continuity.mjs';
 
@@ -107,7 +107,6 @@ export async function canonicalSessionDate(tickers) {
  */
 export async function heatmapUniverse(limit = 500) {
   const lim = Math.max(10, Math.min(6000, Number(limit) || 500));
-  const types = sql`${`{${TRADEABLE_ASSET_TYPES.join(',')}}`}::text[]`;
   // Over-fetch, because collapsing share classes below removes rows and the caller asked for `lim`
   // companies, not `lim` listings. 1.4x covers the observed duplicate rate with room to spare.
   const fetchLim = Math.min(8000, Math.ceil(lim * 1.4) + 20);
@@ -137,8 +136,14 @@ export async function heatmapUniverse(limit = 500) {
       from screener_stocks s
       left join screener_meta     m on m.ticker = s.ticker
       left join security_identity i on i.ticker = s.ticker
+      ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
      where coalesce(s.market_cap, m.market_cap) > 0
-       and (m.asset_type is null or m.asset_type = any(${types}))
+       -- ⚠️ THE RESOLVED TYPE, NOT screener_meta's STALE COPY. See heatmap-universe.mjs: that
+       -- column disagrees with the venue's own symbol directory on 6,000+ securities and cannot be
+       -- corrected, so filtering on it put 7.75% notes, SPAC units, warrants and closed-end funds
+       -- on a board of operating companies — and they carried almost all of the missing sector
+       -- weight, because an instrument that is not a company has no sector to find.
+       and ${sql.raw(HEATMAP_ELIGIBLE_SQL)}
      order by coalesce(s.market_cap, m.market_cap) desc
      limit ${fetchLim}`);
 

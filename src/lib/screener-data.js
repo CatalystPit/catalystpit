@@ -557,7 +557,34 @@ export async function backfillMeta({ cap = 6000, concurrency = 4, staleDays = 14
   // is established: a steady-state run resolves zero.
   let secResolved = 0;
   try {
-    const missing = rows.filter((r) => !Number.isFinite(r.sicCode)).map((r) => r.ticker);
+    // ⚠️ "THE ROWS IN THIS RUN" WAS THE WRONG QUEUE, AND A JOB THAT DOES NOT CLASSIFY WAS EMPTYING
+    // IT. This read only `rows` — the tickers this run fetched — and `need` above selects them by
+    // `screener_meta.updated_at < now() - 14 days`. The SEC XBRL fundamentals job upserts
+    // shares_out and market_cap onto 6,556 of those rows every night with `updated_at = now()` and
+    // no sic_code, so each row it touches is permanently fresh, never re-enters this queue, and
+    // keeps its null sector for good. Measured 2026-12-01: fourteen securities SEC classifies
+    // without difficulty had been sitting unclassified behind a timestamp written by a job that
+    // classifies nothing — FMCB 6021, CSBB 6022, ENBP 6021, EMYB 6022, PFBX 6022, UWHR 6022,
+    // GOVB 6036, NOBH 2451, MMTRS 6794, SBDS 3949, SCTH 3714, ALDS 5531, NPHC 2833, RADC 7374.
+    //
+    // So the queue asks its own question — which rows have no classification — rather than a proxy
+    // for it. It is self-limiting: a resolved ticker leaves the set permanently, so the steady
+    // state is the handful SEC genuinely has no record of (nine community banks and foreign issuers
+    // absent from company_tickers.json), one submissions request each at 120ms. Capped anyway,
+    // because a queue with no ceiling is how a sweep becomes an outage.
+    const UNCLASSIFIED_SWEEP = 600;
+    const stillMissing = (await db.execute(sql`
+      select m.ticker
+        from screener_meta m
+        join screener_stocks s on s.ticker = m.ticker
+       where m.sic_code is null
+         and coalesce(s.market_cap, m.market_cap) > 0
+       order by coalesce(s.market_cap, m.market_cap) desc
+       limit ${UNCLASSIFIED_SWEEP}`));
+    const missing = [...new Set([
+      ...rows.filter((r) => !Number.isFinite(r.sicCode)).map((r) => r.ticker),
+      ...(stillMissing.rows ?? stillMissing).map((r) => r.ticker),
+    ])];
     if (missing.length) {
       const found = await resolveClassifications(missing);
       for (const [ticker, c] of found) {
