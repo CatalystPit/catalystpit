@@ -186,7 +186,16 @@ export default function CPChart({
   const [sym, setSym] = useState(symbol);
   useEffect(() => { setSym(symbol); }, [symbol]);
 
-  const [status, setStatus] = useState('loading');   // loading | ready | empty | error
+  const [status, setStatus] = useState('loading');   // loading | ready | empty | error | gated
+  // ⚠️ "CHART DATA UNAVAILABLE" WAS A FALSE STATEMENT ON EVERY INTRADAY REQUEST FROM A FREE READER.
+  //
+  // /api/chart-intraday answers an unentitled request with 403 and a body that says exactly what
+  // happened — `error: 'pro_required'`, `reason: 'intraday_chart'`, and `allowedIntervals` naming
+  // the eight daily-and-longer intervals that ARE free. The client read none of it: the 403 fell
+  // through to the generic error state, so a reader who clicked 5m was told the data did not exist.
+  // It does exist; it is a Pro entitlement. Telling them the truth is both more honest and the
+  // highest-intent moment in the product to offer the upgrade.
+  const [gate, setGate] = useState(null);            // { reason, allowed[] } | null
   const [meta, setMeta] = useState(null);
   /**
    * THE LEGEND READOUT. One object, set once per crosshair move rather than three separate
@@ -1609,6 +1618,15 @@ export default function CPChart({
     try {
       const json = await fetchPayload(url, { fresh: incremental });
       if (forSym !== symRef.current) return;              // a newer symbol won; discard this answer
+      // THE ENTITLEMENT REFUSAL, READ RATHER THAN SWALLOWED. See the note on `gate` above.
+      if (json?.error === 'pro_required') {
+        setGate({ reason: json.reason ?? null, allowed: Array.isArray(json.allowedIntervals) ? json.allowedIntervals : [] });
+        barsRef.current = [];
+        barsSymRef.current = forSym;
+        setStatus('gated');
+        return;
+      }
+      setGate(null);
       const { bars, meta: m } = normalizeBars(json, tf);
       setMeta(m);
       kindRef.current = m.kind;
@@ -2249,6 +2267,37 @@ export default function CPChart({
         {status === 'empty' && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: p.text, fontSize: 13, fontStyle: 'italic' }}>No price history for this range</div>
+        )}
+        {/* ⚠️ A REFUSAL, NAMED — AND THE FREE ALTERNATIVE OFFERED IN THE SAME BREATH. The reader
+            asked for an interval their plan does not include; the chart says so, switches them back
+            with one click, and only then mentions Pro. An upgrade prompt that does not also hand
+            back something usable is a dead end dressed as an offer. */}
+        {status === 'gated' && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', gap: 10,
+            alignItems: 'center', justifyContent: 'center', padding: 16, textAlign: 'center' }}>
+            <div style={{ color: p.text, fontSize: 13, fontWeight: 600 }}>
+              {timeframe(tf)?.short ?? tf} charts are part of CatalystPit Pro
+            </div>
+            <div style={{ color: p.text, opacity: 0.75, fontSize: 12, maxWidth: 360, lineHeight: 1.5 }}>
+              Daily and longer charts are free, with every indicator and drawing tool.
+              Intraday intervals — {gate?.allowed?.length ? `anything shorter than ${gate.allowed[0]}` : 'minutes to hours'} — need Pro.
+            </div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              {gate?.allowed?.includes(DEFAULT_TIMEFRAME) && (
+                <button type="button" onClick={() => setTf(DEFAULT_TIMEFRAME)}
+                  style={{ cursor: 'pointer', background: 'transparent', border: `1px solid ${p.border}`,
+                    borderRadius: 5, padding: '6px 12px', color: p.text, fontSize: 12 }}>
+                  Back to {timeframe(DEFAULT_TIMEFRAME)?.short ?? DEFAULT_TIMEFRAME}
+                </button>
+              )}
+              <a href="/account"
+                onClick={() => { fetch('/api/internal/conversion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'upsell_click', surface: 'chart' }) }).catch(() => {}); }}
+                style={{ background: '#5AB87A', color: '#fff', borderRadius: 5, padding: '6px 12px',
+                  fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
+                See what Pro includes
+              </a>
+            </div>
+          </div>
         )}
         {status === 'error' && (
           <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', gap: 8,

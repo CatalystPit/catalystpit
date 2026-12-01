@@ -1406,6 +1406,15 @@ export function TopNav({ active }) {
                 borderLeft: active === "Watchlist" ? "3px solid #5AB87A" : "3px solid transparent"}}>
               Watchlist
             </a>
+            {/* Portfolio sits beside Watchlist and under the same SignedIn gate, for the same
+                reason: both are per-account surfaces that mean nothing to a signed-out visitor,
+                and offering either one in the public bar would be an invitation to a sign-in wall. */}
+            <a href="/portfolio" onClick={() => setMenuOpen(false)}
+              style={{fontSize:14, color:linkColor("Portfolio"), fontWeight: active === "Portfolio" ? 600 : 400,
+                textDecoration:"none", padding:"11px 24px",
+                borderLeft: active === "Portfolio" ? "3px solid #5AB87A" : "3px solid transparent"}}>
+              Portfolio
+            </a>
           </SignedIn>
 
           {/* The auth pair, for the widths where the bar no longer shows it. `.cp-nav-auth-menu`

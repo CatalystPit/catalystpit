@@ -5,6 +5,12 @@ import { tickerCanonicalRedirect } from './lib/ticker-url-redirect.mjs';
 const isProtectedRoute = createRouteMatcher([
   '/account(.*)',
   '/watchlist(.*)',
+  // A portfolio is one person's holdings and cost basis. Signed out, there is nothing to render,
+  // so a request is sent to sign-in with the path preserved rather than shown an empty shell.
+  // ⚠️ THIS IS NOT WHAT PROTECTS THE DATA. /api/portfolio and /api/portfolio/positions each check
+  // auth() themselves and scope every statement to the owner — see portfolio-store.js. The
+  // middleware only decides what a signed-out BROWSER is shown.
+  '/portfolio(.*)',
 ]);
 
 // ── ⚠️ WHY THIS REDIRECTS INSTEAD OF LETTING auth.protect() 404 ─────────────

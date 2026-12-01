@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { C } from '../lib/cp-shared';
 import PlanChoice from './PlanChoice';
+import ProUpsell from './ProUpsell';
 
 // Account billing card: plan badge + Manage (Pro → Stripe portal) / Upgrade (Free → checkout).
 export default function AccountBilling() {
@@ -69,6 +70,14 @@ export default function AccountBilling() {
           both-plan renewal terms — "$200/year renews annually" — under a button that could only
           buy the monthly plan. Someone reading that had no way to act on it. PlanChoice carries
           its own terms block, which now matches whichever plan is selected. */}
+      {/* ⚠️ AND WHAT THE MEMBERSHIP ACTUALLY INCLUDES, BESIDE THE PRICE. This card offered
+          "$9.99/month" under the sentence "The same free market intelligence, without advertising"
+          — which undersells it to the point of being wrong: Pro also carries the intraday charts a
+          free account is refused with a 403, real-time prices where the licence allows, and up to
+          ten portfolios. ProUpsell derives that list from the entitlement rules themselves, so it
+          cannot advertise something free already has (the larger watchlist, for instance, is
+          absent because Free and Pro both hold 250 names). It also records the funnel. */}
+      {tier != null && !planUnknown && !isPro && <ProUpsell surface="account" />}
       {tier != null && !planUnknown && !isPro && <PlanChoice align="left" cta="Go ad-free" />}
     </div>
   );

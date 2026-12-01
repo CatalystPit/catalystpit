@@ -91,11 +91,37 @@ L('⚠️ plan limits come from the canonical rules and are enforced on the serv
   // dropped, and `WATCHLIST_LIMIT[tier]` threw, so adding to a watchlist failed outright.
   ok('WATCHLIST_LIMIT is a live value', ent.WATCHLIST_LIMIT && typeof ent.WATCHLIST_LIMIT === 'object');
   ok('WATCHLIST_LISTS_LIMIT is a live value', ent.WATCHLIST_LISTS_LIMIT && typeof ent.WATCHLIST_LISTS_LIMIT === 'object');
-  ok('Free is 15 names / 1 list', ent.WATCHLIST_LIMIT.free === 15 && ent.WATCHLIST_LISTS_LIMIT.free === 1);
-  ok('Pro is 250 names / 10 lists', ent.WATCHLIST_LIMIT.pro === 250 && ent.WATCHLIST_LISTS_LIMIT.pro === 10);
-  ok('Elite is 1000 names / 25 lists', ent.WATCHLIST_LIMIT.elite === 1000 && ent.WATCHLIST_LISTS_LIMIT.elite === 25);
+  // ⚠️ THESE TWO PINNED LIMITS THE OWNER DELIBERATELY REMOVED, and they had been red since
+  // 95165b35 ("Make first-party research and member alerts free", 2026-11-22) raised Free from
+  // 15 names / 1 list to 250 / 10 — the same ceilings Pro has. The assertions went on demanding
+  // the old gate, so the suite was requiring a restriction the product had chosen to drop.
+  //
+  // What is worth asserting instead is the SHAPE of the ladder that is actually offered: Free is
+  // not crippled, Pro is never worse than Free, Elite is never worse than Pro, and nothing is
+  // unlimited. The exact numbers are a pricing decision and belong in entitlement-rules.mjs, not
+  // duplicated here where changing one means editing two files and discovering the second a week
+  // later.
+  const names = ent.WATCHLIST_LIMIT, lists = ent.WATCHLIST_LISTS_LIMIT;
+  ok('Free can hold a real watchlist', names.free >= 15 && lists.free >= 1,
+    `${names.free} names / ${lists.free} lists`);
+  ok('Pro is never worse than Free', names.pro >= names.free && lists.pro >= lists.free);
+  ok('Elite is never worse than Pro', names.elite >= names.pro && lists.elite >= lists.pro);
+  ok('no tier is unlimited', [names, lists].every((m) =>
+    ['free', 'pro', 'elite'].every((t) => Number.isFinite(m[t]) && m[t] > 0 && m[t] <= 100000)));
   ok('⚠️ an unknown tier falls back to Free, never to unlimited',
-    (ent.WATCHLIST_LIMIT.bogus ?? ent.WATCHLIST_LIMIT.free) === 15);
+    (names.bogus ?? names.free) === names.free && Number.isFinite(names.free));
+  // ⚠️ A PROSE CHECK WENT HERE AND IMMEDIATELY FAILED ON ITS OWN DOCUMENTATION. It asserted that
+  // entitlement-rules.mjs no longer contains the sentence "Multiple lists is a Pro perk" — and the
+  // corrected comment QUOTES that sentence in order to record that it used to be there, so the
+  // regex matched the correction. Six assertions in this repo have now matched their own prose.
+  //
+  // The guarantee that actually matters is not what a comment says but what the UPGRADE SURFACE
+  // claims, and that is asserted structurally in verify-pro-benefits: proBenefits() reads these
+  // very constants and drops the watchlist claim while free and Pro are equal. No string matching
+  // can do that job, and attempting it here produced a false alarm about a fixed defect.
+  ok('the watchlist caps are published for the upgrade surface to read',
+    Number.isFinite(lists.free) && Number.isFinite(lists.pro) && Number.isFinite(names.free) && Number.isFinite(names.pro),
+    'see scripts/verify-pro-benefits.mjs for the claim-level assertion');
 
   const add = read('src/app/api/watchlist/route.js');
   ok('⚠️ the cap is resolved server-side from the tier', /await resolveUserTier\(\)/.test(add) && /WATCHLIST_LIMIT\[tier\]/.test(add));

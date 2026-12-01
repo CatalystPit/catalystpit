@@ -51,12 +51,23 @@ export function chartIntervalAllowed(tier, id) {
   return isProTier(tier) ? true : !isIntradayInterval(id);
 }
 
-// Watchlist size cap per tier (C2). Free = 15 names / 1 list — the free-tier hook that
-// powers insider alerts. Pro/Elite lift the cap (wired once Stripe lands in C5).
+// Watchlist size cap per tier.
+//
+// ⚠️ THE COMMENT HERE ALSO DESCRIBED A GATE THAT NO LONGER EXISTS. It read "Free = 15 names / 1
+// list — the free-tier hook that powers insider alerts. Pro/Elite lift the cap", which stopped
+// being true at 95165b35: Free and Pro both hold 250. Elite is the only tier with more.
 export const WATCHLIST_LIMIT = { free: 250, pro: 250, elite: 1000 };
 
-// Number of named watchlists per tier. Multiple lists is a Pro perk — Free gets the single
-// default list; Pro/Elite can create additional named lists (rename/organize).
+// Number of named watchlists per tier.
+//
+// ⚠️ THIS IS NOT A PRO PERK ANY MORE, AND THE COMMENT HERE SAID IT WAS FOR NINE DAYS. It read
+// "Multiple lists is a Pro perk — Free gets the single default list" after 95165b35 raised Free
+// from 1 list to 10 and from 15 names to 250 — the same ceilings Pro has. A stale comment beside a
+// pricing constant is where a misleading upgrade page comes from: anything built from this line
+// would have advertised, as a reason to pay $9.99, something every free account already had.
+//
+// Free and Pro are deliberately equal here. What Pro actually buys is in marketDataAccess below
+// and in lib/pro-benefits.mjs, which is derived from these constants rather than written by hand.
 export const WATCHLIST_LISTS_LIMIT = { free: 10, pro: 10, elite: 25 };
 
 // Market-data entitlement — single source of truth so every route/component applies the same rule:
