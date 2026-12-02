@@ -224,6 +224,15 @@ export const TRACKED_JOBS = Object.freeze([
   // skipped slot at either end and still catches a night that never happened, which a flat 26 would
   // wave through until the following afternoon.
   { name: 'eod-append', label: 'Licensed EOD candle append', maxAgeHours: 16, trackedSince: '2026-12-02' },
+  // ⚠️ NO CRON OF ITS OWN — it rides /api/cron/screener-meta at 07:30, the same arrangement
+  // `security-types` and `halts` have, because vercel.json is at the Pro cap of 40. A shared
+  // schedule must not mean a shared heartbeat.
+  //
+  // ⚠️ AND ITS ok FLAG IS THE INDEXNOW ENDPOINT'S OWN ANSWER. A submitter whose key file has drifted
+  // from its key answers 403 on every request forever and is indistinguishable, from outside, from
+  // one that is working — so "the job ran" is not the question this clock answers. 26h for a daily
+  // job, which tolerates one late run without flapping.
+  { name: 'indexnow', label: 'IndexNow URL submission', maxAgeHours: 26, trackedSince: '2026-12-02' },
   // ⚠️ ADDED BECAUSE ITS ABSENCE HERE IS WHAT MADE THE OUTAGE INVISIBLE. The nightly fundamentals
   // cron called a function disabled on licensing grounds, which returned {disabled:true, saved:0}
   // without a request, and reported success. It did that for 59 consecutive nights while every

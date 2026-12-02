@@ -60,7 +60,44 @@ export async function GET(request) {
       types = { ok: false, reason: e.message };
     }
 
-    return Response.json({ ok: true, ...res, securityTypes: types });
+    // ── INDEXNOW RIDES THIS SCHEDULE TOO, AND KEEPS ITS OWN HEARTBEAT ──────────────────────────
+    //
+    // ⚠️ SAME REASON AS security-types ABOVE: vercel.json is at the Vercel Pro cap of 40 entries, so
+    // there is no slot for a 41st. Sharing a trigger is fine; sharing a health signal is not.
+    //
+    // 07:30 UTC is the right slot on its own merits: the overnight ingests (8-K every 5 minutes,
+    // insiders every minute, the EOD append through 08:00) have put the night's filings in by then,
+    // so "what changed" is complete, and it lands before the 08:30 rebuild.
+    //
+    // ⚠️ AND IT SUBMITS WHAT CHANGED, NEVER THE SITEMAP. tickerLastModified() is the same source the
+    // sitemap's lastmod comes from — the max insider filing, 8-K, congressional disclosure and news
+    // date per symbol — so the two cannot disagree about which pages moved. A day's real change is
+    // tens to a few hundred tickers; resubmitting 19,808 URLs on a schedule is the abuse the
+    // protocol warns about and tells an engine nothing.
+    let indexnow = null;
+    try {
+      const [{ submitUrls, changedTickerUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified }] =
+        await Promise.all([
+          import('../../../../lib/seo/indexnow.mjs'),
+          import('../../../../lib/ticker-resolve.server.mjs'),
+        ]);
+      const WINDOW_DAYS = 2;
+      const urls = changedTickerUrls(await tickerLastModified(), { days: WINDOW_DAYS });
+      const r = await submitUrls(urls, { cap: DAILY_SUBMISSION_CAP });
+      const note = indexNowNote(r, { windowDays: WINDOW_DAYS });
+      console.log(`[indexnow] ${note}`);
+      // ⚠️ `ok` IS THE ENDPOINT'S ANSWER, NOT "WE TRIED". A submitter failing 403 because its key
+      // file drifted looks identical from the outside to one that is working, and that is the whole
+      // failure this heartbeat exists to catch.
+      await recordJobRun('indexnow', { ok: r.ok, seen: r.submitted, note });
+      indexnow = { ok: r.ok, status: r.status, submitted: r.submitted, meaning: r.meaning };
+    } catch (e) {
+      console.log(`[indexnow] failed: ${e.message}`);
+      await recordJobRun('indexnow', { ok: false, seen: 0, note: e.message }).catch(() => {});
+      indexnow = { ok: false, reason: e.message };
+    }
+
+    return Response.json({ ok: true, ...res, securityTypes: types, indexnow });
   } catch (e) {
     console.log(`[screener-meta] failed: ${e.message}`);
     return Response.json({ ok: false, error: e.message }, { status: 500 });
