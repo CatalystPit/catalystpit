@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { C, Dot, Skel, TopNav, Footer, BrandStyles, EntitySearch, TickerLogo } from '../../lib/cp-shared';
 import InstitutionsHeatmap from './InstitutionsHeatmap';
 import { groupFilingsByManager } from '../../lib/institutions-activity.mjs';
+import DateText from '../../lib/date-text.mjs';
 
 const fmtB = (n) => {
   if (n == null || isNaN(n)) return '—';
@@ -28,7 +29,7 @@ function FundCard({ f, onClick }) {
       {f.hasData ? (
         <div>
           <div className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 18, fontWeight: 700, color: C.green }}>{fmtB(f.totalValue)}</div>
-          <div style={{ fontSize: 10, color: C.dim }}>{(f.holdingsCount ?? 0).toLocaleString()} holdings · as of {fmtQ(f.quarter)}</div>
+          <div style={{ fontSize: 10, color: C.dim }}>{(f.holdingsCount ?? 0).toLocaleString()} holdings · as of <DateText value={f.quarter} format={fmtQ} /></div>
         </div>
       ) : (
         <div style={{ fontSize: 11, color: C.dim, fontStyle: 'italic' }}>Awaiting first filing import</div>
@@ -50,7 +51,7 @@ function CorporateCard({ f, onClick }) {
         {f.sector && <span style={{ fontSize: 8, fontWeight: 700, letterSpacing: '0.3px', color: C.muted, background: C.surface, padding: '3px 6px', borderRadius: 4, whiteSpace: 'nowrap', flexShrink: 0 }}>{f.sector}</span>}
       </div>
       <div className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 17, fontWeight: 700, color: C.green }}>{fmtB(f.totalValue)}</div>
-      <div style={{ fontSize: 10, color: C.dim }}>{(f.holdingsCount ?? 0).toLocaleString()} positions · as of {fmtQ(f.quarter)}</div>
+      <div style={{ fontSize: 10, color: C.dim }}>{(f.holdingsCount ?? 0).toLocaleString()} positions · as of <DateText value={f.quarter} format={fmtQ} /></div>
     </div>
   );
 }
@@ -124,8 +125,8 @@ function ActivityRow({ r, first }) {
       {/* ⚠️ BOTH CLOCKS, EACH LABELLED. Disclosed is when it became public; the quarter is what it
           describes. Showing one without the other is how "disclosed Sep 21" becomes "bought today". */}
       <div style={{ fontSize: 10.5, color: C.muted, whiteSpace: 'nowrap', lineHeight: 1.35 }}>
-        <div>Disc. {nDate(r.disclosed)}</div>
-        <div style={{ color: C.dim }}>Q end {nDate(r.quarterEnd)}</div>
+        <div>Disc. <DateText value={r.disclosed} format={nDate} /></div>
+        <div style={{ color: C.dim }}>Q end <DateText value={r.quarterEnd} format={nDate} /></div>
       </div>
 
       {/* LINKS */}
@@ -254,16 +255,16 @@ function LatestActivity({ activity, filings }) {
               <a href={g.managerUrl} style={{ flex: 1, minWidth: 180, fontSize: 13, fontWeight: 600, color: C.ink, textDecoration: 'none' }}>
                 {g.manager}
               </a>
-              <span style={{ fontSize: 11.5, color: C.text, whiteSpace: 'nowrap' }}>Disclosed {nDate(g.disclosed)}</span>
+              <span style={{ fontSize: 11.5, color: C.text, whiteSpace: 'nowrap' }}>Disclosed <DateText value={g.disclosed} format={nDate} /></span>
               {/* ⚠️ GROUPED FOR READING, NEVER MERGED. A manager catching up on several quarters
                   files several legally distinct documents; the group says how many and which, and
                   every individual filing keeps its own link below. */}
               {g.count > 1 ? (
                 <span style={{ fontSize: 11.5, color: C.muted, whiteSpace: 'nowrap' }}>
-                  {g.count} filings · quarters ended {nDate(g.oldestQuarter)} – {nDate(g.latestQuarter)}
+                  {g.count} filings · quarters ended <DateText value={g.oldestQuarter} format={nDate} /> – <DateText value={g.latestQuarter} format={nDate} />
                 </span>
               ) : (
-                <span style={{ fontSize: 11.5, color: C.muted, whiteSpace: 'nowrap' }}>Quarter ended {nDate(g.latestQuarter)}</span>
+                <span style={{ fontSize: 11.5, color: C.muted, whiteSpace: 'nowrap' }}>Quarter ended <DateText value={g.latestQuarter} format={nDate} /></span>
               )}
               {g.holdings != null && (
                 <span style={{ fontSize: 11, color: C.dim, whiteSpace: 'nowrap' }}>{g.holdings.toLocaleString('en-US')} positions</span>
@@ -451,7 +452,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
                   <span style={{ fontFamily: "'DM Sans',sans-serif", fontWeight: 700, fontSize: 13, color: C.green }}>{e.ticker || '—'}</span>
                   <span style={{ fontSize: 12, color: C.muted, fontWeight: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{e.issuer}</span>
                   <span className="cp-num" style={{ marginLeft: 'auto', fontFamily: "'DM Sans',sans-serif", fontWeight: 700, fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtB(e.value)}</span>
-                  <span style={{ fontSize: 10, color: C.dim, minWidth: 62, textAlign: 'right', whiteSpace: 'nowrap' }}>{fmtQ(e.filedDate)}</span>
+                  <span style={{ fontSize: 10, color: C.dim, minWidth: 62, textAlign: 'right', whiteSpace: 'nowrap' }}><DateText value={e.filedDate} format={fmtQ} /></span>
                 </div>
               ))}
             </div>

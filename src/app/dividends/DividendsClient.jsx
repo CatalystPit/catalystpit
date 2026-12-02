@@ -6,6 +6,7 @@ import { frequencyLabel } from '../../lib/dividends/dividend-event.mjs';
 import { SECTORS } from '../../lib/screener-filters';
 import { useTickerHover, TickerHoverPreview } from '../../components/TickerHoverChart';
 import InfoTip from '../../components/InfoTip';
+import DateText from '../../lib/date-text.mjs';
 import {
   iso, shiftDays, rangeFor, stepFor, sortEvents, groupByDate, calendarQuery, EMPTY_FILTERS, COLUMN_HELP,
   sectorOptions, typeOptions,
@@ -181,10 +182,10 @@ export default function DividendsClient({ enabled, display = 'prelaunch', initia
         {e.yieldPct == null ? '—' : `${e.yieldPct.toFixed(2)}%`}
       </TD>
       {/* All four dates. A date the provider has not published shows "—" and is NEVER inferred. */}
-      <TD align="right" style={{ color: C.muted }}>{fmtDay(e.exDividendDate)}</TD>
-      <TD align="right" style={{ color: C.muted }}>{fmtDay(e.paymentDate)}</TD>
-      <TD align="right" style={{ color: C.muted }}>{fmtDay(e.recordDate)}</TD>
-      <TD align="right" style={{ color: C.muted }}>{fmtDay(e.declarationDate)}</TD>
+      <TD align="right" style={{ color: C.muted }}><DateText value={e.exDividendDate} format={fmtDay} /></TD>
+      <TD align="right" style={{ color: C.muted }}><DateText value={e.paymentDate} format={fmtDay} /></TD>
+      <TD align="right" style={{ color: C.muted }}><DateText value={e.recordDate} format={fmtDay} /></TD>
+      <TD align="right" style={{ color: C.muted }}><DateText value={e.declarationDate} format={fmtDay} /></TD>
       <TD align="right" style={{ color: C.muted }}>{frequencyLabel(e.frequency)}</TD>
       {/* ⚠️ "n/a" IS NOT THE SAME STATEMENT AS "—". An ETF has no market capitalisation — it has
           net assets, a different quantity we do not publish here — so a blank cell claimed we had
