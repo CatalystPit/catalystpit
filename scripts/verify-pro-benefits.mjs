@@ -125,5 +125,58 @@ ok('the refusal names the free alternative', /gate\?\.allowed/.test(chart));
 ok('…and hands the reader back a chart they can have', /setTf\(DEFAULT_TIMEFRAME\)/.test(chart));
 ok('the generic error state still exists for real failures', /Chart data unavailable/.test(chart));
 
+console.log('— 7. every purchase surface derives its claims, none types them —');
+//
+// ⚠️ THE HOMEPAGE WAS SELLING ONE OF THE FOUR THINGS PRO ACTUALLY GIVES. Its pricing card carried a
+// hardcoded three-line list, all of it about advertising — written when ad-free WAS the product, and
+// left behind when Pro gained intraday charts, licensed real-time prices and ten portfolios. The
+// most-visited page on the site therefore understated the offer, which is the mirror image of
+// overselling it and just as wrong: a reader declines a purchase on a false impression.
+//
+// So the assertion is structural, on every surface that names a benefit: the list comes from
+// proBenefits(), which reads the live entitlement rules, and is not a literal that can go stale
+// while every test stays green.
+const home = strip(await readFile('src/components/CatalystPit.jsx', 'utf8'));
+ok('the homepage pricing card derives its benefit list', /proBenefits\(\)\.map/.test(home));
+ok('…and imports it from the single source', /from "\.\.\/lib\/pro-benefits\.mjs"/.test(home));
+ok('…and no longer carries the ad-only hardcoded list',
+  !/No ads while your membership is active/.test(home));
+ok('…and still says the research is free, which is the claim that stops it overselling',
+  /All market intelligence remains free/.test(home));
+// ⚠️ AND IT STILL MUST NOT GENERALISE REAL-TIME. The benefit's own text is the guard: it is phrased
+// as what the licence allows, because callerRealtimeAccess legitimately falls back to delayed.
+const rt = proBenefits().find((b) => /real-time/i.test(b.label));
+ok('the real-time claim is conditioned on the licence, not promised outright',
+  !rt || /licence allows/i.test(rt.label), rt?.label);
+ok('the four benefits the product sells are all derived',
+  ['advertising', 'Intraday', 'Real-time', 'portfolios']
+    .every((w) => proBenefits().some((b) => b.label.includes(w))),
+  JSON.stringify(proBenefits().map((b) => b.label)));
+
+const ticker = strip(await readFile('src/app/ticker/[symbol]/TickerPage.jsx', 'utf8'));
+ok('the highest-intent research page carries the prompt', /<ProUpsell surface="ticker"/.test(ticker));
+ok('…exactly once', (ticker.match(/<ProUpsell/g) || []).length === 1,
+  String((ticker.match(/<ProUpsell/g) || []).length));
+
+// ⚠️ ONE DECLINE SILENCES EVERY SURFACE. A per-surface dismissal still meets the reader on the next
+// page, which is the behaviour the brief forbids — so the key carries no surface in it.
+ok('declining is stored once for all surfaces, not per surface',
+  /DISMISS_KEY = 'cp:upsell:declined'/.test(upsell) && !/DISMISS_KEY.*\$\{surface\}/.test(upsell));
+ok('the decline is honoured before anything renders', /&& !declined/.test(upsell));
+ok('it starts declined so nothing flashes at a reader who already said no',
+  /useState\(true\)/.test(upsell));
+ok('the billing card ignores the decline, because a reader there is asking',
+  /IGNORES_DISMISSAL = new Set\(\['account'\]\)/.test(upsell));
+// ⚠️ EVERY ACCESS, NOT "AT LEAST TWO". localStorage throws outright when site data is blocked, so
+// one unguarded read takes the whole page down for that reader. Checked per occurrence: each one
+// must have a `try` opened close in front of it. (The first version of this assertion counted
+// matches of a loose pattern and failed while the code was correct — a test of itself.)
+const lsHits = [...upsell.matchAll(/localStorage\.(get|set|remove)Item/g)];
+ok('localStorage is used at all', lsHits.length >= 2, String(lsHits.length));
+ok('every localStorage access is inside a try',
+  lsHits.every((m) => /try\s*\{[^}]*$/.test(upsell.slice(Math.max(0, m.index - 160), m.index))),
+  lsHits.filter((m) => !/try\s*\{[^}]*$/.test(upsell.slice(Math.max(0, m.index - 160), m.index)))
+    .map((m) => upsell.slice(m.index - 40, m.index + 30)).join(' | '));
+
 console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);
 process.exit(fail ? 1 : 0);

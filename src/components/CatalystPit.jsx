@@ -11,6 +11,7 @@ import HeatMap from "./HeatMap";
 import FearGreedCard from "./FearGreedCard";
 import MarketBreadth from "./MarketBreadth";
 import PlanChoice from "./PlanChoice";
+import { proBenefits } from "../lib/pro-benefits.mjs";
 import CompactChart from "./chart/CompactChart";
 import {
   C, CARD_COLORS,
@@ -884,10 +885,33 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                   every quote on every surface is real-time. Freshness is per-surface and each one
                   labels itself (LIVE / DELAYED / LAST CLOSE). Do not generalise this to "real-time
                   market data" across the product. */}
-              {["All market intelligence remains free", "Browse research with fewer distractions", "No ads while your membership is active"].map(f => (
-                <li key={f} style={{fontSize:12, color:C.green, display:"flex", gap:7,
+              {/* ⚠️ DERIVED FROM THE ENTITLEMENT RULES, NOT TYPED HERE — AND IT USED TO UNDERSTATE
+                  PRO BY THREE QUARTERS.
+
+                  This list was hardcoded as three lines about advertising: "All market intelligence
+                  remains free", "Browse research with fewer distractions", "No ads while your
+                  membership is active". It was written when ad-free was the whole product, and it
+                  stayed that way after Pro gained intraday charts, licensed real-time prices and ten
+                  portfolios — so the most-visited page on the site was selling one of the four
+                  things a subscriber actually gets.
+
+                  proBenefits() reads the live rules and drops any claim that is not a real
+                  difference between the tiers, which is why a larger watchlist is absent: free and
+                  Pro have both held 250 names in 10 lists since 95165b35. See pro-benefits.mjs.
+
+                  ⚠️ AND IT STILL DOES NOT GENERALISE REAL-TIME. The note above this block warns that
+                  freshness is per-surface; the derived claim is phrased as what the LICENCE ALLOWS,
+                  and callerRealtimeAccess legitimately falls back to delayed under Tiingo's stop
+                  order. A subscriber is never told they bought a guarantee of live prints. */}
+              <li style={{fontSize:12, color:C.green, display:"flex", gap:7,
+                alignItems:"center", fontWeight:400}}>
+                <span style={{fontWeight:700, fontSize:10, color:C.green}}>✓</span>
+                All market intelligence remains free
+              </li>
+              {proBenefits().map(b => (
+                <li key={b.id} style={{fontSize:12, color:C.green, display:"flex", gap:7,
                   alignItems:"center", fontWeight:400}}>
-                  <span style={{fontWeight:700, fontSize:10, color:C.green}}>✓</span>{f}
+                  <span style={{fontWeight:700, fontSize:10, color:C.green}}>✓</span>{b.label}
                 </li>
               ))}
             </ul>
