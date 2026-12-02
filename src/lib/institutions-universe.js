@@ -109,12 +109,73 @@ async function secPace() {
   if (slot > now) await sleep(slot - now);
 }
 
-async function secFetch(url) {
+// ── ⚠️ EVERY SEC REQUEST HAD NO TIMEOUT, AND THAT IS WHY THIS JOB KEPT DYING ────────────────────
+//
+// Diagnosed 2026-12-02 from the heartbeat alone, which is what the start-beat was added for.
+// job:institutions read note 'started' with four consecutive failures and a last success earlier
+// the same day — so the route fired, the pass began, and it never came back. `note` is the decisive
+// detail: the route writes 'started' before the work and the pass calls onPhase with
+// `ingest Ns · N filers · N filings` the moment the ingest loop ends. A note still reading 'started'
+// means the pass died BEFORE THE INGEST LOOP FINISHED — upstream of the first thing that reports.
+//
+// Everything in that stretch is an unbounded network wait:
+//
+//   discoverFilers        two master.idx downloads, tens of megabytes each
+//   buildFeaturedMap      a KV read
+//   the ingest pool       several requests per filer, three workers deep
+//
+// `fetch()` with no signal waits as long as the platform allows. One SEC connection that opens and
+// stops responding holds a worker for the rest of the function's life; `Promise.all(workers)` never
+// settles; the function is killed at maxDuration; and the two things that live at the END of the
+// pass — the completion heartbeat and the classification correctness gate — are lost on every such
+// run. That is precisely the self-sustaining failure the budget walls below were written to stop,
+// and the walls could not stop it: INGEST_WALL is consulted BETWEEN filers and cannot interrupt a
+// request already in flight.
+//
+// It is intermittent because it depends on how SEC happens to answer, which is why the job succeeds
+// some runs and dies on others with nothing in between to look at.
+//
+// ⚠️ THE FIX IS NOT A BIGGER maxDuration. 300s is already the Vercel Pro ceiling, and a pass that
+// hangs on one socket would consume any ceiling. Two bounds, both local to this function:
+//
+//   1. A PER-REQUEST TIMEOUT. A request that has not completed in SEC_REQUEST_TIMEOUT_MS is
+//      abandoned and counted as a failure, which the existing per-filer isolation already handles:
+//      one filer is skipped and retried next run, never aborting the pass.
+//   2. A PASS DEADLINE. secFetch refuses to START a request, or to sleep out a backoff, that cannot
+//      finish before the pass has to return. Without this a timeout alone would merely subdivide
+//      the hang: four attempts of 20s plus backoff is 87s of one filer, and three workers doing
+//      that in parallel still walks past the wall.
+//
+// The index download gets its own, larger bound: master.idx is legitimately slow and a 20s ceiling
+// on it would fail the discovery step every run, which is the opposite of a fix.
+const SEC_REQUEST_TIMEOUT_MS = 20_000;
+const SEC_INDEX_TIMEOUT_MS = 75_000;
+
+// The instant the current pass must stop issuing requests. Module-level for the same reason
+// _secNextSlot and _secBlockedUntil are: the bound has to hold across every worker in the pool, and
+// threading it through nine call sites would mean nine chances to forget it. 0 means "no pass is
+// running" — a direct ingestFiler call from the repair path is then unbounded by a deadline but
+// still bounded by the per-request timeout.
+let _passDeadline = 0;
+/** Set by runInstitutionsUniverse; exported so a test can assert the bound without a request. */
+export function setSecPassDeadline(at) { _passDeadline = Number(at) || 0; }
+export const secPassMsLeft = () => (_passDeadline ? _passDeadline - Date.now() : Infinity);
+
+async function secFetch(url, { timeoutMs = SEC_REQUEST_TIMEOUT_MS } = {}) {
   if (secBlocked()) return null;
   for (let attempt = 1; attempt <= SEC_MAX_ATTEMPTS; attempt++) {
+    // ⚠️ CHECKED BEFORE THE PACER, NOT AFTER. secPace can itself sleep, and a request admitted on a
+    // stale deadline is the hang this guard exists to prevent.
+    if (secPassMsLeft() <= timeoutMs) return null;
     await secPace();
     try {
-      const r = await fetch(url, { headers: SEC_HEADERS, cache: 'no-store' });
+      const r = await fetch(url, {
+        headers: SEC_HEADERS,
+        cache: 'no-store',
+        // The whole reason this function was rewritten. Node aborts the request when it fires, and
+        // the catch below treats it as any other transient failure.
+        signal: AbortSignal.timeout(timeoutMs),
+      });
       const action = secStatusAction(r.status);
       if (action === 'throttle') {
         try { await r.body?.cancel?.(); } catch { /* nothing to release */ }
@@ -126,19 +187,28 @@ async function secFetch(url) {
       }
       if (action === 'retry' && attempt < SEC_MAX_ATTEMPTS) {
         try { await r.body?.cancel?.(); } catch { /* nothing to release */ }
-        await sleep(secRetryDelayMs(attempt));
+        // A backoff that outlives the pass is a hang with a nicer name.
+        const wait = secRetryDelayMs(attempt);
+        if (secPassMsLeft() <= wait + timeoutMs) return null;
+        await sleep(wait);
         continue;
       }
       return r.ok ? r : null;
     } catch {
+      // ⚠️ AN ABORT ARRIVES HERE, AND THAT IS DELIBERATE. A timed-out request is indistinguishable
+      // from any other transient network failure as far as this pass is concerned: the filer is
+      // skipped, lastAttemptAt is still stamped by the worker's finally block so it rotates to the
+      // back of the queue, and the next run picks it up. Nothing is marked done that was not done.
       if (attempt >= SEC_MAX_ATTEMPTS) return null;
-      await sleep(secRetryDelayMs(attempt));
+      const wait = secRetryDelayMs(attempt);
+      if (secPassMsLeft() <= wait + timeoutMs) return null;
+      await sleep(wait);
     }
   }
   return null;
 }
 async function secJson(url) { const r = await secFetch(url); if (!r) return null; try { return await r.json(); } catch { return null; } }
-async function secText(url) { const r = await secFetch(url); if (!r) return null; try { return await r.text(); } catch { return null; } }
+async function secText(url, opts) { const r = await secFetch(url, opts); if (!r) return null; try { return await r.text(); } catch { return null; } }
 async function kvGet(k) { if (!KV_URL || !KV_TOKEN) return null; try { const r = await fetch(`${KV_URL}/get/${encodeURIComponent(k)}`, { headers: { Authorization: `Bearer ${KV_TOKEN}` } }); if (!r.ok) return null; return (await r.json())?.result ?? null; } catch { return null; } }
 
 let _ensured = false;
@@ -448,7 +518,11 @@ export async function discoverFilers({ indexes = 2, featured } = {}) {
   const feat = featured || await buildFeaturedMap();
   const filers = new Map();
   for (const { y, q } of recentQuarters(indexes)) {
-    const txt = await secText(`https://www.sec.gov/Archives/edgar/full-index/${y}/QTR${q}/master.idx`);
+    // ⚠️ ITS OWN, LARGER TIMEOUT. master.idx is tens of megabytes and legitimately slow; a 20s
+    // ceiling here would abort discovery on every run, which is a worse failure than the one being
+    // fixed. It is still bounded, and still refused outright when the pass has less time than that.
+    const txt = await secText(`https://www.sec.gov/Archives/edgar/full-index/${y}/QTR${q}/master.idx`,
+      { timeoutMs: SEC_INDEX_TIMEOUT_MS });
     if (txt) parseMasterIdx(txt, filers);
     await sleep(150);
   }
@@ -1088,6 +1162,18 @@ export async function runInstitutionsUniverse({ indexes = 2, ingestCap = 60, tic
 } = {}) {
   await ensureUniverseTables();
   const t0 = Date.now();
+  // ⚠️ SET BEFORE ANY SEC REQUEST, so no call in this pass can outlive the window the walls below
+  // are built on. See secFetch for what was wrong without it: the walls are consulted BETWEEN units
+  // of work and cannot interrupt a request already in flight, so one unbounded socket cost the
+  // completion heartbeat and the classification gate on every affected run. This is the bound those
+  // walls assumed they already had.
+  //
+  // ⚠️ SET, NOT RESTORED IN A finally, AND EVERY ENTRY POINT MUST SET ITS OWN. A deadline left in
+  // the past would make secFetch refuse every request and look exactly like a finished backfill —
+  // the quiet failure this file has been bitten by twice. So it is never left behind for someone
+  // else to inherit: each entry point states its own window at the moment it starts work, which is
+  // the only time the right value is known. The route's ?cik= repair path does the same.
+  setSecPassDeadline(t0 + Math.min(timeBudgetMs, HARD_WALL));
   const out = {};
   if (cleanup) { try { out.cleanup = await cleanupBadTickers(); } catch (e) { out.cleanup = { error: e?.message }; } }
   // Targeted authoritative re-resolution of the CUSIPs on contaminated tickers. Runs alone when

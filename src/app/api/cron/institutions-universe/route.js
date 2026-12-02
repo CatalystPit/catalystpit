@@ -1,5 +1,5 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
-import { runInstitutionsUniverse, ingestFiler } from '../../../../lib/institutions-universe';
+import { runInstitutionsUniverse, ingestFiler, setSecPassDeadline } from '../../../../lib/institutions-universe';
 import { recordJobRun, recordJobProgress } from '../../../../lib/job-heartbeat';
 
 export const runtime = 'nodejs';
@@ -47,6 +47,11 @@ export async function GET(request) {
   // re-ingestion runs through the same authorized entry point the cron uses.
   const only = sp.get('cik');
   if (only) {
+    // ⚠️ THIS PATH CALLS ingestFiler DIRECTLY, SO IT OWNS ITS OWN SEC DEADLINE. Every entry point
+    // has to state its window at the moment it starts work — a request admitted against no deadline
+    // can hang for the whole function, which is exactly the defect that kept killing the scheduled
+    // pass. 240s leaves 60 of the route's 300 for the response.
+    setSecPassDeadline(Date.now() + 240_000);
     const from = sp.get('from') || '2025-09-30';
     const out = [];
     for (const c of only.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 50)) {

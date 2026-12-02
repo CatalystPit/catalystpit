@@ -391,6 +391,59 @@ L('⚠️ the pass has to finish inside the function that runs it');
   ok('…and the hard wall leaves the response and the heartbeat their own room',
     hard < maxDuration && maxDuration - hard >= 10_000, `${Math.round((maxDuration - hard) / 1000)}s reserved`);
 
+  // ── ⚠️ THE WALLS ABOVE ASSUMED A BOUND THAT DID NOT EXIST ────────────────────────────────────
+  //
+  // Diagnosed 2026-12-02. The budget arithmetic asserted above was correct and the job kept dying
+  // anyway: job:institutions read note 'started' with four consecutive failures and a last success
+  // earlier the same day. The note is the whole diagnosis — the route writes 'started' before the
+  // work, and the pass calls onPhase the moment the ingest loop ends, so a note still reading
+  // 'started' means the pass died upstream of the first thing that reports.
+  //
+  // Everything in that stretch is a network wait: two master.idx downloads in discoverFilers, a KV
+  // read, then several SEC requests per filer across three workers. secFetch called fetch() with NO
+  // SIGNAL, so one connection that opened and stopped responding held a worker for the rest of the
+  // function's life, Promise.all never settled, and the function was killed at maxDuration — losing
+  // the completion heartbeat and the classification gate every time.
+  //
+  // ⚠️ A TIME WALL CONSULTED BETWEEN UNITS OF WORK CANNOT INTERRUPT A REQUEST ALREADY IN FLIGHT.
+  // That is the sentence this section exists to keep true. INGEST_WALL is checked before each
+  // filer; it has no opinion about a socket that is already open. The bound has to be on the
+  // request itself, and the pass deadline has to stop a new one being admitted.
+  ok('⚠️ every SEC request carries an abort signal',
+    /signal: AbortSignal\.timeout\(timeoutMs\)/.test(SRC)
+    && !/await fetch\(url, \{ headers: SEC_HEADERS, cache: 'no-store' \}\)/.test(SRC));
+  {
+    const reqTo = num(SRC, 'SEC_REQUEST_TIMEOUT_MS');
+    const idxTo = num(SRC, 'SEC_INDEX_TIMEOUT_MS');
+    ok('…with a stated per-request timeout', reqTo > 0 && reqTo <= 60_000, `${reqTo}ms`);
+    // master.idx is tens of megabytes. A 20s ceiling on it would abort discovery every run, which
+    // is a worse failure than the one being fixed — so it gets its own, larger, still-finite bound.
+    ok('…and the index download gets its own, larger one', idxTo > reqTo && idxTo <= 120_000, `${idxTo}ms`);
+    // ⚠️ THE ARITHMETIC THAT MAKES THE TIMEOUT USEFUL RATHER THAN DECORATIVE. Four attempts at the
+    // per-request timeout plus the backoff ladder must not itself exceed the pass window, or a
+    // single filer swallows the run and the timeout has only subdivided the hang.
+    const attempts = num(SRC, 'SEC_MAX_ATTEMPTS');
+    const backoff = [1, 2, 4].slice(0, Math.max(0, attempts - 1)).reduce((a, b) => a + b, 0) * 1000;
+    ok('⚠️ one filer cannot consume the pass even if every attempt times out',
+      attempts * reqTo + backoff < hard, `${attempts}x${reqTo} + ${backoff} vs hard wall ${hard}`);
+  }
+  ok('⚠️ a request is refused rather than started when the pass cannot outlast it',
+    /if \(secPassMsLeft\(\) <= timeoutMs\) return null;/.test(SRC));
+  ok('…and so is a retry backoff that would outlive the pass',
+    (SRC.match(/if \(secPassMsLeft\(\) <= wait \+ timeoutMs\) return null;/g) || []).length >= 2);
+  // ⚠️ THE DEADLINE IS NEVER LEFT BEHIND FOR SOMEONE ELSE TO INHERIT. A value stuck in the past
+  // makes secFetch refuse every request, which looks precisely like a finished backfill — the quiet
+  // failure this file has already been bitten by twice. So every entry point states its own window
+  // at the moment it starts work, which is the only moment the right value is known.
+  ok('the pass sets its SEC deadline from the same wall the tail budgets use',
+    /setSecPassDeadline\(t0 \+ Math\.min\(timeBudgetMs, HARD_WALL\)\)/.test(SRC));
+  // ⚠️ THE SECOND CLAUSE OF THIS ASSERTION WAS WRONG ON ITS FIRST RUN and is worth leaving a note
+  // about: it searched the FIRST line containing the word "import", which is the Clerk import, and
+  // failed against an entirely correct route. An assertion about a specific import has to name it.
+  ok('…and the repair path that calls ingestFiler directly sets its own',
+    /setSecPassDeadline\(Date\.now\(\) \+ 240_000\)/.test(route)
+    && /import \{[^}]*setSecPassDeadline[^}]*\} from '[^']*institutions-universe'/.test(route));
+
   const tail = SRC.slice(SRC.indexOf('const left = () =>'));
   ok('⚠️ nothing in the tail starts unless its own budget fits',
     /const fits = \(need\) => left\(\) >= need/.test(tail)
