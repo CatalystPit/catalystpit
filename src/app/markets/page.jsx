@@ -2,10 +2,12 @@ import MarketsClient from './MarketsClient';
 import { pageMeta } from '../../lib/seo';
 import { readMarketsRoom, readMarketPerformanceRoom } from '../../lib/rooms-server.mjs';
 
+// ⚠️ 88 CHARACTERS, SO THE SERP SHOWED ABOUT TWO THIRDS OF IT — and the two thirds it showed
+// described only half of what this page now is. The room gained completed-session breadth and
+// sector performance, and the title still promised filings and Congress trades alone.
 export const metadata = pageMeta({
-  // The same literal-backslash defect as /news, from the same unnecessary escape.
-  title: { absolute: "Market Catalysts Today · Stocks With Fresh SEC Filings and Congress Trades · CatalystPit" },
-  description: "What is moving by catalyst today: companies with fresh SEC filings, Congressional trades and headlines, grouped by the evidence that put them on the list.",
+  title: { absolute: "Stock Market Today · Sectors, Breadth and Catalysts · CatalystPit" },
+  description: "How the US market closed by sector, with breadth, plus the companies whose SEC filings and Congressional disclosures landed today and what each one did.",
   path: "/markets",
 });
 

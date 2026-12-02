@@ -3,9 +3,23 @@ import ScreenerClient from './ScreenerClient';
 import { pageMeta } from '../../lib/seo';
 import { readScreenerRoom, readScreenerScreensRoom } from '../../lib/rooms-server.mjs';
 
+// ── ⚠️ 28 CHARACTERS, ON THE PAGE WITH THE HIGHEST COMMERCIAL INTENT ON THE SITE ──────────────
+//
+// "Stock Screener · CatalystPit" was the whole title, which spends none of the ~60 characters a
+// SERP will actually render and says nothing about what this screener can do that another cannot.
+// Measured at the same time: ten of the twelve indexable rooms had titles OVER 60 and would be
+// truncated, and this one was less than half of it.
+//
+// The page now publishes seven named screens — RSI, relative volume, 52-week highs, material 8-Ks
+// and SEC XBRL fundamentals — so the title can name the filters a reader is searching for and
+// still fit. Nothing is claimed that the page does not answer below the fold.
+//
+// ⚠️ AND THERE IS NO RANKING TO PROTECT BY LEAVING IT ALONE. Five representative public searches
+// on 2026-12-02, including the branded one, returned zero appearances for catalystpit.com.
+// Rewriting a title is a risk when a page ranks; here the measured downside is nil.
 export const metadata = pageMeta({
-  title: { absolute: "Stock Screener · CatalystPit" },
-  description: "Screen the market by Catalyst Pit evidence markers, technicals, price, and volume. A fast, composable stock screener.",
+  title: { absolute: "Stock Screener · RSI, Volume, Fundamentals · CatalystPit" },
+  description: "A free screener over 18,000 US-listed securities: 14-day RSI, relative volume, 52-week highs, and margins and return on equity from SEC filings.",
   path: "/screener",
 });
 

@@ -281,6 +281,33 @@ ok('the one date on the page is labelled as a rebuild, not a market session',
   /last rebuilt/.test(client) && !/as of <DateText/.test(client));
 ok('…and it is machine-readable', /<DateText value=\{data\.updatedAt\}/.test(client));
 
+// ── 6b. THE TITLE AND DESCRIPTION FIT WHAT A SERP RENDERS ──────────────────
+//
+// ⚠️ "Stock Screener · CatalystPit" WAS 28 CHARACTERS on the page with the highest commercial
+// intent on the site — less than half of what a result will actually show, and saying nothing
+// about what this screener can do. Measured at the same time, ten of the twelve indexable rooms
+// were OVER sixty and would be truncated; this one was under thirty. Both are the same mistake.
+//
+// The bounds are deliberately loose — 50 to 70, and 110 to 160 — because the exact pixel at which
+// Google truncates is not a published number and changes. What is being guarded is that the field
+// is neither wasted nor cut off, not a particular character count.
+L('6b. the title and description are sized for a result page');
+{
+  const meta = read('../src/app/screener/page.jsx');
+  const title = (meta.match(/title: \{ absolute: "([^"]+)" \}/) || [])[1] || '';
+  const desc = (meta.match(/description: "([^"]+)"/) || [])[1] || '';
+  ok('the title says what the screener filters on',
+    title.length >= 50 && title.length <= 70, `${title.length} chars: ${title}`);
+  ok('…and names the filters the published screens actually use',
+    /RSI/.test(title) && /Volume/i.test(title) && /Fundamentals/i.test(title), title);
+  ok('the description fits what a result renders',
+    desc.length >= 110 && desc.length <= 160, `${desc.length} chars`);
+  // ⚠️ AND IT CLAIMS ONLY WHAT THE PAGE ANSWERS. A description naming insider or congressional
+  // screening would be advertising the four screens this page may not publish.
+  ok('…and claims nothing the published screens cannot deliver',
+    !/insider|congress|institutional/i.test(desc), desc);
+}
+
 // ── 7. AGAINST THE REAL TABLE ──────────────────────────────────────────────
 if (LIVE) {
   L('7. against the real table');

@@ -2,11 +2,15 @@ import FearGreedClient from './FearGreedClient';
 import { pageMeta } from '../../lib/seo';
 import { readFearGreedRoom } from '../../lib/rooms-server.mjs';
 
+// ⚠️ THE TITLE DID NOT SAY WHAT THE PAGE IS. "Fear & Greed · CatalystPit" is 30 characters and
+// omits the word a reader actually searches for — INDEX — along with any hint of what it measures.
+// The description was 254 characters, which a SERP truncates at roughly 160: everything after
+// "risk sentiment," was being cut, taking the entire component list with it. Both now fit, and the
+// description leads with the reading rather than the recipe.
 export const metadata = pageMeta({
-  title: { absolute: 'Fear & Greed · CatalystPit' },
-  description: 'Catalyst Pit Fear & Greed: a daily 0-100 read on U.S. equity risk sentiment, '
-    + 'built from market momentum, realized volatility, breadth, price strength and credit appetite — '
-    + 'each scored against its own two-year distribution, with every component shown.',
+  title: { absolute: 'Fear & Greed Index · US Market Sentiment · CatalystPit' },
+  description: 'A daily 0-100 Fear & Greed reading for US equities, with every component scored '
+    + 'against its own two-year history and the full methodology published.',
   path: '/fear-greed',
 });
 
