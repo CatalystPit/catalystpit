@@ -10,11 +10,11 @@
     },
     {
       "path": "/api/refresh-content",
-      "schedule": "0 13-21 * * 1-5"
+      "schedule": "0 0,3,6,9,13-21 * * *"
     },
     {
-      "path": "/api/refresh-content",
-      "schedule": "0 */3 * * 6,0"
+      "path": "/api/cron/eod-append",
+      "schedule": "0,25,50 0-8,22,23 * * *"
     },
     {
       "path": "/api/refresh-congress",
@@ -259,6 +259,9 @@
       "maxDuration": 60
     },
     "src/app/api/cron/screener/route.js": {
+      "maxDuration": 300
+    },
+    "src/app/api/cron/eod-append/route.js": {
       "maxDuration": 300
     },
     "src/app/api/cron/screener-technicals/route.js": {

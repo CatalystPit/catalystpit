@@ -25,11 +25,52 @@ import { proBenefits, FREE_ALWAYS, PRO_PRICE_USD, isUpsellSurface } from '../lib
  * believing the research behind it is gated when it is not, which pushes a purchase on a false
  * impression. FREE_ALWAYS is shown in the same type size as the benefits.
  */
+/**
+ * ⚠️ ONE "NO" SILENCES THE PROMPT EVERYWHERE, NOT JUST HERE.
+ *
+ * The brief is explicit that readers must not be bombarded, and the failure mode is not one loud
+ * prompt — it is a quiet one on every page, which is what a per-surface dismissal produces: decline
+ * it on the ticker page, meet it again on the screener, and again on the homepage. So the decision
+ * is stored once, for every surface.
+ *
+ * ⚠️ PER-VIEWER AND BEST-EFFORT. localStorage is the right store for this and the wrong store for
+ * anything that must be reliable: it is empty in a private window, can throw when site data is
+ * blocked, and never reaches another device. Every read and write is wrapped, and a failure means
+ * the prompt simply shows — the safe direction for a convenience, since the cost is one extra
+ * prompt rather than a lost entitlement.
+ */
+const DISMISS_KEY = 'cp:upsell:declined';
+const DISMISS_DAYS = 30;
+/**
+ * The billing page is EXEMT, and that is the point of the exemption: a reader who navigated to
+ * their own billing card is asking about the plan. Hiding the offer there because they dismissed a
+ * banner three weeks ago would be hiding the thing they came for.
+ */
+const IGNORES_DISMISSAL = new Set(['account']);
+
+function declinedRecently() {
+  try {
+    const raw = localStorage.getItem(DISMISS_KEY);
+    if (!raw) return false;
+    const at = Date.parse(raw);
+    if (!Number.isFinite(at)) return false;
+    return Date.now() - at < DISMISS_DAYS * 86_400_000;
+  } catch { return false; }
+}
+
 export default function ProUpsell({ surface, compact = false, reason = null }) {
   const [tier, setTier] = useState(undefined);        // undefined = not asked yet
   const [available, setAvailable] = useState(null);   // null = not known yet
   const [busy, setBusy] = useState(false);
+  // ⚠️ STARTS true SO NOTHING FLASHES. localStorage is only readable in the browser, so the first
+  // render must assume the reader may have declined; the effect below corrects it. Starting false
+  // would show the prompt for one frame to someone who already said no.
+  const [declined, setDeclined] = useState(true);
   const viewed = useRef(false);
+
+  useEffect(() => {
+    setDeclined(IGNORES_DISMISSAL.has(surface) ? false : declinedRecently());
+  }, [surface]);
 
   useEffect(() => {
     let alive = true;
@@ -43,7 +84,12 @@ export default function ProUpsell({ surface, compact = false, reason = null }) {
   }, []);
 
   const isPro = tier === 'pro' || tier === 'elite';
-  const show = tier === 'free' && available === true && isUpsellSurface(surface);
+  const show = tier === 'free' && available === true && isUpsellSurface(surface) && !declined;
+
+  function decline() {
+    try { localStorage.setItem(DISMISS_KEY, new Date().toISOString()); } catch { /* best effort */ }
+    setDeclined(true);
+  }
 
   // One view event per mount of a prompt that was actually shown. Counting views that never
   // rendered would make every click-through rate meaningless.
@@ -94,6 +140,13 @@ export default function ProUpsell({ surface, compact = false, reason = null }) {
           }}>
           {busy ? 'Opening Stripe…' : `Go Pro · $${PRO_PRICE_USD.toFixed(2)}/mo`}
         </button>
+        {/* ⚠️ A PROMPT A READER CANNOT TURN OFF IS AN ADVERT. One click, every surface, 30 days. */}
+        <button type="button" onClick={decline} title={`Hide Pro prompts for ${DISMISS_DAYS} days`}
+          aria-label={`Hide Pro prompts for ${DISMISS_DAYS} days`}
+          style={{
+            border: 'none', background: 'transparent', color: C.muted, fontSize: 11,
+            cursor: 'pointer', padding: '6px 2px', textDecoration: 'underline', flex: '0 0 auto',
+          }}>Not now</button>
       </div>
     );
   }
@@ -122,6 +175,14 @@ export default function ProUpsell({ surface, compact = false, reason = null }) {
             cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 }}>
           {busy ? 'Opening Stripe…' : `Go Pro · $${PRO_PRICE_USD.toFixed(2)}/month`}
         </button>
+        {!IGNORES_DISMISSAL.has(surface) && (
+          <button type="button" onClick={decline}
+            aria-label={`Hide Pro prompts for ${DISMISS_DAYS} days`}
+            style={{
+              width: '100%', marginTop: 6, border: 'none', background: 'transparent',
+              color: C.muted, fontSize: 11.5, cursor: 'pointer', padding: 6,
+            }}>Not now — hide this for {DISMISS_DAYS} days</button>
+        )}
         {/* WHAT IS FREE, IN THE SAME TYPE SIZE. See the note at the top of this file. */}
         <div style={{ marginTop: 12, paddingTop: 10, borderTop: `1px solid ${C.border}` }}>
           <div style={{ fontSize: 10.5, color: C.muted, letterSpacing: '0.6px', marginBottom: 6 }}>

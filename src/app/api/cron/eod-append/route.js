@@ -1,0 +1,69 @@
+import { auth, clerkClient } from '@clerk/nextjs/server';
+import { recordJobRun } from '../../../../lib/job-heartbeat';
+import { appendLicensedEod, appendNote } from '../../../../lib/market/eod-append.mjs';
+
+export const runtime = 'nodejs';
+export const maxDuration = 300;
+
+// THE WRITER ticker_daily_candles DID NOT HAVE.
+//
+// Forty source files read that table — charts, the Screener, breadth, the heatmap, movers, Fear &
+// Greed, Consensus, Evidence, the congressional leaderboard — and after Polygon's grouped-daily
+// endpoint was retired for licensing, nothing extended it on a schedule. The replacement shipped as
+// a script somebody ran. It was last run before the 2026-11-27 session, so 2026-11-30 landed with
+// 186 of ~14,400 tickers and 2026-12-01 with 15 — both far below quorum, so every reader correctly
+// held the old session and the whole product quietly showed two-day-old prices.
+//
+// lib/market/eod-append.mjs holds the rules; this route is the schedule, the authorization and the
+// heartbeat around it.
+const CRON_SECRET = process.env.CRON_SECRET;
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL;
+
+// ⚠️ 240s AGAINST A 300s CEILING. The pass stops itself before starting a request it might not
+// finish; the remaining minute covers the in-flight insert, the heartbeat and the response. A pass
+// cut off by Vercel instead of by its own budget reports nothing at all, which is the one outcome
+// this job exists to prevent.
+const BUDGET_MS = 240_000;
+
+async function isAdmin() {
+  try {
+    const { userId } = await auth();
+    if (!userId || !ADMIN_EMAIL) return false;
+    const u = await (await clerkClient()).users.getUser(userId);
+    const email = u.emailAddresses.find((e) => e.id === u.primaryEmailAddressId)?.emailAddress
+      || u.emailAddresses[0]?.emailAddress;
+    return !!email && email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+  } catch { return false; }
+}
+
+const beat = async (ok, seen, note) => {
+  try { await recordJobRun('eod-append', { ok, seen: Number(seen) || 0, note: note ? String(note).slice(0, 180) : null }); }
+  catch { /* never fail the job on its own telemetry */ }
+};
+
+export async function GET(request) {
+  const isVercelCron = request.headers.get('x-vercel-cron') === '1';
+  let authorized = isVercelCron || request.headers.get('authorization') === `Bearer ${CRON_SECRET}`;
+  if (!authorized) authorized = await isAdmin();
+  if (!authorized) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+
+  // THE START BEAT, for the same reason the screener needed one: last_polled_at moving without
+  // last_success_at is a run that died, and last_polled_at not moving at all is a firing that never
+  // came. A 300-second kill reaches no catch block, so the clock has to move first.
+  await beat(false, 0, 'started');
+
+  try {
+    const res = await appendLicensedEod({ budgetMs: BUDGET_MS });
+    const note = appendNote(res);
+    console.log(`[eod-append] ${note}`);
+    for (const p of res.problems.slice(0, 5)) console.log(`[eod-append] ${p}`);
+    // `seen` is tickers extended, so the heartbeat distinguishes "nothing to do" (0, done) from
+    // "could not do anything" (0, not done) — which recordJobRun's own ok flag then separates.
+    await beat(res.ok, res.extended, note);
+    return Response.json({ ...res, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
+  } catch (e) {
+    console.log(`[eod-append] failed: ${e.message}`);
+    await beat(false, 0, e.message);
+    return Response.json({ ok: false, error: e.message }, { status: 500 });
+  }
+}

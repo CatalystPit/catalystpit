@@ -210,6 +210,20 @@ export const TRACKED_JOBS = Object.freeze([
   { name: 'score-conviction', label: 'Insider conviction scoring', maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'screener',       label: 'Screener rebuild',        maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'screener-technicals', label: 'Screener technicals backfill', maxAgeHours: 26, trackedSince: '2026-11-29' },
+  // ⚠️ ADDED BECAUSE THE JOB ITSELF DID NOT EXIST, AND ITS ABSENCE WAS INVISIBLE HERE TOO.
+  //
+  // Nothing extended ticker_daily_candles on a schedule after Polygon's grouped-daily endpoint was
+  // retired; the replacement was a script run by hand. It stopped being run after the 2026-11-27
+  // session, so 11-30 landed 186 of ~14,400 tickers and 12-01 landed 15. Every reader is quorum-
+  // gated and so correctly refused those days — meaning the product showed two-session-old prices
+  // with nothing red anywhere. `heatmap-gate` was the only job that noticed, and it can only
+  // observe, so its 13 consecutive failures were the single symptom of a missing writer.
+  //
+  // 16h, not 26: the cron is `0,25,50 0-8,22,23 * * *`, so the last firing of a night is 08:50 UTC
+  // and the next is 22:00 UTC — 13.2 hours of legitimate silence, every day. 16 tolerates one
+  // skipped slot at either end and still catches a night that never happened, which a flat 26 would
+  // wave through until the following afternoon.
+  { name: 'eod-append', label: 'Licensed EOD candle append', maxAgeHours: 16, trackedSince: '2026-12-02' },
   // ⚠️ ADDED BECAUSE ITS ABSENCE HERE IS WHAT MADE THE OUTAGE INVISIBLE. The nightly fundamentals
   // cron called a function disabled on licensing grounds, which returned {disabled:true, saved:0}
   // without a request, and reported success. It did that for 59 consecutive nights while every

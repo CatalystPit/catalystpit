@@ -202,10 +202,42 @@ export function Popover({
      * The check is the same shape as the chart's own dismissal path: the event's target is inside this
      * panel, so it is ours, so it is not a reason to close.
      */
+    /**
+     * ⚠️ A SCROLL EVENT THAT MOVED NOTHING IS NOT THE CHART SLIDING AWAY, AND THIS CLOSED EVERY
+     * CHART MENU ON EVERY REAL MOUSE CLICK.
+     *
+     * Measured against production in a real browser: clicking the timeframe button logged
+     * `expanded=true`, `menu+`, `scroll:#document`, `expanded=false`, `menu-` — the menu mounted and
+     * was shut 7ms later by a scroll event in which `window.scrollY` did not change at all (910
+     * before, 910 after). The browser fires that scroll because a real mousedown FOCUSES the button
+     * and focus performs a scroll-into-view, which reports itself even when the element is already
+     * fully in view and nothing moves.
+     *
+     * ⚠️ AND IT SURVIVED EVERY TEST BECAUSE ONLY A REAL PRESS FOCUSES. `el.click()` dispatches a
+     * click with no pointer sequence and no focus, so the menu opened and stayed open under any
+     * driver that clicked synthetically. It reproduced on the first dispatched mouse event. Every
+     * Dropdown on the chart is this component — timeframe, chart type, indicators, settings, the
+     * drawing flyouts — so all of them were affected, intermittently, depending on whether the
+     * click happened to provoke a focus scroll.
+     *
+     * The guard is the ANCHOR's own position rather than a scroll offset, because what this listener
+     * protects against is "the control this panel belongs to has moved out from under it" — and a
+     * scrolling container moves the anchor without moving the window, which an offset check would
+     * miss. A point-anchored popover (the note editor) has no anchor to measure, so it keeps the
+     * previous behaviour exactly.
+     */
+    const anchorAt = () => {
+      const r = anchorRef?.current?.getBoundingClientRect();
+      return r ? `${Math.round(r.left)}:${Math.round(r.top)}` : null;
+    };
+    let anchorWas = anchorAt();
     const onScroll = (e) => {
       const el = panelRef.current;
       const t = e.target;
       if (el && t instanceof Node && (t === el || el.contains(t))) return;
+      const now = anchorAt();
+      if (now !== null && now === anchorWas) return;   // a scroll report in which nothing moved
+      anchorWas = now;
       onClose();
     };
     document.addEventListener('mousedown', onDown);

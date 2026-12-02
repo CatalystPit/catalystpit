@@ -1984,6 +1984,20 @@ export default function CPChart({
                     active={newsOpen} closeOnPick={false}
                     onClick={() => setNewsOpen((v) => !v)}
                     right={newsOpen ? 'Open' : undefined}>News</MenuItem>
+                  {/* ⚠️ THE SAME RULE NEWS NEEDED, BROKEN AGAIN BY A NEWER CONTROL — and measured in
+                      a real browser rather than argued about: at 390×844, Compare's button was not
+                      in the DOM at all, so symbol comparison was unreachable on a phone while being
+                      fully present in the bundle. `overflowed` is 330px, and a phone chart is under
+                      it, which means EVERY phone. The comment four rows up already states the rule:
+                      resizing may MOVE an action, it may not REMOVE one.
+
+                      The SAME setCompareOpen toggling the SAME box — not a second implementation —
+                      and the chips and add-field render on `compareOpen`, which never consulted
+                      `overflowed`, so they appear here exactly as they do on a wide toolbar. */}
+                  <MenuItem theme={theme} role="menuitemcheckbox" left="⇄"
+                    active={compareOpen || compare.length > 0} closeOnPick={false}
+                    onClick={() => setCompareOpen((v) => !v)}
+                    right={compare.length ? String(compare.length) : undefined}>Compare</MenuItem>
                   {/* The SAME rows the wide toolbar renders, so the two cannot drift apart — the
                       established pattern here for the view rows below. */}
                   {hasEvidence && evidenceMenuItems({ theme, vis: evidenceVis, onChange: setEvidenceVis })}

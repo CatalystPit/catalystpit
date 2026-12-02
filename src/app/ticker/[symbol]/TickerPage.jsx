@@ -13,6 +13,7 @@ import { featureEnabled, tickerTabEnabled } from '../../../lib/feature-availabil
 import AffiliateStrip from '../../../components/AffiliateStrip';
 import BullsBears from '../../../components/BullsBears';
 import WatchlistStar from '../../../components/WatchlistStar';
+import ProUpsell from '../../../components/ProUpsell';
 import AlertToggle from '../../../components/AlertToggle';
 import ConsensusPanel from '../../../components/ConsensusPanel';
 import WhatChanged from '../../../components/WhatChanged';
@@ -342,6 +343,20 @@ function Hero({ data, earnings }) {
           The futures blocks further down still use the TradingView widget on purpose: they address
           TradingView symbols and our data covers neither futures nor their symbology. */}
       <TickerPriceChart symbol={data.symbol} />
+
+      {/* ⚠️ THE HIGHEST-INTENT PLACEMENT IN THE PRODUCT, AND ONE PROMPT ONLY.
+          A reader on a ticker page has already chosen a company and is looking at its chart, which
+          is where intraday intervals and real-time prices actually mean something to them — so the
+          reason given names those rather than reciting a feature list. It sits BELOW the chart,
+          after the research, because a prompt above the thing someone came for is an interstitial.
+
+          `compact` is one line and a button; ProUpsell renders nothing at all for a Pro member, for
+          an unknown tier, when Stripe cannot honour the offer, or for anyone who has clicked
+          "Not now" in the last 30 days — on any surface, not just this one. */}
+      <div style={{ marginTop: 14 }}>
+        <ProUpsell surface="ticker" compact
+          reason={`Intraday charts on ${data.symbol} — 1-minute to 4-hour — plus real-time prices where our licence allows, and no advertising.`} />
+      </div>
     </>
   );
 }

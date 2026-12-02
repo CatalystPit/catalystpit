@@ -11,6 +11,11 @@ const isProtectedRoute = createRouteMatcher([
   // auth() themselves and scope every statement to the owner — see portfolio-store.js. The
   // middleware only decides what a signed-out BROWSER is shown.
   '/portfolio(.*)',
+  // ⚠️ THIS IS NOT WHAT PROTECTS THE NUMBERS EITHER. /api/internal/revenue checks the signed-in
+  // email against ADMIN_EMAIL and serves `private, no-store`; a signed-in NON-owner reaching this
+  // page gets a 401 from the fetch and a sentence saying so. The matcher only stops a signed-out
+  // browser being shown an operator's shell it can never fill.
+  '/admin(.*)',
 ]);
 
 // ── ⚠️ WHY THIS REDIRECTS INSTEAD OF LETTING auth.protect() 404 ─────────────
