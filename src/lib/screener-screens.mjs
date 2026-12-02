@@ -165,6 +165,12 @@ export async function runPublicScreens({ limit = 6 } = {}) {
       columns: s.columns,
       sort: s.sort,
       dir: s.dir,
+      // ⚠️ THE CONDITIONS TRAVEL WITH THE SCREEN, AND LEAVING THEM OUT WAS A SHIPPED BUG. This
+      // projection originally omitted `extra`, so screenHref — called on this object, not on the
+      // PUBLIC_SCREENS entry — re-derived the conditions without the tradability floor. Production
+      // served a criteria sentence promising a 100,000-share floor beside a link that applied none.
+      // Carrying the exact object the query used removes the second computation entirely.
+      filters: screenConditions(s),
       total: r.total,
       rows: r.rows,
     });

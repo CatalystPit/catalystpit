@@ -177,22 +177,48 @@ for (const [slug, nums] of Object.entries(NUMS)) {
       flat);
   }
 }
-// ⚠️ THE LINK CARRIES THE MERGED CONDITIONS, FLOOR INCLUDED. A floor applied only on the server
-// would make the page's own link disagree with the list printed above it.
-for (const s of PUBLIC_SCREENS) {
+// ── ⚠️ THE LINK IS BUILT FROM THE PAYLOAD, SO IT IS TESTED ON THE PAYLOAD ────────────────────
+//
+// THIS SECTION SHIPPED A BUG BECAUSE IT TESTED THE WRONG OBJECT, and that is the lesson worth more
+// than the assertion. It called screenHref on the PUBLIC_SCREENS entries — which carry `extra`, so
+// the merge worked and every assertion passed — while the COMPONENT calls it on the server payload,
+// whose field-by-field projection had quietly omitted `extra`. Production served a criteria
+// sentence promising "averaging at least 100,000 shares a day" and "excluding readings of exactly
+// 0" beside a link that applied neither.
+//
+// A test that exercises a different value from the one production uses is not a weak test; it is a
+// test of something else that happens to share a name. So the fixtures below are shaped exactly
+// like runPublicScreens' output, and section 7 repeats the whole check against the real output.
+const payloadLike = (s) => ({
+  slug: s.slug, name: s.name, heading: s.heading, question: s.question, criteria: s.criteria,
+  columns: s.columns, sort: s.sort, dir: s.dir, filters: screenConditions(s), total: 1, rows: [],
+});
+const checkHref = (screen, want, label) => {
   const href = mut('hrefbare')
-    ? `/screener?f=${encodeURIComponent(encodeURIComponent(JSON.stringify(PRESETS[s.name])))}&sort=${s.sort}&dir=${s.dir}`
-    : screenHref(s);
+    ? `/screener?f=${encodeURIComponent(encodeURIComponent(JSON.stringify(PRESETS[screen.name])))}&sort=${screen.sort}&dir=${screen.dir}`
+    : screenHref(screen);
   const u = new URL(`https://x.test${href}`);
-  // The client reads `f` with URLSearchParams and then calls decodeURIComponent again, so the double
-  // encoding is the contract rather than a bug.
+  // The client reads `f` with URLSearchParams and then calls decodeURIComponent again, so the
+  // double encoding is the contract rather than a bug.
   const parsed = JSON.parse(decodeURIComponent(u.searchParams.get('f')));
-  ok(`${s.slug}: the link round-trips to the conditions the server queried`,
-    JSON.stringify(parsed) === JSON.stringify(screenConditions(s)),
-    JSON.stringify(parsed));
+  ok(`${label}: the link round-trips to the conditions the server queried`,
+    JSON.stringify(parsed) === JSON.stringify(want), JSON.stringify(parsed));
   ok(`…carrying the screen's own ranking`,
-    u.searchParams.get('sort') === s.sort && u.searchParams.get('dir') === s.dir);
+    u.searchParams.get('sort') === screen.sort && u.searchParams.get('dir') === screen.dir);
+};
+for (const s of PUBLIC_SCREENS) {
+  const want = screenConditions(s);
+  // The object the component is actually handed.
+  checkHref(payloadLike(s), want, `${s.slug} (payload)`);
+  // And the raw definition, so the re-derivation fallback stays correct too.
+  checkHref(s, want, `${s.slug} (definition)`);
 }
+// ⚠️ THE PROJECTION ITSELF, ASSERTED ON THE SOURCE. The bug was a missing field in a literal, and
+// the only thing that would have caught it before deploy is the requirement that the field be there.
+ok('⚠️ the server payload carries the conditions it queried',
+  /filters: screenConditions\(s\),/.test(strip(read('../src/lib/screener-screens.mjs'))));
+ok('…and screenHref prefers them over re-deriving',
+  /const f = screen\?\.filters \|\| screenConditions\(screen\);/.test(strip(read('../src/lib/screener-presets.mjs'))));
 
 // ── 5. EMPTY AND BROKEN ARE DIFFERENT ANSWERS (rule 3) ─────────────────────
 L('5. an empty screen and a failed one do not render the same');
@@ -285,6 +311,34 @@ if (LIVE) {
       }
     }
   }
+  // ⚠️ THE LINK, RE-CHECKED ON THE REAL PAYLOAD. Section 4 now shapes its fixtures like this
+  // output, but a projection can only really be trusted against itself: this is the assertion that
+  // would have stopped a criteria sentence shipping beside a link that ignored it.
+  for (const s of out.screens) {
+    const def = byslug[s.slug];
+    const want = screenConditions(def);
+    ok(`${s.slug}: the published payload carries its conditions`,
+      JSON.stringify(s.filters) === JSON.stringify(want), JSON.stringify(s.filters));
+    const u = new URL(`https://x.test${screenHref(s)}`);
+    const parsed = JSON.parse(decodeURIComponent(u.searchParams.get('f')));
+    ok(`…and its link opens exactly them`,
+      JSON.stringify(parsed) === JSON.stringify(want), JSON.stringify(parsed));
+    // ⚠️ AND THE SENTENCE AGREES WITH THE LINK. The three had to be checked together, because two
+    // of them agreeing is how the shipped bug looked from every angle but the right one.
+    if (/100,000 shares a day/.test(s.criteria)) {
+      ok(`…and the floor the sentence promises is in the link`, parsed.avgVol?.min === 100000,
+        JSON.stringify(parsed.avgVol));
+    }
+    if (/readings of exactly 0\b/.test(s.criteria)) {
+      ok(`…and the exclusion the sentence promises is in the link`, (parsed.rsi14?.min ?? 0) > 0,
+        JSON.stringify(parsed.rsi14));
+    }
+    if (/readings of exactly 100\b/.test(s.criteria)) {
+      ok(`…and the exclusion the sentence promises is in the link`, (parsed.rsi14?.max ?? 100) < 100,
+        JSON.stringify(parsed.rsi14));
+    }
+  }
+
   // The floor, proved on the data rather than on the condition object.
   const osLive = out.screens.find((s) => s.slug === 'oversold');
   if (osLive?.rows?.length) {

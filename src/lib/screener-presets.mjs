@@ -290,7 +290,26 @@ export function screenFilters(slug) {
  * decodes once on the way in and the component calls decodeURIComponent again.
  */
 export function screenHref(screen) {
-  const f = screenConditions(screen);
+  // ⚠️ `screen.filters` FIRST, AND THIS IS A SHIPPED BUG, NOT A PRECAUTION.
+  //
+  // The server payload is built field by field in runPublicScreens, and the first version of it
+  // named slug, name, heading, question, criteria, columns, sort, dir, total and rows — and NOT
+  // `extra`. PublishedScreens then called screenHref on THAT object, so screenConditions found no
+  // floor to merge and the link carried the bare preset. Measured on production: the criteria
+  // sentence promised "averaging at least 100,000 shares a day" and "excluding readings of exactly
+  // 0", and the link beside it opened a screen with neither. The page stated conditions it did not
+  // hand over — precisely the divergence this file exists to prevent, arriving through a field that
+  // was simply forgotten in a projection.
+  //
+  // So the payload now carries the conditions it actually queried and this function prefers them.
+  // Re-deriving is the fallback for a raw PUBLIC_SCREENS entry; carrying them is stronger, because
+  // the link is then built from the same object the rows came out of rather than from a second
+  // computation that has to agree.
+  //
+  // ⚠️ AND THE SUITE MISSED IT BECAUSE IT TESTED THE WRONG OBJECT — screenHref against the
+  // PUBLIC_SCREENS entries, which do have `extra`, instead of against the payload the component is
+  // handed. verify-screener-screens now runs the link assertions over runPublicScreens' output.
+  const f = screen?.filters || screenConditions(screen);
   if (!f) return '/screener';
   const p = new URLSearchParams();
   p.set('f', encodeURIComponent(JSON.stringify(f)));
