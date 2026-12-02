@@ -50,19 +50,64 @@ const ADSENSE_BLOCKER =
   'no AdSense Management API credential in this environment (needs an OAuth client + refresh token '
   + 'for the AdSense account; earnings are in the AdSense dashboard meanwhile)';
 
-/** Counts of the three client-recorded funnel steps over the window. */
+// ── ⚠️ THE FUNNEL COUNTS ONLY WHAT IT CAN VOUCH FOR ───────────────────────────────────────────
+//
+// This counted every row in conversion_events. Measured on production: 38 rows, every one of them
+// event `upsell_view`, surface `ticker`, user_id null, tier null — differing in nothing but their
+// timestamps, and those timestamps had the shape of automation (ten rows at ten-second spacing
+// inside one minute, eight more at five-minute intervals). Twenty were known to have been written
+// by a harness and nothing in the table could say which twenty.
+//
+// So "38 upsell views" was the only demand-side number the business had, and it was unverifiable.
+// A conversion rate with an unverifiable denominator is worse than no conversion rate: it reads as
+// a measurement of interest.
+//
+// ⚠️ NOTHING WAS DELETED TO FIX THIS, AND THAT IS DELIBERATE. The instruction is to remove only
+// records CONCLUSIVELY identified as tests and to preserve real visitor data; with no column that
+// distinguishes callers, any deletion would have been a guess that destroyed evidence. Instead the
+// write now records WHO (lib/conversion-source.mjs) and this report splits the three states:
+//
+//   counted        source 'web' — a request that did not identify itself as a machine
+//   excludedBots   source 'bot' — recorded, labelled, and kept out of the rate
+//   unclassified   written before the column existed. Reported, never added to anything.
+//
+// A reader of this payload can therefore see the funnel, see how much machine traffic reached it,
+// and see exactly how many rows predate the ability to tell — which is three facts instead of one
+// number that was quietly wrong.
+const COUNTED_SOURCE = 'web';
+
+/** Counts of the three client-recorded funnel steps over the window, by provenance. */
 async function readConversionFunnel(days) {
   const r = await db.execute(sql`
-    select event, count(*)::int as n
+    select event, source, count(*)::int as n
       from conversion_events
      where created_at > now() - make_interval(days => ${days})
-     group by event`);
+     group by event, source`);
   const rows = r.rows ?? r;
-  const by = new Map(rows.map((x) => [x.event, Number(x.n)]));
+  const sum = (event, pred) => rows
+    .filter((x) => x.event === event && pred(String(x.source)))
+    .reduce((a, x) => a + Number(x.n), 0);
+  const isCounted = (s) => s === COUNTED_SOURCE;
+  const isBot = (s) => s === 'bot';
+  const isUnclassified = (s) => s !== COUNTED_SOURCE && s !== 'bot';
   return {
-    views: by.get('upsell_view') ?? 0,
-    clicks: by.get('upsell_click') ?? 0,
-    checkouts: by.get('checkout_start') ?? 0,
+    views: sum('upsell_view', isCounted),
+    clicks: sum('upsell_click', isCounted),
+    checkouts: sum('checkout_start', isCounted),
+    // ⚠️ REPORTED BESIDE THE FUNNEL, NOT FOLDED INTO IT. Both of these are real rows that happened;
+    // neither is evidence that a person considered a subscription.
+    excludedBots: {
+      views: sum('upsell_view', isBot),
+      clicks: sum('upsell_click', isBot),
+      checkouts: sum('checkout_start', isBot),
+    },
+    unclassified: {
+      views: sum('upsell_view', isUnclassified),
+      clicks: sum('upsell_click', isUnclassified),
+      checkouts: sum('checkout_start', isUnclassified),
+      note: 'recorded before the funnel distinguished browsers from machines; provenance unknown, '
+        + 'so these are reported rather than counted and have not been deleted',
+    },
   };
 }
 
@@ -72,6 +117,7 @@ async function readBySurface(days) {
     select surface, event, count(*)::int as n
       from conversion_events
      where created_at > now() - make_interval(days => ${days})
+       and source = ${COUNTED_SOURCE}
      group by surface, event`);
   const rows = r.rows ?? r;
   const out = {};

@@ -171,7 +171,20 @@ export function rate(numerator, denominator) {
  * rule 1 expressed in the type: there is no code path by which a checkout_start can increment
  * `paid`.
  */
-export function funnel({ views = 0, clicks = 0, checkouts = 0, paid = null } = {}) {
+// ⚠️ `excludedBots` AND `unclassified` TRAVEL WITH THE FUNNEL AND ARE NEVER ADDED TO IT.
+//
+// The three step counts are rows whose caller did not identify itself as a machine. Two other
+// populations exist and both are facts worth seeing: requests that said they were crawlers, and
+// rows written before the table could tell. Carrying them here rather than dropping them is what
+// makes the headline number defensible — a reader can see the counted figure, see how much machine
+// traffic arrived at the same prompt, and see exactly how many rows predate the distinction.
+//
+// Measured on production when this was written: 38 rows, all `upsell_view` on `ticker`, all
+// anonymous, differing in nothing but their timestamps. Twenty were a harness and nothing stored
+// could say which twenty — so they are reported as unclassified and have not been deleted.
+export function funnel({
+  views = 0, clicks = 0, checkouts = 0, paid = null, excludedBots = null, unclassified = null,
+} = {}) {
   const steps = [
     { step: 'upsell_view', label: 'Upgrade prompts shown', count: views, ofPrevious: null },
     { step: 'upsell_click', label: 'Upgrade clicks', count: clicks, ofPrevious: rate(clicks, views) },
@@ -183,6 +196,14 @@ export function funnel({ views = 0, clicks = 0, checkouts = 0, paid = null } = {
     paid: paid == null ? null : Number(paid),
     paidOfCheckouts: paid == null ? null : rate(paid, checkouts),
     endToEnd: paid == null ? null : rate(paid, views),
+    // ⚠️ A USER AGENT IS A CLAIM, NOT A FACT, and the wording has to stay that careful: `views`
+    // means "did not say it was a machine", which is enough to keep obvious crawlers out of a
+    // conversion rate and is not a verified count of human beings.
+    counts: {
+      basis: 'requests whose user agent did not identify a crawler, fetcher or monitor',
+      excludedBots,
+      unclassified,
+    },
   };
 }
 
