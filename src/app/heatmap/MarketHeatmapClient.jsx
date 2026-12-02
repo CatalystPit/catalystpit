@@ -13,6 +13,7 @@ import {
   mostActive,
 } from '../../lib/heatmap/heatmap-universe.mjs';
 import { moversNoteState } from '../../lib/movers/movers-universe.mjs';
+import { sectorSummary, sectorNarrative, capShort } from '../../lib/heatmap/sector-summary.mjs';
 
 // THE MARKET HEATMAP PAGE.
 //
@@ -238,6 +239,11 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
 
   const allRows = data?.rows || [];
   const sectors = useMemo(() => sectorOptions(allRows), [allRows]);
+  // ⚠️ THE CRAWLABLE HALF OF THE BOARD. Derived from the rows already in `data`, so it costs no
+  // query and cannot disagree with the treemap above it. Always built from allRows rather than the
+  // sector-filtered `rows`: the table IS the sector comparison, so filtering it to one sector would
+  // remove the thing it is for. See lib/heatmap/sector-summary.mjs for the arithmetic rules.
+  const summary = useMemo(() => sectorSummary(allRows, { leaders: 3 }), [allRows]);
   const rows = useMemo(() => filterBySector(allRows, sector), [allRows, sector]);
   // ⚠️ GAINERS AND LOSERS NO LONGER COME FROM THE BOARD. They rank the whole eligible US market
   // from their own endpoint; the board is the Top 500 by market cap and is a different question.
@@ -376,6 +382,120 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
     </div>
   );
 
+  // ── SECTOR PERFORMANCE: THE SAME BOARD, AS TEXT ──────────────────────────────────────────────
+  //
+  // ⚠️ THIS IS THE CRAWLABLE HALF OF A PAGE WHOSE TITLE PROMISES SECTOR PERFORMANCE. Measured on
+  // production, /heatmap served 308 words and 20 ticker links — all 20 from the movers cards, none
+  // from the 500-security board — because sector, market cap and return were painted into a
+  // <canvas> and a canvas is an image to every crawler and every AI search engine.
+  //
+  // ⚠️ IT IS AN ORDINARY <table>, NOT A GRID OF DIVS, because the content IS tabular and a crawler
+  // that can read a table can answer "which sector led today" from it. Nothing here is hidden,
+  // keyword-stuffed or duplicated for machines: a reader looking at the treemap gets the numbers
+  // the picture cannot state, which is the only reason to add it.
+  //
+  // ⚠️ AND MARKET-CAP LEADERS ARE LABELLED AS MARKET-CAP LEADERS. "Largest by market cap" and
+  // "Best performer" are separate columns with separate headers because they are separate facts;
+  // the largest company in a sector is usually not its best performer, and one column doing both
+  // jobs would misdescribe nearly every row. See rule 2 in lib/heatmap/sector-summary.mjs.
+  const SectorTable = () => {
+    if (!summary?.market || summary.sectors.length < 2) return null;
+    const totalCap = summary.market.marketCap || 0;
+    const narrative = sectorNarrative(summary, { timeframe: shownTimeframe, asOf: longDay(data?.asOf) });
+    const th = { textAlign: 'left', padding: '6px 10px', fontSize: 10, fontWeight: 700, letterSpacing: '0.04em',
+      color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}` };
+    const thR = { ...th, textAlign: 'right' };
+    const td = { padding: '6px 10px', fontSize: 12, color: C.text, borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' };
+    const tdR = { ...td, textAlign: 'right', whiteSpace: 'nowrap' };
+    const pctStyle = (v) => ({ ...tdR, fontWeight: 700, color: v == null ? C.dim : v > 0 ? C.green : v < 0 ? C.red : C.muted });
+    const Tk = ({ r }) => (
+      <a href={`/ticker/${encodeURIComponent(r.ticker)}`} {...bindHover(r.ticker)}
+        style={{ color: C.ink, fontWeight: 700, textDecoration: 'none' }}>{r.ticker}</a>
+    );
+    // A performer cell states the return beside the symbol, so the claim in the column header is
+    // backed by the number in the cell rather than by the ordering alone.
+    const Perf = ({ r }) => (r ? <span style={{ whiteSpace: 'nowrap' }}><Tk r={r} />{' '}
+      <span style={{ color: r.pct > 0 ? C.green : r.pct < 0 ? C.red : C.muted, fontWeight: 600 }}>{pctText(r.pct)}</span>
+    </span> : <span style={{ color: C.dim }}>&mdash;</span>);
+    const row = (s, foot = false) => {
+      const share = totalCap > 0 && s.marketCap ? (s.marketCap / totalCap) * 100 : null;
+      const base = foot ? { ...td, fontWeight: 700, background: C.bg } : td;
+      const baseR = foot ? { ...tdR, fontWeight: 700, background: C.bg } : tdR;
+      return (
+        <tr key={s.sector}>
+          <th scope="row" style={{ ...base, fontWeight: 700, color: C.ink, whiteSpace: 'nowrap' }}>{s.sector}</th>
+          <td style={baseR}>{s.count.toLocaleString('en-US')}</td>
+          <td style={baseR}>{capShort(s.marketCap) || <span style={{ color: C.dim }}>&mdash;</span>}</td>
+          <td style={baseR}>{share == null ? <span style={{ color: C.dim }}>&mdash;</span> : `${share.toFixed(1)}%`}</td>
+          <td style={{ ...pctStyle(s.pctCapWeighted), ...(foot ? { background: C.bg } : {}) }}>
+            {/* ⚠️ null PRINTS AN EM DASH, NOT 0.00%. Rule 3: "we could not measure this sector" and
+                "this sector did not move" are different findings. */}
+            {s.pctCapWeighted == null ? <span style={{ color: C.dim }}>&mdash;</span> : pctText(s.pctCapWeighted)}
+          </td>
+          <td style={{ ...pctStyle(s.pctMedian), fontWeight: 600, ...(foot ? { background: C.bg } : {}) }}>
+            {s.pctMedian == null ? <span style={{ color: C.dim }}>&mdash;</span> : pctText(s.pctMedian)}
+          </td>
+          <td style={baseR}>
+            <span style={{ color: C.green, fontWeight: 600 }}>{s.advancing}</span>
+            <span style={{ color: C.dim }}> / </span>
+            <span style={{ color: C.red, fontWeight: 600 }}>{s.declining}</span>
+            {s.unchanged > 0 && <span style={{ color: C.dim }}> / {s.unchanged} flat</span>}
+          </td>
+          <td style={base} className="cp-hm-wide">
+            {s.leaders.length
+              ? s.leaders.map((r, i) => <span key={r.ticker}>{i ? ', ' : ''}<Tk r={r} /></span>)
+              : <span style={{ color: C.dim }}>&mdash;</span>}
+          </td>
+          <td style={base} className="cp-hm-wide"><Perf r={s.best} /></td>
+          <td style={base} className="cp-hm-wide"><Perf r={s.worst} /></td>
+        </tr>
+      );
+    };
+    return (
+      <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+        padding: '12px 2px 4px', margin: '0 0 14px' }} aria-labelledby="cp-sector-perf">
+        <h2 id="cp-sector-perf" style={{ fontSize: 14, fontWeight: 700, color: C.ink, margin: '0 10px 4px' }}>
+          Sector performance &middot; {shownTimeframe}
+        </h2>
+        {narrative && (
+          <p style={{ fontSize: 12.5, color: C.muted, lineHeight: 1.6, margin: '0 10px 10px', maxWidth: 820 }}>{narrative}</p>
+        )}
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: 520 }}>
+            <caption style={{ captionSide: 'bottom', textAlign: 'left', fontSize: 11, color: C.dim,
+              lineHeight: 1.6, padding: '8px 10px 0' }}>
+              {/* ⚠️ THE METHODOLOGY, VISIBLE RATHER THAN BEHIND AN ICON. An aggregate whose weighting
+                  is not stated is not a verifiable number, and this is the one place on the page a
+                  reader or an AI search engine can check what the figures mean. */}
+              Weighted return is each security&rsquo;s return weighted by its market capitalization &mdash; the same
+              quantity the tiles above encode as area. The median is the unweighted midpoint of the same
+              securities: a wide gap between the two means the move is concentrated in the sector&rsquo;s largest
+              names. Securities with no market capitalization or no return for this window are excluded from
+              the weighted figure, which is why a sector&rsquo;s security count can exceed its advancing and
+              declining counts. Market capitalization is reference data from the screener tables, not a price.
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" style={th}>Sector</th>
+                <th scope="col" style={thR}>Securities</th>
+                <th scope="col" style={thR}>Market cap</th>
+                <th scope="col" style={thR}>Share</th>
+                <th scope="col" style={thR}>Weighted {shownTimeframe}</th>
+                <th scope="col" style={thR}>Median {shownTimeframe}</th>
+                <th scope="col" style={thR}>Adv / Decl</th>
+                <th scope="col" style={th} className="cp-hm-wide">Largest by market cap</th>
+                <th scope="col" style={th} className="cp-hm-wide">Best performer</th>
+                <th scope="col" style={th} className="cp-hm-wide">Worst performer</th>
+              </tr>
+            </thead>
+            <tbody>{summary.sectors.map((s) => row(s))}</tbody>
+            <tfoot>{row(summary.market, true)}</tfoot>
+          </table>
+        </div>
+      </section>
+    );
+  };
+
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
       <BrandStyles />
@@ -441,12 +561,17 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
                   pair of sessions. Both ends now come from the data: `baselineDate` is whatever
                   the rows were actually measured from, so this sentence cannot drift from the
                   number beside it. Nothing here is hardcoded. */}
-              {shownTimeframe} return measured from the <strong style={{ color: C.ink, fontWeight: 600 }}>{longDay(data?.baselineDate)}</strong> close
+              {/* ⚠️ MACHINE-READABLE, BECAUSE "Dec 1, 2026" IS NOT A DATE TO A CRAWLER. The page
+                  served zero <time> elements, so every session date on it was prose. dateTime
+                  carries the ISO value the payload already holds; the visible text is unchanged. */}
+              {shownTimeframe} return measured from the <strong style={{ color: C.ink, fontWeight: 600 }}>
+                <time dateTime={data?.baselineDate || undefined}>{longDay(data?.baselineDate)}</time></strong> close
               {/* ⚠️ "LATEST MARKET SNAPSHOT", NOT "CURRENT MARKET PRICE". The numerator is a price
                   captured at a known instant, not a continuously updating one, and the previous
                   wording promised a board that ticks. The strip already names the instant. */}
               {data?.freshness !== 'realtime'
-                ? <> to the <strong style={{ color: C.ink, fontWeight: 600 }}>{longDay(data?.asOf)}</strong> close.</>
+                ? <> to the <strong style={{ color: C.ink, fontWeight: 600 }}>
+                    <time dateTime={data?.asOf || undefined}>{longDay(data?.asOf)}</time></strong> close.</>
                 : data?.session?.frozen
                   ? <> to that session&rsquo;s <strong style={{ color: C.ink, fontWeight: 600 }}>final snapshot</strong>.</>
                   : <> to the <strong style={{ color: C.ink, fontWeight: 600 }}>latest market snapshot</strong>.</>}
@@ -476,11 +601,24 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
             omission; one that says how many and what to do about it is not. */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'baseline',
           fontSize: 11, color: C.dim, margin: '7px 2px 12px', lineHeight: 1.6 }}>
-          <span>
-            Showing <strong style={{ color: C.muted, fontWeight: 600 }}>{coverage.drawn.toLocaleString()}</strong> of{' '}
-            {coverage.total.toLocaleString()} securities
-            {sector !== ALL_SECTORS ? ` in ${sector}` : ''}.
-          </span>
+          {/* ⚠️ "Showing 0 of 0 securities" WAS IN THE PUBLIC SERVER HTML ON EVERY CRAWL. `coverage`
+              is reported by the canvas through onCoverage, and there is no canvas during a server
+              render — so the first paint, which is the only paint a crawler ever sees, published a
+              false statement about a board that had 500 rows sitting in `data` beside it.
+              A count of what was DRAWN is a fact only the canvas has. Until it reports, the honest
+              statement is the one the payload supports: how many securities this filter holds. */}
+          {coverage.total > 0 ? (
+            <span>
+              Showing <strong style={{ color: C.muted, fontWeight: 600 }}>{coverage.drawn.toLocaleString()}</strong> of{' '}
+              {coverage.total.toLocaleString()} securities
+              {sector !== ALL_SECTORS ? ` in ${sector}` : ''}.
+            </span>
+          ) : rows.length > 0 ? (
+            <span>
+              <strong style={{ color: C.muted, fontWeight: 600 }}>{rows.length.toLocaleString()}</strong> securities
+              {sector !== ALL_SECTORS ? ` in ${sector}` : ''} on this board.
+            </span>
+          ) : null}
           {coverage.hidden > 0 && (
             <span>
               {coverage.hidden.toLocaleString()} are too small to draw at this size — choose a sector, or a smaller universe, to see them.
@@ -488,6 +626,10 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           )}
           <span>Color saturates at ±{scale}% for {timeframe}.</span>
         </div>
+
+        {/* ── SECTOR PERFORMANCE. Reads as the treemap's own summary, directly beneath it: the
+               picture, then the numbers the picture cannot state. See the component for why. ── */}
+        <SectorTable />
 
         {/* ── LEADERSHIP. Three equal cards across the full width; wrapping at medium widths and
                stacking on a phone. ── */}
@@ -531,6 +673,12 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
            overflow:hidden cut it off. The canvas now measures its width, derives the height its own
            treemap needs, and sets it; the page scrolls, which is far better than crushing a sector. */
         .cp-hm-board { min-height: 0; }
+        /* ⚠️ THE WIDE COLUMNS ARE HIDDEN ON A PHONE, NOT DROPPED FROM THE HTML. display:none keeps
+           the leaders and the best and worst performers — and their ticker links — in the served
+           markup for a crawler, while a 390px screen shows the six columns that fit. The table also
+           scrolls horizontally rather than forcing the page sideways, which is the defect the
+           leadership grid already had to fix with minmax(0, 1fr). */
+        @media (max-width: 900px) { .cp-hm-wide { display: none; } }
         /* Three equal leadership cards across the full width. */
         /* ⚠️ THE COLUMN COUNT FOLLOWS THE NUMBER OF CARDS, so hiding one leaves no empty slot.
            Driven by the same constant that decides whether Most Active renders at all — two
