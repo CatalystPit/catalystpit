@@ -5,6 +5,13 @@ import { useRouter } from 'next/navigation';
 import { C, Skel, Dot, TopNav, Footer, BrandStyles, TickerLogo } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import { useTickerHover, TickerHoverPreview } from '../../components/TickerHoverChart';
+import DateText from '../../lib/date-text.mjs';
+// ⚠️ THE PRESETS MOVED OUT OF THIS FILE AND THAT IS LOAD-BEARING, NOT TIDYING. They are now run on
+// the SERVER too, to publish a handful of named screens as crawlable research, and a second copy of
+// a screen's conditions is the one thing that must not exist: the page would state criteria in
+// prose that this dropdown does not apply, and a reader clicking through would land on a different
+// list from the one they were shown. See lib/screener-presets.mjs.
+import { PRESETS, PUBLIC_SCREENS, screenHref } from '../../lib/screener-presets.mjs';
 
 // Stock Screener — composable filters over our screener_stocks universe (/api/screener). Proprietary
 // evidence filters are live now; descriptive/fundamental filters render "coming soon" until a
@@ -96,53 +103,195 @@ const viewIsProOnly = (v) => {
 const visibleCols = (v, isPro) => (VIEWS[v] || VIEWS.Overview)
   .filter((c) => isPro === true || !PRO_AGGREGATE_COLS.has(c));
 
+// The PRESETS map and the published screens now live in lib/screener-presets.mjs — see the import
+// at the top of this file for why.
 // ═══════════════════════════════════════════════════════════════════════════
-//  PRESETS
+//  THE PUBLISHED SCREENS — THE CRAWLABLE RESEARCH HALF OF THIS PAGE
 // ═══════════════════════════════════════════════════════════════════════════
 //
-// ⚠️ EVERY EQUITY PRESET PINS assetType, AND THAT IS THE POINT OF THEM NOW. Until the asset
-// classification was restored the screener could not tell a company from a warrant on that company,
-// so "High Relative Volume" answered with SPAC rights and units — the instruments that move 200% on
-// no volume — and a user had no way to exclude them. 369 warrants, 236 units and 106 rights sit in
-// the universe. A preset that returns those is not a stock screen.
+// ⚠️ WHAT THE PAGE MEASURED BEFORE THIS. 905 words, 50 ticker links — the default unfiltered
+// opening table, in whatever order the default ranking produced, on the URL that owns "stock
+// screener". Real rows answering no question. See lib/screener-presets.mjs PUBLIC_SCREENS for the
+// five rules these sections are held to, including the one that disqualified the four screens
+// anybody would reach for first.
 //
-// ⚠️ AND A PRESET MUST ONLY NAME FILTERS THAT ARE AVAILABLE. A filter with no data behind it matches
-// nothing, so one dead key silently empties the whole preset — which reads as "no stocks meet your
-// criteria" rather than as a broken control. The assertions in verify-screener-presets.mjs check
-// every key here against the registry's own availability.
-const EQUITY = { assetType: { eq: 'Stock' } };
-const PRESETS = {
-  // ── Catalyst Pit's own evidence, which is the differentiator ──
-  'Insider Buying':            { ...EQUITY, insiderBuy90d: { eq: true } },
-  'Insider Accumulation':      { ...EQUITY, insiderBuy90d: { eq: true }, insiderBuyers90d: { min: 2 } },
-  'Congress Buying':           { ...EQUITY, congressBuy90d: { eq: true } },
-  'Institutional Accumulation':{ ...EQUITY, fundNetQoq: { min: 2 } },
-  'Material 8-K Filed':        { ...EQUITY, hasMaterial8k: { eq: true } },
-  // ⚠️ "MULTIPLE CONFIRMING CATALYSTS" MEANS SEVERAL INDEPENDENT SOURCES AGREEING, which is the one
-  // thing a screener built on filings can do that a price screener cannot. Insiders buying, funds
-  // adding and a material filing are three different disclosures by three different parties.
-  // ⚠️ fundNetQoq >= 1, NOT >= 0. Zero is the score of a ticker where adds and trims cancelled, and
-  // "institutions were indifferent" is not a confirming catalyst. It read as harmless until the
-  // column was fixed: before that, `>= 0` matched 18 rows in the whole universe and this preset
-  // returned nothing at all.
-  'Multiple Catalysts':        { ...EQUITY, insiderBuy90d: { eq: true }, fundNetQoq: { min: 1 }, hasMaterial8k: { eq: true } },
+// ⚠️ SIX ROWS PER SCREEN, NOT SIXTY, AND THE COUNT IS PRINTED. "6 of 513 matching" is more useful
+// than 513 rows and it is also the difference between research and a link farm. The interactive
+// screener is one click away through a link carrying the screen's own conditions.
 
-  // ── Technical ──
-  'Unusual Volume':            { ...EQUITY, relVol: { min: 2 } },
-  'Oversold (RSI < 30)':       { ...EQUITY, rsi14: { max: 30 } },
-  'Overbought (RSI > 70)':     { ...EQUITY, rsi14: { min: 70 } },
-  'Momentum (above 200-day)':  { ...EQUITY, priceVsSma200: { op: 'above' }, perf3m: { min: 10 } },
-  'Breakout (near 52w high)':  { ...EQUITY, near52wHigh: { pct: 5 }, relVol: { min: 1.5 } },
-
-  // ── Fundamental, restored with the SEC XBRL pipeline ──
-  'Profitable & Growing':      { ...EQUITY, netMargin: { min: 5 }, revGrowthTtm: { min: 10 } },
-  'High Return on Equity':     { ...EQUITY, roe: { min: 20 } },
-  'Low Leverage':              { ...EQUITY, debtEquity: { max: 0.5 }, currentRatio: { min: 1.5 } },
-
-  // ── And a way to find the instruments the others exclude, rather than only hiding them ──
-  'Warrants & Rights':         { assetType: { eq: 'WARRANT' } },
-  'ETFs':                      { assetType: { eq: 'ETF' } },
+/** The numbers that justify a row's inclusion, formatted by what they are. */
+const SCREEN_COL = {
+  relVol: { label: 'Rel vol', fmt: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}x`), align: 'right' },
+  volume: { label: 'Volume', fmt: vol, align: 'right' },
+  changePct: { label: 'Chg %', fmt: pct, align: 'right', signed: true },
+  rsi14: { label: 'RSI(14)', fmt: (v) => (v == null ? '—' : Number(v).toFixed(1)), align: 'right' },
+  perf1m: { label: '1M', fmt: pct, align: 'right', signed: true },
+  perf3m: { label: '3M', fmt: pct, align: 'right', signed: true },
+  marketCap: { label: 'Mkt cap', fmt: cap, align: 'right' },
+  roe: { label: 'ROE', fmt: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}%`), align: 'right' },
+  netMargin: { label: 'Net margin', fmt: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}%`), align: 'right' },
+  revGrowthTtm: { label: 'Rev growth', fmt: (v) => (v == null ? '—' : `${Number(v).toFixed(1)}%`), align: 'right' },
+  sector: { label: 'Sector', fmt: (v) => v || '—', align: 'left' },
 };
+
+const sTh = {
+  padding: '6px 10px', fontSize: 10, letterSpacing: '0.5px', color: C.dim,
+  fontWeight: 600, whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}`,
+};
+const sTd = {
+  padding: '6px 10px', fontSize: 12, color: C.text, whiteSpace: 'nowrap',
+  borderBottom: `1px solid ${C.surface}`,
+};
+
+function ScreenSection({ screen, bindHover }) {
+  const cols = (screen.columns || []).filter((c) => SCREEN_COL[c]);
+  return (
+    <section aria-labelledby={`cp-scr-${screen.slug}`} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
+      <div style={{ padding: '10px 14px', borderBottom: `1px solid ${C.border}`, background: C.surface, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <h3 id={`cp-scr-${screen.slug}`} style={{ fontSize: 13, fontWeight: 700, color: C.ink, margin: 0 }}>
+          {screen.heading}
+        </h3>
+        {/* ⚠️ THE COUNT IS THE MATCHING TOTAL, NOT THE ROW COUNT. "6 of 513" tells a reader this is
+            a sample and roughly how selective the screen is; printing "6" alone would imply the
+            whole answer is six companies. */}
+        <span style={{ marginLeft: 'auto', fontSize: 10, color: C.dim, letterSpacing: '0.6px', whiteSpace: 'nowrap' }}>
+          {screen.total > 0
+            ? <>{Math.min(screen.rows.length, screen.total)} OF {screen.total.toLocaleString()} MATCHING</>
+            : <>NO MATCHES</>}
+        </span>
+      </div>
+
+      <p style={{ margin: 0, padding: '10px 14px 0', fontSize: 12.5, color: C.ink, fontWeight: 600, lineHeight: 1.5 }}>
+        {screen.question}
+      </p>
+      {/* The criteria in words, beside the rows they produced. Same object, same file — see
+          lib/screener-presets.mjs rule 1. */}
+      <p style={{ margin: 0, padding: '4px 14px 10px', fontSize: 11.5, color: C.muted, fontWeight: 300, lineHeight: 1.55 }}>
+        {screen.criteria}
+      </p>
+
+      {/* ⚠️ RULE 3 — AN EMPTY SCREEN IS AN ANSWER AND SAYS SO IN ITS OWN WORDS. A screen whose query
+          FAILED never reaches this component at all; lib/screener-screens.mjs drops it. So this
+          branch can state a fact about the market without risking stating it about an outage. */}
+      {screen.total === 0 || !screen.rows.length ? (
+        <div style={{ padding: '14px', fontSize: 12, color: C.muted, borderTop: `1px solid ${C.border}` }}>
+          Nothing in the universe met these criteria at the last rebuild. That is the screen&apos;s
+          answer for today, not a loading state.
+        </div>
+      ) : (
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr>
+                <th scope="col" style={{ ...sTh, textAlign: 'left' }}>Ticker</th>
+                <th scope="col" style={{ ...sTh, textAlign: 'left' }}>Company</th>
+                {cols.map((c) => (
+                  <th key={c} scope="col" style={{ ...sTh, textAlign: SCREEN_COL[c].align }}>{SCREEN_COL[c].label}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {screen.rows.map((r) => (
+                <tr key={r.ticker} className="row-hov">
+                  <td style={sTd}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }} {...(bindHover ? bindHover(r.ticker) : {})}>
+                      <TickerLogo symbol={r.ticker} size={16} />
+                      {/* A real anchor. Every row in this section is reachable and crawlable
+                          without a browser, which is the entire point of the section. */}
+                      <a href={`/ticker/${encodeURIComponent(r.ticker)}`} style={{ fontWeight: 700, color: C.green, textDecoration: 'none' }}>{r.ticker}</a>
+                    </span>
+                  </td>
+                  <td style={{ ...sTd, color: C.muted, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.company || '—'}</td>
+                  {cols.map((c) => {
+                    const def = SCREEN_COL[c];
+                    const v = r[c];
+                    const col = def.signed && v != null && !isNaN(v)
+                      ? (Number(v) > 0 ? C.green : Number(v) < 0 ? C.red : C.muted)
+                      : undefined;
+                    return (
+                      <td key={c} style={{ ...sTd, textAlign: def.align, color: col, fontWeight: def.signed ? 600 : 400, fontVariantNumeric: 'tabular-nums' }}>
+                        {def.fmt(v)}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div style={{ padding: '9px 14px', borderTop: `1px solid ${C.border}` }}>
+        {/* ⚠️ A REAL href CARRYING THE SCREEN'S OWN CONDITIONS, so the list shown here and the list
+            the reader lands on come out of the same object. screenHref encodes the merged
+            conditions — floor included — in the same `f` shape this component writes to the URL
+            itself. A button would have made this section's own results unreachable, which is the
+            defect it was built to fix. */}
+        <a href={screenHref(screen)} style={{ fontSize: 12, fontWeight: 600, color: C.green, textDecoration: 'none' }}>
+          Open this screen in the screener →
+        </a>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * All the published screens, with the rooms that answer the questions this page may not.
+ *
+ * ⚠️ THE "ELSEWHERE" LINKS ARE NOT FILLER. Insider Buying, Insider Accumulation, Congress Buying
+ * and Institutional Accumulation are the four best screens in the dropdown and all four are illegal
+ * to publish here, because /api/screener refuses a Pro-aggregate filter to a non-Pro caller and a
+ * crawler is always one. The research itself is not gated — /insiders and /politicians each
+ * server-render it — so the honest move is to say where it is rather than to omit the subject.
+ */
+function PublishedScreens({ data, bindHover }) {
+  if (!data?.screens?.length) return null;
+  return (
+    <section aria-labelledby="cp-scr-screens" style={{ marginTop: 22, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div>
+        <h2 id="cp-scr-screens" style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 22, fontWeight: 600, color: C.ink, margin: '0 0 4px', letterSpacing: '-0.3px' }}>
+          Screens with results today
+        </h2>
+        <p style={{ margin: 0, fontSize: 12.5, color: C.muted, fontWeight: 300, lineHeight: 1.6 }}>
+          Each screen below states its criteria, how many of the{' '}
+          {data.universe ? data.universe.toLocaleString() : ''} securities in the universe matched,
+          and the numbers that put each company on the list.
+          {/* ⚠️ "REBUILT", NOT "AS OF" — AND THE DISTINCTION IS A STANDING RULE HERE, NOT A
+              PEDANTRY. screener_stocks carries updated_at, which is when the row was last written,
+              and no column saying which trading session its price came from. Calling a rebuild
+              timestamp a market date would be confusing one clock for another. */}
+          {data.updatedAt ? (
+            <> Screener values last rebuilt{' '}
+              <DateText value={data.updatedAt} format={rebuiltAt} />.
+            </>
+          ) : null}
+          {' '}Prices and technicals are previous-session closes from our own licensed daily bars.
+        </p>
+      </div>
+
+      {data.screens.map((s) => <ScreenSection key={s.slug} screen={s} bindHover={bindHover} />)}
+
+      <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px' }}>
+        <h3 style={{ fontSize: 12, fontWeight: 700, color: C.ink, margin: '0 0 6px' }}>
+          Screens that need an account
+        </h3>
+        <p style={{ margin: 0, fontSize: 11.5, color: C.muted, fontWeight: 300, lineHeight: 1.6 }}>
+          Screening the whole universe by our ninety-day insider, congressional and institutional
+          flow is part of CatalystPit Pro, so those screens are not published here. The underlying
+          research is free to read, filing by filing:{' '}
+          <a href="/insiders" style={{ color: C.green }}>insider buying and selling</a>,{' '}
+          <a href="/politicians" style={{ color: C.green }}>congressional stock trades</a>,{' '}
+          <a href="/institutions" style={{ color: C.green }}>13F institutional holdings</a> and{' '}
+          <a href="/heatmap" style={{ color: C.green }}>sector performance</a>. Every preset is also
+          in the Presets control above, where you can run it yourself.
+        </p>
+      </div>
+    </section>
+  );
+}
+const rebuiltAt = (s) => new Date(s).toLocaleString('en-US', {
+  timeZone: 'UTC', year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+}) + ' UTC';
 
 const inputStyle = { width: 72, height: 26, borderRadius: 5, border: `1px solid ${C.border}`, padding: '0 7px', fontSize: 11.5, fontFamily: "'DM Sans',sans-serif", outline: 'none' };
 const selStyle = { height: 26, borderRadius: 5, border: `1px solid ${C.border}`, padding: '0 7px', fontSize: 11.5, fontFamily: "'DM Sans',sans-serif", background: C.white, cursor: 'pointer', outline: 'none' };
@@ -190,7 +339,7 @@ function FilterControl({ def, val, onChange }) {
   );
 }
 
-export default function ScreenerClient({ initialData = null }) {
+export default function ScreenerClient({ initialData = null, initialScreens = null }) {
   const router = useRouter();
   const [meta, setMeta] = useState(null);
   const [filters, setFilters] = useState({});
@@ -559,6 +708,14 @@ export default function ScreenerClient({ initialData = null }) {
               calculation are unchanged; only the label is. */}
           Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Descriptive &amp; fundamental filters unlock when a market-data feed is connected. Not investment advice.
         </div>
+
+        {/* ⚠️ BELOW THE TOOL, NOT ABOVE IT. Somebody arriving on /screener to screen stocks must
+            still land on the controls and the table; the published screens are for the much larger
+            group arriving from a question ("oversold stocks", "unusual volume") and for every
+            crawler and answer engine, none of which can operate the control. Rendered from the
+            server prop with no client refresh: the screens are a completed-session answer and do
+            not change until the table is rebuilt. */}
+        <PublishedScreens data={initialScreens} bindHover={bindHover} />
 
       </div>
 

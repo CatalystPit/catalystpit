@@ -1,5 +1,6 @@
 'use client';
 import { C } from '../lib/cp-shared';
+import DateText from '../lib/date-text.mjs';
 import {
   angleFor, pointAt, segPath, labelPlacement, scaleMarkPlacement, SEGMENTS, SEGMENT_COLOR,
   SEGMENT_LABEL_COLOR, SCALE_MARKS, LAYOUT, R, CX, CY, BAND, VIEW_W, NEEDLE_TIP,
@@ -156,9 +157,14 @@ export default function FearGreedMeter({ score, zone, asOf, compact = false, max
         >{has ? zone : 'UNAVAILABLE'}</text>
       </svg>
 
+      {/* ⚠️ THE ONE DATE ON THE WHOLE PAGE, AND IT WAS A BARE STRING. /fear-greed served ZERO
+          <time> elements on a page whose entire subject is a number attached to a day — so every
+          engine quoting the reading had to parse "AS OF 2026-12-01" out of prose, and anything that
+          cached the page could not tell a fresh reading from a week-old one. The visible text is
+          unchanged. */}
       {asOf && (
         <div style={{ textAlign: 'center', marginTop: 2, fontFamily: "'DM Sans',sans-serif", fontSize: 9.5, color: C.dim, letterSpacing: '0.8px' }}>
-          AS OF {asOf} · DAILY
+          AS OF <DateText value={asOf} /> · DAILY
         </div>
       )}
     </div>

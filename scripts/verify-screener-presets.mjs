@@ -20,25 +20,39 @@ import { readFileSync } from 'node:fs';
 import { FILTERS } from '../src/lib/screener-filters.js';
 import { SECURITY_TYPES } from '../src/lib/market/security-type.mjs';
 import { csvCell, toCsv } from '../src/lib/csv.mjs';
+import { PRESETS } from '../src/lib/screener-presets.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
 
-// The presets live in the client component; read them out of its source rather than importing JSX.
-const src = readFileSync(new URL('../src/app/screener/ScreenerClient.jsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const block = /const PRESETS = \{([\s\S]*?)\n\};/.exec(src);
+// ⚠️ THE PRESETS ARE IMPORTED NOW, NOT REGEX-PARSED, AND THAT IS A STRICT IMPROVEMENT TO THIS SUITE.
+// They used to live inside ScreenerClient.jsx, so this file read them out of the JSX source with a
+// regex — and the comment that regex needed ("to end of line, not to the first `}`, or a nested
+// condition object swallows the rest of the line") is itself the argument against the approach: the
+// suite was parsing JavaScript with a pattern and could silently stop checking keys.
+//
+// They now live in lib/screener-presets.mjs, because the SERVER runs them too — see that file's
+// header. A plain .mjs module can be imported, so the assertions below inspect the real objects.
+// The source string is still read, for the few assertions that are genuinely about the source text.
+const src = readFileSync(new URL('../src/lib/screener-presets.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const entries = Object.entries(PRESETS).map(([name, cond]) => ({
+  name,
+  // Kept as `keys` so the sections below read unchanged: a JSON serialisation of the real condition
+  // object, which every one of those regexes matches more reliably than it matched the JSX.
+  keys: JSON.stringify(cond).replace(/"/g, "'"),
+  cond,
+}));
 
-L('1. THE PRESET BLOCK PARSES');
-ok('the PRESETS map was found', !!block);
-const body = block ? block[1] : '';
-// ⚠️ TO END OF LINE, NOT TO THE FIRST `}`. A preset's value contains nested condition objects —
-// `{ ...EQUITY, roe: { min: 20 } }` — so a lazy `[^}]*` stops inside the first one and every key
-// after it goes unchecked, which is the opposite of what this suite is for.
-const entries = [...body.matchAll(/^\s*'([^']+)':\s*(\{.*\}),?\s*$/gm)].map((m) => ({ name: m[1], keys: m[2] }));
+L('1. THE PRESETS LOAD');
+ok('the PRESETS map was imported', entries.length > 0);
 console.log(`  presets: ${entries.length}`);
 ok('there are presets to check', entries.length >= 10, String(entries.length));
+// Every value is a condition object, which the regex form could never actually verify.
+ok('…and every preset is an object of conditions',
+  entries.every((e) => e.cond && typeof e.cond === 'object'
+    && Object.values(e.cond).every((v) => v && typeof v === 'object')));
 
 L('2. EVERY FILTER A PRESET NAMES IS OFFERED AND BACKED');
 {
@@ -64,17 +78,20 @@ L('2. EVERY FILTER A PRESET NAMES IS OFFERED AND BACKED');
 
 L('3. AN EQUITY PRESET EXCLUDES THE INSTRUMENTS THAT ARE NOT EQUITY');
 {
-  // Presets that deliberately look FOR a non-equity instrument are the exception, and they say so by
-  // pinning assetType to that type rather than by omitting it.
-  const pinsOwnType = (e) => /assetType:\s*\{\s*eq:\s*'([A-Za-z]+)'/.exec(e.keys);
+  // ⚠️ READ OFF THE OBJECT, NOT OUT OF THE SOURCE. The old version of this check matched the
+  // literal text `...EQUITY` and a regex for `assetType: { eq: '…' }` in JSX. Both were accidents
+  // of how the spread happened to be written: with real objects the spread is already expanded, so
+  // the question is simply "what does assetType equal", which is the thing the assertion is about.
+  // Every preset reported "no assetType" against entirely correct conditions when this suite first
+  // ran on the imported module.
+  //
+  // Presets that deliberately look FOR a non-equity instrument are the exception, and they declare
+  // it by pinning assetType to that type rather than by omitting it.
   const missing = [];
   for (const e of entries) {
-    const own = pinsOwnType(e);
-    if (own) {
-      if (!SECURITY_TYPES.includes(own[1])) missing.push(`${e.name}: pins unknown type ${own[1]}`);
-      continue;
-    }
-    if (!/\.\.\.EQUITY/.test(e.keys)) missing.push(`${e.name}: no assetType`);
+    const pinned = e.cond?.assetType?.eq;
+    if (!pinned) { missing.push(`${e.name}: no assetType`); continue; }
+    if (!SECURITY_TYPES.includes(pinned)) missing.push(`${e.name}: pins unknown type ${pinned}`);
   }
   const check = MUT === 'noassettype' ? ['synthetic: no assetType'] : missing;
   ok('⚠️ every preset either pins Stock or names the instrument it is looking for',
@@ -82,6 +99,11 @@ L('3. AN EQUITY PRESET EXCLUDES THE INSTRUMENTS THAT ARE NOT EQUITY');
 
   ok('EQUITY pins Stock', /const EQUITY = \{ assetType: \{ eq: 'Stock' \} \};/.test(src));
   ok('…and Stock is a type the classifier produces', SECURITY_TYPES.includes('Stock'));
+  // The equity presets outnumber the deliberate non-equity ones, so a typo in EQUITY would show up
+  // as most of the map pinning something odd rather than as nothing pinning anything.
+  ok('…and most presets pin it',
+    entries.filter((e) => e.cond?.assetType?.eq === 'Stock').length >= entries.length - 3,
+    `${entries.filter((e) => e.cond?.assetType?.eq === 'Stock').length} of ${entries.length}`);
 }
 
 L('4. THE PRESETS COVER THE STRATEGIES THE PRODUCT CLAIMS');

@@ -1,6 +1,6 @@
 import MarketsClient from './MarketsClient';
 import { pageMeta } from '../../lib/seo';
-import { readMarketsRoom } from '../../lib/rooms-server.mjs';
+import { readMarketsRoom, readMarketPerformanceRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
   // The same literal-backslash defect as /news, from the same unnecessary escape.
@@ -15,9 +15,18 @@ export const metadata = pageMeta({
 // it names — the room navigated by onClick + router.push, which works for a reader and is invisible
 // to a crawler.
 //
-// There is no market-data decision to make here, which is what makes this the simplest of the
-// rooms: the catalyst board carries no last-sale and no prices by design. One cached KV read per
-// revalidation window, no session, no provider call.
+// ⚠️ "THERE IS NO MARKET-DATA DECISION TO MAKE HERE" IS WHAT THIS COMMENT SAID, AND IT WAS TRUE
+// RIGHT UP TO THE POINT WHERE IT BECAME THE PAGE'S WORST DEFECT. The catalyst board carries no
+// last-sale by design, which is correct and unchanged — and the conclusion drawn from it, that a
+// room called Markets therefore has nothing to say about the market, left 305 crawlable words on
+// the one URL in the product that owns the phrase. A return between two completed session closes
+// is not a last sale, and refusing to publish one was never a licensing position: it was an
+// unexamined consequence of a rule about quotes.
+//
+// So there are now TWO reads per revalidation window and still no session and no provider call:
+// one cached KV read for the catalyst snapshot, and one cached candle aggregate for the
+// completed-session breadth and sector movement. See readMarketPerformanceRoom for why that
+// aggregate may be cached in shared HTML when a quote may not.
 //
 // ⚠️ A LITERAL, NOT THE IMPORTED CONSTANT — Next statically analyses this export at build time and
 // an imported identifier is accepted and then silently ignored. ROOM_CACHE_SECONDS in
@@ -25,8 +34,40 @@ export const metadata = pageMeta({
 export const revalidate = 300;
 
 export default async function MarketsPage() {
-  // null on any failure, and the client's own fetch still owns the outcome — an unreadable snapshot
-  // degrades to exactly what shipped before this change.
-  const initialSnap = await readMarketsRoom().catch(() => null);
-  return <MarketsClient initialSnap={initialSnap} />;
+  // ⚠️ SETTLED INDEPENDENTLY, AND THAT IS THE WHOLE REASON FOR Promise.all HERE RATHER THAN TWO
+  // SEQUENTIAL AWAITS. The catalyst snapshot is a KV read and the performance summary is a candle
+  // query; they share no failure mode, so one being unreadable must not cost the page the other.
+  // Either being null degrades to exactly what that half rendered before — never to an empty claim
+  // about the market, which is the distinction every reader in rooms-server.mjs is built around.
+  const [initialSnap, perf] = await Promise.all([
+    readMarketsRoom().catch(() => null),
+    readMarketPerformanceRoom().catch(() => null),
+  ]);
+
+  // ── ⚠️ THE JOIN HAPPENS HERE, AND THE FIVE-HUNDRED-ENTRY MAP DOES NOT TRAVEL ───────────────
+  //
+  // readMarketPerformanceRoom returns a ticker → return map for the whole board because the join
+  // needs it; a client component prop is serialized into the HTML, so passing it through would put
+  // five hundred symbols into a document that lists fourteen of them. `returns` is destructured off
+  // and only `initialPerf` — the summary — is handed on.
+  const { returns, ...initialPerf } = perf || {};
+  let initialMoves = null;
+  if (initialSnap && returns) {
+    const { catalystMoves, movesNarrative } = await import('../../lib/markets/catalyst-moves.mjs');
+    const join = catalystMoves(initialSnap, returns, { limit: 14 });
+    // A join with nothing in it is null rather than an empty table: "no catalyst names moved" and
+    // "we had no board to measure them against" are different statements, and only one of them is
+    // about the market.
+    if (join.rows.length) {
+      initialMoves = { ...join, narrative: movesNarrative(join, { asOf: perf.asOf }) };
+    }
+  }
+
+  return (
+    <MarketsClient
+      initialSnap={initialSnap}
+      initialPerf={perf ? initialPerf : null}
+      initialMoves={initialMoves}
+    />
+  );
 }

@@ -305,6 +305,110 @@ export async function readMarketsRoom() {
   } catch { return null; }
 }
 
+// ── /markets' completed-session performance ─────────────────────────────────
+//
+// ⚠️ A ROOM CALLED "MARKETS" CONTAINED NO MARKET PERFORMANCE. Measured on production as Googlebot
+// at 375364c8: 305 words, 8 ticker links, zero <time> — four panels of disclosure evidence and not
+// one number about how the market actually did. The page's own header comment said so in its own
+// words ("the catalyst board carries no last-sale and no prices by design"), and that decision was
+// right about QUOTES and wrong about RETURNS: a reader arriving on /markets from "stock market
+// today" is asking what moved, and the page answered with a Form 4 filing.
+//
+// ⚠️ WHY THIS IS PUBLISHABLE WHEN rule 2 FORBIDS PRICES IN SHARED HTML, and it is the same basis
+// /heatmap already publishes rather than a new licensing decision. heatmapBoard reads
+// ticker_daily_candles and computes a RETURN BETWEEN TWO COMPLETED SESSION CLOSES. There is no
+// last sale here, no quote, no delayed feed and no vendor request — the per-viewer realtime overlay
+// is a separate concern that stays client-side on every page that has one. What reaches cached HTML
+// is a completed-session aggregate, which is the identical basis as the sector table on /heatmap.
+//
+// ⚠️ AND IT IS A SUMMARY, NOT THE BOARD. /heatmap needs 500 rows because it draws 500 tiles; this
+// page needs the aggregate, so the rows are reduced here and never cross into the payload. That is
+// what keeps /markets from becoming a second copy of /heatmap — same source, one sentence and one
+// compact table of eleven sectors instead of a treemap and a ten-column breakdown.
+/**
+ * Completed-session breadth and sector movement, reduced to what /markets renders, or null.
+ * @returns {Promise<{timeframe: string, asOf: string|null, baselineDate: string|null,
+ *   market: object, sectors: object[], narrative: string|null}|null>}
+ */
+// ⚠️ WRAPPED FOR THE REASON EVERY OTHER READER HERE IS WRAPPED, AND IT WAS MEASURED THE SAME WAY ON
+// /heatmap: heatmapBoard reaches the candle store, and an uncached read inside a server component
+// opts the whole route out of static generation. /markets answers in 156ms cached; a dynamic
+// /markets would pay the board query on every request, which is a performance regression bought
+// with an SEO change — the one trade this work is not allowed to make.
+const cachedMarketPerformance = unstable_cache(
+  async () => {
+    const { heatmapBoard, compactRows } = await import('./heatmap/heatmap-store');
+    const { sectorSummary, sectorNarrative } = await import('./heatmap/sector-summary.mjs');
+    const { DEFAULT_TIMEFRAME } = await import('./heatmap/heatmap-window.mjs');
+    const { DEFAULT_UNIVERSE, universeLimit } = await import('./heatmap/heatmap-universe.mjs');
+
+    const board = await heatmapBoard({
+      timeframe: DEFAULT_TIMEFRAME,
+      limit: universeLimit(DEFAULT_UNIVERSE),
+    });
+    if (!board?.rows?.length) return null;
+
+    const rows = compactRows(board.rows, { asOf: board.asOf, baselineDate: board.baselineDate });
+    // One cap leader per sector. /heatmap shows three; this table has one column for it.
+    const summary = sectorSummary(rows, { leaders: 1 });
+    if (!summary.market || summary.market.measured === 0) return null;
+
+    // ⚠️ THE ROWS STOP HERE. Only these fields leave this function, so a future column on the board
+    // cannot arrive in /markets' HTML without someone naming it — the same discipline
+    // readMarketsRoom applies to the snapshot blob two functions above.
+    const thin = (s) => ({
+      sector: s.sector,
+      count: s.count,
+      measured: s.measured,
+      marketCap: s.marketCap,
+      pctCapWeighted: s.pctCapWeighted,
+      pctMedian: s.pctMedian,
+      advancing: s.advancing,
+      declining: s.declining,
+      unchanged: s.unchanged,
+      leader: s.leaders?.[0] ?? null,
+      best: s.best,
+      worst: s.worst,
+    });
+
+    // ── ⚠️ `returns` IS FOR THE SERVER AND MUST NOT REACH THE CLIENT AS A PROP ────────────────
+    //
+    // app/markets/page.jsx joins the catalyst snapshot against this map and passes only the ~14
+    // matched rows onward. Handing the whole map to a client component would serialize five hundred
+    // tickers into the HTML as a React payload — a page weight regression, and five hundred symbols
+    // in a document that lists fourteen is indistinguishable from keyword padding however it got
+    // there. verify-markets-research asserts the page strips it.
+    const returns = {};
+    for (const r of rows) {
+      if (!r.ticker) continue;
+      returns[r.ticker] = {
+        pct: r.pct, company: r.company, sector: r.sector, marketCap: r.marketCap,
+      };
+    }
+
+    return {
+      timeframe: DEFAULT_TIMEFRAME,
+      asOf: board.asOf ?? null,
+      baselineDate: board.baselineDate ?? null,
+      market: thin(summary.market),
+      sectors: summary.sectors.map(thin),
+      returns,
+      // Computed here rather than in the client so the sentence a crawler reads and the sentence a
+      // reader reads are the same string from the same numbers.
+      narrative: sectorNarrative(summary, { timeframe: DEFAULT_TIMEFRAME, asOf: board.asOf }),
+    };
+  },
+  ['markets-session-performance'],
+  { revalidate: ROOM_CACHE_SECONDS, tags: ['markets-session-performance'] },
+);
+
+export async function readMarketPerformanceRoom() {
+  try {
+    const p = await cachedMarketPerformance();
+    return p && p.market ? p : null;
+  } catch { return null; }
+}
+
 // ── /fear-greed ────────────────────────────────────────────────────────────
 //
 // ⚠️ FIRST-PARTY RESEARCH WITH NO PRICE IN IT. The index is a 0-100 score computed daily from
@@ -513,6 +617,54 @@ export async function readScreenerRoom() {
   try {
     const { screenerDefaultPage } = await import('./screener-page.mjs');
     return await screenerDefaultPage();
+  } catch { return null; }
+}
+
+// ── /screener's NAMED SCREENS ──────────────────────────────────────────────
+//
+// ⚠️ 905 WORDS AND FIFTY TICKER LINKS, ALL OF THEM ANSWERING NOTHING. Measured on production as
+// Googlebot at 375364c8, /screener served the default unfiltered opening page: LONA, LOOP, KYMR,
+// RSG and forty-six others in whatever order the default ranking produced. Real rows, real
+// companies, real numbers — and no question. The page that owns one of the highest-intent
+// commercial phrases in the category published an arbitrary slice of 18,103 securities.
+//
+// The INTENT was already in the product, inside a `<select>`: "Oversold", "Unusual Volume",
+// "Breakout (near 52w high)", "Material 8-K Filed", "High Return on Equity". Every one of those is
+// a query people type, every one has a real answer in our table, and not one of those answers was
+// reachable without a browser.
+//
+// ⚠️ WHY NOT FIFTEEN ROUTES, ONE PER SCREEN. Two reasons, and both are disqualifying on their own:
+// it is thin-page mass production, and it would require reading searchParams on the server — which
+// was REMOVED from this room deliberately, because useSearchParams() makes Next bail the nearest
+// Suspense boundary out of static rendering and `fallback={null}` then emits nothing at all. That
+// is the whole explanation for the four words this page once served.
+//
+// ⚠️ AND NOTHING HERE IS GATED. lib/screener-screens.mjs refuses any screen that filters, sorts or
+// displays a Pro aggregate field, because a crawler is always a non-Pro caller and /api/screener
+// would decline the same query to the same visitor a second later. That guard removed the four
+// screens anybody would have picked first — Insider Buying, Insider Accumulation, Congress Buying,
+// Institutional Accumulation — and those rooms are linked from the section instead.
+/**
+ * The published screens with their rows, counts and criteria, or null.
+ * @returns {Promise<{screens: object[], updatedAt: string|null, universe: number|null}|null>}
+ */
+// ⚠️ WRAPPED, FOR THE REASON EVERY READER IN THIS FILE IS WRAPPED. Seven queries at ~210ms total,
+// once per revalidation window rather than once per visitor. An uncached read here would opt
+// /screener out of static generation and hand every anonymous reader those seven queries — which
+// is the trade this work is not allowed to make.
+const cachedScreenerScreens = unstable_cache(
+  async () => {
+    const { runPublicScreens } = await import('./screener-screens.mjs');
+    return runPublicScreens({ limit: 6 });
+  },
+  ['screener-public-screens'],
+  { revalidate: ROOM_CACHE_SECONDS, tags: ['screener-public-screens'] },
+);
+
+export async function readScreenerScreensRoom() {
+  try {
+    const out = await cachedScreenerScreens();
+    return out?.screens?.length ? out : null;
   } catch { return null; }
 }
 

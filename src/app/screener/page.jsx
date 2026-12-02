@@ -1,7 +1,7 @@
 import { Suspense } from 'react';
 import ScreenerClient from './ScreenerClient';
 import { pageMeta } from '../../lib/seo';
-import { readScreenerRoom } from '../../lib/rooms-server.mjs';
+import { readScreenerRoom, readScreenerScreensRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
   title: { absolute: "Stock Screener · CatalystPit" },
@@ -31,10 +31,16 @@ export default async function ScreenerPage() {
   // null on any failure, and the client's own screen still owns the outcome. Note that null is NOT
   // rendered as an empty result: with no initial data the component stays in its loading state, so
   // the page never tells a reader "No stocks match these filters" on the strength of a failed read.
-  const initialData = await readScreenerRoom().catch(() => null);
+  // Settled independently. The opening table and the named screens are different queries against
+  // the same table, and the table is the thing most likely to be mid-rebuild — so one returning
+  // null must not cost the page the other.
+  const [initialData, initialScreens] = await Promise.all([
+    readScreenerRoom().catch(() => null),
+    readScreenerScreensRoom().catch(() => null),
+  ]);
   return (
     <Suspense fallback={null}>
-      <ScreenerClient initialData={initialData} />
+      <ScreenerClient initialData={initialData} initialScreens={initialScreens} />
     </Suspense>
   );
 }
