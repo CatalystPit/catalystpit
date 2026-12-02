@@ -17,6 +17,13 @@ export default function robots() {
           '/account',         // billing and plan state
           '/settings/',       // profile editor
           '/watchlist',       // personal, and already 404s signed out
+          // ⚠️ ADDED BECAUSE BOTH SHIPPED AFTER THIS LIST AND NEITHER WAS ADDED TO IT. Measured as
+          // Googlebot on production: /portfolio and /admin/revenue each answer 307 to
+          // /sign-in?redirect_url=…, and /sign-in is itself disallowed below — so a crawler
+          // following an internal link spends a fetch to be redirected at a page it is not allowed
+          // to read. /watchlist and /account were covered; these two were not.
+          '/portfolio',       // one person's holdings and cost basis
+          '/admin',           // the owner's revenue view
           '/sign-in',         // auth surfaces have no search value
           '/sign-up',
           '/u/',              // member profiles — personal, not search landing pages

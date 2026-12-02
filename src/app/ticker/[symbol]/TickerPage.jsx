@@ -1308,6 +1308,11 @@ function TickerSeoShell({ symbol, ssr }) {
   const cng = distinct(ssr.congress?.recent || [], (t) => `${t.transactionDate}|${t.member}|${t.action}|${t.amountRange}`);
   const news = ssr.news?.recent || [];
   const inst = ssr.institutions;
+  // The two the shell never drew. Deduped on the document, because one 8-K can arrive twice with
+  // the same accession through two feeds and a repeated crawlable line is the defect the insider
+  // `distinct` above already exists to prevent.
+  const fil = distinct(ssr.filings?.recent || [], (f) => f.filingUrl || `${f.reportDate}|${(f.items || []).join(',')}`);
+  const si = ssr.shortInterest;
 
   const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px', marginBottom: 8 };
   const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px', marginTop: 14 };
@@ -1325,11 +1330,19 @@ function TickerSeoShell({ symbol, ssr }) {
             {[id.exchange, id.industry].filter(Boolean).join(' · ') || null}
           </div>
         ) : null}
-        {/* Always dated, never presented as a live quote — the live price arrives with the chart. */}
+        {/* Always dated, never presented as a live quote — the live price arrives with the chart.
+            ⚠️ AND THE DATE IS NOW A <time datetime>. Measured across 24 ticker URLs spread through
+            our own sitemap: 24 of 24 carried no <time> element at all, so the one freshness signal
+            on the page was a bare string no parser could read. The label says WHICH session it is,
+            because "Last close" alone does not distinguish today's close from one two sessions old
+            — which is exactly the state the whole site was in on 2026-12-01. */}
         {close ? (
           <div style={{ fontSize: 13, color: C.muted, marginTop: 10 }}>
             Last close <span style={{ fontWeight: 600, color: C.ink }}>{usd(close.lastClose)}</span>
-            <span style={{ color: C.dim }}> · {close.asOf}</span>
+            <span style={{ color: C.dim }}>
+              {' · '}close of <time dateTime={close.asOf}>{close.asOf}</time>
+              {close.volume != null ? ` · volume ${Math.round(close.volume).toLocaleString('en-US')}` : ''}
+            </span>
           </div>
         ) : null}
       </div>
@@ -1354,9 +1367,17 @@ function TickerSeoShell({ symbol, ssr }) {
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {ins.map((t, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
-                <span style={{ color: C.muted }}>{t.filedDate}</span>{' · '}{t.person}
+                {/* ⚠️ THE TRANSACTION DATE AND THE FILING DATE ARE DIFFERENT FACTS and both are
+                    shown, labelled, because a Form 4 is filed up to two days after the trade and
+                    conflating them is the standing rule this product is held to. The <time> carries
+                    the TRANSACTION date, which is when the thing happened. */}
+                <span style={{ color: C.muted }}>
+                  <time dateTime={t.transactionDate || t.filedDate}>{t.transactionDate || t.filedDate}</time>
+                </span>{' · '}{t.person}
                 {t.role ? <span style={{ color: C.muted }}> ({t.role})</span> : null}
                 {t.action ? ` · ${t.action}` : ''}
+                {t.filedDate && t.transactionDate && t.filedDate !== t.transactionDate
+                  ? <span style={{ color: C.dim }}> · filed {t.filedDate}</span> : null}
               </li>
             ))}
           </ul>
@@ -1395,11 +1416,73 @@ function TickerSeoShell({ symbol, ssr }) {
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {cng.map((t, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
-                <span style={{ color: C.muted }}>{t.transactionDate}</span>{' · '}{t.member}
+                <span style={{ color: C.muted }}>
+                  <time dateTime={t.transactionDate}>{t.transactionDate}</time>
+                </span>{' · '}{t.member}
                 {t.action ? ` · ${t.action}` : ''}{t.amountRange ? <span style={{ color: C.muted }}> · {t.amountRange}</span> : null}
               </li>
             ))}
           </ul>
+        </div>
+      ) : null}
+
+      {/* ⚠️ ALREADY FETCHED, NEVER RENDERED — AND THE SAME IS TRUE OF SHORT INTEREST BELOW.
+          buildPublicView has published `filings` and `shortInterest` since it was written, the
+          bundle query pays for both on every read, and the shell drew neither. So two whole
+          datasets were being serialized into the RSC payload and not written as readable HTML,
+          while 24 sampled ticker pages measured a median of 122 crawlable words.
+
+          These answer two of the question-shaped searches the brief names directly — "what did
+          [company] disclose in its latest filing?" and short-interest research — and every row
+          carries its own link to the filing on SEC.gov, which is the primary source a reader or an
+          AI answer needs to verify the claim. Nothing here is derived, scored or interpreted: a
+          date, the item codes the filer themselves selected, and the document. */}
+      {fil.length ? (
+        <div style={card}>
+          <div style={H}>RECENT SEC FILINGS</div>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
+            {fil.map((f, i) => (
+              <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
+                <span style={{ color: C.muted }}>
+                  {f.reportDate ? <time dateTime={f.reportDate}>{f.reportDate}</time> : '—'}
+                </span>
+                {f.items?.length ? <>{' · '}<span>Item {f.items.join(', ')}</span></> : null}
+                {f.filingUrl ? (
+                  <>
+                    {' · '}
+                    {/* rel=nofollow is wrong here: SEC.gov is the primary source and linking to it
+                        plainly is the citation. noopener for the new tab, nothing more. */}
+                    <a href={f.filingUrl} target="_blank" rel="noopener"
+                      style={{ color: C.green, textDecoration: 'underline' }}>filing on SEC.gov</a>
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {si ? (
+        <div style={card}>
+          <div style={H}>SHORT INTEREST</div>
+          <div style={{ maxWidth: 640 }}>
+            {[
+              ['Shares short', si.shares != null ? Math.round(si.shares).toLocaleString('en-US') : null],
+              ['Days to cover', si.daysToCover != null ? si.daysToCover.toFixed(2) : null],
+              ['Average daily volume', si.avgDailyVolume != null ? Math.round(si.avgDailyVolume).toLocaleString('en-US') : null],
+            ].filter(([, v]) => v != null && v !== '').map(([label, value]) => (
+              <div key={label} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: 13, borderBottom: `1px solid ${C.border}` }}>
+                <span style={{ color: C.muted, minWidth: 220 }}>{label}</span>
+                <span style={{ color: C.ink }}>{value}</span>
+              </div>
+            ))}
+            {si.settlementDate ? (
+              <div style={{ fontSize: 12, color: C.dim, marginTop: 8 }}>
+                FINRA settlement date <time dateTime={si.settlementDate}>{si.settlementDate}</time>.
+                Short interest is reported twice a month and is not a live figure.
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
 
@@ -1408,7 +1491,14 @@ function TickerSeoShell({ symbol, ssr }) {
           <div style={H}>RECENT NEWS</div>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {news.map((n, i) => (
-              <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>{n.headline}</li>
+              <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
+                {n.publishedAt ? (
+                  <span style={{ color: C.muted }}>
+                    <time dateTime={n.publishedAt}>{String(n.publishedAt).slice(0, 10)}</time>{' · '}
+                  </span>
+                ) : null}
+                {n.headline}
+              </li>
             ))}
           </ul>
         </div>
