@@ -173,7 +173,7 @@ function LockedMemberCard() {
 // ctCut freshness predicate it must be paired with — so the member cards are IN the HTML before
 // any JavaScript runs. Measured on production beforehand: 264 words, zero ticker links, and a
 // <table> element with no rows inside it.
-export default function PoliticiansList({ initialList = null }) {
+export default function PoliticiansList({ initialList = null, initialOverview = null }) {
   const [members, setMembers] = useState(initialList?.members ?? null);
   const [meta, setMeta] = useState(initialList?.meta ?? null);
   const [lockedCount, setLockedCount] = useState(initialList?.lockedCount ?? 0);
@@ -282,7 +282,7 @@ export default function PoliticiansList({ initialList = null }) {
 
       {/* DISCOVERY */}
       <div style={{ maxWidth: 1380, margin: '0 auto', padding: '10px 24px 0' }}>
-        <CongressOverview onSelectTicker={selectTicker} selectedTicker={selectedTicker} />
+        <CongressOverview onSelectTicker={selectTicker} selectedTicker={selectedTicker} initial={initialOverview} />
         <CongressChartSection ticker={selectedTicker} onSelectTicker={selectTicker} />
       </div>
 

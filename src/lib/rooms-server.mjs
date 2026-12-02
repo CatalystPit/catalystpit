@@ -233,6 +233,40 @@ export async function readPoliticiansRoom({ now = Date.now() } = {}) {
   } catch { return null; }
 }
 
+// ── /politicians, the discovery panels ─────────────────────────────────────
+//
+// ⚠️ THE MEMBER ROSTER WAS NEVER THE PROBLEM ON THIS PAGE. /politicians already served 4,184 words
+// and 209 member links to Googlebot. What it did NOT serve was a single ticker link, a single
+// <time>, or a single <h2> — because all three discovery panels and the transactions table arrived
+// after hydration, and a crawler read "Loading." five times on a page whose title promises
+// congressional stock trades.
+//
+// ⚠️ THESE THREE PANELS ARE THE RESEARCH, and they carry the entities the page should rank for:
+// which stocks Congress trades most, who timed their disclosed trades best, and which filings broke
+// the STOCK Act's 45-day deadline. All three are bounded aggregates with real symbols, real dates
+// and real counts.
+//
+// ⚠️ AND NOTHING HERE NEEDS A CUTOFF, WHICH IS WHY NO FRESHNESS GATE IS COPIED IN. Unlike the
+// insider and congress ROW endpoints, /api/congress-overview is explicitly public and CDN-cached
+// for every viewer — these are disclosure aggregates, not market data. A cutoff argument here would
+// be a second copy of a gate that does not exist, which is its own kind of defect.
+/**
+ * The /api/congress-overview payload for CongressOverview's own first request, or null.
+ *
+ * window and limit match the component's mount fetch exactly ('3m', 6), so the server renders the
+ * same first screen the browser would have asked for and the panel does not re-request it.
+ */
+export async function readCongressOverviewRoom() {
+  try {
+    const { congressOverviewPayload } = await import('./congress-overview.js');
+    const payload = await congressOverviewPayload({ window: '3m', limit: 6 });
+    // A payload with nothing in any panel is not worth seeding — the client's own fetch and its
+    // empty states handle that better than a shell would.
+    const any = payload?.mostTraded?.length || payload?.bestRecord?.list?.length || payload?.lateFilings?.list?.length;
+    return any ? payload : null;
+  } catch { return null; }
+}
+
 // ── /markets ───────────────────────────────────────────────────────────────
 //
 // ⚠️ THE ONE ROOM WITH NO PRICE QUESTION TO ANSWER AT ALL, AND ITS OWN SOURCE SAYS SO:

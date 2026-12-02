@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { C } from '../../lib/cp-shared';
 import { fmtDate, partyStyle, chamberLabel, Avatar } from './ui';
 import { formatDisclosureDelay } from '../../lib/disclosure';
@@ -26,9 +26,14 @@ const head = {
   display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
   padding: '10px 12px', borderBottom: `1px solid ${C.border}`, background: C.surface,
 };
+// ⚠️ A PANEL TITLE IS A HEADING, AND THESE THREE WERE SPANS. /politicians served ZERO <h2>
+// elements, so a crawler and a screen reader got one h1 and then a flat wall of rows with nothing
+// to say what any block of numbers was. margin: 0 is what lets an <h2> carry this style without
+// moving a pixel: the visual is unchanged and the document outline is not.
 const headText = {
   fontFamily: "'DM Sans',sans-serif", fontSize: 10, fontWeight: 700,
   letterSpacing: '0.8px', color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap',
+  margin: 0,
 };
 const row = {
   display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px',
@@ -69,14 +74,27 @@ const Empty = ({ children }) => (
 const TRADED_RANGES = [['3m', '3M'], ['6m', '6M'], ['1y', '1Y'], ['3y', '3Y']];
 const TRADED_DEFAULT = '3m';
 
-export default function CongressOverview({ onSelectTicker, selectedTicker }) {
-  const [data, setData] = useState(null);
+// ⚠️ `initial` IS THE SERVER'S RENDER OF THESE THREE PANELS, NOT A HINT.
+//
+// app/politicians/page.jsx builds the same payload this component used to fetch on mount, through
+// the SAME lib function the API route uses. Before that, /politicians served Googlebot 4,184 words,
+// ZERO ticker links, ZERO <time> elements and the word "Loading." five times — the research half of
+// a page titled "Congress Stock Trades" existed only after JavaScript.
+//
+// ⚠️ AND WHEN IT IS SEEDED, THE MOUNT FETCH DOES NOT RUN. Re-requesting a payload the server just
+// embedded would spend a database round trip per visitor to replace identical data, and would make
+// the panels flicker through their own "Loading." state on a page that had already rendered them.
+// The range selector still fetches, because a range the server did not render is genuinely new.
+export default function CongressOverview({ onSelectTicker, selectedTicker, initial = null }) {
+  const [data, setData] = useState(initial);
   const [failed, setFailed] = useState(false);
   const [tradedRange, setTradedRange] = useState(TRADED_DEFAULT);
   const [traded, setTraded] = useState(null);       // overrides data.mostTraded once a range is picked
   const [tradedLoading, setTradedLoading] = useState(false);
+  const serverRendered = useRef(!!initial);
 
   useEffect(() => {
+    if (serverRendered.current) return undefined;   // the server already answered this exact request
     let alive = true;
     fetch(`/api/congress-overview?window=${TRADED_DEFAULT}&limit=6`)
       .then((r) => (r.ok ? r.json() : null))
@@ -110,7 +128,7 @@ export default function CongressOverview({ onSelectTicker, selectedTicker }) {
       {/* ── Best 30-Day Record ─────────────────────────────────────────── */}
       <div style={panel}>
         <div style={head}>
-          <span style={headText}>Best 30 Day Record</span>
+          <h2 style={headText}>Best 30 Day Record</h2>
           <Explain text={
             <>
               <b style={{ display: 'block', marginBottom: 4 }}>What this measures</b>
@@ -174,7 +192,7 @@ export default function CongressOverview({ onSelectTicker, selectedTicker }) {
       {/* ── Most Traded Stocks ─────────────────────────────────────────── */}
       <div style={panel}>
         <div style={head}>
-          <span style={headText}>Most Traded Stocks</span>
+          <h2 style={headText}>Most Traded Stocks</h2>
           {/* Compact range pills. Sized to the 10px header text so the card keeps its height. */}
           <span style={{ display: 'flex', gap: 3, marginLeft: 'auto' }}>
             {TRADED_RANGES.map(([val, label]) => {
@@ -207,25 +225,43 @@ export default function CongressOverview({ onSelectTicker, selectedTicker }) {
           tradedList.map((t) => {
             const on = selectedTicker === t.ticker;
             return (
-              <button key={t.ticker} type="button" onClick={() => onSelectTicker?.(t.ticker)}
-                className="row-hov"
-                style={{ ...row, width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer',
-                  background: on ? C.greenLight : 'transparent', font: 'inherit' }}>
-                <span style={{ ...num, fontSize: 13, fontWeight: 700, color: C.green, width: 58, flexShrink: 0 }}>
+              // ⚠️ THE SYMBOL IS A LINK AND THE REST OF THE ROW IS THE CHART SELECTOR, which is why
+              // this is a div holding both rather than one element doing both jobs.
+              //
+              // It used to be a single <button onClick>, so the six most-traded symbols in Congress
+              // were unreachable to a crawler even after hydration — the same defect as the heatmap
+              // tiles. An <a> nested inside a <button> is invalid HTML, and making the whole row a
+              // link would have broken the chart below, whose only selector this panel is. Six
+              // links to the stocks Congress trades most is link equity that is earned; the fix is
+              // not to wrap everything on the page in an anchor.
+              <div key={t.ticker} className="row-hov"
+                style={{ ...row, width: '100%', background: on ? C.greenLight : 'transparent' }}>
+                <a href={`/ticker/${encodeURIComponent(t.ticker)}`}
+                  title={`${t.ticker} research page`}
+                  style={{ ...num, fontSize: 13, fontWeight: 700, color: C.green, width: 58,
+                    flexShrink: 0, textDecoration: 'none' }}>
                   {t.ticker}
-                </span>
-                <span style={{ flex: 1, minWidth: 0, fontSize: 10.5, color: C.muted }}>
+                </a>
+                <button type="button" onClick={() => onSelectTicker?.(t.ticker)}
+                  title={`Show congressional trades in ${t.ticker} on its price history`}
+                  style={{ flex: 1, minWidth: 0, fontSize: 10.5, color: C.muted, textAlign: 'left',
+                    border: 'none', background: 'transparent', cursor: 'pointer', font: 'inherit', padding: 0 }}>
                   {t.trades} trades {'·'} {t.politicians} {t.politicians === 1 ? 'member' : 'members'}
                   <span style={{ display: 'block', color: C.dim }}>
                     {money(t.disclosedMin)} to {money(t.disclosedMax)} disclosed
+                    {/* ⚠️ MACHINE-READABLE, because "Oct 30, 2026" is prose to a crawler and the page
+                        served zero <time> elements. A disclosure aggregate whose recency cannot be
+                        read is a far weaker answer to "what is Congress buying now". */}
+                    {t.lastTraded && <> {'·'} last traded{' '}
+                      <time dateTime={String(t.lastTraded).slice(0, 10)}>{fmtDate(t.lastTraded)}</time></>}
                   </span>
-                </span>
+                </button>
                 <span style={{ ...num, fontSize: 11, whiteSpace: 'nowrap', flexShrink: 0 }}>
                   <span style={{ color: C.green, fontWeight: 600 }}>{t.buys}B</span>
                   <span style={{ color: C.dim }}> / </span>
                   <span style={{ color: C.red, fontWeight: 600 }}>{t.sells}S</span>
                 </span>
-              </button>
+              </div>
             );
           })
         )}
@@ -234,7 +270,7 @@ export default function CongressOverview({ onSelectTicker, selectedTicker }) {
       {/* ── Late Filings ───────────────────────────────────────────────── */}
       <div style={panel}>
         <div style={head}>
-          <span style={headText}>Late Filings</span>
+          <h2 style={headText}>Late Filings</h2>
           <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6 }}>
             {/* The threshold is the whole point of the module, so it is stated on the panel itself
                 rather than hidden behind the explainer. */}
@@ -266,7 +302,8 @@ export default function CongressOverview({ onSelectTicker, selectedTicker }) {
                     whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{f.name}</span>
                   <span style={{ fontSize: 10, color: C.muted }}>
                     {chamberLabel(f.chamber)} {'·'} {f.transactions} {f.transactions === 1 ? 'trade' : 'trades'}
-                    {' · '}filed {fmtDate(f.disclosureDate)}
+                    {' · '}filed{' '}
+                    <time dateTime={String(f.disclosureDate).slice(0, 10)}>{fmtDate(f.disclosureDate)}</time>
                   </span>
                 </span>
                 <span style={{ textAlign: 'right', flexShrink: 0 }}>

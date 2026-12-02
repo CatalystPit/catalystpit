@@ -657,6 +657,110 @@ L('\n=== 14. ⚠️ THE CROSS-SOURCE VIEWS ARRIVE WITH THE PAGE, NOT AFTER IT ==
   }
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+L('\n=== 15. /POLITICIANS PUBLISHES ITS CONGRESS RESEARCH, NOT THE WORD "Loading." ===');
+//
+// ⚠️ THE ROSTER WAS NEVER THE PROBLEM. Measured on production as Googlebot: 4,184 words and 209
+// member links — and ZERO ticker links, ZERO <time> elements and ZERO <h2> elements, with the word
+// "Loading." five times. The member list was server-rendered by section 1 above; the three
+// discovery panels and the transactions table were not, so the only research a crawler could read
+// on a page titled "Congress Stock Trades" was a directory of names.
+{
+  const page = code('src/app/politicians/page.jsx');
+  const list = code('src/app/politicians/PoliticiansList.jsx');
+  const ov = code('src/app/politicians/CongressOverview.jsx');
+  const ovRaw = read('src/app/politicians/CongressOverview.jsx');
+  const route = code('src/app/api/congress-overview/route.js');
+  const lib = code('src/lib/congress-overview.js');
+
+  ok('the page reads the overview room on the server',
+    mut('noovroom') ? false : /readCongressOverviewRoom\s*\(/.test(page));
+  ok('…settled independently of the roster, so one failure does not cost the other',
+    /Promise\.all\(\[/.test(page) && /readPoliticiansRoom/.test(page));
+  ok('…and threaded to the panel through the list',
+    /initialOverview=\{/.test(page) && /initialOverview\s*=\s*null/.test(list)
+    && /initial=\{initialOverview\}/.test(list));
+  // ⚠️ THE SAME RULE SECTION 1 ENFORCES FOR EVERY OTHER ROOM: a component that takes the payload
+  // and still calls useState(null) renders the empty state on the server.
+  ok('…and the panel first state IS that payload',
+    mut('ovstatenull') ? false : /useState\(initial\)/.test(ov));
+  ok('…and it does not refetch what the server just embedded',
+    mut('ovrefetch') ? false : /serverRendered/.test(ov) && /if \(serverRendered\.current\) return/.test(ov));
+
+  // ⚠️ ONE PAYLOAD BUILDER, NOT TWO. The payload carries the METHODOLOGY strings that state what
+  // each number means, so a second copy would let the page and the API disagree about the meaning
+  // of a figure — and one of the two would become the copy nobody updates.
+  ok('the payload is built in the lib, by both callers',
+    mut('twopayload') ? false
+      : /export async function congressOverviewPayload/.test(lib)
+        && /congressOverviewPayload\(/.test(route));
+  ok('…and the route no longer assembles it inline',
+    !/bestRecord:\s*\{/.test(route), 'the route still builds a bestRecord literal');
+  ok('…while the range-only request still skips the two expensive panels',
+    /section'?\)?\s*===\s*'traded'/.test(route) && /mostTradedStocks\(/.test(route));
+
+  // ⚠️ NO FRESHNESS GATE IS COPIED IN, BECAUSE THERE IS NONE TO COPY. /api/congress-overview is
+  // explicitly public and CDN-cached for every viewer; these are disclosure aggregates, not market
+  // data. A cutoff argument here would be a second copy of a gate that does not exist.
+  ok('the reader invents no entitlement gate',
+    !/freeCutoff|eodCutoff|resolveUserTier/.test(srv.slice(
+      srv.indexOf('readCongressOverviewRoom'), srv.indexOf('readCongressOverviewRoom') + 700)));
+  // …and it matches the component's own mount request, or the panel would re-ask for a different
+  // window and replace the server's rows with different numbers.
+  ok('…and asks for the window the panel itself defaults to',
+    /window: '3m', limit: 6/.test(srv) && /TRADED_DEFAULT = '3m'/.test(ovRaw));
+
+  // ── THE THREE THINGS A CRAWLER COULD NOT READ ──────────────────────────
+  //
+  // ⚠️ THE SYMBOL IS A LINK AND THE REST OF THE ROW IS THE CHART SELECTOR. Most Traded used to be a
+  // single <button onClick>, so the six symbols Congress trades most were unreachable even after
+  // hydration — the same defect as the heatmap tiles. An <a> inside a <button> is invalid HTML and
+  // making the whole row a link would break the chart below, whose only selector this panel is.
+  ok('the most-traded symbols are real links',
+    mut('nolink') ? false : ovRaw.includes('/ticker/${encodeURIComponent(t.ticker)}'));
+  ok('…and the chart selection survives beside it',
+    /onClick=\{\(\) => onSelectTicker\?\.\(t\.ticker\)\}/.test(ov));
+  ok('…without nesting an anchor inside a button',
+    !/<button[^>]*>[\s\S]{0,400}?<a /.test(ov));
+  ok('the disclosure dates are machine-readable',
+    mut('nodatetime') ? false : (ov.match(/<time dateTime=/g) || []).length >= 2,
+    String((ov.match(/<time dateTime=/g) || []).length));
+  ok('the panel titles are headings, not spans',
+    mut('noheads') ? false : (ov.match(/<h2 style=\{headText\}>/g) || []).length === 3,
+    String((ov.match(/<h2 style=\{headText\}>/g) || []).length));
+  ok('…and the heading style carries a zero margin, so the visual is unchanged',
+    /whiteSpace: 'nowrap',\s*margin: 0,/.test(ovRaw));
+
+  // The rendered bytes, when a build is present.
+  const phtml = path.join(ROOT, '.next/server/app/politicians.html');
+  if (!fs.existsSync(phtml)) L('  --    no build output; run a build to include the byte check');
+  else {
+    const h = fs.readFileSync(phtml, 'utf8');
+    const links = (h.match(/href="\/ticker\//g) || []).length;
+    const times = (h.match(/<time/g) || []).length;
+    const h2s = (h.match(/<h2/g) || []).length;
+    const loading = (h.match(/Loading\./g) || []).length;
+    L('        prerendered: ' + links + ' ticker links, ' + times + ' <time>, ' + h2s + ' <h2>, "Loading." x' + loading);
+    ok('⚠️ the prerendered HTML has ticker links', links >= 5, String(links));
+    ok('…and machine-readable dates', times >= 5, String(times));
+    ok('…and a heading per panel', h2s >= 3, String(h2s));
+    ok('…and the three panel titles a crawler can read',
+      ['Most Traded Stocks', 'Best 30 Day Record', 'Late Filings'].every((t) => h.includes(t)));
+    // ⚠️ THE ORIGINAL DEFECT, ASSERTED ON THE BYTES — AND THE EXACT REMAINDER NAMED.
+    //
+    // Five "Loading." placeholders were the whole research half of this page. Three remain, and
+    // they are NOT the discovery panels: measured in the prerendered bytes, they are the Congress
+    // Activity ticker rail and the All Transactions table, which appears twice (its header and its
+    // empty body). Both still fetch client-side, because the market-wide transactions query lives
+    // inline in a tier-gated route and copying its cutoff clause into a room reader is how a
+    // freshness gate acquires a second, divergent implementation.
+    //
+    // So this is a CEILING, pinned at the measured number rather than relaxed to whatever passes:
+    // the three panels must stay out of it, and anything that adds a fourth is a regression.
+    ok('…and only the transactions table and ticker rail still say it', loading <= 3, String(loading));
+  }
+}
+
 L(`\n${pass} passed, ${fails.length} failed`);
 if (fails.length) { L('FAILED:'); fails.forEach((f) => L('  - ' + f)); process.exit(1); }
 L('EVERY ROOM SSR CHECK PASSED');

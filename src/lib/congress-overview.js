@@ -446,3 +446,64 @@ export async function listView({ view, chamber, party, cutoff = null }) {
 
   return members.map(m => ({ ...m, photoUrl: photoUrl(m.slug) }));
 }
+
+// ── THE OVERVIEW PAYLOAD, IN ONE PLACE ─────────────────────────────────────
+//
+// ⚠️ WHY THIS MOVED OUT OF THE ROUTE. /politicians served 4,184 words to Googlebot and ZERO ticker
+// links, because all three of these panels — Best 30 Day Record, Most Traded Stocks, Late Filings —
+// arrived from /api/congress-overview after hydration. A crawler read the member roster and five
+// panels that all said "Loading."
+//
+// The page can only server-render them if it can build the same payload the route builds, and the
+// payload is not just three queries: it carries the methodology and headline text that states what
+// each number means. Assembling it twice would let the page and the API disagree about the meaning
+// of the same figure, which on a methodology string is worse than disagreeing about a number — one
+// of the two copies would quietly become the one nobody updates.
+//
+// ⚠️ AND NOTHING HERE IS ENTITLEMENT-GATED, WHICH IS WHY IT IS SAFE IN CACHED PUBLIC HTML. The
+// route's own header: "Public and identical for every viewer, so unlike the gated row endpoints
+// this can be CDN-cached." These are bounded aggregates over STOCK Act disclosures, not market
+// data, and they are already served from a shared CDN copy today.
+/**
+ * Everything /api/congress-overview returns for a full (non-`section=traded`) request.
+ * @returns {Promise<object>} the payload, verbatim
+ */
+export async function congressOverviewPayload({ window = '30d', limit = 10, sort = 'trades', tickerLimit = 0 } = {}) {
+  const [best, traded, filers] = await Promise.all([
+    bestThirtyDayRecord(),
+    mostTradedStocks({ window, limit: Math.max(limit, tickerLimit), sort }),
+    lateFilings({ limit }),
+  ]);
+  return {
+    window,
+    bestRecord: {
+      list: best.slice(0, limit),
+      qualified: best.length,   // total qualifying members, not the page size
+      minTrades: BEST30_MIN_TRADES,
+      minTickers: BEST30_MIN_TICKERS,
+      days: 30,
+      // Shown in the UI. This is a per-trade TIMING record, not portfolio performance.
+      headline: 'How each member\u2019s disclosed trades performed over the 30 days after they were made',
+      methodology: 'Average 30 day return of each member\u2019s disclosed trades, measured from the transaction '
+        + 'date to 30 calendar days later. Purchases score the price move and sales score its inverse, so a '
+        + 'sale ahead of a decline reads positively. That convention is applied mechanically and is not a '
+        + 'claim about intent: many sales are rebalancing, tax or liquidity driven. Each stock counts once '
+        + `no matter how many times it was traded, and a member needs at least ${BEST30_MIN_TRADES} priced `
+        + `trades across at least ${BEST30_MIN_TICKERS} stocks. Options are excluded, and a trade is skipped `
+        + 'rather than scored when a price is missing or the price history breaks inside its 30 day window. '
+        + 'This is a trade timing record, not portfolio performance.',
+    },
+    mostTraded: traded.slice(0, limit),
+    tickerList: tickerLimit ? traded.slice(0, tickerLimit) : undefined,
+    sort,
+    lateFilings: {
+      list: filers,
+      threshold: STOCK_ACT_DEADLINE_DAYS,
+      headline: `Disclosures filed past the ${STOCK_ACT_DEADLINE_DAYS} day STOCK Act deadline`,
+      methodology: `The STOCK Act gives members ${STOCK_ACT_DEADLINE_DAYS} days from a transaction to disclose it. `
+        + 'These are the filings that ran past that, worst first. The delay is measured from the OLDEST '
+        + 'trade in the filing, because that is the transaction that waited longest. A late filing is a '
+        + 'reporting failure, not evidence of anything about the trade itself.',
+    },
+  };
+}

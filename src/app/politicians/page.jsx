@@ -1,6 +1,6 @@
 import PoliticiansList from './PoliticiansList';
 import { pageMeta } from '../../lib/seo';
-import { readPoliticiansRoom } from '../../lib/rooms-server.mjs';
+import { readPoliticiansRoom, readCongressOverviewRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
   title: { absolute: "Congress Stock Trades · STOCK Act Disclosures by Member · CatalystPit" },
@@ -24,6 +24,13 @@ export default async function PoliticiansPage() {
   // ⚠️ THE FREE END-OF-DAY CUTOFF IS APPLIED INSIDE THE READER. Shared HTML is read by everyone, so
   // it carries what everyone is entitled to; a Pro reader's own fetch replaces it with their
   // fresher rows immediately after hydration. Nothing here depends on who is asking.
-  const initialList = await readPoliticiansRoom({ now: Date.now() }).catch(() => null);
-  return <PoliticiansList initialList={initialList} />;
+  //
+  // ⚠️ SETTLED INDEPENDENTLY. The roster and the discovery panels are different queries answering
+  // different questions; one failing must not cost the other, exactly as the heatmap settles its
+  // board and its movers apart.
+  const [initialList, initialOverview] = await Promise.all([
+    readPoliticiansRoom({ now: Date.now() }).catch(() => null),
+    readCongressOverviewRoom().catch(() => null),
+  ]);
+  return <PoliticiansList initialList={initialList} initialOverview={initialOverview} />;
 }
