@@ -233,5 +233,51 @@ L('\n=== THE CARD SUBTITLE SAYS HOW CURRENT, NOT HOW COMPUTED ===');
     states.every((x) => x.kind === 'updated' || x.kind === 'final'));
 }
 
+// ── ⚠️ THE BOARD WAS EMPTY FOR EVERY READER, AND NOTHING WAS RED ───────────
+//
+// Measured on production 2026-12-02: /api/market-movers answered
+// gainers 0, losers 0, asOf null, universeCount 0. Three defects stacked, and an empty board is a
+// valid-looking 200, so no alarm could see any of them.
+//
+// ⚠️ ASSERTED THROUGH THE REAL FUNCTION, per this file's own rule at the top — nothing here greps
+// source. Each of the three shows up as a property of the board that comes back, which is the
+// stronger test anyway: a refactor that reintroduced any of them would fail these.
+L('⚠️ the three defects that emptied the board, caught behaviourally');
+{
+  // Imported here rather than at the top because this is the only block that touches the database;
+  // the rest of the file ranks fixtures through rankMovers and must stay runnable without one.
+  const { completedSessionMovers, MOVERS_MIN_PRICE } = await import('../src/lib/movers/movers-store.js');
+  const b = await completedSessionMovers({ limit: 10 });
+
+  // 1. THE SESSION. max(date) over the candle table returned a date with ONE row — UNIU is a 24/7
+  // crypto tracker and prints while the equity market is shut, so "the newest date present" was not
+  // a session. session-quorum.mjs already existed for this, and its own comment warns that the
+  // coverage alarm once "reproduced this exact bug by measuring the newest date its own way".
+  ok('⚠️ the board is not empty', b.gainers.length > 0 && b.losers.length > 0,
+    `${b.gainers.length} gainers / ${b.losers.length} losers`);
+  ok('⚠️ it names the session it describes', /^\d{4}-\d{2}-\d{2}$/.test(String(b.asOf)), String(b.asOf));
+  ok('⚠️ …and the baseline it compares against',
+    /^\d{4}-\d{2}-\d{2}$/.test(String(b.baselineDate)), String(b.baselineDate));
+  ok('⚠️ the baseline is strictly earlier than the session', b.baselineDate < b.asOf,
+    `${b.baselineDate} vs ${b.asOf}`);
+
+  // 2. THE UNIVERSE. Filtering on screener_meta.asset_type alone — the oldest of three copies of
+  // that fact, protected from correction by its own coalesce upsert — ranked 209 securities out of
+  // a 14,005-ticker session. A board titled "the market" has to rank the market.
+  ok('⚠️ it ranks thousands of securities, not hundreds', b.universeCount > 3000,
+    `universeCount ${b.universeCount}`);
+
+  // 3. THE PRICE FLOOR. With the universe fixed, sub-penny shells took the board: +9,900% on a
+  // $0.0001 close, where the tick size IS the price and the percentage describes rounding.
+  const all = [...b.gainers, ...b.losers];
+  ok('⚠️ no row is priced below the listing minimum',
+    all.every((r) => r.price >= MOVERS_MIN_PRICE),
+    all.filter((r) => r.price < MOVERS_MIN_PRICE).map((r) => `${r.ticker} $${r.price}`).join(', '));
+  ok('⚠️ …nor is any baseline close', all.every((r) => r.prevClose >= MOVERS_MIN_PRICE));
+  ok('⚠️ no percentage is a rounding artefact', all.every((r) => Math.abs(r.pct) < 1000),
+    all.filter((r) => Math.abs(r.pct) >= 1000).map((r) => `${r.ticker} ${r.pct}%`).join(', '));
+  ok('⚠️ every row names its security', all.every((r) => r.ticker && r.company !== undefined));
+}
+
 L(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

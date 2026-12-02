@@ -39,14 +39,21 @@ export const keyLocation = () => `https://${INDEXNOW_HOST}/${INDEXNOW_KEY}.txt`;
 export const MAX_URLS_PER_REQUEST = 10_000;
 
 /**
- * Our own ceiling, which is far lower and is a policy rather than a limit.
+ * Our own ceiling, which is lower than the protocol's and is a policy rather than a limit.
  *
- * A day's genuine change on this site is the tickers that received a filing, an insider transaction,
- * a congressional disclosure or a news event — tens to a few hundred. A run that wants to submit
- * more than this is not describing a day's news; it is describing a bug, so it is capped and the
- * overflow is REPORTED rather than silently dropped.
+ * ⚠️ 2,000 WAS WRONG, AND THE BASELINE CAUGHT IT BEFORE THE FIRST REAL RUN. The figure was written
+ * from the assumption that "a day's genuine change is tens to a few hundred tickers". Measured
+ * against the live database through scripts/seo-baseline.mjs, the two-day window the cron submits
+ * holds 2,009 symbols — because one news event tags many tickers at once, so news alone moves
+ * thousands of pages a week (3,037 in seven days, 6,913 in thirty). A 2,000 cap would therefore have
+ * clipped real change on the very first run.
+ *
+ * 5,000 is set from that measurement: comfortably above a real two-day window, still less than the
+ * protocol's 10,000, and still far below the 11,792-page indexable corpus — so a run that wants to
+ * submit more than this is describing a bug rather than a day's news, which is the only thing the
+ * cap is for. The overflow is REPORTED rather than silently dropped either way.
  */
-export const DAILY_SUBMISSION_CAP = 2_000;
+export const DAILY_SUBMISSION_CAP = 5_000;
 
 /** What the endpoint's status codes mean, so a heartbeat can say something useful. */
 export const STATUS_MEANING = Object.freeze({

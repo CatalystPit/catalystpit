@@ -1,6 +1,7 @@
 import { db } from '../db';
+import { pickSessionDates } from '../market/session-quorum.mjs';
 import { sql } from 'drizzle-orm';
-import { TRADEABLE_ASSET_TYPES } from '../heatmap/heatmap-universe.mjs';
+import { TRADEABLE_ASSET_TYPES, RESOLVED_ASSET_TYPE_SQL, RESOLVED_ASSET_TYPE_JOIN } from '../heatmap/heatmap-universe.mjs';
 import { marketPhase, previousTradingDay, OPEN_MINUTE } from '../market/market-session.mjs';
 import { rankMovers } from './movers-universe.mjs';
 
@@ -140,6 +141,12 @@ const ageMs = (snap, now) => (snap?.calculatedAt ? now - Date.parse(snap.calcula
  */
 /** How long a completed session's board may sit in KV. It is superseded by key, not by expiry. */
 const EOD_KEEP_SEC = 26 * 60 * 60;
+/**
+ * The exchanges' continued-listing minimum bid price. Below it a quote is dominated by tick size,
+ * so a percentage change stops describing a market move — see the note in the ranking query.
+ */
+export const MOVERS_MIN_PRICE = 1;
+
 const eodKey = (sessionDate, limit) => `${PREFIX}:eod:${sessionDate}:${limit}`;
 
 export async function completedSessionMovers({ limit = 10 } = {}) {
@@ -147,8 +154,41 @@ export async function completedSessionMovers({ limit = 10 } = {}) {
   // does not change again, so a time-based expiry would either serve the previous session after the
   // nightly candle load or throw the cache away for nothing. Keyed by the session, a new load
   // produces a new key and the switch is immediate — no staleness window to reason about.
-  const head = await db.execute(sql`select max(date)::text d from ticker_daily_candles`);
-  const sessionDate = (head.rows ?? head)[0]?.d ?? null;
+  /**
+   * ⚠️ A SESSION IS A DATE A QUORUM OF THE MARKET TRADED ON, NOT MERELY THE NEWEST DATE PRESENT —
+   * AND THIS FUNCTION EMPTIED THE WHOLE MOVERS FEATURE BY FORGETTING THAT.
+   *
+   * It read `max(date)` from ticker_daily_candles. Measured on production 2026-12-02: that date was
+   * 2026-12-02 and it had exactly ONE row. UNIU is a 24/7 crypto tracker, so it prints a bar for
+   * today while the equity market is shut — and because `latest` was that date, the ranking joined
+   * one candle, failed the tradeable-asset-type filter, and returned universe_count 0.
+   * /api/market-movers answered `gainers: 0, losers: 0, asOf: null` to every reader, /heatmap served
+   * 197 words with no ticker links, and nothing was red: an empty board is a valid-looking response.
+   *
+   * It would recur every single day the moment any 24/7 instrument printed, which is daily.
+   *
+   * ⚠️ AND THE RULE WAS ALREADY WRITTEN DOWN. session-quorum.mjs exists precisely for this, and its
+   * own comment says why it is shared: "the first version of that alarm reproduced this exact bug by
+   * measuring the newest date its own way". This file measured it its own way too. Now it asks the
+   * shared helper, exactly as screener-data.js's licensedEod() does.
+   */
+  const counts = await db.execute(sql`
+    select date::text as date, count(*)::int as n from ticker_daily_candles
+     group by date order by date desc limit 30`);
+  const dates = pickSessionDates(
+    (counts.rows ?? counts).map((r) => ({ date: r.date, n: Number(r.n) })),
+    2,
+  );
+  const sessionDate = dates[0] ?? null;
+  const priorDate = dates[1] ?? null;
+  // No quorate pair means no comparison to make. Returning an empty board with null dates is the
+  // honest answer, and it is what the caller already handles.
+  if (!sessionDate || !priorDate) {
+    return {
+      gainers: [], losers: [], asOf: null, baselineDate: null, freshness: 'eod',
+      universeCount: 0, snapshotAt: null, session: null,
+    };
+  }
 
   if (sessionDate) {
     const hit = await kv(`/get/${encodeURIComponent(eodKey(sessionDate, limit))}`);
@@ -164,29 +204,66 @@ export async function completedSessionMovers({ limit = 10 } = {}) {
   // ends. Measured on production that was 700-1100ms warm and 5.4s cold, on every anonymous request,
   // to produce twenty rows that had not changed since the previous evening. The ordering is the same
   // one the JS comparator applied: pct, with ticker ascending as the tiebreak.
+  // ⚠️ THE TWO SESSION DATES ARE NOW PARAMETERS, NOT SUBQUERIES. That is the fix: the dates are
+  // chosen by the shared quorum rule above and passed in, so no amount of odd data in the table can
+  // make this query pick a one-row date as "the latest session".
   const res = await db.execute(sql`
-    with latest as (select max(date) d from ticker_daily_candles),
-         prev   as (select max(date) d from ticker_daily_candles where date < (select d from latest)),
-    ranked as (
+    with ranked as (
       select c.ticker,
              c.close::float8 as price,
              p.close::float8 as prev_close,
              ((c.close - p.close) / p.close * 100)::float8 as pct
         from ticker_daily_candles c
-        join ticker_daily_candles p on p.ticker = c.ticker and p.date = (select d from prev)
-        join screener_meta m on m.ticker = c.ticker
-       where c.date = (select d from latest)
-         and coalesce(m.asset_type, '') = any(${types})
-         and c.close > 0 and p.close > 0
+        join ticker_daily_candles p on p.ticker = c.ticker and p.date = ${priorDate}::date
+        /**
+         * ⚠️ THE RESOLVED ASSET TYPE, NOT screener_meta'S COPY — AND THAT ALONE WAS COSTING THIS
+         * BOARD 97% OF ITS UNIVERSE.
+         *
+         * This joined screener_meta and filtered on m.asset_type, which heatmap-universe.mjs
+         * documents at length as "the OLDEST of three copies of this fact" and "protected from
+         * correction": its upsert reads coalesce(excluded.asset_type, screener_meta.asset_type), so
+         * a wrong or missing value from the retired-provider era can never be overwritten. Measured,
+         * it disagrees with the two current copies on 6,000+ securities, including 5,288 where meta
+         * is NULL and the venue says Stock.
+         *
+         * The heatmap was moved onto the coalesce last session; this board was not. Measured on
+         * production after the session fix above but before this one: universeCount 209, against a
+         * 14,005-ticker session — so the "biggest movers in the market" were the biggest movers
+         * among 209 securities, and the top of the list was sub-penny stocks.
+         *
+         * Same SQL fragment, same join alias, same tradeable list the heatmap uses, so the two
+         * boards cannot disagree about what counts as an operating company.
+         */
+        join screener_stocks s on s.ticker = c.ticker
+        ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
+        left join screener_meta m on m.ticker = c.ticker
+       where c.date = ${sessionDate}::date
+         and coalesce(${sql.raw(RESOLVED_ASSET_TYPE_SQL)}, '') = any(${types})
+         /**
+          * ⚠️ A PERCENTAGE ON A SUB-PENNY PRICE CARRIES NO INFORMATION, and with the universe fixed
+          * it took over the whole board. Measured on the 2026-12-01 session: the top gainer was
+          * DLAPQ at $0.0001 reading +9,900% and the top loser FORW at $0.000001 reading -99.5%.
+          * The tick size IS the price on those, so one tick is a 100x move — publishing it as "the
+          * biggest movers in the market" would be misleading, not merely untidy.
+          *
+          * $1.00 is the exchanges' own continued-listing minimum bid price, which is why it is the
+          * line rather than a number chosen to make the list look better: below it a security is in
+          * listing-deficiency territory and its quote is dominated by tick size. Applied to BOTH
+          * sessions, because a move FROM sub-penny is the same artefact as a move TO it.
+          *
+          * Measured cost and benefit: the universe goes 6,362 → 5,668 securities, and the top of
+          * the board becomes OMH +162% at $11.22, GLAS +100% at $2.36, BIAF +79% at $2.65.
+          */
+         and c.close >= ${MOVERS_MIN_PRICE} and p.close >= ${MOVERS_MIN_PRICE}
     )
     select 'gain' as side, ticker, price, prev_close, pct,
            (select count(*)::int from ranked) as universe_count,
-           (select d from latest)::text as as_of, (select d from prev)::text as baseline_date
+           ${sessionDate}::text as as_of, ${priorDate}::text as baseline_date
       from (select * from ranked order by pct desc, ticker asc limit ${limit}) g
     union all
     select 'lose', ticker, price, prev_close, pct,
            (select count(*)::int from ranked),
-           (select d from latest)::text, (select d from prev)::text
+           ${sessionDate}::text, ${priorDate}::text
       from (select * from ranked order by pct asc, ticker asc limit ${limit}) l`);
 
   const all = res.rows ?? res;

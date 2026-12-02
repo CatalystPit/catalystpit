@@ -86,12 +86,12 @@ ok('a future-dated modification is not conjured into a change',
 // ── 3. THE CAPS ────────────────────────────────────────────────────────────
 section('3. the caps are policy, and the overflow is reported');
 ok('our daily cap is far below the protocol ceiling',
-  DAILY_SUBMISSION_CAP < MAX_URLS_PER_REQUEST && DAILY_SUBMISSION_CAP <= 2000,
+  DAILY_SUBMISSION_CAP < MAX_URLS_PER_REQUEST && DAILY_SUBMISSION_CAP <= 5000,
   `${DAILY_SUBMISSION_CAP} vs ${MAX_URLS_PER_REQUEST}`);
-const many = Array.from({ length: 2500 }, (_, i) => `https://${INDEXNOW_HOST}/ticker/T${i}`);
+const many = Array.from({ length: DAILY_SUBMISSION_CAP + 500 }, (_, i) => `https://${INDEXNOW_HOST}/ticker/T${i}`);
 const capped = await submitUrls(many, { dry: true, cap: DAILY_SUBMISSION_CAP });
 ok('a run over the cap submits only the cap', capped.submitted === DAILY_SUBMISSION_CAP, String(capped.submitted));
-ok('…and SAYS how many it did not send', capped.capped === 2500 - DAILY_SUBMISSION_CAP, String(capped.capped));
+ok('…and SAYS how many it did not send', capped.capped === 500, String(capped.capped));
 ok('the note names the overflow rather than hiding it',
   /over cap NOT sent/.test(indexNowNote(capped)), indexNowNote(capped));
 
