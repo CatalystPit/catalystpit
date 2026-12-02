@@ -108,6 +108,22 @@ export class Session {
     await this.send('Runtime.enable');
     await this.send('Log.enable');
     await this.send('Network.enable');
+
+    /**
+     * ⚠️ A TEST RUN MUST NOT WRITE TO THE PRODUCT'S OWN MEASUREMENT.
+     *
+     * The upgrade prompt records an `upsell_view` whenever it renders, so loading a ticker page in
+     * this harness posts one — and verifying the funnel is exactly what this harness does. Twenty
+     * `upsell_view` rows accumulated in production's conversion_events before anyone noticed, of
+     * which nineteen were a robot opening the same page, and they are indistinguishable afterwards
+     * from readers: the endpoint stores a step, a surface and a time and deliberately nothing else,
+     * so there is no field to filter on later.
+     *
+     * Blocking the request at the network layer is the fix that needs no product change and leaves
+     * no marker a real caller could spoof. The prompt still renders and is still asserted against;
+     * only its telemetry is dropped, which is the half a test has no business creating.
+     */
+    await this.send('Network.setBlockedURLs', { urls: ['*/api/internal/conversion*'] });
     return this;
   }
 
