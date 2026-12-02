@@ -4,6 +4,7 @@ import { normalizeSymbol, tickerPath } from '../../../lib/ticker-symbol.mjs';
 import { isKnownSymbol } from '../../../lib/ticker-resolve.server.mjs';
 import { getTickerSeoBundle } from '../../../lib/ticker-seo.server.mjs';
 import { tickerTitle, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
+import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
 
 // ── ⚠️ THIS ROUTE SERVED private, no-store ON EVERY ONE OF ~19,750 URLs ─────
@@ -132,6 +133,25 @@ export async function generateMetadata({ params }) {
   const bundle = await getTickerSeoBundle(sym);
   const view = bundle?.public || null;
 
+  /**
+   * ⚠️ VERIFIED IS NOT THE SAME AS WORTH INDEXING, AND UNTIL NOW IT WAS TREATED AS THE SAME.
+   *
+   * isKnownSymbol() answers "can we demonstrate this security exists", which it does from six
+   * sources including ticker_daily_candles — so every symbol with a name and a close was served
+   * index:true. Measured over 300 symbols spread through the live sitemap, 25.7% held none of the
+   * five research datasets at all: roughly 5,085 URLs whose crawlable content was a company name
+   * and an exchange. A large body of near-empty pages is a site-wide quality signal, not a neutral
+   * one, and the brief's instruction is explicit about not indexing thin ticker pages.
+   *
+   * The rule and the evidence behind it live in isIndexableTicker(); the sitemap derives its ticker
+   * list from the same five datasets, so the file and this directive cannot disagree.
+   *
+   * ⚠️ follow STAYS TRUE, AND noindex IS NOT A 404. The page keeps working, keeps its self-canonical
+   * and keeps passing crawl equity through its links — a reader who searches a thin symbol still
+   * finds a working page. We simply stop advertising it as research.
+   */
+  const indexable = isIndexableTicker(bundle?.eligibility);
+
   // Falls back to the symbol-only wording when we cannot name the security — a page that says less
   // is better than one that says something it cannot support.
   const title = tickerTitle(view) || `${sym} · Stock Price, News, Insider & Congress Trades`;
@@ -141,6 +161,7 @@ export async function generateMetadata({ params }) {
     ...base,
     title,
     description,
+    ...(indexable ? {} : { robots: { index: false, follow: true } }),
     openGraph: { title: `${title} · ${SITE_NAME}`, description, url, siteName: SITE_NAME, type: 'website', images: [OG_IMAGE] },
     twitter: { card: 'summary_large_image', title: `${title} · ${SITE_NAME}`, description, images: [OG_IMAGE.url] },
   };

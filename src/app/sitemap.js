@@ -1,5 +1,5 @@
 import { INDEXABLE_ROUTES, canonical } from '../lib/seo';
-import { knownSymbols, tickerLastModified } from '../lib/ticker-resolve.server.mjs';
+import { indexableSymbols, tickerLastModified } from '../lib/ticker-resolve.server.mjs';
 import { tickerPath } from '../lib/ticker-symbol.mjs';
 
 // Next serves this at /sitemap.xml. There was no sitemap before, so nothing told a crawler which
@@ -43,7 +43,17 @@ export default async function sitemap() {
 
   // A sitemap is advisory. If either read fails, the static routes still ship rather than the whole
   // file failing — both helpers degrade to empty rather than throwing.
-  const [symbols, lastMod] = await Promise.all([knownSymbols(), tickerLastModified()]);
+  // ⚠️ indexableSymbols, NOT knownSymbols — AND THAT CHANGE REMOVES ~5,000 URLS FROM THIS FILE.
+  //
+  // knownSymbols unions six sources, two of which (ticker_daily_candles, screener_stocks) hold a row
+  // for nearly everything, so "has a name and traded yesterday" was enough to be advertised as worth
+  // crawling. Measured over 300 symbols spread evenly through this very file, 25.7% carried ZERO of
+  // the five datasets that make a research page — a company name and an exchange, nothing else. A
+  // sitemap is a set of claims, and ~5,085 of those claims were not true.
+  //
+  // The route's robots directive is derived from isIndexableTicker() on the same five datasets, so
+  // this file and the page still cannot disagree — which is the property the note above is about.
+  const [symbols, lastMod] = await Promise.all([indexableSymbols(), tickerLastModified()]);
 
   // ⚠️ NO changeFrequency AND NO priority ON THE TICKER ENTRIES, and dropping them is the point.
   // Google ignores both outright. `priority: 0.5` was the protocol's own default, so it stated

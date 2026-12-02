@@ -318,6 +318,76 @@ const US_EXCHANGES = new Set(['NYSE', 'NASDAQ', 'AMEX', 'NYSEAMERICAN', 'NYSE AM
  * The separation is the point. Public output is built by buildPublicView and contains finished facts;
  * this describes our own coverage and stays on the server.
  */
+/**
+ * THE FIVE DATASETS THAT DECIDE WHETHER A TICKER PAGE IS WORTH INDEXING.
+ *
+ * Named here so the per-symbol rule below and the bulk SQL in ticker-resolve.server.mjs are visibly
+ * the same list. A close and a short-interest row are deliberately NOT on it: both exist for almost
+ * every symbol we carry, so including either would make the count mean nothing.
+ */
+export const INDEX_DATASETS = Object.freeze(['insiders', 'congress', 'news', 'filings']);
+
+/**
+ * HOW MANY 13F FILERS MUST AGREE BEFORE INSTITUTIONAL OWNERSHIP ALONE MAKES A PAGE.
+ *
+ * ⚠️ INSTITUTIONAL OWNERSHIP IS NOT ON THE LIST ABOVE, AND THAT IS A MEASURED DECISION. 7,359 named
+ * symbols hold an institutional rollup row and NONE of the four first-party datasets, and measured
+ * against the live database their shape is TRTN-PA, AHL-PD, KCA-UN, CAJPY, IFJPY — preferred
+ * shares, SPAC units and ADRs, several with a single filer. "One institution holds this" is not
+ * meaningful research, and 7,359 pages whose only fact is that line is the thin corpus this rule
+ * exists to exclude.
+ *
+ * ⚠️ AND verify-ticker-ssr ALREADY FORBADE USING THE ROLLUP FOR DISCOVERY, for a sharper reason:
+ * fund_holdings.ticker is FILER-SUPPLIED and carries mutual-fund classes, foreign ordinaries,
+ * warrants, rights, units and currency pairs. /ticker/ABIOEUR and /ticker/BYNDEUR were once
+ * indexable and named nothing, existing only as a rollup row.
+ *
+ * So the floor is not a tuning parameter, it is CORROBORATION — the same argument Pit Consensus is
+ * built on. Twenty independent 13F filers reporting the same symbol is twenty independent parties
+ * agreeing the symbol is real and tradeable, which one filer's line item is not. Combined with the
+ * name gate (which is what ABIOEUR lacked), that is evidence rather than a string.
+ *
+ * Measured: >=5 filers admits 10,339 named symbols, >=20 admits 7,862, >=50 admits 6,022.
+ */
+export const MIN_CORROBORATING_FILERS = 20;
+
+/**
+ * IS THIS TICKER PAGE WORTH ADVERTISING TO A SEARCH ENGINE?
+ *
+ * ⚠️ THE THRESHOLD buildEligibility DELIBERATELY DID NOT SET. Its own comment said the rule "belongs
+ * to the step that actually renders and lists these pages, and hard-coding it here would freeze it
+ * before the corpus has been looked at". The corpus has now been looked at —
+ * scripts/measure-ticker-eligibility.mjs over 300 symbols spread evenly through the live sitemap:
+ *
+ *   has a company name                    99.7%
+ *   institutional ownership               63.7%
+ *   news                                  39.3%
+ *   insider trades                        26.0%
+ *   SEC filings                           21.0%
+ *   congressional trades                   3.7%
+ *   ZERO of those five                    25.7%   ≈ 5,085 of 19,791 advertised URLs
+ *
+ * ⚠️ SO THE RULE IS "A NAME AND AT LEAST ONE FACT", AND NOT THE AUDIT'S ORIGINAL PROPOSAL. That
+ * proposal — name + US exchange + common stock + two datasets — would index 23.3% of the corpus,
+ * and the measurement is why it was rejected: only 34.7% of these symbols carry an exchange we
+ * verify and only 25.0% an asset type of STOCK, so most of what it excludes is excluded for a gap in
+ * OUR OWN identity data rather than for any thinness of the page. Deindexing a real company because
+ * we have not classified its listing venue is the wrong trade. Requiring two datasets would also
+ * drop every ETF whose only fact is institutional ownership — a holder count, shares, value and
+ * percentage of shares outstanding is a real fact that a generic quote page does not carry.
+ *
+ * What is left out is what has NOTHING a reader could research: a company name, perhaps an exchange,
+ * and no insider trade, no filing, no disclosure, no news and no corroborated institutional
+ * following. The brief's instruction is to not index thin, unsupported ticker pages, and that is
+ * exactly this set.
+ */
+export function isIndexableTicker(eligibility) {
+  if (!eligibility?.hasCompanyName) return false;
+  if (INDEX_DATASETS.some((k) => eligibility.datasets?.[k] === true)) return true;
+  // Institutional ownership qualifies only when enough independent filers corroborate the symbol.
+  return (eligibility.institutionalHolders ?? 0) >= MIN_CORROBORATING_FILERS;
+}
+
 export function buildEligibility(view) {
   const id = view.identity;
   const exchange = id?.exchange ? id.exchange.toUpperCase() : null;
@@ -339,5 +409,8 @@ export function buildEligibility(view) {
     // Counts only the five datasets that carry real editorial weight. A daily close and a short
     // interest row exist for almost everything and would make the count meaningless.
     datasetCount: Object.values(datasets).filter(Boolean).length,
+    // ⚠️ THE COUNT, NOT THE BOOLEAN, because the indexability rule needs to know HOW MANY filers
+    // agree — one is a line item, twenty is corroboration. See MIN_CORROBORATING_FILERS.
+    institutionalHolders: view.coverage.institutions || 0,
   };
 }

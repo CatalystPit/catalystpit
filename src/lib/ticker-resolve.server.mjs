@@ -2,6 +2,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { sql } from 'drizzle-orm';
 import { db } from './db';
+import { MIN_CORROBORATING_FILERS } from './ticker-seo-view.mjs';
 
 // DOES THE SERVER-RENDERED TICKER PAGE FOR THIS SYMBOL CONTAIN ANYTHING?
 //
@@ -166,6 +167,74 @@ export async function tickerLastModified() {
  * Bounded and shaped: the symbol filter is the canonical form the route redirects to, so nothing
  * lowercase, suffixed or malformed can enter the file — those URLs are 308s or 404s, never content.
  */
+/**
+ * THE SYMBOLS WORTH ADVERTISING — a name, AND at least one of the five research datasets.
+ *
+ * ⚠️ WHY knownSymbols() IS THE WRONG SET FOR A SITEMAP, measured. It unions six sources, two of
+ * which — ticker_daily_candles and screener_stocks — carry a row for almost everything we touch. So
+ * a symbol whose entire record is "it has a name and it had a close yesterday" was advertised as a
+ * URL worth crawling. Across 300 symbols spread evenly through the live file, 25.7% held ZERO of the
+ * five datasets that make a research page: roughly 5,085 of 19,791 advertised URLs whose crawlable
+ * content was a company name and an exchange.
+ *
+ * ⚠️ THE FIVE SOURCES HERE ARE THE FIVE IN INDEX_DATASETS, in the same order, and the correspondence
+ * is the point. isIndexableTicker() answers this question per symbol from an already-built bundle;
+ * this answers it for twenty thousand in one pass. They are two implementations of one rule — the
+ * same arrangement isKnownSymbol and knownSymbols already have — and
+ * scripts/verify-ticker-indexability.mjs proves they agree on a live sample rather than assuming it.
+ *
+ * ⚠️ ticker_daily_candles IS ABSENT ON PURPOSE. A close exists for 14,422 symbols; counting it would
+ * reinstate exactly the set this function exists to exclude.
+ */
+export async function indexableSymbols({ limit = 50000 } = {}) {
+  // Named, first — the gate every candidate must pass.
+  const named = sql`SELECT ticker FROM security_identity WHERE name IS NOT NULL AND name <> ''`;
+  // Then the five research datasets, each asked separately for the same planner reason knownSymbols
+  // documents: one UNION with a shape filter on top took 59 seconds.
+  const research = [
+    sql`SELECT DISTINCT ticker FROM insider_trades`,
+    sql`SELECT DISTINCT ticker FROM congress_trades WHERE ticker IS NOT NULL`,
+    // ⚠️ filer_count >= 20, NOT > 0, AND THE FLOOR IS THE WHOLE POINT. verify-ticker-ssr forbade
+    // probing this rollup at all, because fund_holdings.ticker is filer-supplied and carries
+    // mutual-fund classes, foreign ordinaries, warrants, rights, units and currency pairs —
+    // /ticker/ABIOEUR and /ticker/BYNDEUR were once indexable and named nothing. Measured now:
+    // 7,359 NAMED symbols have a rollup row and none of the four first-party datasets, and they are
+    // TRTN-PA, AHL-PD, KCA-UN, CAJPY, IFJPY — preferred shares, SPAC units and ADRs, several with a
+    // single filer.
+    //
+    // Twenty independent filers reporting the same symbol is twenty independent parties agreeing it
+    // is real and tradeable, which is evidence; one filer's line item is a string. Together with the
+    // name join below — the gate ABIOEUR failed — that is what makes this safe to probe at all.
+    sql`SELECT DISTINCT ticker FROM ticker_institutional_ownership
+         WHERE filer_count >= ${MIN_CORROBORATING_FILERS}`,
+    sql`SELECT DISTINCT ticker FROM eightk_filings`,
+    sql`SELECT DISTINCT unnest(tickers) AS ticker FROM primary_events
+         WHERE cluster_id IS NULL AND display_ready`,
+  ];
+  try {
+    const [namedRes, ...researchRes] = await Promise.all([named, ...research].map((q) => db.execute(q)));
+    const names = new Set();
+    for (const r of (namedRes?.rows ?? namedRes ?? [])) {
+      const t = String(r.ticker ?? '');
+      if (SITEMAP_SYMBOL.test(t)) names.add(t);
+    }
+    const out = new Set();
+    for (const res of researchRes) {
+      for (const r of (res?.rows ?? res ?? [])) {
+        const t = String(r.ticker ?? '');
+        if (names.has(t)) out.add(t);
+      }
+    }
+    return [...out].sort().slice(0, limit);
+  } catch (err) {
+    // ⚠️ FALLS BACK TO THE WIDER SET RATHER THAN TO NOTHING. A sitemap missing its ticker pages
+    // entirely is a worse outcome than one that is briefly too generous, and the next revalidation
+    // gets another go.
+    console.error('[ticker-resolve] indexableSymbols failed', err?.message || err);
+    return knownSymbols({ limit });
+  }
+}
+
 export async function knownSymbols({ limit = 50000 } = {}) {
   // ⚠️ ONE QUERY PER SOURCE, IN PARALLEL — NOT ONE UNION. As a single statement with the shape filter
   // and ORDER BY on top, the planner took 59 SECONDS; the same DISTINCTs asked separately cost

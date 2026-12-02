@@ -177,7 +177,24 @@ if (!LIVE_ONLY) {
   {
     const page = readFileSync(new URL('../src/app/ticker/[symbol]/page.jsx', import.meta.url), 'utf8');
     ok('the page passes bundle.public, never the bundle', /ssr=\{view\}/.test(page) && /bundle\?\.public/.test(page));
-    ok('⚠️ eligibility is never handed to a component', !/eligibility/.test(page.replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')));
+    /**
+     * ⚠️ TIGHTENED, NOT RELAXED. This asserted that the word "eligibility" does not appear in the
+     * route at all, which was a fine proxy while nothing read it. generateMetadata now does — the
+     * indexability rule needs it — and metadata is computed on the server and emitted as a <meta>
+     * directive, which is not the boundary this guard is about.
+     *
+     * The boundary is the COMPONENT TREE: anything handed to a client component is serialized into
+     * the RSC payload and crawled, and `.eligibility` describes our own coverage. So the check is
+     * now on the JSX — the only place a prop can be passed — plus the explicit shape of the one
+     * prop that carries bundle data.
+     */
+    const jsx = page.slice(page.lastIndexOf('return ('));
+    ok('⚠️ eligibility is never handed to a component',
+      !/eligibility/.test(jsx), jsx.match(/.{0,60}eligibility.{0,40}/)?.[0]);
+    ok('⚠️ the only bundle prop is the public view', /ssr=\{view\}/.test(jsx) && !/ssr=\{bundle/.test(jsx));
+    ok('⚠️ eligibility is read only where metadata is built',
+      page.indexOf('eligibility') > page.indexOf('export async function generateMetadata')
+      && page.indexOf('eligibility') < page.indexOf('export default async function Page'));
   }
 
   L('⚠️ hydration cannot replace our identity with the vendor\'s');
@@ -241,9 +258,32 @@ if (!LIVE_ONLY) {
     const res = readFileSync(new URL('../src/lib/ticker-resolve.server.mjs', import.meta.url), 'utf8');
     const code = res.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
     ok('⚠️ fund_holdings is not probed', !/fund_holdings/.test(code));
-    ok('⚠️ ...and neither is its rollup, on its own',
-      !/ticker_institutional_ownership/.test(code),
-      'the aggregate inherits the same filer-supplied strings');
+    /**
+     * ⚠️ THIS ASSERTION WAS "the rollup is not probed AT ALL", AND IT IS NOW STRICTER RATHER THAN
+     * LOOSER. The property it protects is unchanged: a filer-supplied ticker STRING must never be
+     * the reason a page is advertised. What changed is that the rollup is now probed for the
+     * indexability rule, so a blanket absence check would have had to be deleted — and deleting it
+     * would leave nothing watching the thing that actually matters.
+     *
+     * So it asserts the two guards that make the probe safe instead, and each is independently
+     * sufficient to have excluded ABIOEUR and BYNDEUR:
+     *
+     *   the NAME JOIN — those two named nothing, which is the gate they failed; and
+     *   the FILER FLOOR — twenty independent filers agreeing a symbol is real, not one line item.
+     *
+     * Measured: 7,359 named symbols hold a rollup row and none of the four first-party datasets,
+     * and they are preferred shares, SPAC units and ADRs — several with a single filer.
+     */
+    const instProbe = /ticker_institutional_ownership([\s\S]{0,160})/.exec(code);
+    ok('⚠️ the rollup is probed only with a corroborating filer floor',
+      !instProbe || /filer_count >= \$\{MIN_CORROBORATING_FILERS\}/.test(instProbe[1]),
+      instProbe?.[1]?.slice(0, 100));
+    ok('⚠️ ...and never with a bare filer_count > 0',
+      !/ticker_institutional_ownership[\s\S]{0,160}filer_count > 0/.test(code));
+    ok('⚠️ ...and the floor is corroboration, not a tuning knob set here',
+      !/MIN_CORROBORATING_FILERS\s*=/.test(code), 'the constant is redefined in this file');
+    ok('⚠️ ...and only ever intersected with a named symbol',
+      !instProbe || /security_identity WHERE name IS NOT NULL/.test(code));
     // The sources that DO count, each because the page prints something from it.
     for (const t of ['security_identity', 'screener_stocks', 'insider_trades', 'eightk_filings',
       'congress_trades', 'ticker_daily_candles'])

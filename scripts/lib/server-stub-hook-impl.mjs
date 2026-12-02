@@ -8,6 +8,12 @@ const EXTS = ['.js', '.mjs', '.jsx', '/index.js', '/index.mjs'];
 const STUBS = new Map([
   ['@clerk/nextjs/server', 'clerk-stub'],
   ['server-only', 'noop-stub'],
+  // ⚠️ ADDED SO A SUITE CAN IMPORT A *.server.mjs MODULE AND RUN ITS REAL QUERY. Several of them
+  // wrap a read in unstable_cache, which only exists inside a Next request context — so importing
+  // one from a script threw ERR_MODULE_NOT_FOUND on 'next/cache' and the only way to test the rule
+  // was to restate its SQL in the suite, which tests the copy rather than the code. The stub
+  // returns the wrapped function unwrapped: the real function, the real database, no cache.
+  ['next/cache', 'next-cache-stub'],
 ]);
 
 export async function resolve(specifier, context, next) {
