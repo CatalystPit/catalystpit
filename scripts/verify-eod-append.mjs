@@ -151,21 +151,41 @@ ok('the note names the session it brought the table up to',
 ok('the note says how many tickers are STILL behind, not only how many it did',
   appendNote({ through: '2026-12-01', extended: 10, current: 0, rowsWritten: 10, remaining: 77, ms: 9000 })
     .includes('77 still behind'));
-ok('a holiday reads as a holiday rather than as a failure',
-  appendNote({ noSession: true, through: '2026-12-04' }).includes('no new session'));
+ok('an empty queue reads as current rather than as a failure',
+  appendNote({ done: true, examined: 0, through: '2026-12-04' }).includes('current through'));
+ok('a quiet market is context on that note, not the note itself',
+  appendNote({ done: true, examined: 0, through: '2026-12-04', marketQuiet: true })
+    .includes('current through 2026-12-04'));
 
-// ⚠️ AN INCONCLUSIVE PROBE IS NOT A NO-SESSION ANSWER — a vendor blip must not cancel a night of
-// maintenance. The module expresses this as `p.conclusive && !p.newSession`; a mutation that drops
-// the conclusiveness test makes every blip look like a Sunday.
-const skips = (p) => (MUTATE === 'sundaywrites' ? !p.newSession : p.conclusive && !p.newSession);
-ok('a conclusive "no bars after the last stored session" skips the pass',
-  skips({ conclusive: true, newSession: false }) === true);
-ok('an INCONCLUSIVE probe does not skip the pass',
-  skips({ conclusive: false, reason: 'rate limited' }) === false);
-ok('a conclusive new session does not skip the pass',
-  skips({ conclusive: true, newSession: true }) === false);
-ok('the module itself tests conclusiveness before skipping',
-  /p\.conclusive\s*&&\s*!p\.newSession/.test(srcMod));
+// ── THE PROBE MUST NOT CANCEL A PASS ───────────────────────────────────────
+//
+// ⚠️ THE REGRESSION ASSERTIONS FOR THE BUG THE FIRST PRODUCTION FIRING EXPOSED. The cron recorded
+// `no new session after 2026-12-01` at 02:25:26 while ~1,650 tickers were behind that session. SPY
+// is the first thing any pass extends, so from the second pass on the probe always answers "nothing
+// new" and every ticker the previous pass had not reached was abandoned — a budget-truncated run was
+// not resumable at all, which is the opposite of what the module's own rule 2 claims.
+//
+// It was also already redundant: the queue compares against lastCompletedSession(), so a weekend
+// produces an empty queue by itself. An EMPTY QUEUE is the only correct reason to skip.
+const skipReason = MUTATE === 'sundaywrites'
+  ? ((queueLen, probeQuiet) => queueLen === 0 || probeQuiet)
+  : ((queueLen) => queueLen === 0);
+ok('an empty queue skips the pass', skipReason(0, false) === true);
+ok('a NON-empty queue is never skipped, however quiet the probe is',
+  skipReason(1650, true) === false);
+ok('the module no longer returns early on the probe',
+  !/if \(p\.conclusive && !p\.newSession\) \{[\s\S]{0,80}return/.test(srcMod));
+ok('the probe result is recorded rather than obeyed',
+  /base\.marketQuiet = true/.test(srcMod) && /RECORDED, NEVER OBEYED/.test(srcMod));
+ok('the only early return is the empty queue',
+  (srcMod.match(/return \{ \.\.\.base, ok: true, done: true/g) || []).length === 1);
+// ⚠️ AND THE QUEUE PUTS REAL STRAGGLERS AHEAD OF DELISTED NAMES. After a catch-up the queue is the
+// set Tiingo no longer covers, which never empties; ordered by market cap a budget-limited pass
+// spends everything re-asking about the largest dead names and may never reach a live ticker that is
+// one session behind.
+ok('the queue is ordered by how far behind, before market cap',
+  /order by max\(c\.date\) desc,/.test(srcMod)
+  && srcMod.indexOf('order by max(c.date) desc,') < srcMod.indexOf('s.market_cap from screener_stocks s where s.ticker = c.ticker), -1) desc'));
 
 // ── 4. THE WRITE CONTRACT ──────────────────────────────────────────────────
 section('4. the write cannot launder an unlicensed row or open a gap');

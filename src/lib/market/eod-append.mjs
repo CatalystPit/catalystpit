@@ -62,11 +62,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const dayAfter = (d) => new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 
 /**
- * The tickers whose licensed history stops before `through`, most valuable first.
+ * The tickers whose licensed history stops before `through`, freshest-behind first.
  *
  * ⚠️ THE CANDIDATE SET IS TICKERS THAT ALREADY HAVE LICENSED HISTORY. This job extends a series; it
  * does not decide which securities deserve one. A ticker Tiingo does not cover is not conjured into
  * the table by asking for it again.
+ *
+ * ⚠️ ORDERED BY HOW FAR BEHIND, THEN BY MARKET CAP — AND THE FIRST CLAUSE IS THE IMPORTANT ONE.
+ *
+ * Market cap alone was the original order, and after a full catch-up the queue is no longer a list
+ * of work: it is the set of tickers Tiingo has stopped covering, which never leaves it because they
+ * will never get another bar. Ordered by cap, a budget-limited pass spends its whole budget
+ * re-asking about the largest of those dead names and may never reach a live ticker that is one
+ * session behind.
+ *
+ * `max(c.date) desc` puts the genuinely-stale first — a name that missed last night sorts above one
+ * delisted in 2019 — so the real work is always done first and the dead tail is only reached with
+ * spare budget. It needs no new state to do it, which is why it is an ORDER BY and not a column.
  */
 export async function appendQueue({ through, limit = 0 }) {
   const r = await db.execute(sql`
@@ -75,23 +87,32 @@ export async function appendQueue({ through, limit = 0 }) {
      where c.source = ${APPEND_SOURCE}
      group by c.ticker
     having max(c.date)::text < ${through}
-     order by coalesce((select s.market_cap from screener_stocks s where s.ticker = c.ticker), -1) desc,
+     order by max(c.date) desc,
+              coalesce((select s.market_cap from screener_stocks s where s.ticker = c.ticker), -1) desc,
               c.ticker
      ${limit ? sql`limit ${limit}` : sql``}`);
   return (r.rows ?? r).map((x) => ({ ticker: x.ticker, lastBar: x.last_bar }));
 }
 
 /**
- * ONE-REQUEST SESSION PROBE.
+ * ONE-REQUEST SESSION PROBE — DIAGNOSTIC ONLY. IT MUST NOT CANCEL A PASS.
  *
- * The queue asks "is this ticker's last bar older than the last completed session", which stays true
- * for the whole universe through a holiday — so without this a run would walk 14,000 tickers and
- * append nothing. Rather than carry an exchange holiday calendar (which must be maintained, and is
- * wrong the first time the NYSE closes unexpectedly), ask the market.
+ * ⚠️ IT DID CANCEL ONE, AND THE FIRST FIRING IN PRODUCTION CAUGHT IT. The cron ran at 02:25:26 and
+ * recorded `no new session after 2026-12-01` while roughly 1,650 tickers were still behind that very
+ * session. The reason is the ordering: the probe asks SPY, SPY is the first thing any pass extends,
+ * so from the SECOND pass onwards the probe always answers "nothing new" — and the remaining 12,700
+ * tickers would have been abandoned until the next real session, every time. A budget-truncated run
+ * was therefore not resumable at all, which is the opposite of what this file's rule 2 claims.
+ * It only went unnoticed because a manual catch-up happened to be running in parallel.
  *
- * ⚠️ AN INCONCLUSIVE PROBE IS NOT A "NO SESSION" ANSWER. A vendor blip must not silently cancel a
- * night's maintenance, so a failed request falls through to the full pass and each ticker then
- * reports its own outcome.
+ * ⚠️ AND IT WAS ALREADY REDUNDANT. The script needed it because its queue compared against TODAY,
+ * so on a Sunday the whole universe looked behind. This module compares against
+ * `lastCompletedSession()`, so a ticker current through Friday is simply not in the queue and a
+ * weekend produces an EMPTY QUEUE on its own. "Nothing to do" is now a fact about the queue rather
+ * than a guess from one symbol, and an empty queue is the only correct reason to skip.
+ *
+ * So the probe survives as a note on the pass — whether the market actually produced a session is
+ * worth recording — and has no power over whether the work happens.
  */
 export async function probeSession({ through }) {
   const r = await db.execute(sql`
@@ -192,12 +213,12 @@ export async function appendLicensedEod({
   };
   if (!todo.length) return { ...base, ok: true, done: true, ms: elapsed() };
 
+  // ⚠️ RECORDED, NEVER OBEYED. See probeSession: using this to skip abandoned every ticker the
+  // previous pass had not reached, because SPY is always the first thing extended.
   if (probe) {
     const p = await probeSession({ through });
-    if (p.conclusive && !p.newSession) {
-      return { ...base, ok: true, done: true, noSession: true, remaining: 0, ms: elapsed() };
-    }
-    if (!p.conclusive) base.problems.push(`probe inconclusive (${p.reason}) — ran the full pass anyway`);
+    if (p.conclusive && !p.newSession) base.marketQuiet = true;
+    if (!p.conclusive) base.problems.push(`probe inconclusive (${p.reason})`);
   }
 
   for (const t of todo) {
@@ -225,10 +246,19 @@ export async function appendLicensedEod({
   return { ...base, ok, done, ms: elapsed() };
 }
 
-/** One line for the heartbeat note: what the pass did, and whether the universe is now current. */
+/**
+ * One line for the heartbeat note: what the pass did, and whether the universe is now current.
+ *
+ * ⚠️ "NOTHING TO DO" IS A STATEMENT ABOUT THE QUEUE, NOT ABOUT SPY. The earlier version led with
+ * `no new session after X` whenever the probe was quiet, and that note was recorded in production
+ * while 1,650 tickers were behind — a heartbeat saying the work was unnecessary when it had simply
+ * been skipped. An empty queue is the only thing that means nothing was needed, so it is the only
+ * thing that says so; a quiet market is appended as context to whatever the pass actually did.
+ */
 export function appendNote(r) {
-  if (r.noSession) return `no new session after ${r.through}`;
-  if (r.done && !r.examined) return `current through ${r.through}`;
+  if (r.done && !r.examined) {
+    return `current through ${r.through}` + (r.marketQuiet ? ' · no new session' : '');
+  }
   const parts = [
     `through ${r.through}`,
     `extended ${r.extended}`,
@@ -237,6 +267,7 @@ export function appendNote(r) {
   ];
   if (r.failed) parts.push(`failed ${r.failed}`);
   if (r.remaining) parts.push(`${r.remaining} still behind`);
+  if (r.marketQuiet) parts.push('market quiet');
   parts.push(`${Math.round(r.ms / 1000)}s`);
   return parts.join(' · ');
 }
