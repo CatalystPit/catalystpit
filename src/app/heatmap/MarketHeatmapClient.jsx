@@ -386,8 +386,13 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   //
   // ⚠️ THIS IS THE CRAWLABLE HALF OF A PAGE WHOSE TITLE PROMISES SECTOR PERFORMANCE. Measured on
   // production, /heatmap served 308 words and 20 ticker links — all 20 from the movers cards, none
-  // from the 500-security board — because sector, market cap and return were painted into a
-  // <canvas> and a canvas is an image to every crawler and every AI search engine.
+  // from the 500-security board.
+  //
+  // ⚠️ AND THE BOARD IS NOT A CANVAS, WHICH IS WHAT EVERYONE INCLUDING THIS COMPONENT'S OWN IMPORT
+  // NAME ASSUMED. There is no <canvas> on the page at all. HeatmapCanvas lays its tiles out from a
+  // ResizeObserver width — absent on the server, so the served markup has no tiles — and renders
+  // each one as a <button onClick>, so even the hydrated board holds zero links. Both facts were
+  // measured in a real browser; see lib/heatmap/sector-summary.mjs for why that changes the fix.
   //
   // ⚠️ IT IS AN ORDINARY <table>, NOT A GRID OF DIVS, because the content IS tabular and a crawler
   // that can read a table can answer "which sector led today" from it. Nothing here is hidden,

@@ -2,9 +2,24 @@
 //
 // ⚠️ WHY THIS EXISTS. /heatmap is titled "US Market Performance by Sector" and served ZERO words of
 // sector performance to a crawler. The board carries sector, market cap and return for 500
-// securities — and painted all three into a <canvas>, which is an image as far as Google, Bing and
-// every AI search engine are concerned. This module turns the SAME rows into text, so the page's
-// crawlable half says what its title promises.
+// securities and none of it reached the HTML.
+//
+// ⚠️ AND NOT FOR THE REASON EVERYONE ASSUMED, INCLUDING THIS FILE'S FIRST DRAFT AND THE COMPONENT'S
+// OWN NAME. HeatmapCanvas is NOT a canvas — measured in a real browser against production, the page
+// contains zero <canvas> elements. It is a DOM treemap, and the board contributes nothing crawlable
+// for two separate reasons, each sufficient on its own:
+//
+//   1. THE LAYOUT WAITS ON A WIDTH ONLY A BROWSER HAS. Tile geometry is computed from a width
+//      reported by a ResizeObserver, which does not exist during a server render — so `tiles` is
+//      empty and the served markup contains no tiles at all, not even unpositioned ones.
+//   2. A TILE IS A <button onClick>, NOT AN <a href>. Even after hydration, when all ~500 tiles do
+//      exist in the DOM, the board holds zero links for a crawler to follow.
+//
+// The distinction matters because it changes the fix. If it really were a canvas the only option
+// would be to add text; because it is deferred DOM, the tempting option is to turn 500 buttons into
+// 500 anchors — which is precisely the "hundreds of ticker links for search engines" this work is
+// not allowed to add. So the board stays an interactive control, and this module turns the SAME
+// rows into a table that earns its links: the largest and the extreme names in each sector.
 //
 // ⚠️ IT ADDS NO DATA AND FETCHES NOTHING. Every number here is derived from rows the page already
 // rendered. There is no second query, no second source and therefore no way for the table and the
