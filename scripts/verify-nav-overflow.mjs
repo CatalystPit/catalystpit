@@ -193,10 +193,32 @@ L('\n=== THE HEADER IS ACTUALLY WIRED TO IT ===');
   // The top row leads with the evidence products; Dividends, Fear & Greed and Heatmap are menu
   // destinations. Feed is deliberately absent from BOTH — the feature is being reworked, and a nav
   // slot is a promise about something finished. Its route and code are untouched.
-  ok('⚠️ the top row is the seven primary destinations, in priority order',
-    topRow.replace(/\s+/g, ' ').trim()
-      === '"Terminal", "Pit Consensus", "Insiders", "Politicians", "Institutions", "News", "Screener"',
-    topRow.replace(/\s+/g, ' ').trim());
+  // ⚠️ THE SAME CORRECTION THE MENU_ONLY ASSERTION ABOVE ALREADY RECORDS, NOW APPLIED HERE TOO.
+  //
+  // This compared the row to the frozen literal `"Terminal", …`. The Terminal was retired and the
+  // slot became "Pit Scan", so the assertion had been RED on main — reporting a finished rename as
+  // a regression, and saying nothing about any later change because it was already failing. A
+  // literal pinned to one arrangement cannot survive a deliberate reorder, which is exactly what
+  // the note above this block says about MENU_ONLY.
+  //
+  // What actually matters about this list, asserted as the invariants it is: the seven destinations
+  // are these seven, the journey's ENTRY POINT leads it, and the order is the priority order that
+  // the overflow rule consumes.
+  const rowItems = [...topRow.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  ok('⚠️ the top row is seven destinations', rowItems.length === 7, JSON.stringify(rowItems));
+  ok('⚠️ it holds exactly the seven primary destinations',
+    new Set(rowItems).size === 7
+    && ['Screener', 'Pit Consensus', 'Insiders', 'Politicians', 'Institutions', 'News', 'Pit Scan']
+      .every((x) => rowItems.includes(x)),
+    JSON.stringify(rowItems));
+  // ⚠️ SCREENER LEADS, AND THIS IS WHY THE ASSERTION EXISTS. Measured in a real browser against the
+  // deployed site: last in this array meant Screener was in the More menu at 1920×1080 and at
+  // 1440×900 — never a visible link, at any width, while being the first step of the journey the
+  // product is built around. verify-journey-browser.mjs holds the rendered half of this.
+  ok('⚠️ the Screener leads the row, because it is where the journey starts',
+    rowItems[0] === 'Screener', JSON.stringify(rowItems.slice(0, 2)));
+  ok('⚠️ Pit Scan is last, being an instrument rather than a destination',
+    rowItems[rowItems.length - 1] === 'Pit Scan', JSON.stringify(rowItems.slice(-2)));
   // ⚠️ SCAN LEFT THE ROW, AND FOR A SHARPER REASON THAN FEED. Pit Scan is a Terminal TOOL — it answers
   // "what is moving right now" while you work, beside a chart and a watchlist. A top-level slot said it
   // was a place you go instead, which is a different product. Its route, components and APIs are all

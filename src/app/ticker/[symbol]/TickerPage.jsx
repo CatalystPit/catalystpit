@@ -1,6 +1,7 @@
 'use client';
 import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { SignedIn, SignedOut } from '@clerk/nextjs';
 import { C, Skel, Dot, CARD_COLORS, timeAgo, minsSince, TopNav, Footer, BrandStyles, TickerLogo, startCheckout } from '../../../lib/cp-shared';
 import TickerPriceChart from '../../../components/chart/TickerPriceChart';
 import { resolveFutures } from '../../../lib/futures';
@@ -1552,6 +1553,61 @@ function FuturesView({ fut }) {
   );
 }
 
+/**
+ * WHERE TO GO NEXT, BECAUSE A TICKER PAGE WAS A DEAD END.
+ *
+ * ⚠️ MEASURED IN A BROWSER, NOT GUESSED. Counting the internal links a reader can actually see:
+ * /screener offers 52 routes to ticker pages and /consensus offers 400, so the two discovery
+ * surfaces feed research well. /ticker/AAPL offered 2 — both incidental mentions in The Pit — plus
+ * three politician profiles. The designed journey (Screener → Ticker Research → Catalyst
+ * Intelligence → Watchlist or Portfolio) had no visible link for its third or fourth step, so a
+ * reader who followed it arrived and stopped.
+ *
+ * ⚠️ FOUR LINKS, NOT A SITEMAP. The tabs above already carry this ticker's insiders, institutions,
+ * government trades and financials; repeating them here would be noise competing with itself. These
+ * are the steps that genuinely are not reachable from this page — back to discovery, on to the
+ * cross-source board, and into the two places a reader keeps a name once they care about it.
+ *
+ * ⚠️ AND IT IS REAL ANCHORS, SERVER-RENDERED. A crawler follows these; an onClick router push is
+ * invisible to one. The watchlist and portfolio links are behind Clerk's SignedIn because they are
+ * sign-in walls for a signed-out reader, and an offer that leads to a wall is worse than no offer —
+ * a signed-out reader is shown the account route instead, which is the honest next step for them.
+ */
+function ResearchNext({ symbol }) {
+  const item = (href, title, detail) => (
+    <a key={href} href={href} style={{
+      display: 'block', textDecoration: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
+      padding: '11px 13px', background: C.white, minWidth: 0,
+    }}>
+      <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginBottom: 3 }}>{title}</div>
+      <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>{detail}</div>
+    </a>
+  );
+  return (
+    <div style={{ marginTop: 28, paddingTop: 18, borderTop: `1px solid ${C.border}` }}>
+      <div style={{ fontSize: 10, color: C.muted, letterSpacing: '1px', marginBottom: 10 }}>
+        CONTINUE YOUR RESEARCH
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+        {item('/consensus', 'Pit Consensus',
+          'Where insider, institutional, political and filing evidence agree on the same name.')}
+        {item('/screener', 'Screener',
+          `Find more names like ${symbol} — filter by fundamentals, technicals and ownership.`)}
+        <SignedIn>
+          {item('/watchlist', 'Add to your watchlist',
+            `Track ${symbol} and get its catalysts as they file.`)}
+          {item('/portfolio', 'Your portfolio',
+            'Record shares and cost basis, and see gains against live licensed prices.')}
+        </SignedIn>
+        <SignedOut>
+          {item('/sign-up', 'Keep this research',
+            'A free account adds a watchlist, a portfolio and alerts on the names you follow.')}
+        </SignedOut>
+      </div>
+    </div>
+  );
+}
+
 export default function TickerPage({ symbol, ssr = null }) {
   const fut = resolveFutures(symbol);
   return (
@@ -1562,9 +1618,14 @@ export default function TickerPage({ symbol, ssr = null }) {
         {fut ? (
           <FuturesView fut={fut} />
         ) : (
-          <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} />}>
-            <TickerBody symbol={symbol} ssr={ssr} />
-          </Suspense>
+          <>
+            <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} />}>
+              <TickerBody symbol={symbol} ssr={ssr} />
+            </Suspense>
+            {/* OUTSIDE the Suspense boundary on purpose: these links do not depend on the ticker's
+                data, so they should be present while it loads and present if it fails. */}
+            <ResearchNext symbol={String(symbol).toUpperCase()} />
+          </>
         )}
       </div>
       <Footer />

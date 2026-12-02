@@ -1129,7 +1129,22 @@ export function TopNav({ active }) {
   //
   // Pit CONSENSUS stays, and the two are not interchangeable: Consensus is a standalone board with
   // its own page, its own URL people share, and its own answer. Scan is the instrument you use.
-  const links = ["Pit Scan", "Pit Consensus", "Insiders", "Politicians", "Institutions", "News", "Screener"];
+  // ⚠️ SCREENER LEADS, AND IT USED TO BE LAST, WHICH MEANT IT WAS NEVER THERE.
+  //
+  // Measured in a real browser against the deployed site, reading the anchors a reader can actually
+  // see in the header: at 1920×1080 six of these seven rendered and Screener was not one of them —
+  // last in the priority order is first into More, at every width. At 1440×900, which is an ordinary
+  // desktop, only "Pit Scan" survived; the rest, Screener included, were inside the menu. A reader
+  // at 1440 therefore had a one-link primary navigation.
+  //
+  // The journey the product is built around starts at the screener: discovery → a ticker page →
+  // the evidence board → a watchlist or portfolio. Its entry point cannot be the one link that
+  // never fits. Pit Scan moves to the tail for the reason this file already gives two paragraphs
+  // down — it is a Terminal INSTRUMENT rather than a destination — so demoting it costs the least.
+  //
+  // ⚠️ THE OVERFLOW RULE IS UNCHANGED. This is the priority order, not a layout change: nothing was
+  // added, nothing was removed, and the responsive behaviour is the same mechanism it always was.
+  const links = ["Screener", "Pit Consensus", "Insiders", "Politicians", "Institutions", "News", "Pit Scan"];
 
   /**
    * ⚠️ DESTINATIONS THAT LIVE ONLY IN "MORE", NEVER IN THE TOP ROW.
