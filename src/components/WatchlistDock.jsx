@@ -10,10 +10,15 @@ import { usePathname } from 'next/navigation';
 import { useUser } from '@clerk/nextjs';
 import WatchlistChanges, { ChangedBadge, useWatchlistChanges } from './WatchlistChanges';
 import { C, TickerLogo, fmt2 } from '../lib/cp-shared';
+import { DOCK_MOBILE_Q, DOCK_PANEL_W, WATCH_PREF_KEY, setShellVar } from '../lib/dock-shell.mjs';
 
-const PANEL_W = 330;                 // match the Pit chat + Tape dock width
-const MOBILE_Q = '(max-width: 860px)';
-const PREF_KEY = 'cp_watch_open';
+// ⚠️ THE ONE DOCK THE PRE-PAINT SCRIPT DOES NOT RESOLVE, because this one is signed-in only and a
+// synchronous script cannot know that without reading a session cookie. It costs nothing while the
+// Pit dock is open — the shell's right margin is max(--cp-pit, --cp-watch) and both are the same
+// 330px — which is why the width is shared from one constant rather than merely equal by habit.
+const PANEL_W = DOCK_PANEL_W;        // match the Pit chat + Tape dock width
+const MOBILE_Q = DOCK_MOBILE_Q;
+const PREF_KEY = WATCH_PREF_KEY;
 
 function Body({ onClose }) {
   const [lists, setLists] = useState([]);   // [{id,name,isDefault,count}]
@@ -278,7 +283,7 @@ export default function WatchlistDock() {
   // Reserve the panel width on the right when open (desktop + signed-in only, not on Terminal).
   const active = !!isSignedIn && !mobile && !onTerminal;
   useEffect(() => {
-    document.documentElement.style.setProperty('--cp-watch', (active && open) ? `${PANEL_W}px` : '0px');
+    setShellVar('--cp-watch', (active && open) ? `${PANEL_W}px` : '0px');
   }, [active, open]);
 
   const toggle = (next) => {

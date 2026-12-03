@@ -15,11 +15,15 @@ import { useUser } from '@clerk/nextjs';
 import PitChat from './PitChat';
 import { C } from '../lib/cp-shared';
 import { onOpenPitDock } from '../lib/pitDockBus';
+import { DOCK_MOBILE_Q, DOCK_PANEL_W, PIT_PREF_KEY, setShellVar } from '../lib/dock-shell.mjs';
 
-const PANEL_W = 330;
+// ⚠️ IMPORTED, NOT DECLARED — see the same note in XTapeDock. The pre-paint script in the root
+// layout reserves this dock's width from these exact three values, and a second copy of any of them
+// is how it starts reserving the wrong one.
+const PANEL_W = DOCK_PANEL_W;
 const MIN_W = 280, MAX_W = 560, MIN_H = 300;
-const MOBILE_Q = '(max-width: 860px)';
-const PREF_KEY = 'cp_pit_open';
+const MOBILE_Q = DOCK_MOBILE_Q;
+const PREF_KEY = PIT_PREF_KEY;
 const W_KEY = 'cp_pit_w';
 const H_KEY = 'cp_pit_h';
 
@@ -61,7 +65,7 @@ export default function PitDock() {
 
   // Reserve space on the right for the open panel (desktop only; not on Terminal — chat is a panel there).
   useEffect(() => {
-    document.documentElement.style.setProperty('--cp-pit', (!mobile && open && !onTerminal) ? `${panelW}px` : '0px');
+    setShellVar('--cp-pit', (!mobile && open && !onTerminal) ? `${panelW}px` : '0px');
   }, [open, mobile, panelW, onTerminal]);
 
   // Drag the dock's left edge to resize (Terminal only).

@@ -16,10 +16,16 @@ import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import XTape from './XTape';
 import { C } from '../lib/cp-shared';
+import { DOCK_MOBILE_Q, DOCK_PANEL_W, TAPE_PREF_KEY, setShellVar } from '../lib/dock-shell.mjs';
 
-const MOBILE_Q = '(max-width: 860px)';
-const PREF_KEY = 'cp_tape_open';
-const PANEL_W = 330;   // match the Pit chat dock width (PitDock PANEL_W) on every page
+// ⚠️ IMPORTED, NOT DECLARED. The root layout resolves this dock's reserved width before first paint
+// so the shell's margin is painted rather than animated into place (lib/dock-shell.mjs explains the
+// 0.69 CLS that came from animating it). A local copy of the width, the breakpoint or the
+// preference key would let the script and this component disagree, and a disagreement here is the
+// shift coming back with an extra place to look for it.
+const MOBILE_Q = DOCK_MOBILE_Q;
+const PREF_KEY = TAPE_PREF_KEY;
+const PANEL_W = DOCK_PANEL_W;   // match the Pit chat dock width on every page
 
 export default function XTapeDock() {
   const pathname = usePathname();
@@ -55,7 +61,7 @@ export default function XTapeDock() {
   // (mobile uses an overlay sheet, so it never pushes content).
   useEffect(() => {
     const w = (!mobile && open && !onTerminal) ? `${panelW}px` : '0px';
-    document.documentElement.style.setProperty('--cp-tape', w);
+    setShellVar('--cp-tape', w);
   }, [open, mobile, panelW, onTerminal]);
 
   const toggle = (next) => {

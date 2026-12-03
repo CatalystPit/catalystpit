@@ -7,6 +7,7 @@ import { Analytics } from '@vercel/analytics/next';
 import AdSenseLoader from '../components/AdSenseLoader';
 import AdSlot from '../components/ads/AdSlot';
 import { ADSENSE_CLIENT } from '../lib/adsense.mjs';
+import { shellPrePaintScript } from '../lib/dock-shell.mjs';
 
 // metadataBase is what makes every relative URL below — and in every page's generateMetadata —
 // resolve against the CANONICAL host. Without it Next emits relative og:image/canonical values that
@@ -129,6 +130,14 @@ export default function RootLayout({ children }) {
         <head>
           {/* Apply the saved theme before first paint to avoid a flash of light. */}
           <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('cp_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}" }} />
+          {/* ⚠️ AND THE SHELL'S MARGIN, FOR THE SAME REASON THE THEME IS HERE.
+              The Tape and Pit docks both default to OPEN on desktop and each reserves 330px by
+              setting a CSS variable from a mount effect. With the margin transition unscoped, a
+              first desktop visit animated the whole shell 660px narrower after first paint, one
+              counted layout shift per frame — measured as 0.69 of the homepage's 0.80 CLS, and
+              still there with the entire ad stack blocked. Resolving the same decision before paint
+              makes the dock effects a no-op instead of an animation. See lib/dock-shell.mjs. */}
+          <script dangerouslySetInnerHTML={{ __html: shellPrePaintScript() }} />
           {/* The old <link rel="icon" href="/favicon.ico"> pointed at a 404 — there is no public/
               directory in this repo at all. Next now generates the icon from app/icon.jsx and emits
               the correct <link> itself, so the hand-written tag is gone rather than replaced. */}
@@ -154,7 +163,13 @@ export default function RootLayout({ children }) {
             /* App shell shifts inward to make room for the open docks: --cp-tape (left Tape)
                and --cp-pit (right Pit chat), each set by its dock (= panel width when open on
                desktop, 0px otherwise). Block element, so it just shrinks — no horizontal scroll. */
-            #cp-shell { margin-left: var(--cp-tape, 0px); margin-right: max(var(--cp-pit, 0px), var(--cp-watch, 0px)); transition: margin 0.25s ease; }
+            #cp-shell { margin-left: var(--cp-tape, 0px); margin-right: max(var(--cp-pit, 0px), var(--cp-watch, 0px)); }
+            /* ⚠️ THE TRANSITION IS SCOPED, AND THAT SCOPE IS THE FIX. Animating a MARGIN animates
+               layout, so every frame of it is a layout-shift entry. That is correct and wanted when
+               a reader toggles a dock, and it was the single largest CLS term on every desktop page
+               when it also covered the initial restore. data-cp-docks-armed is set two frames after
+               the pre-paint script above, so the first margin is painted, never animated. */
+            html[data-cp-docks-armed] #cp-shell { transition: margin 0.25s ease; }
             .cp-num {
               font-family: 'Inter', sans-serif !important;
               font-weight: 600 !important;
@@ -267,9 +282,20 @@ export default function RootLayout({ children }) {
                 the page content cannot overlap it.
 
                 Both render nothing at all until two things are true — the visitor is eligible, and
-                the placement has a real ad unit id from the dashboard. See AdSlot. */}
-            <AdSlot placement="top" minHeight={90} />
+                the placement has a real ad unit id from the dashboard. See AdSlot.
+
+                ⚠️ THE TOP PLACEMENT IS NO LONGER THE FIRST ELEMENT OF THE DOCUMENT, and that is the
+                point of this arrangement. It used to be emitted before {children}, which on every
+                page meant above <TopNav/> — an advertisement above this site's own wordmark, and
+                the one position from which appearing after first paint moves every visible element
+                on the page. Both slots are now emitted AFTER the page, and the top one relocates
+                itself to below the first block that fills a screen. Measured sixteen routes to
+                establish that no shared selector can express that position; the rule, the
+                measurements and the reason a reserved height is the wrong fix here are in
+                lib/ad-anchor.mjs. If no safe boundary exists on a page, the slot stays here, which
+                is after the content and therefore still cannot shift anything above the fold. */}
             {children}
+            <AdSlot placement="top" minHeight={90} belowFold />
             <AdSlot placement="bottom" minHeight={90} />
           </div>
           <XTapeDock/>
