@@ -109,8 +109,14 @@ const sitemapSrc = read('../src/app/sitemap.js');
 // the call, not the prose.
 ok('the sitemap imports indexableSymbols',
   /import \{ indexableSymbols,/.test(sitemapSrc));
+// ⚠️ THE CALL, NOT THE SHAPE OF THE Promise.all AROUND IT. This pinned the exact two-element array
+// and went red when the sitemap gained two more readers for the manager and member profiles — a
+// change that added URLs and altered nothing about how the ticker list is produced. Fourth time the
+// pattern in the note above has bitten: assert what is called, not the punctuation around it.
 ok('…and awaits it for the ticker list',
-  /Promise\.all\(\[indexableSymbols\(\), tickerLastModified\(\)\]\)/.test(sitemapSrc));
+  /Promise\.all\(\[[\s\S]{0,200}?indexableSymbols\(\), tickerLastModified\(\)/.test(sitemapSrc));
+ok('…and the two profile routes are advertised from the same file',
+  /sitemapFundRows\(\)/.test(sitemapSrc) && /sitemapMemberRows\(\)/.test(sitemapSrc));
 ok('…and does not call knownSymbols anywhere',
   !/[^a-zA-Z]knownSymbols\(/.test(sitemapSrc.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '')));
 const resolveSrc = read('../src/lib/ticker-resolve.server.mjs');

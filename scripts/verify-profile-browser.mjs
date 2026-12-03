@@ -30,7 +30,11 @@ try {
     try { await b.waitFor(waitFor, { timeoutMs: 20000 }); ok(`${label}: hydrated`, true); }
     catch (e) { ok(`${label}: hydrated`, false, e.message); }
     const d = await b.eval(`({
-      h1: document.querySelectorAll('h1').length,
+      // ⚠️ THE CONSENT DIALOG HAS ITS OWN h1, ON EVERY PAGE. Funding Choices injects it inside
+      // .fc-dialog-header, so a raw count is 2 on production and 1 on a local build where the CMP
+      // never loads — a measurement that reports a defect only in the environment that has no
+      // consent banner. The document's own headings are what this asserts.
+      h1: [...document.querySelectorAll('h1')].filter((h) => !h.closest('[class^=fc-], [class*=" fc-"]')).length,
       h2: document.querySelectorAll('h2').length,
       times: document.querySelectorAll('time').length,
       tbody: document.querySelectorAll('tbody').length,

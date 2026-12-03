@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { C, Skel, TopNav, Footer, BrandStyles, TickerLogo } from '../../../lib/cp-shared';
 import TickerLink from '../../../components/TickerLink';
 import { MemberResearch } from '../../../components/ProfileResearch';
+import { withoutHonorific } from '../../../lib/profile-seo.mjs';
 import {
   fmtMoney, fmtDate, partyStyle, chamberLabel, Avatar, Chip, Stat, actionStyle, fmtReturn, returnColor, ReturnCell,
 } from '../ui';
@@ -97,7 +98,12 @@ export default function PoliticianDetail({ slug, ssr = null }) {
         {ssr?.verified ? (
           <header style={{ marginTop: 14 }}>
             <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 600, color: C.ink, margin: '0 0 4px' }}>
-              {ssr.title ? `${ssr.title} ${ssr.name.replace(/^s*(Hon|Mr|Mrs|Ms|Dr|Rep|Sen).s+/i, '')}` : ssr.name}
+              {/* ⚠️ THE SHARED HELPER, NOT AN INLINE REGEX. This shipped with a hand-written copy
+                  whose backslashes had been eaten in transit, so it matched nothing and the live h1
+                  read "Representative Hon. Ed Case" — caught in a real browser against production.
+                  The prose, the title tag and this heading now all strip the honorific the same
+                  way, because they call the same function. */}
+              {ssr.title ? `${ssr.title} ${withoutHonorific(ssr.name)}` : ssr.name}
             </h1>
             <div style={{ fontSize: 13, color: C.muted, fontWeight: 300 }}>
               {[ssr.party, ssr.state ? `${ssr.state}${ssr.district ? `-${ssr.district}` : ''}` : null, ssr.chamberBody]
