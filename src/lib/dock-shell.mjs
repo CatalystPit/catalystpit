@@ -125,25 +125,32 @@ export const WATCH_IS_RESOLVED_AFTER_PAINT = true;
  * modes — and a failure simply leaves the variables unset, which the CSS reads as 0px: a full-width
  * shell, which is also what a visitor with no JavaScript gets.
  */
+/**
+ * ⚠️ ONE PLAIN STRING LITERAL, AND IT HAS TO STAY THAT WAY.
+ *
+ * This was first written the obvious way — a chain of `+` with the constants interpolated, so that
+ * the script and the components could not drift apart by construction. THE BUILD ATE IT. Measured
+ * in the build's own prerendered HTML (.next/server/app/*.html) and then on production: the inline
+ * script arrived as 358 of its 737 characters, with the tail after each interpolation and whole
+ * intervening literals missing, leaving an unterminated string:
+ *
+ *     var m=window.matchMedia('(max-width: 860px)var t=location.pathname.lastIndexOf('/terminal…
+ *
+ * That is a SyntaxError, so the script never executed. Nothing in the repository looked wrong, the
+ * module returned the correct 737 characters under plain Node, every source assertion passed, and
+ * the only symptom was that `data-cp-docks-armed` was absent on the live page — which is precisely
+ * what the browser assertion for it was written to catch, and did.
+ *
+ * The theme no-flash script beside this one in the layout is a single literal and has always
+ * survived, so that is the form used here. The cost is that the width, the breakpoint and the three
+ * keys appear twice — once as exported constants and once inside this string — and the guarantee
+ * they agree moves from construction to a test. verify-ad-shift asserts that every constant's value
+ * appears in this literal, and asserts against the BUILD OUTPUT that the script survives the build
+ * intact, which is the assertion this incident was missing.
+ */
+export const SHELL_PRE_PAINT_SCRIPT = "(function(){try{var d=document.documentElement;var m=window.matchMedia('(max-width: 860px)').matches;var t=location.pathname.lastIndexOf('/terminal',0)===0;var g=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};var o=function(k){var s=g(k);if(m||t)return false;if(s==null)return true;return s==='1';};var w='330px';d.style.setProperty('--cp-tape',o('cp_tape_open')?w:'0px');d.style.setProperty('--cp-pit',o('cp_pit_open')?w:'0px');requestAnimationFrame(function(){requestAnimationFrame(function(){d.setAttribute('data-cp-docks-armed','1');});});setTimeout(function(){if(!d.hasAttribute('data-cp-docks-mounted')){d.style.setProperty('--cp-tape','0px');d.style.setProperty('--cp-pit','0px');}},6000);}catch(e){}})();";
+
 export function shellPrePaintScript() {
-  return '(function(){try{'
-    + 'var d=document.documentElement;'
-    + `var m=window.matchMedia('${DOCK_MOBILE_Q}').matches;`
-    + `var t=location.pathname.lastIndexOf('${DOCK_TERMINAL_PREFIX}',0)===0;`
-    + 'var g=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};'
-    + 'var o=function(k){var s=g(k);if(m||t)return false;if(s==null)return true;return s==="1";};'
-    + `var w='${DOCK_PANEL_W}px';`
-    + `d.style.setProperty('--cp-tape',o('${TAPE_PREF_KEY}')?w:'0px');`
-    + `d.style.setProperty('--cp-pit',o('${PIT_PREF_KEY}')?w:'0px');`
-    + 'requestAnimationFrame(function(){requestAnimationFrame(function(){'
-    + `d.setAttribute('${SHELL_ARMED_ATTR}','1');});});`
-    // ⚠️ RELEASE WHAT NOTHING CLAIMED. If no dock has applied its own width within the grace
-    // period, the panels are not coming and the margin is reserving space for nothing. Clearing it
-    // then costs one late shift on a page whose JavaScript has already failed, which is strictly
-    // better than a permanently narrowed column with empty gutters.
-    + `setTimeout(function(){if(!d.hasAttribute('${SHELL_MOUNTED_ATTR}')){`
-    + "d.style.setProperty('--cp-tape','0px');d.style.setProperty('--cp-pit','0px');}},"
-    + `${DOCK_MOUNT_GRACE_MS});`
-    + '}catch(e){}})();';
+  return SHELL_PRE_PAINT_SCRIPT;
 }
 

@@ -32,7 +32,8 @@ const PROBE = `(() => {
   ${RULE}
   const shell = document.getElementById('cp-shell');
   const spot = findBelowFoldBoundary({
-    shell, viewportH: window.innerHeight, scrollY: window.scrollY,
+    shell, viewportH: window.innerHeight, docH: document.documentElement.scrollHeight,
+    scrollY: window.scrollY,
   });
   const out = {
     viewportH: window.innerHeight,
@@ -155,17 +156,30 @@ for (const [w, h, mob, rate, label] of [[1440, 900, false, 1, 'desktop'], [390, 
     await b.send('Emulation.setDeviceMetricsOverride', {
       width: 1440, height: 900, deviceScaleFactor: 1, mobile: false,
     });
+    // ⚠️ THE MARGIN ITSELF, SAMPLED EVERY FRAME — NOT THE SHIFT ENTRIES THAT NAME #cp-shell.
+    // The first version of this attributed any entry listing #cp-shell as a source to the margin,
+    // and reported 0.4728 against a fix that was working: #cp-shell is also listed whenever its
+    // HEIGHT changes, which it does every time a loading block inside it is replaced. That is the
+    // page's content shifting, not the shell's margin. The claim is "the margin takes one value and
+    // keeps it", so the margin is what gets measured.
     await b.send('Page.addScriptToEvaluateOnNewDocument', {
       source: `window.__cls = 0;
         try { new PerformanceObserver((l) => { for (const e of l.getEntries())
           if (!e.hadRecentInput) window.__cls += e.value; })
           .observe({ type: 'layout-shift', buffered: true }); } catch (e) {}
-        window.__shellShift = 0;
-        try { new PerformanceObserver((l) => { for (const e of l.getEntries()) {
-          if (e.hadRecentInput) continue;
-          for (const s of (e.sources || [])) {
-            if (s.node && s.node.id === 'cp-shell') { window.__shellShift += e.value; break; }
-          } } }).observe({ type: 'layout-shift', buffered: true }); } catch (e) {}`,
+        window.__margins = [];
+        (function tick() {
+          try {
+            const s = document.getElementById('cp-shell');
+            if (s) {
+              const c = getComputedStyle(s);
+              const v = c.marginLeft + '/' + c.marginRight;
+              const last = window.__margins[window.__margins.length - 1];
+              if (!last || last.v !== v) window.__margins.push({ v, t: Math.round(performance.now()) });
+            }
+          } catch (e) {}
+          requestAnimationFrame(tick);
+        })();`,
     });
     console.log('\n── the app shell margin, on a fresh desktop profile ──');
     await b.goto(`${BASE}/`, { settleMs: 7000 });
@@ -175,23 +189,32 @@ for (const [w, h, mob, rate, label] of [[1440, 900, false, 1, 'desktop'], [390, 
       const cs = shell ? getComputedStyle(shell) : null;
       return {
         armed: d.hasAttribute('data-cp-docks-armed'),
+        mounted: d.hasAttribute('data-cp-docks-mounted'),
         tape: d.style.getPropertyValue('--cp-tape').trim(),
         pit: d.style.getPropertyValue('--cp-pit').trim(),
         marginLeft: cs ? Math.round(parseFloat(cs.marginLeft)) : null,
         marginRight: cs ? Math.round(parseFloat(cs.marginRight)) : null,
         transition: cs ? cs.transitionProperty : null,
         cls: Number((window.__cls || 0).toFixed(4)),
-        shellShift: Number((window.__shellShift || 0).toFixed(4)),
+        margins: window.__margins || [],
       };
     })()`);
     console.log(`    --cp-tape ${r.tape || '(unset)'}  --cp-pit ${r.pit || '(unset)'}`
       + `  margins ${r.marginLeft}/${r.marginRight}  CLS ${r.cls}`);
+    console.log(`    margin over time: ${r.margins.map((x) => `${x.v}@${x.t}ms`).join('  →  ') || '(none sampled)'}`);
     ok('⚠️ both docks reserve their width on a first desktop visit (behaviour unchanged)',
       r.marginLeft === 330 && r.marginRight === 330, `${r.marginLeft}/${r.marginRight}`);
-    ok('⚠️ and NONE of that width arrived as a layout shift of the shell',
-      r.shellShift === 0, `#cp-shell contributed ${r.shellShift}`);
-    ok('⚠️ the transition is armed after first paint, so a toggle still glides',
-      r.armed === true && /margin/.test(String(r.transition)), String(r.transition));
+    // ⚠️ ONE VALUE, FROM THE FIRST FRAME. More than one means the margin changed after paint,
+    // which is the shift; a cascade of them means it was animated, which is what it used to do.
+    ok('⚠️ and the margin never changes after first paint',
+      r.margins.length === 1, r.margins.map((x) => `${x.v}@${x.t}ms`).join(' → '));
+    // ⚠️ THE PROOF THE PRE-PAINT SCRIPT RAN AT ALL. It shipped once as a SyntaxError — assembled
+    // with `+` and folded wrongly by the build — and this attribute's absence was the only symptom
+    // anywhere. transitionProperty "all" is the CSS default, i.e. the armed rule never matched.
+    ok('⚠️ the pre-paint script ran and armed the transition, so a toggle still glides',
+      r.armed === true && /margin/.test(String(r.transition)),
+      `armed=${r.armed} transition-property=${r.transition}`);
+    ok('⚠️ and a dock claimed the reservation, so it is not released', r.mounted === true);
     // ⚠️ AND THE DOCK STILL WORKS. Removing the shift by not reserving the width would also pass
     // the two assertions above, so the toggle is exercised: closing the Tape must release 330px.
     const tab = await b.eval(`(() => {

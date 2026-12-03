@@ -90,7 +90,7 @@ export function contentLevel(shell, maxDepth = MAX_DESCENT) {
  * than guessing. Null is a correct outcome, not a failure.
  */
 export function findBelowFoldBoundary({
-  shell, viewportH, scrollY = 0, noAdsAttr = 'data-cp-noads',
+  shell, viewportH, docH = 0, scrollY = 0, noAdsAttr = 'data-cp-noads',
 }) {
   if (!shell || !(viewportH > 0)) return null;
   const level = contentLevel(shell);
@@ -111,7 +111,12 @@ export function findBelowFoldBoundary({
     if (r.bottom + scrollY < viewportH) continue;  // still inside the first screen
     return { parent: level, after: kids[i], before: kids[i + 1] || null, afterIndex: i, blocks: kids.length };
   }
-  // The whole page fits in one screen: after the last block.
+  // ⚠️ NO BLOCK REACHES THE FOLD. Appending after the last one is right only when the DOCUMENT
+  // also fits the screen — then there is nothing below the fold anywhere and nothing to push.
+  // Measured on /leaderboard: three blocks ending at y=756 in an 844px viewport inside a document
+  // taller than both, because the rest of its height is outside this level. Appending there put the
+  // slot 88px above the fold, which is the one outcome this function exists to make impossible.
+  if (docH && docH > viewportH) return null;
   return {
     parent: level, after: kids[kids.length - 1], before: null,
     afterIndex: kids.length - 1, blocks: kids.length,

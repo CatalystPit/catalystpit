@@ -37,7 +37,7 @@
 //
 // Every assertion has a `--mutate` hook that must turn it red. An assertion that cannot fail is
 // decoration.
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import {
   contentLevel, findBelowFoldBoundary, createAdHost, WRAPPER_SHARE,
 } from '../src/lib/ad-anchor.mjs';
@@ -216,6 +216,14 @@ L('⚠️ 5 — a page shorter than one screen appends, and that is correct');
     spot ? 'it chose a position before another block' : 'no boundary');
   ok('⚠️ …which has nothing below it to push', spot !== null
     && spot.afterIndex === Array.from(spot.parent.children).length - 1);
+  // ⚠️ THE MEASURED /leaderboard CASE. Three blocks ending at y=756 in an 844px viewport, inside a
+  // document taller than both because the rest of its height lives outside this level. Appending
+  // after the last block put the slot 88px ABOVE the fold — the one outcome this must never produce
+  // — so when no block reaches the fold and the document does not fit either, there is no boundary.
+  const tall = m('shortpage') ? 0 : 3000;
+  ok('⚠️ blocks that stop short of the fold in a tall document yield no placement',
+    findBelowFoldBoundary({ shell, viewportH: VIEWPORT, docH: tall }) === null,
+    'it appended above the fold');
 }
 
 L('⚠️ 6 — the host spans whatever container it lands in');
@@ -299,6 +307,29 @@ L('⚠️ 9 — the shell margin is resolved before first paint');
   ok('⚠️ it releases the width if no dock ever mounts',
     script.includes(SHELL_MOUNTED_ATTR) && script.includes(String(DOCK_MOUNT_GRACE_MS))
     && /setTimeout/.test(script));
+  // ⚠️ THE SCRIPT IS VALID JAVASCRIPT. It arrived on production as 358 of 737 characters with an
+  // unterminated string, because it was assembled with `+` and the build folded the concatenation
+  // wrongly. Every source assertion passed; the module returned the right string under Node; only
+  // the live page was broken. Parsing it here is cheap and would have failed immediately.
+  let parsed = true;
+  try { new Function(`return ${JSON.stringify(script)}`); new Function(script); } catch { parsed = false; }
+  ok('⚠️ it parses as JavaScript', parsed, 'the shipped script was a SyntaxError and never ran');
+  // ⚠️ AND IT SURVIVES THE BUILD. This is the assertion the incident was missing: the only place
+  // the mangling was visible before production was the build's own prerendered HTML.
+  const built = [
+    '.next/server/app/index.html', '.next/server/app/account.html',
+    '.next/server/app/screener.html', '.next/server/app/institutions.html',
+  ].find((p) => existsSync(p));
+  if (!built) {
+    console.log('  skip  ⚠️ build-output check — no prerendered HTML found; run `next build` first');
+  } else {
+    const html = src(built);
+    const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((x) => x[1])
+      .find((s) => s.includes('--cp-tape'));
+    ok(`⚠️ the built HTML carries the script intact (${built.split('/').pop()})`,
+      inline === script,
+      inline ? `${inline.length} of ${script.length} characters survived` : 'not in the built HTML');
+  }
   for (const [file, v] of [
     ['src/components/XTapeDock.jsx', '--cp-tape'],
     ['src/components/PitDock.jsx', '--cp-pit'],

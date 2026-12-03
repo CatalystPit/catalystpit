@@ -111,6 +111,7 @@ export default function AdSlot({
       const spot = findBelowFoldBoundary({
         shell: document.getElementById('cp-shell'),
         viewportH: window.innerHeight,
+        docH: document.documentElement.scrollHeight,
         scrollY: window.scrollY,
       });
       // ⚠️ null IS AN ANSWER. No safe boundary — a one-block page, or the only boundary is inside
