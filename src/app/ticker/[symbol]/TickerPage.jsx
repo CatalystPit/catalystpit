@@ -1931,11 +1931,25 @@ function TickerBody({ symbol, ssr }) {
   // Measured on production at 7ec265ad, /ticker/AAPL: desktop 0.1660, mobile 0.6042, of which
   // those two are 0.1910 and 0.5999. Nothing else on the page came close.
   //
-  // ⚠️ AND WAITING COSTS NO TIME, which is the part worth checking rather than assuming. Both
-  // requests now start at t=0 with the rest, so the gate resolves at max(ticker, earnings,
-  // consensus) instead of ticker + consensus in series. The complete page therefore appears when
-  // the panel would have arrived ANYWAY — ~838ms desktop, where the old partial page appeared at
-  // 741ms and then jumped. Nothing is rendered later than before; one violent jump is gone.
+  // ⚠️ WHAT THE WAIT ACTUALLY COSTS: 60–100ms, measured, not nothing.
+  //
+  // Both requests start at t=0 with the rest, so the gate resolves at max(ticker, earnings,
+  // consensus) rather than ticker + consensus in series — but max() is still slower than ticker
+  // alone, and pretending otherwise would be the kind of claim this file exists not to make.
+  // Measured in real Chrome against production, time to the complete page, five symbols:
+  //
+  //                     before        after        cold before   cold after
+  //   desktop         235–695ms    256–693ms       371–776ms     446–830ms
+  //   mobile 4x CPU   421–1609ms   458–1685ms      609–1481ms    708–1542ms
+  //
+  // Warm, it is inside run-to-run noise. Cold, it is +60 to +100ms. What that buys, same runs:
+  // desktop CLS 0.145–0.195 → 0.002–0.017 and mobile 0.566–0.632 → 0.003. A tenth of a second
+  // against a fifth of the viewport jumping is a trade worth making, and it is the reader's
+  // first impression either way.
+  //
+  // ⚠️ A RUN TAKEN RIGHT AFTER A DEPLOY WILL DISAGREE. The first measurement on the new build read
+  // 1121–1673ms to complete, because every edge cache behind /api/consensus was cold at once; the
+  // next run read 256–693ms. Measure steady state or measure nothing.
   //
   // ⚠️ AND THE WAIT IS NOT A BLANK. The loading state is TickerSeoShell, which is the server-
   // rendered research — company identity, ABOUT, insider transactions, institutional ownership,
