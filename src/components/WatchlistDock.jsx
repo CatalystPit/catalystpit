@@ -282,9 +282,13 @@ export default function WatchlistDock() {
 
   // Reserve the panel width on the right when open (desktop + signed-in only, not on Terminal).
   const active = !!isSignedIn && !mobile && !onTerminal;
+  // ⚠️ NOT UNTIL `ready` AND `isLoaded` — see the guard and the measurement in XTapeDock. This dock
+  // needs the Clerk answer too: `active` requires a signed-in visitor, so writing before the
+  // identity resolves would claim 0px for a signed-in reader and then correct it.
   useEffect(() => {
+    if (!ready || !isLoaded) return;
     setShellVar('--cp-watch', (active && open) ? `${PANEL_W}px` : '0px');
-  }, [active, open]);
+  }, [ready, isLoaded, active, open]);
 
   const toggle = (next) => {
     const v = typeof next === 'boolean' ? next : !open;

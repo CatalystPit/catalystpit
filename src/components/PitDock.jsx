@@ -64,9 +64,12 @@ export default function PitDock() {
   }, []);
 
   // Reserve space on the right for the open panel (desktop only; not on Terminal — chat is a panel there).
+  // ⚠️ NOT UNTIL `ready` — see the same guard and the same measurement in XTapeDock. This was the
+  // dock that produced the 330px → 279.532px → 330px round trip on desktop /consensus.
   useEffect(() => {
+    if (!ready) return;
     setShellVar('--cp-pit', (!mobile && open && !onTerminal) ? `${panelW}px` : '0px');
-  }, [open, mobile, panelW, onTerminal]);
+  }, [ready, open, mobile, panelW, onTerminal]);
 
   // Drag the dock's left edge to resize (Terminal only).
   const startResize = (e) => {

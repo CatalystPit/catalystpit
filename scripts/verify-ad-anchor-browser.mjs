@@ -182,6 +182,25 @@ for (const [w, h, mob, rate, label] of [[1440, 900, false, 1, 'desktop'], [390, 
         })();`,
     });
     console.log('\n── the app shell margin, on a fresh desktop profile ──');
+    // ⚠️ EVERY ROUTE, NOT JUST THE HOMEPAGE. The first version checked `/` only and passed, while
+    // desktop /consensus was still doing a 330 → 279.532 → 330 round trip worth 0.46 — the dock
+    // effects wrote their pessimistic default before the restored preference landed, and whether
+    // that was visible depended on how the page's own renders interleaved. One route is a sample,
+    // not a guarantee.
+    const SHELL_ROUTES = ['/', '/consensus', '/ticker/AAPL', '/screener', '/insiders', '/institutions'];
+    for (const route of SHELL_ROUTES) {
+      await b.goto(BASE + route, { settleMs: 7000 });
+      const s = await b.eval(`({
+        margins: window.__margins || [],
+        armed: document.documentElement.hasAttribute('data-cp-docks-armed'),
+        mounted: document.documentElement.hasAttribute('data-cp-docks-mounted'),
+      })`);
+      const states = s.margins.map((x) => `${x.v}@${x.t}ms`).join(' → ');
+      ok(`${route} — the shell margin takes one value and keeps it`,
+        s.margins.length === 1, states || '(none sampled)');
+      ok(`${route} — the pre-paint script ran`, s.armed === true && s.mounted === true,
+        `armed=${s.armed} mounted=${s.mounted}`);
+    }
     await b.goto(`${BASE}/`, { settleMs: 7000 });
     const r = await b.eval(`(() => {
       const d = document.documentElement;

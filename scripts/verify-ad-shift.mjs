@@ -341,6 +341,13 @@ L('⚠️ 9 — the shell margin is resolved before first paint');
       ? code(file).replace(/setShellVar\('(--cp-[a-z]+)'/g, "documentElement.style.setProperty('$1'")
       : code(file);
     const name = file.split('/').pop();
+    // ⚠️ THE WRITE WAITS FOR THE RESTORED PREFERENCE. `open` and `mobile` start at their
+    // pessimistic defaults, so an ungated effect writes '0px' on the first render — overwriting the
+    // value the pre-paint script computed correctly — and the real value lands a render later. That
+    // produced a 330 → 279.532 → 330 round trip on desktop /consensus worth 0.46.
+    ok(`   ${name} writes the width only once the restored preference is known`,
+      /if \(!ready/.test(s),
+      'an ungated effect overwrites the pre-paint value with the pessimistic default');
     ok(`   ${name} claims the reservation through the shared setter`,
       new RegExp(`setShellVar\\('${v}'`).test(s)
       && !/documentElement\.style\.setProperty\('--cp-/.test(s),

@@ -59,10 +59,19 @@ export default function XTapeDock() {
 
   // Drive the app-shell push: reserve the panel's width on desktop when open, 0 otherwise
   // (mobile uses an overlay sheet, so it never pushes content).
+  //
+  // ⚠️ NOT UNTIL `ready`, AND THAT GUARD IS THE WHOLE POINT. `open` and `mobile` both start at
+  // their pessimistic defaults and are corrected by the mount effect above, so without this the
+  // first run writes '0px' — overwriting the value the pre-paint script computed correctly — and
+  // the real value lands a render later. Measured on production at 0b187dfb, desktop /consensus:
+  // margin-right went 330px → 279.532px → 330px, two layout-shift entries of 0.2298 each, because
+  // by then the transition was armed and animated the round trip. Holding the write until the
+  // restored preference is known means the first write agrees with what is already painted.
   useEffect(() => {
+    if (!ready) return;
     const w = (!mobile && open && !onTerminal) ? `${panelW}px` : '0px';
     setShellVar('--cp-tape', w);
-  }, [open, mobile, panelW, onTerminal]);
+  }, [ready, open, mobile, panelW, onTerminal]);
 
   const toggle = (next) => {
     const v = typeof next === 'boolean' ? next : !open;
