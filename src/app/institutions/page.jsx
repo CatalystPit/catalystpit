@@ -1,6 +1,6 @@
 import InstitutionsClient from './InstitutionsClient';
 import { pageMeta } from '../../lib/seo';
-import { readInstitutionsRoom } from '../../lib/rooms-server.mjs';
+import { readInstitutionsRoom, readInstitutionsDirectoryRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
   title: { absolute: "13F Filings · Institutional Holdings and Quarterly Changes · CatalystPit" },
@@ -28,6 +28,18 @@ export const revalidate = 300;
 export default async function InstitutionsPage() {
   // The free end-of-day cutoff and the logged-out row cap are both applied inside the reader, and
   // neither is optional there. Nothing on this page depends on who is asking.
-  const initial = await readInstitutionsRoom({ now: Date.now() }).catch(() => null);
-  return <InstitutionsClient initialLatest={initial?.filings ?? null} initialActivity={initial?.activity ?? null} />;
+  // ⚠️ TWO INDEPENDENT READS, SETTLED SEPARATELY. The capped live feeds and the curated directory
+  // answer different questions and fail for different reasons; a failure in one must not cost the
+  // other. Both are cached at the room window, so this is one pair of reads per regeneration.
+  const [initial, directory] = await Promise.all([
+    readInstitutionsRoom({ now: Date.now() }).catch(() => null),
+    readInstitutionsDirectoryRoom({ now: Date.now() }).catch(() => null),
+  ]);
+  return (
+    <InstitutionsClient
+      initialLatest={initial?.filings ?? null}
+      initialActivity={initial?.activity ?? null}
+      directory={directory}
+    />
+  );
 }

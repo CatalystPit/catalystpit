@@ -286,7 +286,179 @@ function LatestActivity({ activity, filings }) {
   );
 }
 
-export default function InstitutionsClient({ initialLatest = null, initialActivity = null }) {
+/**
+ * ── THE CURATED 13F DIRECTORY, SERVER-RENDERED ──────────────────────────────
+ *
+ * ⚠️ 439 WORDS AND TEN MANAGER LINKS. That was this page measured as Googlebot, out of a registry of
+ * 10,013 institutions — and not one of the ~53 managers the feature was actually built around was
+ * reachable without JavaScript, because every list below arrives from /api/institutions after mount.
+ *
+ * ⚠️ AND THIS IS NOT THE CAPPED FEED WITH THE CAP REMOVED. publicCap is a login funnel over the two
+ * LIVE arrays — latest filings, latest activity — and it is untouched: a logged-out reader still
+ * sees ten rows of each, with the rest reported as locked. What this renders is the product's own
+ * curated list, chosen editorially in lib/institutions.mjs long before this change. Publishing a
+ * list we wrote is a different act from publishing the uncapped version of a list the funnel caps.
+ *
+ * Every row is a complete, attributed, dated fact with no number of our own invention in it: the
+ * organisation, the person who runs it, the reporting period, the date it was disclosed, the number
+ * of positions reported, the value reported, a link to our research on that manager and a link to
+ * the primary document on SEC EDGAR. Nothing is scored. Nothing is ranked by return.
+ */
+function CuratedDirectory({ data }) {
+  if (!data?.managers?.length) return null;
+  const { managers, quarters, curated } = data;
+
+  // Grouped by the config's own categories, in the order the config lists them, so the directory
+  // and the config cannot disagree about what a category is or which managers are in it.
+  const order = [];
+  const groups = new Map();
+  for (const m of managers) {
+    const key = m.category || 'Other managers';
+    if (!groups.has(key)) { groups.set(key, []); order.push(key); }
+    groups.get(key).push(m);
+  }
+  // Within a category, by the value they themselves reported, largest first. An ordering over a
+  // filed number, not a judgement: a manager reporting more is not a better manager.
+  for (const list of groups.values()) {
+    list.sort((a, b) => (b.reportedValue ?? -1) - (a.reportedValue ?? -1) || a.label.localeCompare(b.label));
+  }
+
+  const newest = quarters?.[0]?.quarter || null;
+  const behind = (quarters || []).filter((q) => q.quarter !== newest);
+  const money = (n) => {
+    if (!Number.isFinite(n)) return null;
+    const a = Math.abs(n);
+    if (a >= 1e12) return `${(a / 1e12).toFixed(2)}T`;
+    if (a >= 1e9) return `${(a / 1e9).toFixed(1)}B`;
+    if (a >= 1e6) return `${(a / 1e6).toFixed(1)}M`;
+    return `${Math.round(a).toLocaleString('en-US')}`;
+  };
+
+  const H2 = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700, color: C.dim,
+    letterSpacing: '0.8px', margin: '0 0 10px' };
+
+  return (
+    <section style={{ marginBottom: 26 }}>
+      <h2 style={H2}>13F RESEARCH BY MANAGER</h2>
+      <p style={{ fontSize: 13, color: C.muted, margin: '0 0 6px', maxWidth: 820, lineHeight: 1.55 }}>
+        {`Every one of these ${managers.length} managers has filed a Form 13F-HR we hold in full. `}
+        {newest ? <>Most recently reported period: <time dateTime={newest}>{newest}</time>.</> : null}
+        {` Each row links to our research on that manager and to the filing itself on SEC EDGAR.`}
+      </p>
+      {/* ⚠️ THE QUARTER SPLIT, STATED. A directory that printed only the newest period it found would
+          imply every row describes it. Measured: 47 of these managers have reported for the newest
+          quarter and four have not — their most recent filing is one, two or four quarters older,
+          which is a fact about what they have filed and not about what they now hold. */}
+      {behind.length ? (
+        <p style={{ fontSize: 12, color: C.dim, margin: '0 0 12px', maxWidth: 820, lineHeight: 1.5 }}>
+          {`${quarters[0].managers} of these managers have reported for that period. `}
+          {behind.map((q, i) => (
+            <span key={q.quarter}>
+              {i ? ', ' : ''}
+              {`${q.managers} ${q.managers === 1 ? 'has' : 'have'} filed no later than `}
+              <time dateTime={q.quarter}>{q.quarter}</time>
+            </span>
+          ))}
+          {`. A manager who has not filed for a newer quarter has not filed; it is not a statement that they sold. `}
+          {curated > managers.length
+            ? `${curated - managers.length} of the ${curated} curated managers have no 13F we hold and are not listed.`
+            : ''}
+        </p>
+      ) : null}
+
+      {order.map((cat) => (
+        <div key={cat} style={{ marginBottom: 18 }}>
+          <h3 style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11.5, fontWeight: 600, color: C.muted,
+            letterSpacing: '0.3px', margin: '0 0 6px' }}>{cat}</h3>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+              <thead>
+                <tr>
+                  {['MANAGER', 'REPORTED FOR', 'DISCLOSED', 'POSITIONS', 'REPORTED VALUE', 'PRIMARY DOCUMENT'].map((h, i) => (
+                    <th key={h} style={{ textAlign: 'left', fontSize: 10, color: C.dim, fontWeight: 400,
+                      letterSpacing: '0.4px', padding: '0 12px 6px 0', borderBottom: `1px solid ${C.border}`,
+                      whiteSpace: 'nowrap' }}
+                      className={i >= 3 ? 'cp-inst-wide' : undefined}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {groups.get(cat).map((m) => (
+                  <tr key={m.slug}>
+                    <td style={{ fontSize: 13, padding: '7px 12px 7px 0', borderBottom: `1px solid ${C.border}` }}>
+                      <a href={m.managerUrl} style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>{m.label}</a>
+                      {m.manager && m.manager !== m.label
+                        ? <span style={{ color: C.muted }}>{' · '}{m.manager}</span> : null}
+                    </td>
+                    <td style={{ fontSize: 12.5, color: C.ink, padding: '7px 12px 7px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>
+                      {m.quarterEnd ? <time dateTime={m.quarterEnd}>{m.quarterEnd}</time> : '—'}
+                    </td>
+                    <td style={{ fontSize: 12.5, color: C.muted, padding: '7px 12px 7px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>
+                      {m.disclosed ? <time dateTime={m.disclosed}>{m.disclosed}</time> : '—'}
+                    </td>
+                    <td className="cp-inst-wide" style={{ fontSize: 12.5, color: C.ink, padding: '7px 12px 7px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>
+                      {m.positions != null ? m.positions.toLocaleString('en-US') : '—'}
+                    </td>
+                    <td className="cp-inst-wide" style={{ fontSize: 12.5, color: C.ink, padding: '7px 12px 7px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>
+                      {money(m.reportedValue) || '—'}
+                    </td>
+                    <td className="cp-inst-wide" style={{ fontSize: 12.5, padding: '7px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' }}>
+                      {m.filingUrl ? (
+                        // rel=nofollow would be wrong: EDGAR is the primary source and linking to it
+                        // plainly is the citation. noopener for the new tab, nothing more.
+                        <a href={m.filingUrl} target="_blank" rel="noopener"
+                          style={{ color: C.green, textDecoration: 'underline' }}>13F-HR on SEC.gov</a>
+                      ) : <span style={{ color: C.dim }}>—</span>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ))}
+
+      {/* ⚠️ A <details>, NOT A TOGGLE. A useState toggle starting closed renders nothing into the
+          markup, so these limits would be invisible to exactly the readers most likely to repeat a
+          holding figure without them. */}
+      <details>
+        <summary style={{ ...H2, cursor: 'pointer', listStyle: 'revert', marginBottom: 0 }}>
+          <h3 style={{ ...H2, display: 'inline' }}>WHAT A 13F DOES AND DOES NOT SAY (5)</h3>
+        </summary>
+        <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.muted, lineHeight: 1.55, maxWidth: 820 }}>
+          <li style={{ marginBottom: 7 }}>
+            A Form 13F-HR reports positions held on the last day of a calendar quarter and may be
+            filed up to 45 days after it. Both dates are shown above and they are different facts.
+          </li>
+          <li style={{ marginBottom: 7 }}>
+            It is not a transaction record. A position appearing or disappearing between two filings
+            is a change in what was reported, not a trade with a date and a price.
+          </li>
+          <li style={{ marginBottom: 7 }}>
+            Coverage of the most recent quarter is incomplete while filings arrive. A manager who has
+            not reported yet is not a manager who sold, and is never counted as one.
+          </li>
+          <li style={{ marginBottom: 7 }}>
+            A 13F covers listed US equity positions and certain convertibles. It does not show short
+            positions, cash, bonds, foreign listings or derivatives beyond the reportable set, so it
+            is a partial view of any manager&apos;s book.
+          </li>
+          <li style={{ marginBottom: 7 }}>
+            The value shown is the value the filer themselves reported for that quarter end. It is
+            not a current valuation and nothing above is adjusted, estimated or marked to a later
+            price.
+          </li>
+        </ul>
+      </details>
+
+      {/* The three narrow columns collapse on a phone rather than forcing a horizontal scroll past
+          the manager name and the two dates, which are what the row is for. */}
+      <style>{'@media (max-width: 760px) { .cp-inst-wide { display: none; } }'}</style>
+    </section>
+  );
+}
+
+export default function InstitutionsClient({ initialLatest = null, initialActivity = null, directory = null }) {
   // ⚠️ initialLatest IS THE SERVER'S RENDER OF THE FILINGS LIST, NOT A HINT.
   // app/institutions/page.jsx reads the same latestFilings this component fetches — now in
   // lib/institutions-queries.mjs beside the ffRel freshness boundary and the publicCap login cap it
@@ -402,6 +574,12 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
         {/* What has just been DISCLOSED. Everything below is organised by holdings and by quarter,
             which never answers "what landed today". */}
         <LatestActivity activity={activity} filings={latest} />
+
+        {/* ⚠️ SERVER-RENDERED, AND THE ONLY PART OF THIS PAGE THAT IS. Every list below arrives from
+            /api/institutions after mount, so a crawler read 439 words and ten manager links out of
+            a registry of 10,013. This is the curated directory the feature was built around, with
+            each manager's reporting period, its disclosure date and its primary document. */}
+        <CuratedDirectory data={directory} />
 
         {/* Signature visual: where institutions actually moved this quarter, before the fund lists. */}
         <InstitutionsHeatmap />

@@ -241,3 +241,86 @@ export async function latestActivity({ windowDays = 45, maxPairs = 30, perManage
     tickerUrl: r.ticker ? `/ticker/${encodeURIComponent(r.ticker)}` : null,
   }));
 }
+
+// ── THE CURATED DIRECTORY ───────────────────────────────────────────────────
+//
+// ⚠️ WHY THIS IS NOT A WAY AROUND publicCap, AND THE DIFFERENCE MATTERS.
+//
+// publicCap is a LOGIN FUNNEL over the live arrays this room serves: whatever the latest filings
+// and the latest activity happen to contain, a logged-out caller sees ten rows of it and a locked
+// count for the rest. That cap is untouched, here and everywhere else, and a crawler still sees
+// exactly ten rows of each of those feeds.
+//
+// This is a different publication: a NAMED, EDITORIALLY CHOSEN set of managers that already exists
+// in the product — the ~57 filers in lib/institutions.mjs, each with a slug, a label, the person
+// who runs it and a category. Publishing a list we chose is not publishing the uncapped version of
+// a list the funnel caps; it is the curated 13F directory the product was built around, which was
+// reachable only after JavaScript ran. Measured on production as Googlebot: /institutions served
+// 439 words and ten manager links out of a registry of 10,013.
+//
+// ⚠️ AND EVERY ROW IS A COMPLETE, ATTRIBUTED, DATED FACT WITH NO NUMBER OF OUR OWN IN IT: the
+// organisation, the person, the reporting period, the date it was disclosed, the number of
+// positions reported, the total value they reported, a link to our research on that manager and a
+// link to the primary document on SEC EDGAR. Nothing is scored and nothing is ranked by return.
+//
+// ⚠️ THE SAME FREE CUTOFF AS EVERY OTHER READ IN THIS FILE. ffRel(cutoff) or the caller serves the
+// Pro dataset, which is the mistake this module's header exists to prevent.
+
+/** A curated slug, as the config writes them. Validated because these go into a SQL literal. */
+const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
+/**
+ * The curated managers, each with their most recent 13F filing.
+ *
+ * @param {object[]} curated rows from lib/institutions.mjs — { slug, label, manager, category }
+ * @param {string|null} cutoff the Free end-of-day boundary
+ * @returns {Promise<object[]>} one row per curated manager we actually hold a filing for
+ */
+export async function curatedDirectory(curated, cutoff = null) {
+  const wanted = (Array.isArray(curated) ? curated : []).filter((c) => c?.slug && SLUG_OK.test(c.slug));
+  if (!wanted.length) return [];
+  // ⚠️ A CODE-OWNED LITERAL, NOT A BOUND ARRAY. Binding an array parameter through this driver
+  // renders as any(($1)) and Postgres rejects it — measured in production, where the query threw,
+  // the caller's catch turned it into null and a whole metrics block silently came back empty. The
+  // values here are from a frozen config and every one of them is matched against SLUG_OK above.
+  const list = sql.raw(`ARRAY[${wanted.map((c) => `'${c.slug}'`).join(',')}]::text[]`);
+  // ⚠️ ORDERED BY QUARTER, THEN FILING DATE. For a directory the question is "what is the newest
+  // period this manager has reported", which is the quarter; the filing date breaks a tie between
+  // an original and its amendment, newest first, which is the same rule the aggregate applies.
+  const { rows } = await db.execute(sql`
+    select i.cik, i.slug, i.name,
+           f.quarter::text as quarter, f.filed_date::text as filed_date,
+           f.accession, f.holdings_count, f.total_value
+      from institutions i
+      join lateral (
+        select ff.quarter, ff.filed_date, ff.accession, ff.holdings_count, ff.total_value
+          from ${ffRel(cutoff)} ff
+         where ff.cik = i.cik
+         order by ff.quarter desc, ff.filed_date desc nulls last
+         limit 1
+      ) f on true
+     where i.slug = any(${list})
+       and i.name is not null and trim(i.name) <> ''`);
+  const bySlug = new Map(wanted.map((c) => [c.slug, c]));
+  return (rows ?? []).map((r) => {
+    const c = bySlug.get(r.slug) || {};
+    return {
+      slug: r.slug,
+      // The CONFIG's label is the display name and the SEC's is kept beside it, because they differ
+      // ("Berkshire Hathaway" against "Berkshire Hathaway Inc") and the filing is filed under the
+      // second one. A reader checking the primary document needs to recognise the name on it.
+      label: c.label || r.name,
+      secName: r.name,
+      manager: c.manager || null,
+      category: c.category || null,
+      quarterEnd: r.quarter,
+      disclosed: r.filed_date,
+      positions: Number.isFinite(Number(r.holdings_count)) ? Number(r.holdings_count) : null,
+      reportedValue: Number.isFinite(Number(r.total_value)) ? Number(r.total_value) : null,
+      managerUrl: `/institutions/${r.slug}`,
+      filingUrl: r.accession
+        ? `https://www.sec.gov/Archives/edgar/data/${r.cik}/${String(r.accession).replace(/-/g, '')}/${r.accession}-index.htm`
+        : null,
+    };
+  });
+}

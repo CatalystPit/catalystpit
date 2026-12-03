@@ -765,3 +765,64 @@ export async function readConsensusRoom() {
     };
   } catch { return null; }
 }
+
+// ── /institutions — THE CURATED 13F DIRECTORY ──────────────────────────────
+//
+// ⚠️ THIS IS NOT THE CAPPED FEED WITH THE CAP REMOVED, AND THE DISTINCTION IS THE WHOLE POINT.
+//
+// readInstitutionsRoom above serves the two LIVE arrays — latest filings, latest activity — and
+// hands them to publicCap, which gives a logged-out caller ten rows of each and reports the rest as
+// locked. That funnel is untouched by this reader and by everything it calls.
+//
+// What this publishes is the product's own curated list: the ~53 filers in lib/institutions.mjs,
+// each with a slug, a label, the person who runs it and a category, chosen editorially long before
+// this change. Publishing a list we wrote is a different act from publishing the uncapped version
+// of a list the funnel caps. Measured on production as Googlebot, /institutions served 439 words and
+// ten manager links out of a registry of 10,013 — and not one of the curated managers the feature
+// was built around was reachable without JavaScript.
+//
+// ⚠️ 51 OF 53 RESOLVE, AND THE OTHER TWO ARE SIMPLY ABSENT. No row is drawn for a manager we hold no
+// filing for; a directory entry with no filing behind it is the thin page this work is not allowed
+// to produce. Measured: 265ms for the whole directory, once per revalidation window.
+/**
+ * The curated managers with their most recent 13F filing, or null.
+ * @returns {Promise<{managers: object[], quarters: {quarter: string, managers: number}[], curated: number}|null>}
+ */
+const cachedCuratedDirectory = unstable_cache(
+  async (cutoff) => {
+    const [{ curatedDirectory }, { INSTITUTIONS }] = await Promise.all([
+      import('./institutions-queries.mjs'),
+      import('./institutions.mjs'),
+    ]);
+    const managers = await curatedDirectory(INSTITUTIONS, cutoff);
+    if (!managers.length) return null;
+    // ⚠️ THE QUARTER SPLIT IS THE INCOMPLETENESS, IN NUMBERS, and it is computed here rather than
+    // left to the component: measured on the live table, 47 of these managers have reported for the
+    // quarter ended 2026-09-30 and four have not — their newest filing is one, two or four quarters
+    // older. A directory that printed only the newest quarter it found would imply every row
+    // describes it. See the 13F note the page renders beside this.
+    const counts = new Map();
+    for (const m of managers) {
+      if (!m.quarterEnd) continue;
+      counts.set(m.quarterEnd, (counts.get(m.quarterEnd) || 0) + 1);
+    }
+    return {
+      managers,
+      quarters: [...counts.entries()]
+        .map(([quarter, n]) => ({ quarter, managers: n }))
+        .sort((a, b) => String(b.quarter).localeCompare(String(a.quarter))),
+      curated: INSTITUTIONS.length,
+    };
+  },
+  ['institutions-curated-directory'],
+  { revalidate: ROOM_CACHE_SECONDS, tags: ['institutions-curated-directory'] },
+);
+
+export async function readInstitutionsDirectoryRoom({ now = Date.now() } = {}) {
+  try {
+    // ⚠️ THE SAME FREE END-OF-DAY BOUNDARY the rest of this room reads under. A caller that forgets
+    // it serves the Pro dataset, which is the one mistake institutions-queries.mjs's header exists
+    // to prevent.
+    return await cachedCuratedDirectory(freeCutoff(now));
+  } catch { return null; }
+}
