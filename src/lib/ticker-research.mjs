@@ -261,6 +261,29 @@ function shortSentence(v) {
 }
 
 /**
+ * The declared annual dividend, and the yield only where a licensed close supports one.
+ *
+ * ⚠️ "DECLARED" AND "TRAILING", NEVER "PAYS" OR "WILL PAY". The figure is the annual rate per share
+ * as last recorded; it is not a schedule, not a forecast, and a company that declared it last
+ * quarter may not declare the next one. The yield is stated against the close it was computed from,
+ * with that close's own date, so the two cannot drift apart in a reader's head — the same rule the
+ * performance table follows.
+ */
+function dividendSentence(v) {
+  const d = v?.dividend;
+  if (!d || blank(d.perShareAnnual)) return null;
+  const rate = money(d.perShareAnnual);
+  if (!rate) return null;
+  const name = v?.identity?.companyName || v?.symbol;
+  const y = !blank(d.yieldPct) && d.yieldBasisClose && d.yieldBasisDate
+    ? `, a yield of ${Number(d.yieldPct).toFixed(2)}% against the ${price(d.yieldBasisClose)} close on`
+      + ` ${dayLong(d.yieldBasisDate)}`
+    : '';
+  return `${name} has a declared annual dividend of ${rate} per share${y}. That is the trailing`
+    + ` declared rate, not a forecast or a payment schedule.`;
+}
+
+/**
  * THE DATED ANSWER: the sentences this page can actually support, in a fixed order.
  *
  * ⚠️ FIXED ORDER, NOT RANKED. A page whose sentence order changed with its values would read
@@ -279,6 +302,7 @@ export function researchSummary(view) {
     institutionsSentence(view),
     congressSentence(view),
     fundamentalsSentence(view),
+    dividendSentence(view),
     filingSentence(view),
     shortSentence(view),
   ].filter((s) => typeof s === 'string' && s.trim().length > 0);
@@ -535,6 +559,30 @@ export function performanceRows(view) {
     fromDate: c.fromDate,
     fromClose: c.fromClose,
   }));
+}
+
+/**
+ * The dividend rows, as its OWN section rather than a row inside the fundamentals.
+ *
+ * ⚠️ AND THAT PLACEMENT IS THE WHOLE POINT. fundamentalGroups returns an empty list without an SEC
+ * fundamentals row, and 64% of eligible ticker pages have none — so a dividend folded in there
+ * would be invisible on exactly the thin pages it exists to strengthen. Measured: 2,858 symbols
+ * carry a servable declared rate, and a large share of them are the income names that have little
+ * else on the page.
+ *
+ * Each row is [label, value, kind], the same contract performanceRows and fundamentalGroups use, so
+ * the renderer needs no new formatter.
+ */
+export function dividendRows(view) {
+  const d = view?.dividend;
+  if (!d || blank(d.perShareAnnual)) return [];
+  const rows = [['Declared annual dividend, per share', d.perShareAnnual, 'money']];
+  if (!blank(d.yieldPct)) {
+    rows.push(['Yield against the last licensed close', d.yieldPct, 'pct']);
+    // The basis is published beside the ratio so the two cannot be read apart.
+    if (!blank(d.yieldBasisClose)) rows.push(['Close the yield is computed from', d.yieldBasisClose, 'money']);
+  }
+  return rows;
 }
 
 /**

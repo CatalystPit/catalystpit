@@ -25,7 +25,7 @@ import { normalizeDescription } from '../../../lib/company-description.mjs';
 // The research layer: pure functions over the SAME public view model the title, the meta
 // description and the JSON-LD are built from, so the prose on the page cannot describe a
 // different company from the one in the head. See lib/ticker-research.mjs for the five rules.
-import { researchSummary, performanceRows, fundamentalGroups, relatedResearch, dataNotes,
+import { researchSummary, performanceRows, fundamentalGroups, dividendRows, relatedResearch, dataNotes,
   money, price, count } from '../../../lib/ticker-research.mjs';
 
 // ── formatters (null/NaN → "—", per the null-rather-than-guess rule) ──
@@ -51,6 +51,28 @@ const fmtBig = (n) => {
 };
 const fmtEps = (n) => (n == null || isNaN(n)) ? '—' : (n < 0 ? `-$${Math.abs(n).toFixed(2)}` : `$${n.toFixed(2)}`);
 const fmtYoy = (v) => (v == null || isNaN(v)) ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`;
+/**
+ * The same date, as a <time> element.
+ *
+ * ⚠️ WHY THIS EXISTS: THE SERVER AND THE HYDRATED PAGE MARKED DATES DIFFERENTLY. Measured on
+ * production, /ticker/AAPL serves 27 <time> elements and the hydrated DOM keeps 9 — because the
+ * loading shell's dated rows are replaced by these interactive panels, which printed every date as
+ * plain text. Googlebot runs JavaScript, so the document that gets parsed is the hydrated one, and
+ * on it a settlement date, an ex-date, a 13F quarter and a filing date were indistinguishable from
+ * any other string.
+ *
+ * Every call site below already holds the ISO date, so the machine-readable half costs nothing. The
+ * visible text is byte-for-byte what fmtDateLong produced, so nothing on screen changes.
+ *
+ * Three call sites are NOT converted and should not be: they interpolate the date into a sentence
+ * inside a template string, where an element cannot go. Those keep the plain formatter.
+ */
+const DayTime = ({ d }) => {
+  const iso = d ? String(d).slice(0, 10) : '';
+  if (!/^d{4}-d{2}-d{2}$/.test(iso)) return <>{fmtDateLong(d)}</>;
+  return <time dateTime={iso}>{fmtDateLong(d)}</time>;
+};
+
 // 'YYYY-MM-DD' → "Apr 27, 2026" (UTC-pinned so the date never drifts a day by timezone).
 const fmtDateLong = (s) => {
   if (!s) return '—';
@@ -680,7 +702,7 @@ function ShortInterestTab({ symbol, short }) {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28, padding: '4px 2px 16px', borderBottom: `1px solid ${C.surface}` }}>
               <div>
                 <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 9, color: C.dim, letterSpacing: '0.8px', marginBottom: 3 }}>SETTLEMENT DATE</div>
-                <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 600, color: C.ink }}>{fmtDateLong(latest.settlement_date)}</div>
+                <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 600, color: C.ink }}><DayTime d={latest.settlement_date} /></div>
               </div>
               <div>
                 <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 9, color: C.dim, letterSpacing: '0.8px', marginBottom: 3 }}>SHORT INTEREST</div>
@@ -711,7 +733,7 @@ function ShortInterestTab({ symbol, short }) {
                 <tbody>
                   {history.map((r, i) => (
                     <tr key={r.settlement_date || i} style={{ borderBottom: i < history.length - 1 ? `1px solid ${C.surface}` : 'none' }}>
-                      <td style={{ padding: '11px 16px', fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtDateLong(r.settlement_date)}</td>
+                      <td style={{ padding: '11px 16px', fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}><DayTime d={r.settlement_date} /></td>
                       <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, color: C.text, whiteSpace: 'nowrap' }}>{fmtShares(r.short_int_shares)}</td>
                       <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 12, color: C.muted, whiteSpace: 'nowrap' }}>{fmtShares(r.avg_daily_volume)}</td>
                       <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtNum(r.days_to_cover)}</td>
@@ -889,7 +911,7 @@ function DividendsTab({ symbol, price }) {
         <DividendStat label="TTM YIELD" value={shownYield != null ? `${shownYield.toFixed(2)}%` : '—'} accent={C.green} />
         <DividendStat label="ANNUAL DIVIDEND (TTM)" value={fmtDiv(annual)} />
         <DividendStat label="FREQUENCY" value={data.frequency || '—'} />
-        <DividendStat label="MOST RECENT EX-DATE" value={data.mostRecent ? fmtDateLong(data.mostRecent.exDate) : '—'} />
+        <DividendStat label="MOST RECENT EX-DATE" value={data.mostRecent ? <DayTime d={data.mostRecent.exDate} /> : '—'} />
         <DividendStat label="MOST RECENT AMOUNT" value={data.mostRecent ? fmtDiv(data.mostRecent.amount) : '—'} />
       </div>
 
@@ -904,7 +926,7 @@ function DividendsTab({ symbol, price }) {
           <tbody>
             {data.events.slice(0, 12).map((e, i) => (
               <tr key={i} style={{ borderBottom: i < Math.min(data.events.length, 12) - 1 ? `1px solid ${C.surface}` : 'none' }}>
-                <td className="cp-num" style={{ padding: '10px 4px', fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtDateLong(e.exDate)}</td>
+                <td className="cp-num" style={{ padding: '10px 4px', fontFamily: "'DM Sans',sans-serif", fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}><DayTime d={e.exDate} /></td>
                 <td className="cp-num" style={{ padding: '10px 4px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, color: C.ink, whiteSpace: 'nowrap' }}>{fmtDiv(e.amount)}</td>
               </tr>
             ))}
@@ -937,7 +959,7 @@ function PressReleaseCard({ pr }) {
   return (
     <div style={{ border: `1px solid ${C.border}`, borderRadius: 8, padding: '14px 16px', marginBottom: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
-        <span className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, whiteSpace: 'nowrap' }}>{fmtDateLong(pr.filingDate)}</span>
+        <span className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, whiteSpace: 'nowrap' }}><DayTime d={pr.filingDate} /></span>
         {(pr.items || []).map((code) => (
           <span key={code} style={{ fontSize: 9, background: C.surface, color: C.muted, padding: '2px 7px', borderRadius: 3, fontFamily: "'DM Sans',sans-serif", fontWeight: 500, whiteSpace: 'nowrap' }}>{itemLabel(code)}</span>
         ))}
@@ -1175,7 +1197,7 @@ function InstitutionsTab({ symbol }) {
                     <div className="cp-num" style={{ fontSize: 22, fontWeight: 700, color: C.ink }}>{fmtShares(ownership.instShares)}</div>
                   </div>
                 )}
-                {ownership?.asOf && <div style={{ marginLeft: 'auto', fontSize: 11, color: C.dim }}>as of {fmtDateLong(ownership.asOf)}</div>}
+                {ownership?.asOf && <div style={{ marginLeft: 'auto', fontSize: 11, color: C.dim }}>as of <DayTime d={ownership.asOf} /></div>}
               </div>
             )}
             <div style={{ overflowX: 'auto' }}>
@@ -1198,7 +1220,7 @@ function InstitutionsTab({ symbol }) {
                         <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtShares(f.shares)}</td>
                         <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontSize: 13, fontWeight: 600, color: C.ink, whiteSpace: 'nowrap' }}>{fmtBig(f.value)}</td>
                         <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontSize: 12, color: C.muted, whiteSpace: 'nowrap' }}>{f.pctPort != null ? `${f.pctPort}%` : '—'}</td>
-                        <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontSize: 11, color: C.dim, whiteSpace: 'nowrap' }}>{fmtDateLong(f.quarter)}</td>
+                        <td className="cp-num" style={{ padding: '11px 16px', textAlign: 'right', fontSize: 11, color: C.dim, whiteSpace: 'nowrap' }}><DayTime d={f.quarter} /></td>
                       </tr>
                     );
                   })}
@@ -1547,10 +1569,14 @@ function TickerResearch({ symbol, ssr }) {
   const notes = dataNotes(ssr);
   const peers = ssr.peers || [];
   const range = ssr.performance?.range || null;
+  // ⚠️ ITS OWN SECTION, NOT A ROW INSIDE THE FUNDAMENTALS. 64% of eligible ticker pages hold no SEC
+  // fundamentals at all, so a dividend folded into that block would be invisible on exactly the
+  // thin pages it is here to strengthen.
+  const divRows = dividendRows(ssr);
 
   // Nothing to say at all — a symbol we can name and hold no research for. The shell has already
   // drawn the identity; an empty "Research" heading under it would be worse than silence.
-  if (!summary.sentences.length && !perf.length && !groups.length && !peers.length) return null;
+  if (!summary.sentences.length && !perf.length && !groups.length && !divRows.length && !peers.length) return null;
 
   const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px', marginTop: 14 };
   const h2 = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
@@ -1680,6 +1706,35 @@ function TickerResearch({ symbol, ssr }) {
                 ))}
               </div>
             ))}
+          </div>
+        </div>
+      ) : null}
+
+      {divRows.length ? (
+        <div style={card}>
+          <h2 style={h2}>DECLARED DIVIDEND</h2>
+          {ssr.dividend?.asOf ? (
+            <div style={{ fontSize: 12, color: C.dim, marginBottom: 4 }}>
+              As last recorded on <time dateTime={ssr.dividend.asOf}>{ssr.dividend.asOf}</time>.
+            </div>
+          ) : null}
+          <div style={{ maxWidth: 640 }}>
+            {divRows.map(([label, value, kind]) => (
+              <div key={label} style={row}>
+                <span style={dim}>{label}</span>
+                <span>{fmtVal(value, kind)}</span>
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: C.dim, marginTop: 10, maxWidth: 700 }}>
+            {/* ⚠️ THE CAVEAT IS NOT OPTIONAL. A declared rate is not a schedule and not a promise. */}
+            This is the trailing declared annual rate per share, not a forecast and not a payment
+            schedule. A company that declared it may reduce or suspend the next one.
+            {ssr.dividend?.yieldBasisDate ? (
+              <> The yield is computed against the completed-session close on{' '}
+                <time dateTime={ssr.dividend.yieldBasisDate}>{ssr.dividend.yieldBasisDate}</time>
+                {' '}and moves with the price.</>
+            ) : null}
           </div>
         </div>
       ) : null}

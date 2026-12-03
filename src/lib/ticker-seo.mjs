@@ -93,8 +93,13 @@ const BUNDLE_SQL = `
     -- screener's downstream copy. /api/ticker has read this table under exactly this clause since
     -- the licensing work: 8,103 rows record no origin and are not servable, which is the same NULL
     -- means UNKNOWN rule the fundamentals read above follows.
+    -- ⚠️ annual_dividend RIDES THE CLAUSE THAT IS ALREADY HERE, which is the whole reason it is read
+    -- from this subquery rather than from a sixth one. 2,858 of the 8,205 sec+tiingo rows carry a
+    -- dividend; 5,244 more sit on source = NULL rows that this clause already refuses, and those
+    -- stay refused. It is the declared trailing annual rate per share, not a forecast and not a
+    -- payment — the view model names it as such and dates it by the row's own updated_at.
     (select to_jsonb(r) from (
-        select shares_out, market_cap
+        select shares_out, market_cap, annual_dividend, updated_at::text as updated_at
           from screener_meta
          where ticker = $1 and source = any(${LICENSED_META_SOURCES_SQL})
       ) r) as meta,

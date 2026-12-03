@@ -169,6 +169,37 @@ function identityOf(symbol, row, master, meta) {
   };
 }
 
+/**
+ * The declared annual dividend per share, and the yield against the last licensed close.
+ *
+ * ⚠️ BOTH INPUTS PASS THE LICENSING GATE, WHICH IS WHY THE QUOTIENT MAY BE PUBLISHED. The rate comes
+ * from screener_meta under the sec+tiingo clause and the close from a licensed candle source. This
+ * is the exact inverse of the institutional-ownership defect: there, a ratio laundered an
+ * unservable denominator out through division. Here the gate holds on both sides, so it holds on
+ * the result — and if either side is missing, nothing is published.
+ *
+ * ⚠️ A DECLARED RATE IS NOT A PAYMENT AND NOT A FORECAST. It is the trailing annual rate per share
+ * as last recorded, dated by the row's own updated_at, and it says nothing about whether the next
+ * dividend will be declared. 2,858 of the 8,205 servable rows carry one.
+ */
+function dividendOf(meta, candle) {
+  if (!meta) return null;
+  const perShare = num(meta.annual_dividend);
+  if (perShare === null || perShare <= 0) return null;
+  const close = candle ? num(candle.close) : null;
+  // A yield only where there is a licensed close to divide by, and only where it is sane: a rate
+  // above its own share price is a stale rate or a reverse split, not a 300% yield.
+  const yieldPct = close !== null && close > 0 && perShare / close <= 1
+    ? (perShare / close) * 100 : null;
+  return {
+    perShareAnnual: perShare,
+    yieldPct,
+    yieldBasisClose: yieldPct === null ? null : close,
+    yieldBasisDate: yieldPct === null ? null : ymd(candle.date),
+    asOf: ymd(meta.updated_at),
+  };
+}
+
 /** Last COMPLETED daily close, always carrying its own date. Never presented as a live quote. */
 function marketOf(row) {
   if (!row) return null;
@@ -600,6 +631,9 @@ export function buildPublicView(symbol, raw = {}) {
   const market = marketOf(raw.candle);
   const performance = performanceOf(raw.history, raw.priceQuality);
   const fundamentals = fundamentalsOf(raw.fundamentals);
+  // ⚠️ AFTER market, BECAUSE THE YIELD NEEDS THE LICENSED CLOSE. Both inputs are already gated, so
+  // the quotient is too — see dividendOf.
+  const dividend = dividendOf(raw.meta, raw.candle);
   const peers = (raw.peers || []).map(peerItem).filter(Boolean);
 
   return {
@@ -612,6 +646,10 @@ export function buildPublicView(symbol, raw = {}) {
     // One TTM window of filed facts, with the period they describe. Null unless a servable,
     // SEC-sourced row carries at least one of them.
     fundamentals,
+    // The declared annual rate per share and, where a licensed close supports one, the yield.
+    // Null for the 5,244 symbols whose dividend sits on an unservable row and for every symbol
+    // that declares none.
+    dividend,
     insiders: { recent: insiders, window: insiderWindow(raw.insiderSummary, raw.insiderWindowDays ?? 180) },
     congress: { recent: congress },
     institutions,

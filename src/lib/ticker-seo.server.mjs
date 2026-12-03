@@ -49,8 +49,9 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
  *   v1  identity, market, insiders, congress, institutions, news, filings, shortInterest
  *   v2  + performance, fundamentals, peers, identity.sharesOutstanding, insiders.window.other,
  *         institutions.ownershipDenominator / ownershipUnavailable / builtAt
+ *   v3  + dividend (perShareAnnual, yieldPct, yieldBasisClose, yieldBasisDate, asOf)
  */
-export const TICKER_BUNDLE_SHAPE = 'v2';
+export const TICKER_BUNDLE_SHAPE = 'v3';
 
 const cached = unstable_cache(
   async (symbol) => fetchBundle(symbol),

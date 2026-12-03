@@ -52,7 +52,12 @@ if (MUT) console.log(`\n⚠️  MUTATION ACTIVE: ${MUT} — this run MUST fail\n
 const raw = (over = {}) => ({
   identity: { ticker: 'TEST', company: 'Test Co', exchange: 'NASDAQ', sector: 'Technology',
     industry: 'Prepackaged Software', country: 'USA', asset_type: 'Stock', market_cap: 2.5e9 },
-  meta: { shares_out: 50_000_000 },
+  // ⚠️ THE DIVIDEND RIDES THE LICENSING CLAUSE ON THIS SUBQUERY. The 'unlicenseddiv' mutation puts
+  // a rate here with no close to divide by, which must still publish the rate and withhold the
+  // yield; 'insanedividend' puts a rate larger than the share price, which is a stale rate or an
+  // unapplied reverse split and not a 300% yield.
+  meta: { shares_out: 50_000_000, updated_at: '2026-12-03',
+    annual_dividend: MUT === 'insanedividend' ? 150 : 1.6 },
   candle: { date: '2026-12-02', close: 50, volume: 1_000_000 },
   history: {
     sessions: 260, as_of: '2026-12-02', last_close: 50,
@@ -68,6 +73,49 @@ const raw = (over = {}) => ({
 });
 
 const view = (over) => buildPublicView('TEST', raw(over));
+
+// ── the declared dividend ──────────────────────────────────────────────────
+L('⚠️ a declared annual rate is not a payment, a schedule or a forecast');
+{
+  const { dividendRows } = await import('../src/lib/ticker-research.mjs');
+  const v = view();
+  const d = v.dividend;
+  ok('the rate is published', d?.perShareAnnual === 1.6, JSON.stringify(d));
+  ok('the yield is computed against the licensed close',
+    d?.yieldPct !== null && Math.abs(d.yieldPct - 3.2) < 0.001, String(d?.yieldPct));
+  ok('⚠️ the close the yield came from travels with it', d?.yieldBasisClose === 50);
+  ok('⚠️ ...and so does the date of that close', d?.yieldBasisDate === '2026-12-02');
+  ok('the rate carries the date it was recorded', d?.asOf === '2026-12-03');
+  const prose = researchSummary(v).sentences.join(' ');
+  ok('⚠️ the prose says "declared", never "pays"',
+    /declared annual dividend/.test(prose) && !/pays|will pay/i.test(prose), prose.slice(0, 200));
+  ok('⚠️ ...and says it is not a forecast', /not a forecast/.test(prose));
+  ok('the rows render as their own section', dividendRows(v).length === 3, String(dividendRows(v).length));
+
+  // ⚠️ A RATE ABOVE ITS OWN SHARE PRICE IS NOT A YIELD. 'insanedividend' sets 150 against a $50
+  // close; the rate is still a filed figure and is published, the quotient is not.
+  const insane = buildPublicView('TEST', raw({ meta: { shares_out: 50_000_000, updated_at: '2026-12-03', annual_dividend: 150 } }));
+  ok('⚠️ a rate larger than the share price publishes no yield',
+    insane.dividend?.perShareAnnual === 150 && insane.dividend?.yieldPct === null,
+    JSON.stringify(insane.dividend));
+
+  // No close at all: the rate stands, the yield does not.
+  const noClose = buildPublicView('TEST', raw({ candle: null }));
+  ok('⚠️ no licensed close means no yield, and the rate still publishes',
+    noClose.dividend?.perShareAnnual === 1.6 && noClose.dividend?.yieldPct === null,
+    JSON.stringify(noClose.dividend));
+  ok('...and the sentence then states the rate alone',
+    !/a yield of/.test(researchSummary(noClose).sentences.join(' ')));
+
+  // No dividend at all: no field, no sentence, no section.
+  const none = buildPublicView('TEST', raw({ meta: { shares_out: 50_000_000, updated_at: '2026-12-03' } }));
+  ok('⚠️ a company that declares none gets no dividend sentence',
+    none.dividend === null && !/dividend/i.test(researchSummary(none).sentences.join(' ')));
+  ok('...and no section', dividendRows(none).length === 0);
+  // Number('') is 0 and 0 is finite — the trap every formatter here guards.
+  const zero = buildPublicView('TEST', raw({ meta: { shares_out: 50_000_000, annual_dividend: 0 } }));
+  ok('⚠️ a zero rate is an absence, not a $0.00 dividend', zero.dividend === null);
+}
 
 // ── 1. the five rules of the prose ─────────────────────────────────────────
 
@@ -123,8 +171,18 @@ L('⚠️ no interpretation, no judgement, no forecast');
   const OPINION = /\b(suggests?|signals?|indicates?|implies|bullish|bearish|undervalued|overvalued|cheap|expensive|strong(?:est)?|weak(?:est)?|outperform\w*|underperform\w*|should buy|should sell|buy now|likely to|expected to|poised|momentum play|opportunity)\b/i;
   const m = OPINION.exec(text);
   ok('⚠️ the page states facts and makes no claim about them', !m, m ? `found "${m[0]}"` : '');
+  // ⚠️ A NEGATED MENTION IS THE DISCLAIMER, NOT THE CLAIM. This went red on the dividend sentence's
+  // own caveat — "That is the trailing declared rate, not a forecast or a payment schedule" — which
+  // is the sentence that exists to prevent exactly what the assertion forbids. Same shape as the
+  // briefing suite catching the word "score" inside "not a score, a rating or a recommendation".
+  // The negation is stripped first, and its PRESENCE is asserted separately below, so the caveat
+  // cannot quietly disappear either.
+  const asserting = text.replace(/\bnot (?:a|an|the)?\s*/gi, 'NEG_');
   const FORECAST = /\b(will (?:rise|fall|reach|beat)|forecast|projected?|target price|price target|estimate of)\b/i;
-  ok('...and predicts nothing', !FORECAST.test(text));
+  const f = FORECAST.exec(asserting);
+  ok('...and predicts nothing', !f, f ? `found "${f[0]}"` : '');
+  ok('⚠️ ...and where it states a declared rate, it says that is not a forecast',
+    !/declared annual dividend/.test(text) || /not a forecast/.test(text));
 }
 
 L('⚠️ a transaction date is never a filing date, and a trade date is never a disclosure date');
