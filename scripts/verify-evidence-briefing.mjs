@@ -408,10 +408,15 @@ if (LIVE) {
     ok('every named conflict has a side on each', b.conflicts.every((c) => c.opposing.length >= 1));
     ok('every named conflict names a real symbol', b.conflicts.every((c) => /^[A-Z][A-Z0-9.-]{0,9}$/.test(c.ticker)));
     ok('every new disclosure carries a date', b.fresh.every((f) => f.date === null || /^\d{4}-\d{2}-\d{2}$/.test(f.date)));
+    // ⚠️ [\d,]+ AND exec, NOT \d+ AND RegExp.$1. The published number is comma-formatted, so \d+
+    // matched the "3" of "3,672" and the assertion failed on a denominator that was in fact correct.
     ok('⚠️ the scope line is honest about the live denominator',
-      (() => { const line = scopeLine(b.companies, b.universe); return !line || !/from (\d+)/.test(line)
-        || Number(RegExp.$1.replace(/,/g, '')) >= b.companies; })(),
-      `${b.companies} rows, universe ${b.universe}`);
+      (() => {
+        const line = scopeLine(b.companies, b.universe);
+        const m = line && /from ([\d,]+) eligible/.exec(line);
+        return !m || Number(m[1].replace(/,/g, '')) >= b.companies;
+      })(),
+      `${b.companies} rows, universe ${b.universe}, line "${scopeLine(b.companies, b.universe)}"`);
     console.log(`  — ${b.companies} companies, ${b.aligned} aligned, ${b.conflicted} conflicted, `
       + `${b.singleSource} single-source, ${b.conflicts.length} named conflicts, ${b.fresh.length} new, `
       + `${b.quarters.length} 13F quarter(s)`);
