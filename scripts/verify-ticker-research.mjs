@@ -483,7 +483,10 @@ L('⚠️ the research block renders OUTSIDE the Suspense boundary');
   // ⚠️ THE BODY WITH ITS COMMENTS STRIPPED. The first version of this assertion failed on the
   // component's own comment — "A <details> AND NOT A useState TOGGLE" — which is a true statement
   // about why there is no hook, caught by a test looking for the word rather than the call.
-  const body = /function TickerResearch[\s\S]*?\n\}\n/.exec(tp)[0]
+  // ⚠️ \r?\n, NOT \n. Git is configured to check these files out with CRLF line endings on this
+  // machine, so a bare \n matched on the working copy before the first commit and stopped matching
+  // the moment git normalised the file — the assertion threw rather than failing, which is worse.
+  const body = /function TickerResearch[\s\S]*?\r?\n\}\r?\n/.exec(tp)[0]
     .replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\{\/\*[\s\S]*?\*\/\}/g, ' ')
     .replace(/^\s*\/\/.*$/gm, ' ');
   ok('⚠️ it performs no fetch of its own', !/\bfetch\s*\(/.test(body));
@@ -525,6 +528,36 @@ L('⚠️ the view model is the single source for head and body alike');
   ok('⚠️ the research layer touches no database and no network',
     !/\bfetch\s*\(|from '\.\/db|neon\(/.test(research));
   ok('...and imports nothing at all', !/^import /m.test(research));
+
+  /**
+   * ⚠️ THE CACHE KEY CARRIES THE SHAPE VERSION, AND THIS IS THE ASSERTION THAT COST A DEPLOY.
+   *
+   * Measured in production 30 seconds after the research block shipped: every ticker page rendered
+   * the new sections from the PREVIOUS cached object — a market cap with no share count, an insider
+   * window with no third bucket, no performance table, no fundamentals and zero links to another
+   * company, on a change whose entire purpose was the last of those. Vercel's Data Cache is keyed by
+   * the key parts and the argument, not by the deployment, so a deploy does not invalidate it and
+   * the stale entries had six hours left.
+   */
+  const server = readFileSync(new URL('../src/lib/ticker-seo.server.mjs', import.meta.url), 'utf8');
+  ok('⚠️ the bundle cache declares a shape version',
+    /export const TICKER_BUNDLE_SHAPE = '(v\d+)'/.test(server), 'a deploy does not invalidate unstable_cache');
+  ok('⚠️ ...and the cache key includes it',
+    /unstable_cache\([\s\S]{0,200}\['ticker-seo-bundle', TICKER_BUNDLE_SHAPE\]/.test(server),
+    'without it a shape change serves the old shape for the rest of the window');
+  // The fields v2 names must all actually be published, or the version is a note rather than a key.
+  const v2 = view({ peers: [{ ticker: 'P', company: 'P Inc', market_cap: 1e9 }],
+    institutions: { as_of_quarter: '2026-09-30', filer_count: 3, inst_shares: 1e6,
+      shares_out: 50_000_000, ownership_pct: 2, updated_at: '2026-12-03T00:30:00Z' },
+    insiderSummary: { trades: 4, buys: 0, sells: 0, net: 0, latest: '2026-11-01' },
+    fundamentals: { ttm_end_date: '2026-06-30', revenue_ttm_sec: 1e9 } });
+  for (const [path, val] of [
+    ['performance', v2.performance], ['fundamentals', v2.fundamentals], ['peers', v2.peers?.length],
+    ['identity.sharesOutstanding', v2.identity?.sharesOutstanding],
+    ['insiders.window.other', v2.insiders?.window?.other],
+    ['institutions.ownershipDenominator', v2.institutions?.ownershipDenominator],
+    ['institutions.builtAt', v2.institutions?.builtAt],
+  ]) ok(`v2 publishes ${path}`, val !== null && val !== undefined, String(val));
 }
 
 // ── 8. against the live bundle ─────────────────────────────────────────────

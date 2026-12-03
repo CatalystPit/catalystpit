@@ -25,9 +25,36 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
  * Cache internals stay internal: the key is the symbol, the tag is ours, and neither the key, the
  * tag, the age nor the hit/miss state is returned to the caller or rendered anywhere.
  */
+/**
+ * ── ⚠️ THE SHAPE VERSION, AND IT IS PART OF THE CACHE KEY ───────────────────
+ *
+ * ⚠️ A DEPLOY DOES NOT INVALIDATE unstable_cache. MEASURED, in production, 30 seconds after the
+ * research block shipped: /ticker/AAPL rendered the new sections from the OLD cached object, so the
+ * page carried a market capitalisation with no share count beside it, an insider window with no
+ * third bucket, an institutional total with no ownership percentage, no performance table, no
+ * fundamentals and — on a change whose whole purpose was to end it — ZERO links to another company.
+ * Everything the deploy added reads a field the cached entry predates, and the entry had six hours
+ * left to live.
+ *
+ * Vercel's Data Cache is keyed by the key parts and the argument, not by the deployment, so it
+ * survives a deploy intact. That is normally the point of it: 11,811 symbols do not want re-reading
+ * because a CSS file changed. It stops being the point the moment the SHAPE of the cached value
+ * changes, and nothing about a code change tells the cache that it has.
+ *
+ * So the shape says so itself. Bump this string whenever buildPublicView gains, loses or renames a
+ * published field, and every stale entry becomes a miss on the first request — no purge endpoint, no
+ * tag revalidation to remember, no six-hour window of pages describing a company with a model that
+ * no longer exists. verify-ticker-ssr asserts the key carries it.
+ *
+ *   v1  identity, market, insiders, congress, institutions, news, filings, shortInterest
+ *   v2  + performance, fundamentals, peers, identity.sharesOutstanding, insiders.window.other,
+ *         institutions.ownershipDenominator / ownershipUnavailable / builtAt
+ */
+export const TICKER_BUNDLE_SHAPE = 'v2';
+
 const cached = unstable_cache(
   async (symbol) => fetchBundle(symbol),
-  ['ticker-seo-bundle'],
+  ['ticker-seo-bundle', TICKER_BUNDLE_SHAPE],
   { revalidate: 21600, tags: ['ticker-seo-bundle'] },
 );
 
