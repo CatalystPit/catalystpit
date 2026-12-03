@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ADSENSE_CLIENT, adSlotId } from '../../lib/adsense.mjs';
 import {
   getAdsEligible, getAdsEligibleServerSnapshot, subscribeAdsEligible,
@@ -47,7 +47,24 @@ export default function AdSlot({
   const insRef = useRef(null);
   const pushed = useRef(false);
   const slot = adSlotId(placement);
-  const show = eligible === true && !!slot;
+  /**
+   * ⚠️ AN UNFILLED UNIT IS A LABELLED EMPTY BOX, AND THIS WAS SHIPPING ONE.
+   *
+   * Measured on production at ab9918aa, /consensus on a Pixel 7 at 4× CPU throttle: the top
+   * placement's ins reports data-adsbygoogle-status "done" at a height of ZERO — AdSense processed
+   * it and returned no ad — while this container still reserved its 90px min-height, drew the 18px
+   * "Advertisement" label and added 36px of margin. 148px of empty space under a label promising an
+   * advertisement. And because the container appears only once eligibility resolves, inserting it
+   * shifted the whole page down: the single layout shift on that page, 0.1206, at 2,636 ms.
+   *
+   * Collapsing an unfilled unit is Google's own documented handling for exactly this case. It is
+   * also the same argument the comment above makes about not reserving space when there is no ad —
+   * a gap a reader cannot distinguish from a broken page is worse than no gap at all.
+   *
+   * filled: null = AdSense has not decided, true = an ad is there, false = none is coming.
+   */
+  const [filled, setFilled] = useState(null);
+  const show = eligible === true && !!slot && filled !== false;
 
   useEffect(() => {
     if (!show || pushed.current || !insRef.current) return;
@@ -61,6 +78,24 @@ export default function AdSlot({
       // it. Advertising is secondary to the product and never gets to throw inside it.
     }
   }, [show, slot]);
+
+  // ⚠️ WATCHES THE ATTRIBUTE AdSense WRITES, NOT A TIMER. data-ad-status becomes 'filled' or
+  // 'unfilled' once the script has decided; before that there is nothing to read and nothing to
+  // collapse, and a timeout would guess. The observer disconnects on the first real answer.
+  useEffect(() => {
+    const el = insRef.current;
+    if (!el || filled !== null) return undefined;
+    const read = () => {
+      const st = el.getAttribute('data-ad-status');
+      if (st === 'unfilled') { setFilled(false); return true; }
+      if (st === 'filled') { setFilled(true); return true; }
+      return false;
+    };
+    if (read()) return undefined;
+    const obs = new MutationObserver(() => { if (read()) obs.disconnect(); });
+    obs.observe(el, { attributes: true, attributeFilter: ['data-ad-status'] });
+    return () => obs.disconnect();
+  }, [filled, slot]);
 
   if (!show) return null;
 

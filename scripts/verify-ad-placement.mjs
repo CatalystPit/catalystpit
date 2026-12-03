@@ -119,8 +119,19 @@ L('⚠️ 3 — advertising renders only between complete sections');
 L('⚠️ 4 — only one component renders advertising, and never a placeholder');
 {
   const slotSrc = code('src/components/ads/AdSlot.jsx');
+  // ⚠️ THE CONJUNCTS, NOT THE WHOLE LINE. This pinned the exact source text and went red when the
+  // gate gained a THIRD condition that only narrows it further — collapsing a unit AdSense reports
+  // as unfilled. An assertion that breaks on a stricter gate is testing the spelling, not the rule.
   ok('⚠️ a placement with no real ad unit id renders nothing',
-    /const show = eligible === true && !!slot;/.test(slotSrc) && /if \(!show\) return null;/.test(slotSrc));
+    /const show = eligible === true && !!slot\b/.test(slotSrc) && /if \(!show\) return null;/.test(slotSrc));
+  // ⚠️ AND THE NEW CONDITION MUST ONLY EVER HIDE AN UNFILLED UNIT. A served advertisement being
+  // hidden is a policy violation, which is what section 5 below is about; this is its source-level
+  // half. `filled !== false` is false ONLY after AdSense has written data-ad-status="unfilled".
+  ok('⚠️ an unfilled unit collapses, and a filled one never does',
+    /filled !== false/.test(slotSrc)
+    && /st === 'unfilled'\) \{ setFilled\(false\)/.test(slotSrc)
+    && /st === 'filled'\) \{ setFilled\(true\)/.test(slotSrc),
+    'the collapse must be keyed on the unfilled status alone');
   ok('⚠️ no ad unit id is invented anywhere',
     adSlotId('inContent') === '' || /^\d{6,}$/.test(adSlotId('inContent')),
     `inContent = ${JSON.stringify(adSlotId('inContent'))}`);
