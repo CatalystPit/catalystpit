@@ -81,23 +81,40 @@ const MARKET_UI = {
 };
 const agreementColor = (a) => (a === 'conflicting' ? C.red : a === 'aligned' ? C.ink : C.muted);
 
-export default function ConsensusPanel({ symbol }) {
-  const [data, setData] = useState(null);
+/**
+ * ⚠️ THE READING MAY BE HANDED IN, AND ON THE TICKER PAGE IT IS.
+ *
+ * `consensus` undefined means "nobody told me, fetch it yourself" — the original behaviour, kept so
+ * this stays a component that works on its own. Anything else, INCLUDING null, means the caller has
+ * already resolved it and no request is made here at all.
+ *
+ * The ticker template passes it because this panel's own fetch could not start until the panel
+ * mounted, and the panel could not mount until /api/ticker had resolved. The request was therefore
+ * serialised behind the page's slowest fetch, and the panel landed ~100ms after the page had already
+ * been painted — inserting 557px (desktop) / 798px (mobile) into the identity card at the top of the
+ * page and pushing everything visible down. That one insertion was 0.1485 of desktop CLS and 0.5574
+ * of mobile. See the first-paint gate in TickerPage's TickerBody.
+ */
+export default function ConsensusPanel({ symbol, consensus }) {
+  const provided = consensus !== undefined;
+  const [fetched, setFetched] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
-    if (!symbol) return;
+    if (provided || !symbol) return undefined;
     let alive = true;
     (async () => {
       try {
         const r = await fetch(`/api/consensus?ticker=${encodeURIComponent(symbol)}`);
         if (!r.ok) { if (alive) setFailed(true); return; }
         const j = await r.json();
-        if (alive) setData(j);
+        if (alive) setFetched(j);
       } catch { if (alive) setFailed(true); }
     })();
     return () => { alive = false; };
-  }, [symbol]);
+  }, [symbol, provided]);
+
+  const data = provided ? consensus : fetched;
 
   // A failed fetch is not "no evidence" — saying so would be a claim about the company rather than
   // about us. The panel simply does not render.

@@ -262,7 +262,7 @@ function NextEarningsLine({ next }) {
 }
 
 // ── HERO (always visible, above tabs): identity + key stats + TradingView chart ──
-function Hero({ data, earnings }) {
+function Hero({ data, earnings, consensus }) {
   const m = data.metric || {};
   // ⚠️ THE SERVER DECIDES THIS NOW. It is the only place that holds the Item 2.02 announcement
   // history and the licensed-calendar check; re-deriving it here from filing dates is what produced
@@ -297,7 +297,12 @@ function Hero({ data, earnings }) {
           {data.exchange || '—'}{data.industry ? ` · ${data.industry}` : ''}
         </div>
         {nextEarnings && <NextEarningsLine next={nextEarnings} />}
-        <div><ConsensusPanel symbol={data.symbol} /></div>
+        {/* ⚠️ THE DATA ARRIVES AS A PROP, FETCHED BEFORE THIS EVER MOUNTED. The panel still knows
+            how to fetch for itself (nothing else renders it today, but it is a standalone
+            component and should stay one); passing `consensus` turns that off, which is what
+            guarantees the card's height is final the first time it is painted. See the gate in
+            TickerBody. */}
+        <div><ConsensusPanel symbol={data.symbol} consensus={consensus} /></div>
       </div>
 
       {/* key statistics — NO last-sale price (production = EDGAR + widget); live price is in
@@ -1256,10 +1261,10 @@ function TabContent({ tab, data, insider, gov, earnings, short, onTab }) {
   return <BuildingStub label={t.label} />;
 }
 
-function ValidView({ data, tab, onTab, insider, gov, earnings, short }) {
+function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus }) {
   return (
     <>
-      <Hero data={data} earnings={earnings} />
+      <Hero data={data} earnings={earnings} consensus={consensus} />
       <TabBar active={tab} onSelect={onTab} />
       <TabContent tab={tab} data={data} insider={insider} gov={gov} earnings={earnings} short={short} onTab={onTab} />
     </>
@@ -1814,6 +1819,16 @@ function NotFound({ symbol }) {
 }
 
 // Reads ?tab= for URL state (wrapped in Suspense by TickerPage); fetches the aggregator.
+// ⚠️ THE CEILING ON HOW LONG A GATING FETCH MAY HOLD THE FIRST PAINT.
+//
+// It is not a delay anybody normally waits: /api/consensus and /api/earnings both start at t=0 and
+// answer in ~100–330ms warm, inside the 184–494ms /api/ticker takes, so the gate is usually
+// satisfied before the data the page cannot render without. This number only bounds the bad tail —
+// a cold edge miss on /api/consensus measured 915ms, and the route itself is allowed maxDuration 20.
+// Past the deadline the fetch is aborted and treated as settled-with-nothing, which is the same
+// outcome a failed fetch has always produced: the panel does not render, and the page is not held.
+const FIRST_PAINT_GATE_MS = 3000;
+
 function TickerBody({ symbol, ssr }) {
   const router = useRouter();
   const params = useSearchParams();
@@ -1833,6 +1848,11 @@ function TickerBody({ symbol, ssr }) {
   const [gov, setGov] = useState(null);            // null = loading; { trades } = loaded
   const [earnings, setEarnings] = useState(null);  // null = loading; { earnings:[] } = loaded
   const [short, setShort] = useState(null);        // null = loading; { latest, history } = loaded
+  // ⚠️ undefined = STILL IN FLIGHT, null = SETTLED WITH NOTHING TO SHOW. Three states, not two,
+  // because the first paint gate below has to tell "we do not know yet" from "there is no panel".
+  // Collapsing them to null would paint the page without the panel and then grow it, which is the
+  // 0.15/0.56 shift this whole change exists to remove.
+  const [consensus, setConsensus] = useState(undefined);
 
   useEffect(() => {
     let alive = true;
@@ -1855,27 +1875,79 @@ function TickerBody({ symbol, ssr }) {
   // Insider + government trades from Postgres (also feed the Overview previews in step 5).
   useEffect(() => {
     let alive = true;
-    setInsider(null); setGov(null); setEarnings(null); setShort(null);
-    const grab = async (url, set, fallback = { trades: [] }) => {
+    setInsider(null); setGov(null); setEarnings(null); setShort(null); setConsensus(undefined);
+    const grab = async (url, set, fallback = { trades: [] }, signal = undefined) => {
       try {
-        const r = await fetch(url);
+        const r = await fetch(url, signal ? { signal } : undefined);
         const j = r.ok ? await r.json() : null;
         if (alive) set(j && !j.error ? j : fallback);
       } catch { if (alive) set(fallback); }
     };
+    // ⚠️ A DEADLINE ON THE TWO THAT GATE THE FIRST PAINT, AND ONLY ON THOSE. `earnings` and
+    // consensus decide when the page may render (see the gate below), so an endpoint that hangs
+    // would hold the reader on the loading shell indefinitely — /api/consensus is allowed
+    // maxDuration 20. The other three fetches feed panels well below the fold and stay unbounded,
+    // because aborting them would drop research that is not costing anybody a layout shift.
+    const gate = new AbortController();
+    const deadline = setTimeout(() => gate.abort(), FIRST_PAINT_GATE_MS);
     grab(`/api/insiders?ticker=${encodeURIComponent(symbol)}`, setInsider);
     grab(`/api/politicians?ticker=${encodeURIComponent(symbol)}`, setGov);
-    grab(`/api/earnings?ticker=${encodeURIComponent(symbol)}`, setEarnings, { earnings: [] });
+    grab(`/api/earnings?ticker=${encodeURIComponent(symbol)}`, setEarnings, { earnings: [] }, gate.signal);
     grab(`/api/short-interest?ticker=${encodeURIComponent(symbol)}`, setShort, { latest: null, history: [] });
-    return () => { alive = false; };
+    // ⚠️ STARTED HERE, AT t=0, NOT INSIDE THE PANEL. ConsensusPanel used to fetch this itself, which
+    // meant the request could not begin until ValidView had mounted — i.e. until /api/ticker had
+    // already resolved. Measured on production: the swap landed at 741ms and the panel arrived at
+    // 838ms, inserting 557px (desktop) / 798px (mobile) into the identity card at y=74 and pushing
+    // every visible block down. Fetching it alongside the rest costs nothing and is what makes the
+    // gate below nearly free: /api/consensus is edge-cached at s-maxage=300 and answers in ~100ms
+    // warm, against 184–494ms for /api/ticker.
+    (async () => {
+      try {
+        const r = await fetch(`/api/consensus?ticker=${encodeURIComponent(symbol)}`, { signal: gate.signal });
+        const j = r.ok ? await r.json() : null;
+        if (alive) setConsensus(j && !j.error ? j : null);
+      } catch {
+        // A failed or timed-out fetch is not "no evidence" — it is us not knowing, and the panel's
+        // own rule has always been to render nothing rather than make a claim. null says settled.
+        if (alive) setConsensus(null);
+      }
+    })();
+    return () => { alive = false; clearTimeout(deadline); gate.abort(); };
   }, [symbol]);
 
   // ⚠️ THE FIRST RENDER IS THE SERVER RENDER, and this is what makes the SSR payload reach the HTML.
   // A client component's initial output is produced on the server; because this branch depends only
   // on `ssr` — a prop, identical on both sides — the markup a crawler receives and the markup React
   // hydrates against are the same, so there is no mismatch to reconcile away.
-  if (loading) return <TickerSeoShell symbol={symbol} ssr={ssr} />;
+  // ⚠️ THE IDENTITY CARD MUST BE FINISHED BEFORE IT IS PAINTED, AND THAT IS THE WHOLE FIX.
+  //
+  // Everything this page shows sits below the identity card, so anything appended to that card
+  // after the first paint pushes the entire visible page down. Two things were appended to it
+  // late, and between them they were the template's CLS:
+  //
+  //   ConsensusPanel   +557px desktop / +798px mobile at y=74   →  0.1485 desktop, 0.5574 mobile
+  //   NextEarningsLine  +24px desktop /  +56px mobile            →  0.0425 mobile
+  //
+  // Measured on production at 7ec265ad, /ticker/AAPL: desktop 0.1660, mobile 0.6042, of which
+  // those two are 0.1910 and 0.5999. Nothing else on the page came close.
+  //
+  // ⚠️ AND WAITING COSTS NO TIME, which is the part worth checking rather than assuming. Both
+  // requests now start at t=0 with the rest, so the gate resolves at max(ticker, earnings,
+  // consensus) instead of ticker + consensus in series. The complete page therefore appears when
+  // the panel would have arrived ANYWAY — ~838ms desktop, where the old partial page appeared at
+  // 741ms and then jumped. Nothing is rendered later than before; one violent jump is gone.
+  //
+  // ⚠️ AND THE WAIT IS NOT A BLANK. The loading state is TickerSeoShell, which is the server-
+  // rendered research — company identity, ABOUT, insider transactions, institutional ownership,
+  // congressional trades — so a reader on a slow connection and a crawler that does not run
+  // JavaScript both get real content throughout, exactly as before. No skeleton height is guessed
+  // and no space is reserved, so a symbol with no consensus evidence gets no empty box: `null`
+  // means settled-with-nothing and the panel simply is not there, at the first paint or ever.
+  // ⚠️ THE FAILURE CHECK STAYS AHEAD OF THE GATE. Behind it, a page whose /api/ticker had already
+  // failed would sit on the loading shell until the consensus deadline expired and only then admit
+  // the failure — up to three seconds of pretending to load something that is not coming.
   if (error) return <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '40px 16px', textAlign: 'center', color: C.red, fontSize: 13 }}>Failed to load {symbol}: {error}</div>;
+  if (loading || earnings == null || consensus === undefined) return <TickerSeoShell symbol={symbol} ssr={ssr} />;
   // A symbol the vendor cannot price is not necessarily one we know nothing about. If our own data
   // named it, keep showing that rather than replacing a real company with "No filings yet".
   if (!data?.valid) return ssr?.identity ? <TickerSeoShell symbol={symbol} ssr={ssr} /> : <NotFound symbol={data?.symbol || symbol} />;
@@ -1890,7 +1962,7 @@ function TickerBody({ symbol, ssr }) {
     exchange: data.exchange || ssr.identity.exchange,
     industry: data.industry || ssr.identity.industry,
   } : data;
-  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} />;
+  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} consensus={consensus} />;
 }
 
 /**
