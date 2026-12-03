@@ -29,7 +29,12 @@ export const ffCut = (cutoff) => (cutoff ? sql`${fundFilings.insertedAt} <= ${cu
 
 // Logged-out sees at most this many records of any array; signed-in Free sees the full history at
 // the EOD cutoff. The gate is HAVING AN ACCOUNT, which is deliberately not the same as paying.
-export const PUBLIC_ROWS = 10;
+// ⚠️ THE CONSTANT MOVED TO public-rows.mjs AND IS RE-EXPORTED HERE, so every existing caller is
+// unchanged. It moved because this module imports ./db, which made the one number describing what an
+// anonymous visitor may see unreadable from any module running outside the Next runtime — and
+// profile-reads.mjs, which serves the public profile pages, is import-light by design.
+export { PUBLIC_ROWS } from './public-rows.mjs';
+import { PUBLIC_ROWS } from './public-rows.mjs';
 
 /**
  * Apply the logged-out row cap, reporting what was withheld rather than silently truncating.

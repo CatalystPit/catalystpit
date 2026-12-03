@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Skel, TopNav, Footer, BrandStyles, TickerLogo } from '../../../lib/cp-shared';
 import TickerLink from '../../../components/TickerLink';
+import { MemberResearch } from '../../../components/ProfileResearch';
 import {
   fmtMoney, fmtDate, partyStyle, chamberLabel, Avatar, Chip, Stat, actionStyle, fmtReturn, returnColor, ReturnCell,
 } from '../ui';
@@ -13,7 +14,13 @@ const COLS = [
 ];
 const FBTN = { fontSize: 12, fontFamily: "'DM Sans',sans-serif", padding: '6px 12px', borderRadius: 6, cursor: 'pointer' };
 
-export default function PoliticianDetail({ slug }) {
+/**
+ * ⚠️ `ssr` IS THE SERVER-COMPUTED PUBLIC VIEW. Production served Googlebot 64 crawlable words and
+ * not one heading on this route, because the member, the totals and every transaction arrived in
+ * the two mount effects below. The server now computes the public view and passes it in; the
+ * effects are untouched and still bring the full interactive table.
+ */
+export default function PoliticianDetail({ slug, ssr = null }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -83,6 +90,27 @@ export default function PoliticianDetail({ slug }) {
       <div style={{ maxWidth: 1200, margin: '0 auto', padding: '20px 24px 40px' }}>
         <a href="/politicians" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12, color: C.green, textDecoration: 'none' }}>← All politicians</a>
 
+        {/* ⚠️ THE ONLY h1 THIS ROUTE HAS EVER SERVED. The client heading below lives inside the
+            loaded branch, so production shipped a page with ZERO headings — measured on
+            /politicians/C001055 as Googlebot. When the server view resolves, the name is the h1
+            here and the client renders its own copy as a plain element, so there is exactly one. */}
+        {ssr?.verified ? (
+          <header style={{ marginTop: 14 }}>
+            <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 600, color: C.ink, margin: '0 0 4px' }}>
+              {ssr.title ? `${ssr.title} ${ssr.name.replace(/^s*(Hon|Mr|Mrs|Ms|Dr|Rep|Sen).s+/i, '')}` : ssr.name}
+            </h1>
+            <div style={{ fontSize: 13, color: C.muted, fontWeight: 300 }}>
+              {[ssr.party, ssr.state ? `${ssr.state}${ssr.district ? `-${ssr.district}` : ''}` : null, ssr.chamberBody]
+                .filter(Boolean).join(' · ')}
+            </div>
+          </header>
+        ) : null}
+
+        {/* ⚠️ OUTSIDE THE loading BRANCH, DELIBERATELY. Content rendered inside it is replaced the
+            moment the fetch resolves, so it is content only a crawler that does not run JavaScript
+            would ever see — and Googlebot does run JavaScript. */}
+        <MemberResearch ssr={ssr} />
+
         {error ? (
           <div style={{ marginTop: 16, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '40px 16px', textAlign: 'center', color: C.red, fontSize: 13 }}>Failed to load: {error}</div>
         ) : loading ? (
@@ -104,7 +132,11 @@ export default function PoliticianDetail({ slug }) {
               <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
                 <Avatar photoUrl={member.photoUrl} name={member.name} ps={ps} size={72} />
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 600, color: C.ink, margin: '0 0 6px' }}>{member.name || 'Unknown'}</h1>
+                  {/* An h1 only when the server did not already provide one, so the document
+                      never carries two. */}
+                  {ssr?.verified
+                    ? <div style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 600, color: C.ink, margin: '0 0 6px' }}>{member.name || 'Unknown'}</div>
+                    : <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 28, fontWeight: 600, color: C.ink, margin: '0 0 6px' }}>{member.name || 'Unknown'}</h1>}
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <Chip bg={ps.bg} fg={ps.fg}>{member.party || 'Unknown party'}</Chip>
                     {member.state && <Chip bg={C.surface} fg={C.muted}>{member.state}</Chip>}

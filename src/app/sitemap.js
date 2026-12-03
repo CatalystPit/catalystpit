@@ -1,6 +1,7 @@
 import { INDEXABLE_ROUTES, canonical } from '../lib/seo';
 import { indexableSymbols, tickerLastModified } from '../lib/ticker-resolve.server.mjs';
 import { tickerPath } from '../lib/ticker-symbol.mjs';
+import { sitemapFundRows, sitemapMemberRows } from '../lib/profile-seo.server.mjs';
 
 // Next serves this at /sitemap.xml. There was no sitemap before, so nothing told a crawler which
 // URLs exist — which matters most for the rooms that are not in the top nav.
@@ -53,7 +54,24 @@ export default async function sitemap() {
   //
   // The route's robots directive is derived from isIndexableTicker() on the same five datasets, so
   // this file and the page still cannot disagree — which is the property the note above is about.
-  const [symbols, lastMod] = await Promise.all([indexableSymbols(), tickerLastModified()]);
+  // ── ⚠️ THE TWO PROFILE ROUTES WERE MISSING, AND THEY HAD INBOUND LINKS ─────
+  //
+  // /institutions/[slug] and /politicians/[slug] carried links from our own ticker and institutions
+  // pages — this batch added 55 manager links and up to five member links per ticker page — and
+  // neither appeared here. A URL that is linked but unadvertised is discovered late and recrawled
+  // on no schedule at all.
+  //
+  // ⚠️ NOT THE 9,887 MANAGERS WITH A FILING. A sitemap is a set of claims about which URLs are
+  // worth a crawl, and this site has already measured the cost of thin claims: ~5,085 ticker URLs
+  // held none of the five research datasets and were removed from this file for exactly that
+  // reason. The curated managers are the editorial statement we can defend, and the member list
+  // comes from MIN_MEMBER_TRADES — the SAME constant the route's indexing gate uses, so this file
+  // cannot advertise a URL the page then serves noindex.
+  //
+  // Both readers degrade to [] rather than throwing, like the two above them.
+  const [symbols, lastMod, funds, members] = await Promise.all([
+    indexableSymbols(), tickerLastModified(), sitemapFundRows(), sitemapMemberRows(),
+  ]);
 
   // ⚠️ NO changeFrequency AND NO priority ON THE TICKER ENTRIES, and dropping them is the point.
   // Google ignores both outright. `priority: 0.5` was the protocol's own default, so it stated
@@ -69,5 +87,17 @@ export default async function sitemap() {
     return d ? { url: canonical(tickerPath(s)), lastModified: d } : { url: canonical(tickerPath(s)) };
   });
 
-  return [...routes, ...tickers];
+  // lastModified here is the DISCLOSURE DATE — a real event date from the filing itself, not a
+  // build timestamp. A manager who has not filed this quarter keeps the older date, which is the
+  // truth about that page.
+  const managers = funds.map((f) => ({
+    url: canonical(`/institutions/${f.slug}`),
+    ...(f.lastModified ? { lastModified: f.lastModified } : {}),
+  }));
+  const politicians = members.map((m) => ({
+    url: canonical(`/politicians/${m.slug}`),
+    ...(m.lastModified ? { lastModified: m.lastModified } : {}),
+  }));
+
+  return [...routes, ...managers, ...politicians, ...tickers];
 }

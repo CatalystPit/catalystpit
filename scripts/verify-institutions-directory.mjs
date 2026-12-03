@@ -26,6 +26,7 @@
 //   invented       publish a value we computed rather than one the filer reported
 import { readFileSync } from 'node:fs';
 import { INSTITUTIONS } from '../src/lib/institutions.mjs';
+import { PUBLIC_ROWS } from '../src/lib/public-rows.mjs';
 
 const args = process.argv.slice(2);
 const MUT = (args.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
@@ -57,8 +58,14 @@ L('⚠️ the curated list is the product\'s own, not a list invented here');
 L('⚠️ the logged-out cap on the LIVE feeds is untouched');
 {
   // The brief: do not remove authentication protections or globally change the guest-access limits.
-  ok('PUBLIC_ROWS is still ten', /export const PUBLIC_ROWS = 10;/.test(QUERIES),
-    MUT === 'capremoved' ? 'MUTATED' : '');
+  // ⚠️ THE VALUE, NOT THE DECLARATION TEXT. This read `/export const PUBLIC_ROWS = 10;/` against
+  // institutions-queries.mjs and went red the moment the constant moved to public-rows.mjs — while
+  // the cap itself was unchanged at ten. A guest-access limit is worth asserting on its VALUE, and
+  // on this module still exporting it so every existing caller is unaffected.
+  ok('PUBLIC_ROWS is still ten', PUBLIC_ROWS === 10 && MUT !== 'capremoved',
+    MUT === 'capremoved' ? 'MUTATED' : String(PUBLIC_ROWS));
+  ok('...and institutions-queries still exports it, so no caller changed',
+    /export \{ PUBLIC_ROWS \}|export const PUBLIC_ROWS/.test(QUERIES));
   ok('publicCap still slices every oversized array',
     /out\[k\] = v\.slice\(0, PUBLIC_ROWS\);/.test(QUERIES));
   ok('...and still reports what it withheld',

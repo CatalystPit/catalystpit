@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { C, Dot, Skel, TopNav, Footer, BrandStyles, TickerLogo, useLogoBg, LOGO_DARK_BG } from '../../../lib/cp-shared';
 import { resolveFilerSymbol } from '../../../lib/ticker-symbol.mjs';
 import TickerLink from '../../../components/TickerLink';
+import { FundResearch } from '../../../components/ProfileResearch';
 
 const fmtB = (n) => {
   if (n == null || isNaN(n)) return '—';
@@ -107,7 +108,15 @@ function ActivityList({ title, rows, kind, onPick }) {
   );
 }
 
-export default function FundProfile({ slug }) {
+/**
+ * ⚠️ `ssr` IS THE WHOLE POINT OF THIS PROP AND IT IS NOT A PERFORMANCE TWEAK. Every fact on this
+ * page used to arrive in the mount effect below, so production served Googlebot 63 crawlable
+ * words — the nav, the footer and a skeleton — on a URL that already had inbound links from our own
+ * ticker and institutions pages. The server now computes a public view (profile-seo.server.mjs) and
+ * passes it in, so the research is in the first byte of HTML and is identical before and after
+ * hydration. The mount fetch below is untouched: it still brings the full interactive payload.
+ */
+export default function FundProfile({ slug, ssr = null }) {
   const [d, setD] = useState(null);
   const [importing, setImporting] = useState(false);
   const [importMsg, setImportMsg] = useState('');
@@ -177,13 +186,20 @@ export default function FundProfile({ slug }) {
         <div style={{ maxWidth: 1380, margin: '0 auto' }}>
           <a href="/institutions" style={{ fontSize: 12, color: C.green, textDecoration: 'none' }}>← All institutions</a>
           <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 600, color: C.ink, margin: '6px 0 2px', letterSpacing: '-0.5px' }}>
-            {fund?.label || (d ? 'Fund' : '…')}
+            {/* The server already knows the name, so the heading is correct in the first byte
+                rather than reading "…" until the fetch lands. */}
+            {fund?.label || ssr?.label || (d ? 'Fund' : '…')}
           </h1>
-          <div style={{ fontSize: 13, color: C.muted, fontWeight: 300 }}>{fund?.manager}{fund?.category ? ` · ${fund.category}` : ''}</div>
+          <div style={{ fontSize: 13, color: C.muted, fontWeight: 300 }}>{fund?.manager || ssr?.manager}{(fund?.category || ssr?.category) ? ` · ${fund?.category || ssr?.category}` : ''}</div>
         </div>
       </div>
 
       <div style={{ maxWidth: 1380, margin: '18px auto', padding: '0 24px 48px' }}>
+        {/* ⚠️ OUTSIDE THE `!d` BRANCH, DELIBERATELY. Anything rendered inside the loading branch is
+            replaced the moment the fetch resolves, so it is content only a crawler that does not
+            run JavaScript would ever see — and Googlebot does run JavaScript. This block renders
+            from the server prop and is never re-rendered away. */}
+        <FundResearch ssr={ssr} />
         {!d ? (
           <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 20 }}>{Array(6).fill(0).map((_, i) => <Skel key={i} h={16} mb={10} />)}</div>
         ) : d.error || !fund ? (
