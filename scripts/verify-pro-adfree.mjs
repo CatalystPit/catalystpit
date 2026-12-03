@@ -344,8 +344,14 @@ L('⚠️ 10 — a placement with no ad unit id renders nothing');
   // diagnose, and an empty unit is a policy smell besides. An unconfigured placement must therefore
   // be ABSENT from the page, not present and empty.
   const slotSrc = code('src/components/ads/AdSlot.jsx');
+  // ⚠️ THE CLAIM, NOT THE SPELLING. This used to pin the whole line verbatim and went red when the
+  // condition got STRICTER — `&& filled !== false` was added so an unfilled unit collapses — which
+  // is the fourth time an assertion in this repository has failed a strictly-narrower change. What
+  // matters is that both conjuncts are required; extra ones only ever withhold more advertising.
+  const show = /const show = ([^;]+);/.exec(slotSrc);
   ok('⚠️ the slot requires BOTH eligibility and a configured unit id',
-    /const show = eligible === true && !!slot;/.test(slotSrc));
+    !!show && /eligible === true/.test(show[1]) && /!!slot/.test(show[1]),
+    show ? show[1] : 'no `const show =` found');
   ok('⚠️ …and renders nothing when either is missing', /if \(!show\) return null;/.test(slotSrc));
   ok('⚠️ no ad unit id is hardcoded in the component',
     !/data-ad-slot=["'][0-9]{6,}["']/.test(slotSrc));

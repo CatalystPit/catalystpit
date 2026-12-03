@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { usePathname } from 'next/navigation';
 import { ADSENSE_CLIENT, adSlotId } from '../../lib/adsense.mjs';
 import {
   getAdsEligible, getAdsEligibleServerSnapshot, subscribeAdsEligible,
 } from '../../lib/ads-eligibility.mjs';
+import { createAdHost, findBelowFoldBoundary } from '../../lib/ad-anchor.mjs';
 
 /**
  * ONE AD PLACEMENT. The only component in the product that renders advertising markup.
@@ -40,6 +43,15 @@ export default function AdSlot({
   label = true,
   style,
   className,
+  /**
+   * ⚠️ RELOCATE THIS SLOT BELOW THE FIRST BLOCK THAT FILLS A SCREEN. Only the sitewide `top`
+   * placement uses it, and only because the layout cannot put a slot after the page's own nav:
+   * every page renders <TopNav/> inside {children}, so a sitewide slot is either before the whole
+   * page or after it, and "before" put an advertisement above this site's wordmark. The rule and
+   * the reason it is derived from the rendered page rather than from a selector are in
+   * lib/ad-anchor.mjs.
+   */
+  belowFold = false,
 }) {
   const eligible = useSyncExternalStore(
     subscribeAdsEligible, getAdsEligible, getAdsEligibleServerSnapshot,
@@ -47,6 +59,12 @@ export default function AdSlot({
   const insRef = useRef(null);
   const pushed = useRef(false);
   const slot = adSlotId(placement);
+  const pathname = usePathname();
+  const hostRef = useRef(null);
+  // undefined = the position has not been decided yet, null = decided, no safe boundary (render in
+  // place), an element = portal into it. The three states are kept apart so the slot never renders
+  // an `ins` at a position it is about to move away from.
+  const [host, setHost] = useState(undefined);
   /**
    * ⚠️ AN UNFILLED UNIT IS A LABELLED EMPTY BOX, AND THIS WAS SHIPPING ONE.
    *
@@ -65,6 +83,54 @@ export default function AdSlot({
    */
   const [filled, setFilled] = useState(null);
   const show = eligible === true && !!slot && filled !== false;
+
+  /**
+   * ⚠️ ONE HOST ELEMENT, MOVED RATHER THAN RECREATED.
+   *
+   * The layout does not remount on an App Router navigation, which is why the same `ins` survives
+   * from page to page today and is pushed exactly once per session. Recreating the host per route
+   * would create a new `ins` per route and push again — a different impression pattern than the one
+   * the account is currently earning on, and not a change this was asked to make. So the host is
+   * created once and RELOCATED, which moves the live `ins` with it and pushes nothing.
+   *
+   * ⚠️ AND IT WAITS FOR `load`. The fold is only meaningful once the page has laid out; measuring
+   * it against a half-rendered document would anchor the slot against a height that is about to
+   * change. The `ins` is not rendered until the position is decided, so the push happens after the
+   * placement, never before it.
+   */
+  useEffect(() => {
+    if (!belowFold) return undefined;
+    if (!show) {
+      const h = hostRef.current;
+      if (h && h.parentNode) h.parentNode.removeChild(h);
+      return undefined;
+    }
+    let cancelled = false;
+    const place = () => {
+      if (cancelled) return;
+      const spot = findBelowFoldBoundary({
+        shell: document.getElementById('cp-shell'),
+        viewportH: window.innerHeight,
+        scrollY: window.scrollY,
+      });
+      // ⚠️ null IS AN ANSWER. No safe boundary — a one-block page, or the only boundary is inside
+      // protected research — means the slot stays where the layout put it rather than being forced
+      // somewhere this module cannot justify.
+      if (!spot) { setHost(null); return; }
+      if (!hostRef.current) hostRef.current = createAdHost(document);
+      spot.parent.insertBefore(hostRef.current, spot.before);
+      setHost(hostRef.current);
+    };
+    if (document.readyState === 'complete') place();
+    else window.addEventListener('load', place, { once: true });
+    return () => { cancelled = true; window.removeEventListener('load', place); };
+  }, [belowFold, show, pathname]);
+
+  // The host outlives a route change but not the component.
+  useEffect(() => () => {
+    const h = hostRef.current;
+    if (h && h.parentNode) h.parentNode.removeChild(h);
+  }, []);
 
   useEffect(() => {
     if (!show || pushed.current || !insRef.current) return;
@@ -98,8 +164,12 @@ export default function AdSlot({
   }, [filled, slot]);
 
   if (!show) return null;
+  // ⚠️ NOTHING AT ALL WHILE THE POSITION IS UNDECIDED. Rendering the unit here and relocating it a
+  // moment later would push it into the flow at the top of the document first — the exact insertion
+  // this placement exists to avoid — and would do it in the frame a reader is most likely to see.
+  if (belowFold && host === undefined) return null;
 
-  return (
+  const unit = (
     <div
       className={className}
       style={{
@@ -135,4 +205,6 @@ export default function AdSlot({
       />
     </div>
   );
+
+  return belowFold && host ? createPortal(unit, host) : unit;
 }
