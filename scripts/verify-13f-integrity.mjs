@@ -248,20 +248,58 @@ L('⚠️ no percentage on an arithmetically impossible denominator');
   // 5,888,716 shares outstanding. The aggregate already excludes debt, so those rows never reach the
   // ratio and cannot invalidate its denominator. Mirroring that exclusion is what makes this test
   // measure the aggregate rather than something the aggregate never looked at.
+  /**
+   * ⚠️ "CONTRIBUTING" ALSO MEANS "ALREADY INGESTED WHEN THE ROLLUP WAS BUILT", and leaving that out
+   * made this assertion flap on a pipeline lag rather than on a rule violation.
+   *
+   * MEASURED, 2026-12-03: it reported one failure, PCSA — a published 11.76% ratio on a 2,793,386
+   * denominator while a single reported position read 3,275,493. The position is genuine common
+   * stock and the denominator is sound; what was wrong is that the position was INGESTED AT
+   * 01:01:35 and the rollup was BUILT AT 00:30:15. It did not contribute to the aggregate it was
+   * being tested against, because it did not exist yet. Re-running the write path's own aggregate
+   * for PCSA by hand returned 3,604,124 shares and a max single position of 3,275,493 — which the
+   * impossibility rule correctly refuses, and will refuse at the next rebuild.
+   *
+   * The cause is cadence, not arithmetic: /api/cron/institutions-universe ingests hourly
+   * (at minute 0 of every hour) and /api/cron/institutions-ownership rebuilds this rollup every six hours
+   * (at minute 30, every sixth hour), so for up to one rebuild a published ratio can be a filing out
+   * of date. That
+   * is a real property of the product and the ticker page now states it to the reader; it is not a
+   * ratio resting on an impossible denominator, and conflating the two hides the second behind the
+   * first. The lag itself gets its own assertion below, so it cannot grow silently.
+   */
   const bad = await one(sql`
     WITH latest AS (SELECT DISTINCT ON (cik) cik, quarter FROM fund_filings ORDER BY cik, quarter DESC),
     biggest AS (
       SELECT h.ticker, max(h.shares) m
         FROM fund_holdings h
         JOIN latest l ON l.cik = h.cik AND l.quarter = h.quarter
+        JOIN ticker_institutional_ownership o2 ON o2.ticker = h.ticker
         LEFT JOIN security_position_class s
           ON s.cusip = h.cusip AND s.cls = h.class AND s.put_call = h.put_call
        WHERE h.ticker IS NOT NULL AND coalesce(h.put_call,'') = '' AND h.shares > 0
          AND (s.kind IS NULL OR s.kind NOT IN ('debt','option','warrant','right','preferred'))
+         -- The position has to have existed when the rollup was computed to have invalidated it.
+         AND h.inserted_at <= o2.updated_at
        GROUP BY 1)
     SELECT count(*)::int n FROM ticker_institutional_ownership o JOIN biggest b ON b.ticker=o.ticker
      WHERE o.ownership_pct IS NOT NULL AND b.m > o.shares_out`);
   ok('⚠️ zero published ratios rest on an impossible denominator', bad.n === 0, String(bad.n));
+
+  // ⚠️ AND THE LAG IS BOUNDED, because the assertion above now tolerates it. The rollup cron runs
+  // every six hours; twice that is slack for a missed run and still far short of a stale rollup
+  // nobody noticed. If this fails, ratios are being published against an aggregate that has stopped
+  // being rebuilt — which is the failure the tolerance above would otherwise conceal.
+  const lag = await one(sql`
+    SELECT round(extract(epoch FROM (now() - max(updated_at))) / 3600)::int hours,
+           count(*)::int rows
+      FROM ticker_institutional_ownership`);
+  ok('⚠️ the ownership rollup is rebuilt on its schedule', lag.hours !== null && lag.hours <= 12,
+    `last rebuild ${lag.hours}h ago across ${lag.rows} rows`);
+  // The page that publishes the ratio says which clock it is on, rather than implying there is one.
+  const research = readFileSync(new URL('../src/lib/ticker-research.mjs', import.meta.url), 'utf8');
+  ok('⚠️ ...and the ticker page states the lag to the reader',
+    /13f-rollup-lag/.test(research) && /rebuilt every six hours while filings are ingested hourly/.test(research));
 
   // ⚠️ AND THE EXCLUSION ONLY WORKS IF THE CLASS TABLE KEEPS PACE WITH THE HOLDINGS TABLE. An
   // unclassified convertible note is not excluded — its `shares` column is face value, so it reaches

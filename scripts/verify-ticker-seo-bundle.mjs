@@ -219,10 +219,15 @@ for (const [sym] of SAMPLES) {
 }
 ok('AAPL is identified', bundles.get('AAPL')?.public.identity?.companyName?.includes('Apple'));
 ok('AAPL has institutional holders', (bundles.get('AAPL')?.public.institutions?.holders || 0) > 100);
+// ⚠️ AN EXACT KEY SET, AND THE POINT IS THAT A NEW KEY HAS TO BE TYPED HERE. The four added when
+// the research block shipped are the ratio's denominator, the reason it is withheld when it is, and
+// when the rollup was built — each one a thing the page now states instead of leaving a reader to
+// assume. None of them is a per-manager position, which is what this assertion exists to forbid.
 ok('AAPL institutional model is an aggregate, not rows',
   !Array.isArray(bundles.get('AAPL')?.public.institutions)
   && Object.keys(bundles.get('AAPL')?.public.institutions || {}).sort().join(',')
-     === 'asOfQuarter,holders,ownershipPercent,shares,value');
+     === 'asOfQuarter,builtAt,holders,ownershipDenominator,ownershipPercent,ownershipUnavailable,shares,value',
+  Object.keys(bundles.get('AAPL')?.public.institutions || {}).sort().join(','));
 ok('BRK.B resolves as a dotted class', bundles.get('BRK.B')?.public.identity?.companyName != null);
 ok('PYPL has congressional trades', (bundles.get('PYPL')?.public.coverage.congress || 0) > 0);
 ok('GME has an 8-K filing', (bundles.get('GME')?.public.coverage.filings || 0) > 0);
@@ -270,12 +275,38 @@ section('7. no vendor call is possible from the bundle module');
 {
   const src = await (await import('node:fs/promises')).readFile(
     new URL('../src/lib/ticker-seo.mjs', import.meta.url), 'utf8');
-  const code = src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  // ⚠️ SQL COMMENTS ARE COMMENTS TOO, AND LEAVING THEM IN BROKE THIS ASSERTION ON ITS OWN TERMS.
+  // The query in this module is a template literal whose explanations start with `--`, and the
+  // licensing note in it has to NAME the retired provider to explain why the read is gated at all.
+  // A vendor's name in a prose comment cannot issue a request; `fetch(` and `https://`, which are
+  // checked by the same loop, are what could. So both comment syntaxes are stripped and the
+  // substance of the test — no vendor call is possible from this module — is unchanged.
+  const code = src.split('\n')
+    .filter((l) => !/^\s*(\/\/|\*|\/\*|--)/.test(l))
+    .join('\n');
   for (const f of ['fetch(', 'finnhub', 'polygon', 'tiingo', 'axios', 'https://'])
-    ok(`bundle module contains no "${f}"`, !code.toLowerCase().includes(f.toLowerCase()));
+    ok(`bundle module contains no "${f}"`, !code.toLowerCase().includes(f.toLowerCase()),
+      (code.toLowerCase().split('\n').find((l) => l.includes(f.toLowerCase())) || '').trim().slice(0, 100));
   const view = await (await import('node:fs/promises')).readFile(
     new URL('../src/lib/ticker-seo-view.mjs', import.meta.url), 'utf8');
-  ok('view model module imports nothing at all', !/^\s*import\s/m.test(view));
+  /**
+   * ⚠️ THIS WAS "imports nothing at all" AND IS NOW NARROWER RATHER THAN LOOSER.
+   *
+   * The view model acquired one import: the price-continuity rule that decides whether a return may
+   * be published at all. It belongs there because the gate has to run where the number is built —
+   * one layer away is one layer somebody can forget to call. What the original assertion protected
+   * is that nothing in this file can reach out and pick up something it should not publish, so that
+   * is what is asserted: the import list is exactly one pure module, and that module is itself
+   * import-free and performs no I/O.
+   */
+  const imports = [...view.matchAll(/^import .*?from '([^']+)';/gm)].map((m) => m[1]);
+  ok('⚠️ the view model imports exactly one module', imports.length === 1, imports.join(','));
+  ok('⚠️ ...and it is the price-continuity rule', imports[0] === './price-continuity.mjs', imports[0]);
+  const rule = await (await import('node:fs/promises')).readFile(
+    new URL('../src/lib/price-continuity.mjs', import.meta.url), 'utf8');
+  ok('⚠️ ...which imports nothing itself', !/^\s*import\s/m.test(rule));
+  for (const f of ['fetch(', 'neon(', 'process.env', 'https://'])
+    ok(`⚠️ ...and contains no "${f}"`, !rule.includes(f));
   ok('view model module reads no environment', !view.includes('process.env'));
 }
 

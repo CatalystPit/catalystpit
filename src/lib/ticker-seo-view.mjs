@@ -1,8 +1,11 @@
 // THE PUBLIC VIEW MODEL for server-rendered ticker pages, and the security boundary for ticker SSR.
 //
-// Pure functions: no database, no network, no imports, no environment. That is deliberate — it means
-// the whitelist can be tested directly in plain Node, and it means nothing in this file can reach out
-// and pick up something it should not be publishing.
+// Pure functions: no database, no network, no environment, and the ONLY import is the pure
+// price-continuity rule module. That is deliberate — it means the whitelist can be tested directly
+// in plain Node, and it means nothing in this file can reach out and pick up something it should not
+// be publishing. (The one import is itself importless and does no I/O; it is here because the rule
+// deciding whether a RETURN may be published has to run where the return is built, not one layer
+// away where somebody can forget to call it.)
 //
 // WHY A WHITELIST AND NOT A DELETE-LIST. /api/wire used to spread the decorated row and delete a
 // handful of publisher fields; audited live, that shipped nine pipeline fields nobody had decided to
@@ -17,6 +20,8 @@
 //   event_key, entity, first_seen_at, last_seen_at, received_at, enriched_at, enrich_attempts,
 //   headline_status, pipeline_status, display_ready, importance, noise taxonomy, conviction and every
 //   other internal score, cusip, cik, accession, internal row ids, table names, vendor identifiers.
+
+import { returnBlocked, BLOCK_COPY } from './price-continuity.mjs';
 
 // ── coercion helpers ────────────────────────────────────────────────────────
 // Postgres hands back numerics as strings and dates in whatever shape the driver chose. Everything
@@ -89,16 +94,42 @@ const amountBand = (v) => {
  * The rest of the identity survives regardless — exchange, sector and market cap are still true
  * about the security even when we cannot state who it is.
  */
-function identityOf(symbol, row, master) {
+/**
+ * THE SMALLEST SHARE COUNT THAT CAN BE A SHARE COUNT.
+ *
+ * ⚠️ MEASURED ON THE LIVE TABLE, NOT CHOSEN AS A ROUND NUMBER. Rafael Holdings and Clywedog
+ * Therapeutics both carry shares_out = 100 — a cover-page figure that is not an outstanding share
+ * count — and the market cap derived from it is $132 and $558 respectively. The ticker page printed
+ * those as "Market cap". Seventeen symbols publish a market cap under $10,000 and 169 under $1M.
+ *
+ * ⚠️ AND THE RULE SUPPRESSES, IT DOES NOT CORRECT. Nothing is scaled, inferred or clamped: we do not
+ * know this company's share count, so neither the count nor the capitalisation derived from it is
+ * published, and the page says the figure is unavailable rather than showing a questionable one.
+ * The real smallest listed float on this market is in the hundreds of thousands, so 10,000 is below
+ * every genuine value and above every one of these artefacts.
+ *
+ * ⚠️ AND IT IS SIZED, NOT ASSUMED. Measured against the live tables: of 4,521 symbols that publish a
+ * market cap today, 4,515 keep it and SIX lose it. Deliberately not all seventeen of the sub-$10,000
+ * capitalisations — several of those are genuine, a real share count times a sub-penny price, and
+ * the rule is about whether the DENOMINATOR is credible rather than whether the result looks small.
+ * A separate 5,992 symbols gain a published share count they never had.
+ */
+export const MIN_CREDIBLE_SHARES = 10000;
+
+function identityOf(symbol, row, master, meta) {
   // ⚠️ THE MASTER NAME ALONE IS ENOUGH TO HAVE AN IDENTITY. A symbol we know only through its
   // filings has no screener_stocks row, so requiring one dropped the name we hold for 2,816
   // sitemap-shaped symbols. The listing facts are simply null for those — the honest description of
   // a security we can name but have not classified.
   const masterName = master ? str(master.name) : null;
+  // The servable share count, or null. Everything about the capitalisation hangs off it.
+  const sharesRaw = meta ? num(meta.shares_out) : null;
+  const sharesOutstanding = sharesRaw !== null && sharesRaw >= MIN_CREDIBLE_SHARES ? sharesRaw : null;
   if (!row) {
     return masterName
       ? { symbol, companyName: masterName, exchange: null, sector: null,
-          industry: null, country: null, assetType: null, marketCap: null }
+          industry: null, country: null, assetType: null, marketCap: null,
+          sharesOutstanding }
       : null;
   }
   // The bug that put an SIC description in the name column wrote the SAME string to `industry`, so a
@@ -130,7 +161,11 @@ function identityOf(symbol, row, master) {
     industry: str(row.industry),
     country: str(row.country),
     assetType: str(row.asset_type),
-    marketCap: num(row.market_cap),
+    // ⚠️ ONLY WHERE A CREDIBLE SHARE COUNT SUPPORTS IT. A capitalisation is a share count times a
+    // price; with no share count we can vouch for there is no capitalisation to publish. See
+    // MIN_CREDIBLE_SHARES for the seventeen symbols this removes and why none of them was a fact.
+    marketCap: sharesOutstanding === null ? null : num(row.market_cap),
+    sharesOutstanding,
   };
 }
 
@@ -141,6 +176,211 @@ function marketOf(row) {
   const lastClose = num(row.close);
   if (!asOf || lastClose === null) return null;
   return { asOf, lastClose, volume: num(row.volume) };
+}
+
+// ── completed-session performance ───────────────────────────────────────────
+//
+// FIVE RULES, AND NONE OF THEM IS A PRESENTATION PREFERENCE.
+//
+// 1. A PERCENTAGE IS TWO LICENSED CLOSES AND THE TWO DATES THEY FALL ON. Both endpoints and both
+//    dates are published; a comparison missing either is ABSENT, never zero. "We do not know" and
+//    "it did not move" are different answers and must look different.
+// 2. THE BASELINE IS COUNTED IN SESSIONS, NOT DAYS. "21 sessions ago" is a real close on a real
+//    date; "30 days ago" lands on a weekend or a holiday and silently resolves to whichever close
+//    came next.
+// 3. EVERY BASELINE PASSES THE CONTINUITY GATE. returnBlocked() refuses a comparison that spans a
+//    ticker reuse, an unapplied reverse split or a sub-penny series — the defect that once rendered
+//    one congressional trade as +23,169.6%. A refused comparison publishes the REASON, in the
+//    reader's words, rather than a blank.
+// 4. NOTHING IS ANNUALISED, EXTRAPOLATED OR COMPARED TO A SECTOR. The page states what happened
+//    between two closes. Anything beyond that is an opinion this file has no basis to hold.
+// 5. THE RANGE IS THE SESSION HIGHS AND LOWS, and it is labelled with the number of sessions it
+//    actually covers. A symbol with 40 sessions of history has no 52-week high, and calling its
+//    40-session high one would be a fabrication of exactly the kind this file exists to prevent.
+
+const BASELINES = [
+  { key: 'd1', back: 1,  label: '1 day',    dateKey: 'prev_date', closeKey: 'prev_close' },
+  { key: 'w1', back: 5,  label: '1 week',   dateKey: 'w1_date',   closeKey: 'w1_close' },
+  { key: 'm1', back: 21, label: '1 month',  dateKey: 'm1_date',   closeKey: 'm1_close' },
+  { key: 'm3', back: 63, label: '3 months', dateKey: 'm3_date',   closeKey: 'm3_close' },
+];
+
+/** (now - then) / then, as a percentage, or null. A non-positive denominator is refused. */
+const pctChange = (now, then) => {
+  const a = num(now); const b = num(then);
+  if (a === null || b === null || !(b > 0)) return null;
+  return Math.round(((a - b) / b) * 10000) / 100;
+};
+
+/**
+ * Dated completed-session performance, or null when we cannot state even one comparison.
+ *
+ * `quality` is the ticker_price_quality row or null. Unscanned is treated as allowed — absence of
+ * evidence of a break is not evidence of one — which is the same reading every other consumer of
+ * that table applies.
+ */
+function performanceOf(history, rawQuality) {
+  if (!history) return null;
+  /**
+   * ⚠️ THE ROW ARRIVES IN snake_case AND returnBlocked READS camelCase. The bundle selects
+   * `last_break::text as last_break` and hands the jsonb row straight through, while
+   * price-continuity.mjs — written for drizzle callers — reads `quality.lastBreak`. Passing the raw
+   * row made returnBlocked() see `undefined` for every break and silently allow EVERY comparison,
+   * including ones spanning a ticker reuse. The gate looked present and refused nothing; its own
+   * suite caught it. Normalised once, here, so the shape the rule needs is the shape it gets.
+   */
+  const quality = rawQuality ? {
+    usable: rawQuality.usable,
+    reason: rawQuality.reason,
+    lastBreak: rawQuality.lastBreak ?? rawQuality.last_break ?? null,
+  } : null;
+  const asOf = ymd(history.as_of);
+  const lastClose = num(history.close ?? history.last_close);
+  const sessions = int(history.sessions) ?? 0;
+  if (!asOf || !sessions) return null;
+
+  // The series-wide refusal (sub-penny quotes, a history with too many breaks) kills every
+  // comparison at once and is stated once, at the top, instead of repeated on five blank rows.
+  const seriesBlock = quality && quality.usable === false
+    ? (str(quality.reason) || 'unusable_series') : null;
+
+  const changes = [];
+  if (!seriesBlock) {
+    for (const b of BASELINES) {
+      const fromDate = ymd(history[b.dateKey]);
+      const fromClose = num(history[b.closeKey]);
+      if (!fromDate || fromClose === null) continue;
+      // ⚠️ PER-BASELINE, NOT ONCE FOR THE PAGE. A break four months back leaves the one-week and
+      // one-month comparisons perfectly sound, and blanking them too would withhold facts we hold.
+      const blocked = returnBlocked(quality, fromDate);
+      if (blocked) continue;
+      const pct = pctChange(lastClose, fromClose);
+      if (pct === null) continue;
+      changes.push({ key: b.key, label: b.label, sessions: b.back, pct, fromDate, fromClose });
+    }
+  }
+
+  const firstDate = ymd(history.first_date);
+  const firstClose = num(history.first_close);
+  const windowSessions = sessions - 1;
+  if (!seriesBlock && firstDate && firstClose !== null && windowSessions > 63 && !returnBlocked(quality, firstDate)) {
+    const pct = pctChange(lastClose, firstClose);
+    // Labelled "1 year" only where a year of sessions is actually there; otherwise it says how many.
+    if (pct !== null) changes.push({
+      key: 'window',
+      label: windowSessions >= 240 ? '1 year' : `${windowSessions} sessions`,
+      sessions: windowSessions, pct, fromDate: firstDate, fromClose: firstClose,
+    });
+  }
+
+  const high = num(history.high);
+  const low = num(history.low);
+  const range = (high !== null && low !== null) ? {
+    high, low,
+    highDate: ymd(history.high_date),
+    lowDate: ymd(history.low_date),
+    sessions,
+    // How far below the window high this close sits. A fact about two numbers already published.
+    fromHighPct: pctChange(lastClose, high),
+  } : null;
+
+  if (!changes.length && !range) return null;
+  return {
+    asOf,
+    sessions,
+    changes,
+    range,
+    avgVolume21d: num(history.avg_volume_21d),
+    // ⚠️ HOW MANY SESSIONS THE AVERAGE IS OVER, because for a new listing it is not 21. CLYD has
+    // SEVEN sessions of history; labelling its seven-session mean "21-day average volume" would be
+    // a false statement about the window, and the window is most of what an average volume means.
+    avgVolumeSessions: Math.min(21, sessions),
+    // The reader-facing sentence for a refusal, from the module that owns the rule. Null when
+    // nothing was refused, so a page cannot print a caveat it has no cause for.
+    unavailableReason: seriesBlock,
+    unavailableNote: seriesBlock ? (BLOCK_COPY[seriesBlock] || BLOCK_COPY.unusable_series) : null,
+  };
+}
+
+// ── SEC-derived fundamentals ────────────────────────────────────────────────
+//
+// ⚠️ ALREADY GATED IN THE QUERY (source = 'sec'), AND STILL CONSTRUCTED FIELD BY FIELD HERE for the
+// reason the header of this file gives: screener_fundamentals carries ingest bookkeeping — attempts,
+// last_attempt_at — beside the facts, and a spread would publish how hard we had to try.
+//
+// ⚠️ A BASIS IS PUBLISHED WHERE ONE EXISTS. 'revenue-less-cost' gross profit and
+// 'LongTermDebt-inclusive' total debt are DERIVED readings of a filing rather than a tagged fact,
+// and a reader comparing our number to the filing deserves to be told which. Same argument as the
+// P/E basis: a figure with no stated basis is how a quarterly number gets read as an annual one.
+/**
+ * A MARGIN WHOSE DENOMINATOR IS IMMATERIAL IS ARITHMETIC, NOT INFORMATION.
+ *
+ * ⚠️ MEASURED, NOT SUPPOSED. Rafael Holdings reports $93,000 of trailing revenue against a $20.7M
+ * loss, which is a net margin of −22,310.75% and an operating margin of −39,170.97%. Both are
+ * correctly computed and both are useless: they describe a company with essentially no revenue, and
+ * the informative fact there is the revenue itself, which the page publishes. A page carrying
+ * "−22,310.75%" also reads as broken, and an AI answer quoting it would be quoting noise.
+ *
+ * So a margin beyond ten times revenue in either direction is withheld while every absolute figure
+ * it was derived from is still published. The bound is a stated rule rather than a clamp: nothing is
+ * rewritten to 100%, and nothing questionable is presented as verified.
+ */
+const MARGIN_SANE_MAX = 1000;
+const margin = (v) => { const n = num(v); return n !== null && Math.abs(n) <= MARGIN_SANE_MAX ? n : null; };
+
+/**
+ * ⚠️ EXACTLY ZERO ON A BALANCE-SHEET TOTAL IS A MISSING TAG, NOT A FACT. Clywedog Therapeutics
+ * arrives with assets 0, liabilities 0, cash 0 and equity $57,134,000 — an arithmetic impossibility
+ * and plainly a partial extraction. No filer has zero total assets. Zero is therefore read as
+ * unreported for these three, while a genuine zero elsewhere (no debt, no capex) survives.
+ */
+const sheet = (v) => { const n = num(v); return n === 0 ? null : n; };
+
+function fundamentalsOf(row) {
+  if (!row) return null;
+  // ⚠️ NO PERIOD END, NO PUBLICATION. This is the gate, not a nicety: the whole discipline of this
+  // section is that a fundamental is as of a filing rather than as of now, and a value we cannot
+  // date cannot be presented under that discipline at all. Measured on the live table it also
+  // removes exactly the partial extractions — CLYD's impossible balance sheet, AACG's cash-flow
+  // figures with no statement behind them — that a column-by-column null check let through.
+  const ttmAsOf = ymd(row.ttm_end_date);
+  if (!ttmAsOf) return null;
+  const out = {
+    ttmAsOf,
+    epsDilutedTtm: num(row.eps_diluted_ttm),
+    epsBasicTtm: num(row.eps_basic_ttm),
+    revenueTtm: num(row.revenue_ttm_sec),
+    netIncomeTtm: num(row.net_income_ttm),
+    grossProfitTtm: num(row.gross_profit_ttm),
+    operatingCashFlow: num(row.operating_cash_flow),
+    capex: num(row.capex),
+    freeCashFlow: num(row.free_cash_flow),
+    assets: sheet(row.assets),
+    liabilities: sheet(row.liabilities),
+    equity: sheet(row.equity),
+    cash: num(row.cash),
+    totalDebt: num(row.total_debt),
+    grossMargin: margin(row.gross_margin),
+    operMargin: margin(row.oper_margin),
+    netMargin: margin(row.net_margin),
+    // The same bound, for the same reason: a return on an equity base near zero is a division
+    // artefact. Apple's 119.9% is real and well inside it.
+    roe: margin(row.roe),
+    roa: margin(row.roa),
+    currentRatio: num(row.current_ratio),
+    debtEquity: num(row.debt_equity),
+    revGrowthTtm: num(row.rev_growth_ttm),
+    epsGrowthTtm: num(row.eps_growth_ttm),
+    grossProfitBasis: str(row.gross_profit_basis),
+    totalDebtBasis: str(row.total_debt_basis),
+  };
+  // ⚠️ A ROW THAT EXISTS IS NOT A ROW THAT SAYS ANYTHING. 362 tickers hold a fundamentals row whose
+  // every servable column is null — a backfill attempt, recorded so the queue moves past it. Without
+  // this test the page would head a section "Financial performance (TTM)" over nothing at all.
+  const FACTS = ['epsDilutedTtm', 'revenueTtm', 'netIncomeTtm', 'freeCashFlow', 'assets',
+    'equity', 'grossMargin', 'netMargin', 'roe', 'operatingCashFlow'];
+  if (!FACTS.some((k) => out[k] !== null)) return null;
+  return out;
 }
 
 /** One insider transaction, as the Form 4 states it. No conviction score, no performance columns. */
@@ -172,11 +412,19 @@ function insiderWindow(row, windowDays) {
   if (!row) return null;
   const trades = int(row.trades);
   if (!trades) return null;
+  const buys = int(row.buys) ?? 0;
+  const sells = int(row.sells) ?? 0;
   return {
     windowDays,
     trades,
-    buys: int(row.buys) ?? 0,
-    sells: int(row.sells) ?? 0,
+    buys,
+    sells,
+    // ⚠️ THE THIRD BUCKET, PUBLISHED RATHER THAN LEFT TO SUBTRACTION. Rafael Holdings files four
+    // Form 4 transactions in the window of which NONE is a purchase or a sale — all four are
+    // grants, option exercises or gifts. "4 transactions, 0 buys, 0 sells" reads as a fault in us;
+    // "4 transactions: 0 purchases, 0 sales, 4 grants, exercises or gifts" is the same three
+    // numbers and the actual answer. Apple's window is 61, 0 and 41, so twenty of those are here.
+    other: Math.max(0, trades - buys - sells),
     netValue: num(row.net),
     latestFilingDate: ymd(row.latest),
   };
@@ -206,16 +454,67 @@ function congressTrade(row) {
  * anyone who wanted it. A holder count, a total and an ownership percentage say everything a reader
  * needs and reveal nothing about how they were derived.
  */
-function institutionsOf(row) {
+function institutionsOf(row, servableShares) {
   if (!row) return null;
   const holders = int(row.filer_count);
   if (!holders) return null;
+  const shares = num(row.inst_shares);
+  const rollupDenominator = num(row.shares_out);
+  /**
+   * ⚠️ THE PERCENTAGE IS PUBLISHED ONLY WHERE ITS DENOMINATOR IS A SHARE COUNT WE MAY SERVE.
+   *
+   * MEASURED: 3,737 of 8,697 published ownership percentages — 43% — divide a 13F sum by a
+   * screener_meta share count whose `source` is NULL. NULL means UNKNOWN, every one of those rows
+   * predates the provenance audit, and every one of them was Polygon-derived; the licensing gate
+   * refuses to SERVE them, and /api/ticker and the fundamentals read above both honour that. The
+   * rollup's own denominator is `coalesce(sm.shares_out, tf.outstanding_shares)` with no source
+   * clause at all, so the quotient carried the unservable value out through a derivation. VOO is
+   * one: 1,487,789,042 shares, source NULL, last written 2026-09-25.
+   *
+   * That is the write-gate-is-not-a-read-gate shape exactly — a provider's rows stay readable
+   * through any path that nobody gated, and a DERIVED value is a path. So the test here is not
+   * "is there a denominator" but "is the denominator the one we are cleared to publish": the
+   * rollup's shares_out must equal the share count read under the licensing clause.
+   *
+   * ⚠️ AND THE 13F FACTS SURVIVE THE SUPPRESSION. Manager count, shares held, value and the quarter
+   * are Form 13F facts from SEC filings and are published either way. What is withheld is one
+   * ratio, and the page says why rather than leaving a gap.
+   */
+  const denominatorIsServable = rollupDenominator !== null && servableShares !== null
+    && servableShares !== undefined && Math.round(rollupDenominator) === Math.round(servableShares);
+  const sharesOutstanding = denominatorIsServable ? rollupDenominator : null;
+  const ownershipPercent = denominatorIsServable ? num(row.ownership_pct) : null;
   return {
     asOfQuarter: ymd(row.as_of_quarter),
     holders,
-    shares: num(row.inst_shares),
+    shares,
     value: num(row.inst_value),
-    ownershipPercent: num(row.ownership_pct),
+    // ⚠️ THE QUOTIENT AND ITS DENOMINATOR ARE PUBLISHED TOGETHER OR NOT AT ALL.
+    //
+    // The rollup already refuses a ratio whose denominator one single reported position exceeds —
+    // that is arithmetic, not a threshold, and it withholds shares_out with it for the stated
+    // reason that publishing a denominator beside a suppressed quotient just invites the reader to
+    // divide it themselves. The mirror of that rule belongs here: a percentage with no visible
+    // denominator is a number nobody can check, and this page was publishing exactly that.
+    //
+    // ⚠️ AND CROSSING 100% IS NOT CLAMPED, DELIBERATELY. Two managers sharing voting authority over
+    // the same shares both report them, so 13F sums legitimately exceed the share count; 1,652 of
+    // 8,697 published ratios are above 100% on a denominator that survives the impossibility test.
+    // Capping them at 100% would publish a number no filing supports. What the page does instead is
+    // show both inputs and say what the figure is — see institutionsNote() in ticker-research.mjs.
+    ownershipPercent,
+    ownershipDenominator: sharesOutstanding,
+    // Why there is no percentage, when there is none and there are holdings to divide. The page
+    // prints a reason rather than an empty row; null when the ratio is published.
+    ownershipUnavailable: ownershipPercent === null && shares !== null
+      ? (rollupDenominator === null
+        ? 'no-denominator'      // the rollup withheld it: a single position exceeds the share count
+        : 'denominator-not-servable')
+      : null,
+    // When the rollup was built. The holdings ingest runs hourly and this rollup rebuilds every six
+    // hours, so a manager count can be up to one rebuild behind the filings — which is a fact about
+    // our pipeline and is stated as one rather than left for a reader to discover.
+    builtAt: iso(row.updated_at),
   };
 }
 
@@ -248,6 +547,22 @@ function filingItem(row) {
   return { reportDate, filedAt: iso(row.filed_at), items: itemCodes(row.items), filingUrl };
 }
 
+/**
+ * One other security carrying the same classification. THREE FIELDS, and the third is only the
+ * ordering made visible.
+ *
+ * ⚠️ NO PRICE, NO RETURN, NO SCORE AND NOTHING ABOUT THIS COMPANY'S RELATIONSHIP TO THE ONE WHOSE
+ * PAGE IT APPEARS ON. The link exists because our classification says both are in the same
+ * industry; publishing a performance figure beside it would turn a classification into an implied
+ * comparison, which is a claim the classification cannot support.
+ */
+function peerItem(row) {
+  const symbol = str(row.ticker);
+  const companyName = str(row.company);
+  if (!symbol || !companyName) return null;
+  return { symbol, companyName, marketCap: num(row.market_cap) };
+}
+
 /** FINRA short-interest snapshot, dated. */
 function shortInterestOf(row) {
   if (!row) return null;
@@ -275,20 +590,37 @@ export function buildPublicView(symbol, raw = {}) {
   const congress = (raw.congress || []).map(congressTrade);
   const news = (raw.news || []).map(newsItem).filter(Boolean);
   const filings = (raw.filings || []).map(filingItem).filter(Boolean);
-  const institutions = institutionsOf(raw.institutions);
+  // ⚠️ IDENTITY IS BUILT FIRST BECAUSE THE 13F RATIO DEPENDS ON IT. identityOf applies both gates
+  // on the share count — the licensing one in the query and the credibility one here — and the
+  // institutional percentage may only be published against the figure that survives both. Building
+  // it inline in the return object would have left institutionsOf with nothing to check against.
+  const identity = identityOf(symbol, raw.identity, raw.master, raw.meta);
+  const institutions = institutionsOf(raw.institutions, identity?.sharesOutstanding ?? null);
   const shortInterest = shortInterestOf(raw.shortInterest);
   const market = marketOf(raw.candle);
+  const performance = performanceOf(raw.history, raw.priceQuality);
+  const fundamentals = fundamentalsOf(raw.fundamentals);
+  const peers = (raw.peers || []).map(peerItem).filter(Boolean);
 
   return {
     symbol,
-    identity: identityOf(symbol, raw.identity, raw.master),
+    identity,
     market,
+    // Dated completed-session comparisons and the window range. Never a quote; see the five rules
+    // above performanceOf.
+    performance,
+    // One TTM window of filed facts, with the period they describe. Null unless a servable,
+    // SEC-sourced row carries at least one of them.
+    fundamentals,
     insiders: { recent: insiders, window: insiderWindow(raw.insiderSummary, raw.insiderWindowDays ?? 180) },
     congress: { recent: congress },
     institutions,
     news: { recent: news },
     filings: { recent: filings },
     shortInterest,
+    // Other securities our classification places in the same industry. A link graph, not a peer
+    // group — see peerItem.
+    peers,
     // Dataset presence, as counts. This is what an eligibility rule and a "what do we have on this
     // company" header both need, and it says nothing about where any of it came from.
     coverage: {
@@ -299,6 +631,13 @@ export function buildPublicView(symbol, raw = {}) {
       filings: filings.length,
       market: market ? 1 : 0,
       shortInterest: shortInterest ? 1 : 0,
+      // ⚠️ NOT ADDED TO INDEX_DATASETS, AND THAT IS DELIBERATE. Both of these exist for a large
+      // majority of the universe — a close is held for 14,489 symbols — so counting either toward
+      // indexability would reinstate exactly the thin corpus the rule excludes. They are here
+      // because the page needs to know whether to draw a section, which is a different question.
+      performance: performance ? performance.changes.length : 0,
+      fundamentals: fundamentals ? 1 : 0,
+      peers: peers.length,
     },
   };
 }

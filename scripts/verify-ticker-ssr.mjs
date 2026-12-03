@@ -323,9 +323,33 @@ if (!LIVE_ONLY) {
       institutions: { filer_count: 3 }, news: [{ headline: 'H' }], filings: [{ filing_url: 'https://www.sec.gov/x' }],
       candle: { date: '2026-01-02', close: 5 },
     }));
-    ok('⚠️ a full page is capped at three categories so the identity survives truncation',
-      all.split('·')[1].split(',').length === 3 && all.length <= 80, `${all.length}: ${all}`);
+    /**
+     * ⚠️ THE CAP IS A LENGTH NOW, NOT A COUNT, AND THIS ASSERTION IS STRICTER FOR IT.
+     *
+     * It used to require exactly three categories and a title under eighty characters. Measured on
+     * production, eighty was already twenty past what Google renders: the cohort ran 78 to 102
+     * characters including the brand suffix the layout appends, so the tail of every one of 11,811
+     * titles was being discarded. tickerTitle now adds categories while the FINISHED title — brand
+     * included — still fits, so the count is a property of the company's name rather than a
+     * constant, and what this checks is the budget rather than a number of commas.
+     */
+    const withBrand = `${all} · CatalystPit`;
+    ok('⚠️ a full title fits what a search result renders, brand suffix included',
+      withBrand.length <= 62, `${withBrand.length}: ${withBrand}`);
+    ok('...and still enumerates at least one category when there is room',
+      all.includes('·') && all.split('·')[1].trim().length > 0, all);
+    ok('...never more than three', all.split('·')[1].split(',').length <= 3, all);
     ok('...and the identity is first', all.startsWith('Test Co (TEST) ·'), all);
+    // A name that leaves no room keeps the name and drops the list, rather than a fragment of it.
+    const longName = tickerTitle(buildPublicView('TEST', {
+      identity: { ticker: 'TEST', company: 'A Company With A Genuinely Very Long Registered Name Incorporated' },
+      candle: { date: '2026-01-02', close: 5 },
+      insiderRecent: [{ executive: 'A' }],
+    }));
+    ok('⚠️ a name longer than the budget carries no category list at all',
+      !longName.includes('·'), longName);
+    ok('...and is still the identity, not a truncation',
+      longName === 'A Company With A Genuinely Very Long Registered Name Incorporated (TEST)', longName);
   }
 
   L('⚠️ institutional ownership reaches the initial HTML, as an aggregate');

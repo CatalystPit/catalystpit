@@ -22,6 +22,11 @@ import CatalystIntelligence from '../../../components/CatalystIntelligence';
 import MarketStructure from '../../../components/MarketStructure';
 import CompanyDescription from '../../../components/CompanyDescription';
 import { normalizeDescription } from '../../../lib/company-description.mjs';
+// The research layer: pure functions over the SAME public view model the title, the meta
+// description and the JSON-LD are built from, so the prose on the page cannot describe a
+// different company from the one in the head. See lib/ticker-research.mjs for the five rules.
+import { researchSummary, performanceRows, fundamentalGroups, relatedResearch, dataNotes,
+  money, price, count } from '../../../lib/ticker-research.mjs';
 
 // ── formatters (null/NaN → "—", per the null-rather-than-guess rule) ──
 const usd      = (n) => (n == null || isNaN(n)) ? '—' : `$${Number(n).toFixed(2)}`;
@@ -1314,7 +1319,11 @@ function TickerSeoShell({ symbol, ssr }) {
   const fil = distinct(ssr.filings?.recent || [], (f) => f.filingUrl || `${f.reportDate}|${(f.items || []).join(',')}`);
   const si = ssr.shortInterest;
 
-  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px', marginBottom: 8 };
+  // ⚠️ marginTop AND fontWeight ARE EXPLICIT BECAUSE THESE ARE h2 ELEMENTS NOW. They were divs, and
+  // the browser's own h2 margin and bold weight would have moved and restyled every section label on
+  // the page. The seven section labels a crawler reads are headings; they must not LOOK different.
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 8px', fontWeight: 400 };
   const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px', marginTop: 14 };
 
   return (
@@ -1349,7 +1358,7 @@ function TickerSeoShell({ symbol, ssr }) {
 
       {facts.length ? (
         <div style={card}>
-          <div style={H}>ABOUT</div>
+          <h2 style={H}>ABOUT</h2>
           <div style={{ maxWidth: 640 }}>
             {facts.map(([label, value]) => (
               <div key={label} style={{ display: 'flex', gap: 12, padding: '5px 0', fontSize: 13, borderBottom: `1px solid ${C.border}` }}>
@@ -1363,7 +1372,7 @@ function TickerSeoShell({ symbol, ssr }) {
 
       {ins.length ? (
         <div style={card}>
-          <div style={H}>RECENT INSIDER TRADES</div>
+          <h2 style={H}>RECENT INSIDER TRADES</h2>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {ins.map((t, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
@@ -1392,7 +1401,7 @@ function TickerSeoShell({ symbol, ssr }) {
           carrying a fact. */}
       {inst ? (
         <div style={card}>
-          <div style={H}>INSTITUTIONAL OWNERSHIP</div>
+          <h2 style={H}>INSTITUTIONAL OWNERSHIP</h2>
           <div style={{ maxWidth: 640 }}>
             {[
               ['Institutional holders', inst.holders != null ? inst.holders.toLocaleString('en-US') : null],
@@ -1412,7 +1421,7 @@ function TickerSeoShell({ symbol, ssr }) {
 
       {cng.length ? (
         <div style={card}>
-          <div style={H}>RECENT CONGRESSIONAL TRADES</div>
+          <h2 style={H}>RECENT CONGRESSIONAL TRADES</h2>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {cng.map((t, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
@@ -1439,7 +1448,7 @@ function TickerSeoShell({ symbol, ssr }) {
           date, the item codes the filer themselves selected, and the document. */}
       {fil.length ? (
         <div style={card}>
-          <div style={H}>RECENT SEC FILINGS</div>
+          <h2 style={H}>RECENT SEC FILINGS</h2>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {fil.map((f, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
@@ -1464,7 +1473,7 @@ function TickerSeoShell({ symbol, ssr }) {
 
       {si ? (
         <div style={card}>
-          <div style={H}>SHORT INTEREST</div>
+          <h2 style={H}>SHORT INTEREST</h2>
           <div style={{ maxWidth: 640 }}>
             {[
               ['Shares short', si.shares != null ? Math.round(si.shares).toLocaleString('en-US') : null],
@@ -1488,7 +1497,7 @@ function TickerSeoShell({ symbol, ssr }) {
 
       {news.length ? (
         <div style={card}>
-          <div style={H}>RECENT NEWS</div>
+          <h2 style={H}>RECENT NEWS</h2>
           <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13, color: C.ink }}>
             {news.map((n, i) => (
               <li key={i} style={{ padding: '5px 0', borderBottom: `1px solid ${C.border}` }}>
@@ -1501,6 +1510,235 @@ function TickerSeoShell({ symbol, ssr }) {
               </li>
             ))}
           </ul>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * ── THE RESEARCH BLOCK, AND WHY IT IS NOT PART OF TickerSeoShell ────────────
+ *
+ * ⚠️ THE SHELL IS THE LOADING STATE, SO EVERYTHING IN IT DISAPPEARS ON HYDRATION. That is correct
+ * for a loading state and fatal for research: Googlebot runs JavaScript, so the DOM it indexes is
+ * the hydrated one, and content that lives only in the shell is content only a non-JS crawler ever
+ * sees. The h1 fix already had to be applied to both renderers for exactly this reason.
+ *
+ * So this block sits OUTSIDE the Suspense boundary and renders in every state — while the fetch is
+ * in flight, after it resolves, and if it fails. A reader with a browser sees it under the
+ * interactive panel; a crawler sees it whether or not it executes anything. It is also the only
+ * copy: nothing here is duplicated inside the shell.
+ *
+ * ⚠️ AND IT RENDERS FROM `ssr` ALONE, WHICH IS WHAT MAKES THAT SAFE. The prop is identical on the
+ * server and the client, so there is no hydration mismatch to manage and no second fetch to pay
+ * for. Every value in it was already in the bundle the page builds its title from.
+ *
+ * ⚠️ NOTHING IS WRITTEN HERE THAT ISN'T A FACT WE HOLD. The sentences, the link set and the caveats
+ * all come from lib/ticker-research.mjs, which returns null for a missing fact rather than filling
+ * it — so a section with nothing to say is absent instead of being a heading over an em dash.
+ */
+function TickerResearch({ symbol, ssr }) {
+  if (!ssr?.identity) return null;
+
+  const summary = researchSummary(ssr);
+  const perf = performanceRows(ssr);
+  const groups = fundamentalGroups(ssr);
+  const links = relatedResearch(ssr);
+  const notes = dataNotes(ssr);
+  const peers = ssr.peers || [];
+  const range = ssr.performance?.range || null;
+
+  // Nothing to say at all — a symbol we can name and hold no research for. The shell has already
+  // drawn the identity; an empty "Research" heading under it would be worse than silence.
+  if (!summary.sentences.length && !perf.length && !groups.length && !peers.length) return null;
+
+  const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px', marginTop: 14 };
+  const h2 = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 10px', fontWeight: 400 };
+  const h3 = { fontFamily: "'DM Sans',sans-serif", fontSize: 11.5, color: C.muted, letterSpacing: '0.3px',
+    margin: '14px 0 6px', fontWeight: 600 };
+  const th = { textAlign: 'left', fontSize: 10.5, color: C.dim, fontWeight: 400, letterSpacing: '0.4px',
+    padding: '0 10px 6px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' };
+  const td = { fontSize: 13, color: C.ink, padding: '6px 10px 6px 0', borderBottom: `1px solid ${C.border}`,
+    whiteSpace: 'nowrap' };
+  const row = { display: 'flex', gap: 12, padding: '5px 0', fontSize: 13, borderBottom: `1px solid ${C.border}` };
+  const dim = { color: C.muted, minWidth: 230 };
+  // A signed percentage is coloured, and nothing else on this page is: the colour carries the sign,
+  // which is already in the text, so a reader who cannot see it loses nothing.
+  const sign = (v) => ({ color: v > 0 ? C.green : v < 0 ? C.red : C.ink, fontWeight: 600 });
+  const fmtVal = (v, kind) => (kind === 'pct' ? `${v > 0 ? '+' : ''}${Number(v).toFixed(2)}%`
+    : kind === 'ratio' ? Number(v).toFixed(2)
+    : kind === 'eps' ? (v < 0 ? `-${Math.abs(v).toFixed(2)}` : `${Number(v).toFixed(2)}`)
+    : money(v));
+
+  return (
+    <div>
+      {summary.sentences.length ? (
+        <div style={card}>
+          {/* ⚠️ THE HEADING NAMES THE SYMBOL, not "Summary". A crawler and an AI fetcher both read
+              the heading as the question this block answers, and "Summary" is not a question. */}
+          <h2 style={h2}>{`WHAT WE HOLD ON ${symbol}`}</h2>
+          {summary.asOf ? (
+            <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 8 }}>
+              Completed sessions through <time dateTime={summary.asOf}>{summary.asOf}</time>.
+              Every figure below carries the date of the source it came from.
+            </div>
+          ) : null}
+          {/* One paragraph per statement. Each is independently true, independently dated and
+              independently quotable, which is what an answer engine lifts. */}
+          {summary.sentences.map((s, i) => (
+            <p key={i} style={{ fontSize: 13.5, lineHeight: 1.55, color: C.ink, margin: '0 0 9px', maxWidth: 760 }}>{s}</p>
+          ))}
+        </div>
+      ) : null}
+
+      {perf.length || range ? (
+        <div style={card}>
+          <h2 style={h2}>COMPLETED-SESSION PERFORMANCE</h2>
+          {perf.length ? (
+            <div style={{ overflowX: 'auto' }}>
+              <table style={{ borderCollapse: 'collapse', width: '100%', maxWidth: 640 }}>
+                <thead>
+                  <tr>
+                    <th style={th}>PERIOD</th>
+                    <th style={th}>SESSIONS</th>
+                    <th style={th}>CHANGE</th>
+                    <th style={th}>FROM CLOSE</th>
+                    <th style={th}>ON</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {perf.map((r) => (
+                    <tr key={r.key}>
+                      <td style={td}>{r.label}</td>
+                      <td style={{ ...td, color: C.muted }}>{r.sessions}</td>
+                      <td style={{ ...td, ...sign(r.pct) }}>{`${r.pct > 0 ? '+' : ''}${r.pct.toFixed(2)}%`}</td>
+                      <td style={td}>{price(r.fromClose)}</td>
+                      <td style={{ ...td, color: C.muted }}>
+                        <time dateTime={r.fromDate}>{r.fromDate}</time>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+          {range ? (
+            <div style={{ maxWidth: 640, marginTop: perf.length ? 14 : 0 }}>
+              <div style={row}>
+                <span style={dim}>{`High, last ${range.sessions} sessions`}</span>
+                <span>
+                  {price(range.high)}
+                  {range.highDate ? <span style={{ color: C.muted }}>{' · '}<time dateTime={range.highDate}>{range.highDate}</time></span> : null}
+                </span>
+              </div>
+              <div style={row}>
+                <span style={dim}>{`Low, last ${range.sessions} sessions`}</span>
+                <span>
+                  {price(range.low)}
+                  {range.lowDate ? <span style={{ color: C.muted }}>{' · '}<time dateTime={range.lowDate}>{range.lowDate}</time></span> : null}
+                </span>
+              </div>
+              {range.fromHighPct != null ? (
+                <div style={row}>
+                  <span style={dim}>Last close against that high</span>
+                  <span style={sign(range.fromHighPct)}>{`${range.fromHighPct > 0 ? '+' : ''}${range.fromHighPct.toFixed(2)}%`}</span>
+                </div>
+              ) : null}
+              {ssr.performance?.avgVolume21d != null ? (
+                <div style={row}>
+                  <span style={dim}>{`Average daily volume, last ${ssr.performance.avgVolumeSessions} sessions`}</span>
+                  <span>{count(ssr.performance.avgVolume21d)}</span>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {ssr.performance?.unavailableNote ? (
+            <div style={{ fontSize: 12, color: C.dim, marginTop: 10, maxWidth: 700 }}>
+              {ssr.performance.unavailableNote}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {groups.length ? (
+        <div style={card}>
+          <h2 style={h2}>FINANCIAL PERFORMANCE, FROM SEC FILINGS</h2>
+          <div style={{ fontSize: 12, color: C.dim, marginBottom: 4 }}>
+            Trailing twelve months ending{' '}
+            <time dateTime={ssr.fundamentals.ttmAsOf}>{ssr.fundamentals.ttmAsOf}</time>.
+          </div>
+          <div style={{ maxWidth: 640 }}>
+            {groups.map((g) => (
+              <div key={g.title}>
+                <h3 style={h3}>{g.title}</h3>
+                {g.rows.map(([label, value, kind]) => (
+                  <div key={label} style={row}>
+                    <span style={dim}>{label}</span>
+                    <span style={kind === 'pct' ? sign(value) : undefined}>{fmtVal(value, kind)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {peers.length ? (
+        <div style={card}>
+          {/* ⚠️ THE HEADING IS THE DISCLAIMER. "Similar companies" or "Peers" would be a claim about
+              these businesses; "carrying the same classification" is a statement about our own
+              data, which is all the industry column supports. */}
+          <h2 style={h2}>
+            {ssr.identity.industry
+              ? `OTHER COMPANIES CLASSIFIED IN ${String(ssr.identity.industry).toUpperCase()}`
+              : `OTHER COMPANIES IN THE ${String(ssr.identity.sector || '').toUpperCase()} SECTOR`}
+          </h2>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none', fontSize: 13 }}>
+            {peers.map((p) => (
+              <li key={p.symbol} style={row}>
+                <span style={{ minWidth: 92 }}>
+                  <a href={`/ticker/${encodeURIComponent(p.symbol)}`}
+                    style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>{p.symbol}</a>
+                </span>
+                <span style={{ color: C.ink, flex: 1, minWidth: 0 }}>{p.companyName}</span>
+                {p.marketCap != null ? <span style={{ color: C.muted }}>{money(p.marketCap)}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {links.length ? (
+        <div style={card}>
+          <h2 style={h2}>{`RELATED CATALYST PIT RESEARCH ON ${symbol}`}</h2>
+          <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+            {links.map((l) => (
+              <li key={l.href + l.title} style={{ padding: '7px 0', borderBottom: `1px solid ${C.border}` }}>
+                <a href={l.href} style={{ color: C.green, fontSize: 13, fontWeight: 600, textDecoration: 'none' }}>
+                  {l.title}
+                </a>
+                <div style={{ fontSize: 12, color: C.muted, lineHeight: 1.45, marginTop: 2, maxWidth: 760 }}>{l.detail}</div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {notes.length ? (
+        <div style={card}>
+          {/* ⚠️ A <details> AND NOT A useState TOGGLE. A toggle starting closed renders NOTHING into
+              the markup, so the limitations would be invisible to exactly the readers — crawlers and
+              answer engines — most likely to repeat a figure without them. Collapsed <details>
+              content is served, parsed and in the accessibility tree. */}
+          <details>
+            <summary style={{ ...h2, cursor: 'pointer', listStyle: 'revert', marginBottom: 0 }}>
+              {`WHAT THESE FIGURES DO AND DO NOT SAY (${notes.length})`}
+            </summary>
+            <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.muted, lineHeight: 1.55, maxWidth: 780 }}>
+              {notes.map((n) => <li key={n.key} style={{ marginBottom: 7 }}>{n.text}</li>)}
+            </ul>
+          </details>
         </div>
       ) : null}
     </div>
@@ -1712,6 +1950,11 @@ export default function TickerPage({ symbol, ssr = null }) {
             <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} />}>
               <TickerBody symbol={symbol} ssr={ssr} />
             </Suspense>
+            {/* ⚠️ OUTSIDE THE SUSPENSE BOUNDARY, AND THAT IS THE WHOLE POINT. Everything inside it is
+                replaced on hydration, and Googlebot runs JavaScript — so research rendered only in
+                the shell is research only a non-JS crawler ever sees. This renders in every state
+                and is the only copy of what it shows. */}
+            <TickerResearch symbol={String(symbol).toUpperCase()} ssr={ssr} />
             {/* OUTSIDE the Suspense boundary on purpose: these links do not depend on the ticker's
                 data, so they should be present while it loads and present if it fails. */}
             <ResearchNext symbol={String(symbol).toUpperCase()} />

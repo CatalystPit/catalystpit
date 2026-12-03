@@ -54,6 +54,24 @@ const present = (view) => DATASETS.filter(([k]) => (view?.coverage?.[k] ?? 0) > 
  * Capped at three categories: the identity is what has to survive truncation, and a title listing
  * five is a keyword list rather than a title.
  */
+/**
+ * ⚠️ THE BUDGET IS THE WHOLE TITLE, INCLUDING THE BRAND THE LAYOUT APPENDS.
+ *
+ * MEASURED on production at 65b6f7c6: the cohort's titles ran 78 to 102 characters —
+ * "Invesco QQQ Trust, Series 1 (QQQ) · Stock Price, Congress Trades, Institutional Holdings ·
+ * CatalystPit" is 102. Google renders roughly sixty. The identity survived truncation, which is why
+ * the three-category cap was right as far as it went, but everything after it was being thrown away:
+ * forty characters of keyword list that no reader ever saw, on 11,811 URLs.
+ *
+ * So the cap is a LENGTH and not a count. The root layout's template appends " · CatalystPit", and
+ * that is part of what gets truncated, so it is part of the budget here. Categories are added one at
+ * a time while the finished title still fits, which makes the number of them a property of the name:
+ * "Apple Inc. (AAPL)" has room for two, "BERKSHIRE HATHAWAY INC (BRK.B)" for one, and a name longer
+ * than the budget gets none rather than a truncated fragment of one.
+ */
+const BRAND_SUFFIX_LEN = ' · CatalystPit'.length;
+const TITLE_BUDGET = 62;
+
 export function tickerTitle(view) {
   const label = identityLabel(view);
   if (!label) return null;
@@ -62,9 +80,18 @@ export function tickerTitle(view) {
   if ((view?.coverage?.market ?? 0) > 0) parts.unshift('Stock Price');
   // Nothing to enumerate: say what the page is, claim nothing about what is on it.
   if (!parts.length) return `${label} · Stock Overview`;
-  // THREE, TOTAL. Google truncates a title around sixty characters and the identity is what has to
-  // survive that; four categories pushed the common case past ninety.
-  return `${label} · ${parts.slice(0, 3).join(', ')}`;
+  // THREE AT MOST, and fewer whenever the name needs the room. A title listing five is a keyword
+  // list rather than a title, so the count cap stays as the outer bound on the length cap.
+  const kept = [];
+  for (const p of parts.slice(0, 3)) {
+    const candidate = `${label} · ${[...kept, p].join(', ')}`;
+    if (candidate.length + BRAND_SUFFIX_LEN > TITLE_BUDGET) break;
+    kept.push(p);
+  }
+  // Every category was too long to fit beside this name. The identity alone is the title — it is
+  // the part that has to survive, and a half-category is worse than none.
+  if (!kept.length) return label;
+  return `${label} · ${kept.join(', ')}`;
 }
 
 const oxford = (parts) => (parts.length <= 1 ? (parts[0] || '')

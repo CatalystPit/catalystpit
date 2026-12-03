@@ -18,10 +18,25 @@
 // import-light is what lets the security suite run it under plain Node.
 import { neon } from '@neondatabase/serverless';
 import { buildPublicView, buildEligibility } from './ticker-seo-view.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/providers.mjs';
+
+/**
+ * The servable-provenance clause for screener_meta, built from the licensing list rather than
+ * retyped as a literal. Same argument as LICENSED_CANDLE_SOURCES_SQL: binding an array parameter
+ * through this driver renders as any(($2)) and the query throws, so a code-owned literal it is.
+ * There is no user input anywhere near it.
+ */
+const LICENSED_META_SOURCES_SQL =
+  `ARRAY[${LICENSED_META_SOURCES.map((s) => `'${s}'`).join(',')}]::text[]`;
 
 // Rolling window for the insider summary. Two quarters: long enough that one filing does not define
 // the picture, short enough that it still describes the company now.
 export const INSIDER_WINDOW_DAYS = 180;
+
+// How many completed sessions the performance block is measured over. 260 trading days is one year
+// plus a margin, which is what a "52-week" range needs to exist at all — and it is the whole window
+// read, so nothing here can reach back further than a year by accident.
+export const HISTORY_SESSIONS = 260;
 
 let client = null;
 const conn = () => (client ||= neon(process.env.DATABASE_URL));
@@ -62,6 +77,27 @@ const BUNDLE_SQL = `
     (select to_jsonb(r) from (
         select name, source from security_identity where ticker = $1
       ) r) as master,
+
+    -- ── THE SHARE COUNT, AND THE REASON IT IS READ HERE AT ALL ────────────────
+    --
+    -- ⚠️ A MARKET CAP IS A SHARE COUNT TIMES A PRICE, AND 17 OF THEM ARE PUBLISHED FROM A SHARE
+    -- COUNT OF 100. Measured on the live table: Rafael Holdings carries shares_out = 100 and
+    -- therefore market_cap = 132, and the ticker page's About block prints "Market cap $132".
+    -- Clywedog is the same shape at 558. Seventeen symbols sit below $10,000 and 169 below $1M.
+    -- That is not a small market cap, it is a cover-page value that is not a share count — and the
+    -- figure derived from it must not be presented as a verified fact. The view model refuses a
+    -- market cap that no credible share count supports; see MIN_CREDIBLE_SHARES. Measured: six symbols
+    -- lose a published market cap, 5,992 gain a published share count.
+    --
+    -- ⚠️ AND IT IS READ UNDER THE PROVENANCE GATE, from screener_meta, rather than from the
+    -- screener's downstream copy. /api/ticker has read this table under exactly this clause since
+    -- the licensing work: 8,103 rows record no origin and are not servable, which is the same NULL
+    -- means UNKNOWN rule the fundamentals read above follows.
+    (select to_jsonb(r) from (
+        select shares_out, market_cap
+          from screener_meta
+         where ticker = $1 and source = any(${LICENSED_META_SOURCES_SQL})
+      ) r) as meta,
 
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
         select transaction_date::text as transaction_date,
@@ -108,7 +144,13 @@ const BUNDLE_SQL = `
 
     -- READ FROM THE EXISTING ROLLUP, never recomputed. See the note under this statement.
     (select to_jsonb(r) from (
-        select as_of_quarter::text as as_of_quarter, filer_count, inst_shares, inst_value, ownership_pct
+        -- ⚠️ shares_out TRAVELS WITH THE PERCENTAGE, AND IT DID NOT BEFORE. The page published
+        -- "Percent of shares outstanding 80.57%" with neither the numerator's denominator nor any
+        -- way for a reader to check it. The rollup withholds this column and the ratio TOGETHER
+        -- whenever the denominator is arithmetically impossible, so where one is present both are,
+        -- and publishing both is what turns a figure into a calculation somebody can verify.
+        select as_of_quarter::text as as_of_quarter, filer_count, inst_shares, inst_value,
+               shares_out, ownership_pct, updated_at
           from ticker_institutional_ownership where ticker = $1
       ) r) as institutions,
 
@@ -140,17 +182,156 @@ const BUNDLE_SQL = `
          limit 3
       ) r) as filings,
 
+    -- ⚠️ source = LICENSED_CANDLE_SOURCES, WHICH THIS READ DID NOT HAVE. The clause is the one from
+    -- lib/licensing/providers.mjs, imported rather than retyped. Measured today the table is 100%
+    -- 'tiingo_split_adj' across 7,781,532 rows and 14,489 tickers, so nothing changes on the live
+    -- site — and that is exactly the condition under which this is worth adding, because the
+    -- Polygon rows it would have published were on disk and readable for weeks after the fetcher
+    -- was deleted. the source column on this table was introduced as a CONVENTION discriminator and forty
+    -- readers took it without a second thought; a read gate that only exists where somebody
+    -- remembered it is not a gate. See the write-gate-is-not-a-read-gate note in providers.mjs.
     (select to_jsonb(r) from (
         select date::text as date, close, volume
-          from ticker_daily_candles where ticker = $1
+          from ticker_daily_candles
+         where ticker = $1 and source = any(${LICENSED_CANDLE_SOURCES_SQL})
          order by date desc limit 1
       ) r) as candle,
+
+    -- ── THE COMPLETED-SESSION PERFORMANCE WINDOW ──────────────────────────────
+    --
+    -- ⚠️ EVERY FIGURE HERE IS TWO LICENSED CLOSES AND THE TWO DATES THEY FALL ON. There is no quote,
+    -- no last sale and no intraday value anywhere in it — which is what makes it publishable in
+    -- shared, cached HTML served to guests and crawlers under the closing-basis rule.
+    --
+    -- ⚠️ AND THE ROW NUMBER IS THE SESSION COUNT, NOT A CALENDAR OFFSET. rn = 22 is "22 completed
+    -- sessions ago", which is what a month of trading is; subtracting 30 days would land on a
+    -- holiday or a weekend and silently fall through to whatever close came next. The date of the
+    -- baseline travels with the number so the reader is never asked to assume which day it was.
+    --
+    -- row_number() is computed over the whole series before ORDER BY/LIMIT at this level, and both
+    -- orderings are date desc, so rn 1..N are exactly the N most recent sessions.
+    (select to_jsonb(r) from (
+        with bars as (
+          select date, close, high, low, volume,
+                 row_number() over (order by date desc) as rn
+            from ticker_daily_candles
+           where ticker = $1 and source = any(${LICENSED_CANDLE_SOURCES_SQL})
+           order by date desc
+           limit ${HISTORY_SESSIONS}
+        )
+        select
+          (select count(*)::int from bars)                        as sessions,
+          (select date::text from bars where rn = 1)              as as_of,
+          (select close      from bars where rn = 1)              as last_close,
+          (select date::text from bars where rn = 2)              as prev_date,
+          (select close      from bars where rn = 2)              as prev_close,
+          (select date::text from bars where rn = 6)              as w1_date,
+          (select close      from bars where rn = 6)              as w1_close,
+          (select date::text from bars where rn = 22)             as m1_date,
+          (select close      from bars where rn = 22)             as m1_close,
+          (select date::text from bars where rn = 64)             as m3_date,
+          (select close      from bars where rn = 64)             as m3_close,
+          (select date::text from bars order by rn desc limit 1)  as first_date,
+          (select close      from bars order by rn desc limit 1)  as first_close,
+          -- The range is taken from the session HIGHS and LOWS, not from closes, because that is
+          -- what "52-week high" means everywhere else it is published. Both carry their own date.
+          (select max(high) from bars)                            as high,
+          (select min(low)  from bars)                            as low,
+          (select date::text from bars order by high desc, date desc limit 1) as high_date,
+          (select date::text from bars order by low  asc,  date desc limit 1) as low_date,
+          (select round(avg(volume)) from bars where rn <= 21)    as avg_volume_21d
+      ) r) as history,
+
+    -- ⚠️ THE GATE THAT DECIDES WHETHER A RETURN MAY BE SHOWN AT ALL, read here rather than
+    -- rediscovered. ticker_price_quality records where a symbol's series stops describing the same
+    -- security on both sides — a reused ticker (FIG closes at 23.83 as one company and opens at
+    -- 115.50 as Figma), a reverse split that was never applied through the history (LAZR steps
+    -- 0.1884 → 50.60 and rendered one congressional trade as +23,169.6%), or a sub-penny series
+    -- whose percentages are quote granularity. lib/price-continuity.mjs owns the rule; the view
+    -- model applies it to each baseline date with returnBlocked().
+    (select to_jsonb(r) from (
+        select usable, reason, last_break::text as last_break
+          from ticker_price_quality where ticker = $1
+      ) r) as price_quality,
+
+    -- ── SEC-DERIVED FUNDAMENTALS, AND THE PROVENANCE GATE IS IN THE WHERE CLAUSE ───────────────
+    --
+    -- ⚠️ source = 'sec' IS NOT A FILTER FOR TIDINESS. 362 of the 7,134 rows in this table predate
+    -- the licensing work and were Polygon-derived with a NULL source; they are not servable, and
+    -- 'sec' is the only value that is. /api/ticker has read this table under exactly this clause
+    -- since the fundamentals work landed — what was missing is that the SERVER-RENDERED page, the
+    -- one a crawler and an AI fetcher actually read, carried none of it.
+    --
+    -- Every value is one TTM window of filed facts, and ttm_end_date is the period it describes.
+    -- A fundamental is as of a filing, never as of now, so the date is published beside the number
+    -- rather than left to be assumed — showing stale revenue as current revenue is the specific
+    -- thing this page is not allowed to do.
+    (select to_jsonb(r) from (
+        select ttm_end_date::text as ttm_end_date,
+               eps_diluted_ttm, eps_basic_ttm, revenue_ttm_sec, net_income_ttm, gross_profit_ttm,
+               operating_cash_flow, capex, free_cash_flow,
+               assets, liabilities, equity, cash, total_debt,
+               gross_margin, oper_margin, net_margin, roe, roa,
+               current_ratio, debt_equity,
+               rev_growth_ttm, eps_growth_ttm,
+               gross_profit_basis, total_debt_basis
+          from screener_fundamentals
+         where ticker = $1 and source = 'sec'
+      ) r) as fundamentals,
 
     (select to_jsonb(r) from (
         select settlement_date::text as settlement_date, short_int_shares, days_to_cover, avg_daily_volume
           from short_interest where ticker = $1
          order by settlement_date desc limit 1
-      ) r) as short_interest
+      ) r) as short_interest,
+
+    -- ── OTHER COMPANIES IN THE SAME CLASSIFICATION ────────────────────────────
+    --
+    -- ⚠️ ZERO. That was the measured count of links to another company on every one of 11,801
+    -- ticker URLs — the page that is 97% of our crawlable surface was a leaf of the link graph, and
+    -- a crawler arriving on one could reach no research about any other security from it.
+    --
+    -- ⚠️ AND THIS IS A CLASSIFICATION, NOT A COMPARISON OR A RECOMMENDATION. The industry is the
+    -- SIC-derived classification this page ALREADY publishes two lines higher in its own About
+    -- table; listing the other securities carrying it states a fact about our classification and
+    -- nothing about whether these companies are alike, substitutable or worth buying. The heading
+    -- says exactly that. Nothing is scored, ranked by quality or described as a peer group.
+    --
+    -- Four conditions, each one load-bearing:
+    --   a NAME, or the link is a bare symbol and the page behind it is noindex anyway;
+    --   a MARKET CAP, which is also the ordering — see the note on the ORDER BY below;
+    --   an EXCHANGE we hold, which is what keeps foreign ordinaries and unclassified lines out;
+    --   the SAME ASSET TYPE, so an ETF lists ETFs and a common stock lists common stocks. Without
+    --     it, every S&P 500 tracker would list its own constituents' competitors.
+    -- Industry where we hold one, sector as the fallback, and nothing at all when we hold neither.
+    (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
+        select p.ticker, p.company, p.market_cap
+          from screener_stocks p
+          join screener_stocks s on s.ticker = $1
+         where p.ticker <> s.ticker
+           and p.company is not null
+           and p.market_cap > 0
+           and p.exchange is not null
+           and lower(coalesce(p.asset_type, '')) = lower(coalesce(s.asset_type, ''))
+           and (case when s.industry is not null then p.industry = s.industry
+                     else s.sector is not null and p.sector = s.sector end)
+         -- ⚠️ NEAREST IN SIZE, NOT LARGEST, AND THE REASON IS MEASURED. Largest-first returned the
+         -- SAME eight names — LLY, JNJ, ABBV, MRK, ABT, PFE, VRTX, BMY — for every one of the
+         -- Pharmaceutical Preparations tickers, so a micro cap and a mega cap carried an identical
+         -- block of links. That is the duplicated-across-thousands-of-pages failure in miniature,
+         -- and it also sends every page's links to the same eight destinations.
+         --
+         -- Log distance, because market caps span nine orders of magnitude: on a linear scale
+         -- "nearest" from a $130M company is simply the smallest row in the industry, while on a log
+         -- scale it is the company of comparable size. A symbol we hold no market cap for has no
+         -- distance to measure, so the CASE yields null for every row, nulls last flattens them, and
+         -- the fallback ordering takes over. Still an ORDER, not a judgement: nothing here says these
+         -- companies are comparable in any sense other than the two facts printed beside them.
+         order by case when s.market_cap > 0
+                       then abs(ln(p.market_cap) - ln(s.market_cap)) end asc nulls last,
+                  p.market_cap desc
+         limit 8
+      ) r) as peers
 `;
 
 // WHY THE 13F FIGURE COMES FROM A ROLLUP.
@@ -175,6 +356,7 @@ async function fetchRaw(symbol) {
   return {
     identity: row.identity ?? null,
     master: row.master ?? null,
+    meta: row.meta ?? null,
     insiderRecent: row.insider_recent ?? [],
     insiderSummary: row.insider_summary ?? null,
     insiderWindowDays: INSIDER_WINDOW_DAYS,
@@ -183,7 +365,11 @@ async function fetchRaw(symbol) {
     news: row.news ?? [],
     filings: row.filings ?? [],
     candle: row.candle ?? null,
+    history: row.history ?? null,
+    priceQuality: row.price_quality ?? null,
+    fundamentals: row.fundamentals ?? null,
     shortInterest: row.short_interest ?? null,
+    peers: row.peers ?? [],
   };
 }
 
