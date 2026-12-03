@@ -17,10 +17,103 @@ import { NO_ADS } from '../../lib/adsense.mjs';
 import AdSlot from '../../components/ads/AdSlot';
 import { ScanBoard, FeedBanner, BOARD_TABS, useScanBoards } from '../../components/scan/ScanBoardRows';
 import CrossSourceBoards from '../../components/scan/CrossSourceBoards';
+// The session accounting: pure functions over the SAME boards these rows render from, so the
+// briefing and the boards cannot disagree about what is on them. lib/evidence-briefing.mjs.
+import { scanBriefing, evidenceLimits, isoDay } from '../../lib/evidence-briefing.mjs';
 
 // ⚠️ A THIN WRAPPER, NOT A SECOND SCAN. Pit Scan's home is the Terminal panel; this page exists so
 // the boards are linkable and readable full-width. It imports the same boards, the same banner and
 // the same compact row — there is no second Scan UI to keep in step.
+
+/**
+ * ── THE SESSION BRIEFING ────────────────────────────────────────────────────
+ *
+ * ⚠️ 2,948 WORDS, 44 TICKER LINKS, ZERO <time> AND ZERO h2. That was this page measured as
+ * Googlebot: three boards and six cross-source views, all of them real research, none of it
+ * accounted for and none of it dated in a form a machine can read. The banner says LAST CLOSE and
+ * every row repeats it, which is honest about the BASIS and silent about WHICH session — and "last
+ * close" cannot distinguish today's close from one two sessions old.
+ *
+ * Every number here is counted from the boards in hand. See lib/evidence-briefing.mjs.
+ */
+function SessionBriefing({ brief }) {
+  if (!brief) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 8px', fontWeight: 400 };
+  return (
+    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+      padding: '16px 18px', marginBottom: 16 }} {...NO_ADS}>
+      <h2 style={H}>WHAT THIS SESSION SHOWS</h2>
+      {brief.asOf ? (
+        <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 8 }}>
+          Built <time dateTime={brief.asOf}>{isoDay(brief.asOf)}</time> from the last completed
+          session. Each board states its own basis on every row.
+        </div>
+      ) : null}
+      {brief.sentences.map((s, i) => (
+        <p key={i} style={{ fontSize: 13, lineHeight: 1.55, color: C.ink, margin: '0 0 8px', maxWidth: 760 }}>{s}</p>
+      ))}
+      {/* ⚠️ THE CROSS-SOURCE COUNTS AS A TABLE, because "matched 18 of 183 considered" is a
+          calibration and a prose list of six of them is unreadable. The denominator travels with
+          every numerator: a view that matched six names out of six considered and one that matched
+          six out of 183 are not the same finding. */}
+      {brief.views.length ? (
+        <div style={{ overflowX: 'auto', marginTop: 6 }}>
+          <table style={{ borderCollapse: 'collapse', width: '100%', maxWidth: 620 }}>
+            <thead>
+              <tr>
+                <th style={{ textAlign: 'left', fontSize: 10, color: C.dim, fontWeight: 400, letterSpacing: '0.4px', padding: '0 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>CROSS-SOURCE VIEW</th>
+                <th style={{ textAlign: 'left', fontSize: 10, color: C.dim, fontWeight: 400, letterSpacing: '0.4px', padding: '0 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>MATCHED</th>
+                <th style={{ textAlign: 'left', fontSize: 10, color: C.dim, fontWeight: 400, letterSpacing: '0.4px', padding: '0 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>CONSIDERED</th>
+                <th style={{ textAlign: 'left', fontSize: 10, color: C.dim, fontWeight: 400, letterSpacing: '0.4px', padding: '0 0 6px 0', borderBottom: `1px solid ${C.border}` }}>LEADING NAME</th>
+              </tr>
+            </thead>
+            <tbody>
+              {brief.views.map((v) => (
+                <tr key={v.key}>
+                  <td style={{ fontSize: 12.5, color: C.ink, padding: '6px 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>{v.label}</td>
+                  <td style={{ fontSize: 12.5, color: C.ink, padding: '6px 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>{v.matched ?? '—'}</td>
+                  <td style={{ fontSize: 12.5, color: C.muted, padding: '6px 10px 6px 0', borderBottom: `1px solid ${C.border}` }}>{v.considered ?? '—'}</td>
+                  <td style={{ fontSize: 12.5, padding: '6px 0', borderBottom: `1px solid ${C.border}` }}>
+                    {v.lead?.ticker ? (
+                      <a href={`/ticker/${encodeURIComponent(v.lead.ticker)}`}
+                        style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>{v.lead.ticker}</a>
+                    ) : <span style={{ color: C.dim }}>none</span>}
+                    {v.lead?.stateLabel ? <span style={{ color: C.muted }}>{' · '}{v.lead.stateLabel}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * ⚠️ A <details>, NOT A TOGGLE. A useState toggle starting closed renders nothing into the markup,
+ * so the limits would be invisible to exactly the readers most likely to repeat a figure without
+ * them. Collapsed <details> content is served, parsed and in the accessibility tree.
+ */
+function EvidenceLimits({ items }) {
+  if (!items?.length) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: 0, fontWeight: 400, cursor: 'pointer' };
+  return (
+    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+      padding: '16px 18px', marginTop: 20 }} {...NO_ADS}>
+      <details>
+        <summary style={{ ...H, listStyle: 'revert' }}>
+          <h2 style={{ ...H, display: 'inline' }}>{`WHAT THIS EVIDENCE DOES AND DOES NOT SAY (${items.length})`}</h2>
+        </summary>
+        <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.muted, lineHeight: 1.55, maxWidth: 800 }}>
+          {items.map((n) => <li key={n.key} style={{ marginBottom: 7 }}>{n.text}</li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}
 
 export default function ScanClient({ initialBoards = null, initialCrossSource = null }) {
   // Whichever board answers first sets the banner; they all read the same feed.
@@ -29,6 +122,20 @@ export default function ScanClient({ initialBoards = null, initialCrossSource = 
   // that each resolved the entitlement, read the published board and fetched the same hundred
   // quotes. They are three views of one dataset and they now arrive as one.
   const { boards, error, loading, locked, retry } = useScanBoards({ initial: initialBoards?.boards ?? null });
+
+  // ⚠️ FROM THE HOOK'S BOARDS, NOT FROM THE PROP, AND THEY ARE THE SAME OBJECT ON THE FIRST RENDER.
+  // useScanBoards is seeded with initialBoards, so the server render and the first client render
+  // compute this from identical input — no hydration mismatch — and an entitled reader's own
+  // refresh updates the accounting along with the rows it accounts for.
+  //
+  // The cross-source half comes from the server copy: CrossSourceBoards owns its own fetch and its
+  // counts move on a five-minute cadence, so a stale matched/considered pair is not a thing a reader
+  // can be misled by. Both halves are null-safe; the briefing returns null rather than inventing a
+  // session when neither read landed.
+  const brief = scanBriefing({
+    boards, crossSource: initialCrossSource,
+    tabs: BOARD_TABS.map((b) => ({ key: b.key, label: b.label })),
+  });
 
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -45,6 +152,10 @@ export default function ScanClient({ initialBoards = null, initialCrossSource = 
 
         <FeedBanner freshness={freshness} />
 
+        {/* ⚠️ IN FRONT OF THE BOARDS. A reader who meets the accounting after three ranked lists has
+            already taken the first row as the finding. */}
+        <SessionBriefing brief={brief} />
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
           {BOARD_TABS.map((b, bi) => (
             <Fragment key={b.key}>
@@ -59,9 +170,12 @@ export default function ScanClient({ initialBoards = null, initialCrossSource = 
                   excluded-area rule targets, because these components carry no layout classes. */}
               <section {...NO_ADS}>
                 <div style={{ marginBottom: 8 }}>
-                  <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.6px', color: C.ink }}>
+                  {/* ⚠️ AN h2, NOT A STYLED div. Three boards, three labels, and a crawler could see no
+                      structure at all on a page of ranked research. margin and fontWeight are
+                      explicit so the heading looks exactly like the div it replaces. */}
+                  <h2 style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.6px', color: C.ink, margin: 0 }}>
                     {b.label.toUpperCase()}
-                  </div>
+                  </h2>
                   <div style={{ fontSize: 11.5, color: C.muted, marginTop: 2 }}>{b.blurb}</div>
                 </div>
                 {/* An empty board renders as an empty board with its own explanation — never hidden,
@@ -82,6 +196,8 @@ export default function ScanClient({ initialBoards = null, initialCrossSource = 
         <div style={{ marginTop: 26 }} {...NO_ADS}>
           <CrossSourceBoards initial={initialCrossSource} />
         </div>
+
+        <EvidenceLimits items={evidenceLimits()} />
 
         <div style={{ marginTop: 26, fontSize: 10.5, color: C.dim, lineHeight: 1.6 }}>
           Evidence accounting, not a prediction. No score, no target, no recommendation. Intraday

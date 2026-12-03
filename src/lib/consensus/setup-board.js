@@ -21,7 +21,10 @@ import {
 import { familyFactSheet, evidenceFacts, publicAgo } from './facts.mjs';
 import { marketFactsFor } from './market-facts.js';
 import { FAMILY } from '../evidence/model.mjs';
-import { TRADEABLE_ASSET_TYPES } from '../heatmap/heatmap-universe.mjs';
+import {
+  TRADEABLE_ASSET_TYPES_SQL,
+  RESOLVED_ASSET_TYPE_SQL, RESOLVED_ASSET_TYPE_JOIN,
+} from '../heatmap/heatmap-universe.mjs';
 import { authorityReading, priceContext, READING, READING_LABEL, PRICE_CONTEXT_LABEL } from './authority.mjs';
 import { highSignificance, SIGNIFICANCE_SOURCE } from './high-significance.mjs';
 
@@ -476,11 +479,31 @@ export async function buildSetupBoard(db, sql, {
   // own asset-type taxonomy rather than inventing a second definition of "a US stock" — a reader
   // seeing "99 setups from N companies" has to be able to trust N. One extra count per BUILD, never
   // per view.
+  /**
+   * ⚠️ IT READ THE ONE COPY OF THE ASSET TYPE THAT IS DOCUMENTED AS WRONG, AND THE PAGE SAID SO.
+   *
+   * MEASURED ON PRODUCTION, 2026-12-03: /consensus published "183 current setups from 156 eligible
+   * US stocks" — more setups than the universe they were supposedly drawn from, which is impossible
+   * on its face and is the first thing a reader or an answer engine sees under the heading.
+   *
+   * The cause is that this count filtered on `screener_meta.asset_type` alone. That column is the
+   * OLDEST of three copies of the fact and is protected from correction by its own upsert, so it is
+   * populated for 7,962 of 18,103 symbols and carries 'Stock' for only 754 of them; with the market
+   * cap condition that leaves exactly 156. heatmap-universe.mjs documents this at length — it is the
+   * same stale column that once put a bond on the heatmap beside Apple — and it exports the resolved
+   * expression as the answer. This file already imported TRADEABLE_ASSET_TYPES from that module and
+   * then went around its asset-type rule.
+   *
+   * Reusing RESOLVED_ASSET_TYPE_SQL takes the count from 156 to 3,689, which is a denominator a
+   * reader can trust: `screener_stocks.asset_type` (rebuilt nightly from the venue directory) first,
+   * the venue's own row second, the stale copy last. Nothing is newly classified to get there.
+   */
   let universe = null;
   try {
     const u = await db.execute(sql`select count(*)::int n from screener_stocks s
+      ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
       left join screener_meta m on m.ticker = s.ticker
-      where coalesce(m.asset_type,'') = any(${`{${TRADEABLE_ASSET_TYPES.join(',')}}`}::text[])
+      where ${sql.raw(RESOLVED_ASSET_TYPE_SQL)} = any(${sql.raw(TRADEABLE_ASSET_TYPES_SQL)})
         and coalesce(s.market_cap, m.market_cap) > 0`);
     universe = Number((Array.isArray(u) ? u : u?.rows || [])[0]?.n) || null;
   } catch { universe = null; }

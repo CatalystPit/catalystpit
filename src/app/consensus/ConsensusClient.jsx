@@ -30,6 +30,10 @@ import { useTickerHover, TickerHoverPreview, PREVIEW_1Y } from '../../components
 import ConsensusRow, { STATE_UI } from './ConsensusRow';
 import { BOARD_FILTERS } from '../../lib/consensus/synthesis.mjs';
 import { SETUP_FILTERS, filterSetups } from '../../lib/consensus/setup.mjs';
+// The evidence accounting: pure functions over the SAME published board these rows render
+// from, so the briefing and the cards cannot disagree about what is on the board. See
+// lib/evidence-briefing.mjs for the five rules.
+import { consensusBriefing, scopeLine, evidenceLimits, isoDay } from '../../lib/evidence-briefing.mjs';
 
 // Discovery filters over the CANONICAL states, imported from the engine so a filter cannot
 // disagree with the label on the row it shows — or quietly leave a state unreachable.
@@ -47,6 +51,147 @@ const SORTS = [
   { key: 'confidence', label: 'Strongest evidence' },
 ];
 const CONF_RANK = { High: 3, Medium: 2, Low: 1 };
+
+/**
+ * ── THE EVIDENCE BRIEFING, AND WHY IT GOES IN FRONT OF THE BOARD ────────────
+ *
+ * ⚠️ 33,861 WORDS, 186 TICKER LINKS, ZERO <time> AND ZERO h2. That was this page measured as
+ * Googlebot, and it is the shape of a page that says a great deal and accounts for none of it. A
+ * crawler cannot tell which of thirty-four thousand words is the answer; an answer engine quoting
+ * a row has no date to attribute it to. The rows were all here. The accounting was not.
+ *
+ * Every number below is counted from the board in hand — see lib/evidence-briefing.mjs for the five
+ * rules, of which the load-bearing one is that a silent source is reported as silent and counted
+ * against nothing. That is the single easiest thing on this page to get wrong in prose.
+ */
+function EvidenceBriefing({ brief }) {
+  if (!brief) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 8px', fontWeight: 400 };
+  const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+    padding: '16px 18px', marginBottom: 14 };
+  return (
+    <section style={card}>
+      <h2 style={H}>WHAT THE EVIDENCE SHOWS TODAY</h2>
+      {brief.asOf ? (
+        <div style={{ fontSize: 11.5, color: C.dim, marginBottom: 8 }}>
+          Built <time dateTime={brief.asOf}>{isoDay(brief.asOf)}</time>. Each source below carries the
+          date it published; the windows differ by source and are never merged.
+        </div>
+      ) : null}
+      {brief.sentences.map((s, i) => (
+        <p key={i} style={{ fontSize: 13, lineHeight: 1.55, color: C.ink, margin: '0 0 8px', maxWidth: 760 }}>{s}</p>
+      ))}
+    </section>
+  );
+}
+
+/** One source's contribution to a disagreement: what it said, and the date it said it on. */
+function SideLine({ side, tone }) {
+  const when = side.quarterEnd
+    ? <>quarter ended <time dateTime={side.quarterEnd}>{side.quarterEnd}</time>
+      {side.disclosedAt ? <>, disclosed <time dateTime={side.disclosedAt}>{side.disclosedAt}</time></> : null}</>
+    : side.latestFiling
+      ? <>filed <time dateTime={side.latestFiling}>{side.latestFiling}</time></>
+      : null;
+  return (
+    <li style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5, marginBottom: 4 }}>
+      <span style={{ fontWeight: 600, color: tone }}>{side.label}</span>
+      {side.reason ? <> — {side.reason}</> : null}
+      {when ? <span style={{ color: C.muted }}> ({when})</span> : null}
+    </li>
+  );
+}
+
+/**
+ * ⚠️ THE DISAGREEMENTS, NAMED, WITH BOTH SIDES AND BOTH DATES.
+ *
+ * This is the part of the product that cannot be got from a screener, and it was reachable only by
+ * reading 183 cards. Ordered by how much evidence is in conflict and then by symbol, so the list is
+ * reproducible from the board rather than chosen.
+ */
+function Disagreements({ rows, bind }) {
+  if (!rows?.length) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 10px', fontWeight: 400 };
+  return (
+    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+      padding: '16px 18px', marginTop: 16 }}>
+      <h2 style={H}>WHERE INDEPENDENT SOURCES DISAGREE</h2>
+      <div style={{ fontSize: 12, color: C.muted, marginBottom: 10, maxWidth: 760 }}>
+        Both sides of each conflict, as each source filed it. Nothing here resolves the
+        disagreement — a reading that leans one way is a statement about which evidence is larger,
+        not a finding that the other source is wrong.
+      </div>
+      <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+        {rows.map((r) => (
+          <li key={r.ticker} style={{ padding: '10px 0', borderBottom: `1px solid ${C.border}` }}>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <a href={`/ticker/${encodeURIComponent(r.ticker)}`} {...(bind ? bind(r.ticker) : {})}
+                style={{ fontSize: 14, fontWeight: 700, color: C.green, textDecoration: 'none' }}>{r.ticker}</a>
+              {r.stateLabel ? <span style={{ fontSize: 11.5, color: C.muted }}>{r.stateLabel}</span> : null}
+              {r.confidence ? <span style={{ fontSize: 10.5, color: C.dim }}>{r.confidence} confidence</span> : null}
+            </div>
+            {r.why ? <div style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.5, margin: '4px 0 6px', maxWidth: 760 }}>{r.why}</div> : null}
+            <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+              {r.supporting.map((s) => <SideLine key={`s${s.family}`} side={s} tone={C.ink} />)}
+              {r.opposing.map((s) => <SideLine key={`o${s.family}`} side={s} tone={C.red} />)}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** What arrived on this build rather than being carried over, newest filing first. */
+function NewlyDisclosed({ rows, bind }) {
+  if (!rows?.length) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 10px', fontWeight: 400 };
+  return (
+    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+      padding: '16px 18px', marginTop: 16 }}>
+      <h2 style={H}>WHAT IS NEW SINCE THE LAST BUILD</h2>
+      <ul style={{ margin: 0, padding: 0, listStyle: 'none' }}>
+        {rows.map((r, i) => (
+          <li key={`${r.ticker}-${r.family}-${i}`} style={{ padding: '6px 0', borderBottom: `1px solid ${C.border}`, fontSize: 12.5 }}>
+            {r.date ? <span style={{ color: C.muted }}><time dateTime={r.date}>{r.date}</time>{' · '}</span> : null}
+            <a href={`/ticker/${encodeURIComponent(r.ticker)}`} {...(bind ? bind(r.ticker) : {})}
+              style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>{r.ticker}</a>
+            {' · '}<span style={{ color: C.muted }}>{r.label}</span>
+            {r.reason ? <> — {r.reason}</> : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * ⚠️ A <details>, NOT A TOGGLE, FOR THE REASON THE FEAR & GREED METHODOLOGY IS ONE: a useState
+ * toggle starting closed renders NOTHING into the markup, so the limits would be invisible to
+ * exactly the readers most likely to repeat a figure without them. Collapsed <details> content is
+ * served, parsed and in the accessibility tree.
+ */
+function EvidenceLimits({ items }) {
+  if (!items?.length) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: 0, fontWeight: 400, cursor: 'pointer' };
+  return (
+    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+      padding: '16px 18px', marginTop: 16 }}>
+      <details>
+        <summary style={{ ...H, listStyle: 'revert' }}>
+          <h2 style={{ ...H, display: 'inline' }}>{`WHAT THIS EVIDENCE DOES AND DOES NOT SAY (${items.length})`}</h2>
+        </summary>
+        <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 12.5, color: C.muted, lineHeight: 1.55, maxWidth: 800 }}>
+          {items.map((n) => <li key={n.key} style={{ marginBottom: 7 }}>{n.text}</li>)}
+        </ul>
+      </details>
+    </section>
+  );
+}
 
 function SkeletonRow() {
   const bar = (w, h = 10) => (
@@ -152,9 +297,17 @@ export default function ConsensusClient({ initialBoard = null }) {
   // ⚠️ SCOPE, FROM COMPUTED VALUES ONLY. "Positive 46" invites the reading "there are 46 positive
   // stocks in the market", which is false — it is 46 that currently MEET the evidence criteria.
   // Both numbers come from the materialised board; neither is hardcoded.
-  const scope = all.length && data?.universe
-    ? `${all.length} current setups from ${data.universe.toLocaleString()} eligible US stocks · evidence windows differ by source`
-    : null;
+  // ⚠️ THROUGH scopeLine, WHICH REFUSES A DENOMINATOR BELOW ITS OWN NUMERATOR. Measured on
+  // production: this line published "183 current setups from 156 eligible US stocks" — more setups
+  // than the universe they are drawn from, which is impossible on its face and was the first thing
+  // under the heading. The denominator was filtered on the one copy of the asset type that
+  // heatmap-universe.mjs documents as stale; fixed at the source in setup-board.js (156 -> 3,672),
+  // and refused here as well so the impossibility cannot be published again whatever produces it.
+  const scope = scopeLine(all.length, data?.universe);
+
+  // The accounting, from the same board the cards render from. Null when there is no board, so a
+  // failed read never becomes the finding "no evidence".
+  const brief = consensusBriefing(data);
 
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -176,6 +329,11 @@ export default function ConsensusClient({ initialBoard = null }) {
             {coverage.notice}
           </div>
         )}
+
+        {/* ⚠️ IN FRONT OF THE BOARD, NOT UNDER IT. A reader who meets the accounting after 183 cards
+            has already formed an impression from whichever card happened to be first — the same
+            placement rule the coverage notice above follows. */}
+        <EvidenceBriefing brief={brief} />
 
         {/* DISCOVERY CONTROLS. Every filter maps to canonical states, so a filter can never show a
             row whose own label contradicts it. None of these ranks securities by expected return. */}
@@ -265,6 +423,14 @@ export default function ConsensusClient({ initialBoard = null }) {
             )}
           </div>
         )}
+
+        {/* ⚠️ BELOW THE BOARD BECAUSE THEY ARE DETAIL, NOT FRAMING. The counts belong in front of the
+            rows; the named disagreements, the new disclosures and the limits are what a reader comes
+            back down to. All three are server-rendered and all three carry real dates and real links
+            to the company's own page. */}
+        <Disagreements rows={brief?.conflicts?.slice(0, 10)} bind={bind} />
+        <NewlyDisclosed rows={brief?.fresh?.slice(0, 12)} bind={bind} />
+        <EvidenceLimits items={evidenceLimits()} />
 
         <div style={{ marginTop: 16, fontSize: 11, color: C.dim, lineHeight: 1.5 }}>
           Families: insider Form 4, institutional 13F, congressional STOCK Act disclosures, and SEC
