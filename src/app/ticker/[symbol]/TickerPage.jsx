@@ -388,7 +388,7 @@ function Hero({ data, earnings, consensus }) {
           "Not now" in the last 30 days — on any surface, not just this one. */}
       <div style={{ marginTop: 14 }}>
         <ProUpsell surface="ticker" compact
-          reason={`Intraday charts on ${data.symbol} — 1-minute to 4-hour — plus real-time prices where our licence allows, and no advertising.`} />
+          reason={`Intraday charts on ${data.symbol} — 1-minute to 4-hour — and no advertising.`} />
       </div>
     </>
   );

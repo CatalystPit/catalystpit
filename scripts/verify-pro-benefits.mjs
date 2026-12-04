@@ -47,8 +47,10 @@ const byId = new Map(shown.map((b) => [b.id, b]));
 ok('intraday charts are claimed because free cannot draw them',
   byId.has('intraday-charts') && INTRADAY_INTERVALS.length > 0
   && !INTRADAY_INTERVALS.some((i) => FREE_CHART_INTERVALS.includes(i)));
-ok('real-time is claimed because free is delayed',
-  byId.has('realtime-prices') && marketDataAccess('pro') === 'realtime' && marketDataAccess('free') === 'delayed');
+// ⚠️ REAL-TIME IS A REAL DIFFERENCE AND IS DELIBERATELY NOT SOLD (2026-12-03, owner's call: the
+// honest wording needs a licence hedge, and a hedge is not a selling point). Both halves are
+// asserted below in section 2, because "we withheld it" and "it stopped being true" must never be
+// confused — the first is a copy decision, the second would mean the entitlement broke.
 ok('more portfolios is claimed because free has fewer',
   byId.has('portfolios') && MAX_PORTFOLIOS_PRO > MAX_PORTFOLIOS_FREE);
 ok('ad-free is claimed', byId.has('ad-free'));
@@ -66,6 +68,27 @@ ok('the suppressed claim is still declared, with its rule',
   allBenefitCandidates().some((c) => c.id === 'watchlist-size' && c.holds === false));
 ok('every candidate names the code that decides it',
   allBenefitCandidates().every((c) => typeof c.provenance === 'string' && c.provenance.length > 10));
+
+// ⚠️ A WITHHELD BENEFIT IS NOT A BROKEN ONE. Real-time is off the pricing card by decision, so the
+// two facts are asserted separately: the entitlement still holds, and the card still does not sell
+// it. If the first ever goes red the feed or the licence changed and that is an incident; if the
+// second goes red somebody put the hedge back on a bullet list.
+const rtCandidate = allBenefitCandidates().find((c) => c.id === 'realtime-prices');
+ok('Pro really does get real-time where free is delayed',
+  !!rtCandidate && rtCandidate.holds === true
+  && marketDataAccess('pro') === 'realtime' && marketDataAccess('free') === 'delayed',
+  `holds=${rtCandidate?.holds} pro=${marketDataAccess('pro')} free=${marketDataAccess('free')}`);
+ok('…and it is withheld from the pitch on purpose, with the reason recorded',
+  mut('sellrealtime') ? false
+    : typeof rtCandidate?.withheld === 'string' && rtCandidate.withheld.length > 20,
+  String(rtCandidate?.withheld));
+ok('…so no surface offers it as a reason to pay',
+  !byId.has('realtime-prices'), JSON.stringify(shown.map((b) => b.id)));
+// The two gates are independent, which is the whole point of adding a second one.
+ok('withholding is a separate gate from truth, not a falsified rule',
+  allBenefitCandidates().every((c) => c.withheld === null || typeof c.withheld === 'string')
+  && allBenefitCandidates().some((c) => c.holds === true && c.withheld !== null)
+  && allBenefitCandidates().some((c) => c.holds === false && c.withheld === null));
 
 console.log('— 3. what is free is stated too —');
 ok('the free list is not empty', FREE_ALWAYS.length >= 4);
@@ -145,13 +168,24 @@ ok('…and still says the research is free, which is the claim that stops it ove
   /All market intelligence remains free/.test(home));
 // ⚠️ AND IT STILL MUST NOT GENERALISE REAL-TIME. The benefit's own text is the guard: it is phrased
 // as what the licence allows, because callerRealtimeAccess legitimately falls back to delayed.
+// The claim is withheld today, so this guard is dormant — and it stays, because the day somebody
+// puts it back the only safe way to word it is still with the hedge.
 const rt = proBenefits().find((b) => /real-time/i.test(b.label));
 ok('the real-time claim is conditioned on the licence, not promised outright',
   !rt || /licence allows/i.test(rt.label), rt?.label);
-ok('the four benefits the product sells are all derived',
-  ['advertising', 'Intraday', 'Real-time', 'portfolios']
+ok('the benefits the product sells are all derived',
+  ['advertising', 'Intraday', 'portfolios']
     .every((w) => proBenefits().some((b) => b.label.includes(w))),
   JSON.stringify(proBenefits().map((b) => b.label)));
+// ⚠️ AND NO SURFACE REINTRODUCES IT IN PROSE. The card derives its bullets, but the ticker page
+// passes a hand-written `reason` string, which the derivation cannot reach — it carried the same
+// hedge until 2026-12-03 and is exactly where this would quietly come back.
+for (const [name, src] of [['the homepage card', home], ['the upsell component', upsell],
+  ['the ticker page', await readFile('src/app/ticker/[symbol]/TickerPage.jsx', 'utf8')]]) {
+  ok(`${name} does not sell real-time in hand-written copy`,
+    !/real-?time prices/i.test(strip(src)),
+    (strip(src).match(/.{0,40}real-?time prices.{0,40}/i) || [])[0]);
+}
 
 const ticker = strip(await readFile('src/app/ticker/[symbol]/TickerPage.jsx', 'utf8'));
 ok('the highest-intent research page carries the prompt', /<ProUpsell surface="ticker"/.test(ticker));

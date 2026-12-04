@@ -59,6 +59,18 @@ const CANDIDATES = [
       + 'licence permits redistribution at that moment. When it does not, a Pro page says which it is '
       + 'getting rather than implying the faster one.',
     holds: () => marketDataAccess('pro') === 'realtime' && marketDataAccess('free') !== 'realtime',
+    // ⚠️ TRUE, AND DELIBERATELY NOT SOLD. This is the one entry whose rule holds while the claim is
+    // withheld, so the distinction matters: `holds` still answers "is this a real difference between
+    // the tiers" — it is — and `withheld` answers "do we put it on a pricing card". On 2026-12-03 the
+    // owner removed it from the card: the honest phrasing needs the licence hedge (the stop order can
+    // and does force a fallback to delayed), and a hedge on a $9.99 bullet list reads as a disclaimer
+    // rather than a benefit. Shortening the label to "Real-time prices" was the alternative and is
+    // the thing this file exists to prevent — the bullet is the only text on the card, so the hedge
+    // cannot live in the detail while the label promises a speed we may not deliver.
+    // The entitlement itself is UNCHANGED: a Pro session still gets live prints where licensed, and
+    // every surface still labels its own freshness (LIVE / DELAYED / LAST CLOSE). We simply stop
+    // charging for it in the pitch. Clear this field to sell it again — nothing else needs editing.
+    withheld: 'the honest phrasing needs a licence hedge, which does not belong on a pricing bullet',
     provenance: 'marketDataAccess + callerRealtimeAccess (which also checks the licensing stop order)',
   },
   {
@@ -83,9 +95,18 @@ const CANDIDATES = [
   },
 ];
 
-/** The benefits that are true right now, in the order they are worth reading. */
+/**
+ * The benefits that are true right now AND offered, in the order they are worth reading.
+ *
+ * Two independent gates, which must not be collapsed into one: `holds()` is a fact about the
+ * product (does Pro actually differ from free here), `withheld` is a decision about the pitch (do
+ * we sell it). A false `holds()` means the claim would be untrue; a set `withheld` means the claim
+ * is true and we have chosen not to make it. Collapsing them would either put a lie on the card or
+ * destroy the record that the benefit exists.
+ */
 export function proBenefits() {
   return CANDIDATES.filter((b) => {
+    if (b.withheld) return false;
     try { return b.holds() === true; } catch { return false; }
   }).map((b) => ({
     id: b.id,
@@ -100,6 +121,11 @@ export function allBenefitCandidates() {
   return CANDIDATES.map((b) => ({
     id: b.id,
     holds: (() => { try { return b.holds() === true; } catch { return false; } })(),
+    // null when the benefit is offered; a sentence saying why not when it is not. A candidate with
+    // holds === true and a withheld reason is a real entitlement we have chosen not to advertise —
+    // which is a different thing from a claim that is false, and the audit must be able to tell them
+    // apart.
+    withheld: b.withheld ?? null,
     provenance: b.provenance,
   }));
 }

@@ -899,10 +899,15 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                   difference between the tiers, which is why a larger watchlist is absent: free and
                   Pro have both held 250 names in 10 lists since 95165b35. See pro-benefits.mjs.
 
-                  ⚠️ AND IT STILL DOES NOT GENERALISE REAL-TIME. The note above this block warns that
-                  freshness is per-surface; the derived claim is phrased as what the LICENCE ALLOWS,
-                  and callerRealtimeAccess legitimately falls back to delayed under Tiingo's stop
-                  order. A subscriber is never told they bought a guarantee of live prints. */}
+                  ⚠️ AND REAL-TIME IS NO LONGER SOLD HERE AT ALL (2026-12-03). The entitlement is
+                  unchanged — a Pro session still gets live prints where the licence permits — but
+                  the only honest wording needed the "where our licence allows" hedge, because
+                  callerRealtimeAccess legitimately falls back to delayed under Tiingo's stop order,
+                  and a hedge reads as a disclaimer in a list of ✓ bullets. The candidate is still
+                  declared in pro-benefits.mjs with holds() intact and a `withheld` reason; clearing
+                  that one field puts it back. Do NOT reinstate it here as typed copy, and do not
+                  shorten it to "Real-time prices" — the bullet is the only text the reader sees, so
+                  a label without the hedge IS the promise of a guarantee we cannot give. */}
               <li style={{fontSize:12, color:C.green, display:"flex", gap:7,
                 alignItems:"center", fontWeight:400}}>
                 <span style={{fontWeight:700, fontSize:10, color:C.green}}>✓</span>
