@@ -577,9 +577,16 @@ L('⚠️ the view model is the single source for head and body alike');
     /ticker_daily_candles[\s\S]{0,200}source = any\(\$\{LICENSED_CANDLE_SOURCES_SQL\}\)/.test(seo),
     'an unlicensed row on disk is an unlicensed row served');
   ok('⚠️ ...in the history window too', (seo.match(/source = any\(\$\{LICENSED_CANDLE_SOURCES_SQL\}\)/g) || []).length >= 2);
-  ok('⚠️ the fundamentals read is gated on provenance', /screener_fundamentals\s*\n?\s*where ticker = \$1 and source = 'sec'/.test(seo));
+  // ⚠️ THE CLAUSE, NOT THE PREDICATE IT SITS BESIDE. These two matched `where ticker = $1 and
+  // source = ...` as one literal, so they went red when the ticker predicate became a group read
+  // (`ticker = any($3::text[])`) for the share-class alias work — while the licensing gate they
+  // exist to protect had not moved at all. A test that fails when something unrelated is reworded
+  // is testing the wording. Both now require the gate on the SAME table read, and tolerate any
+  // form of the ticker predicate.
+  ok('⚠️ the fundamentals read is gated on provenance',
+    /screener_fundamentals\s*\n?\s*where [^\n]*\n?[^\n]*source = 'sec'/.test(seo));
   ok('⚠️ the share count is read under the licensing clause',
-    /screener_meta\s*\n?\s*where ticker = \$1 and source = any\(\$\{LICENSED_META_SOURCES_SQL\}\)/.test(seo));
+    /screener_meta\s*\n?\s*where [^\n]*\n?[^\n]*source = any\(\$\{LICENSED_META_SOURCES_SQL\}\)/.test(seo));
   ok('...built from the licensing list rather than retyped',
     /LICENSED_META_SOURCES\.map/.test(seo));
   const research = readFileSync(new URL('../src/lib/ticker-research.mjs', import.meta.url), 'utf8');

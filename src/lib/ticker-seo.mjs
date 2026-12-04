@@ -18,6 +18,7 @@
 // import-light is what lets the security suite run it under plain Node.
 import { neon } from '@neondatabase/serverless';
 import { buildPublicView, buildEligibility } from './ticker-seo-view.mjs';
+import { canonicalSymbol, aliasGroup } from './ticker-alias.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/providers.mjs';
 
 /**
@@ -54,7 +55,11 @@ const conn = () => (client ||= neon(process.env.DATABASE_URL));
 // Every date is cast to text and every timestamp formatted in SQL rather than handed to a driver to
 // interpret, so what arrives is already the string the public model publishes and no timezone can
 // shift a filing date across a day boundary.
-const BUNDLE_SQL = `
+// Exported for verify-ticker-alias-consolidation, which runs this statement and the pre-change one
+// side by side against the live database and asserts they agree row for row on every symbol that
+// has no alias. A claim that a query rewrite changed nothing is worth exactly as much as the diff
+// that proves it.
+export const BUNDLE_SQL = `
   select
     (select to_jsonb(r) from (
         -- industry/sector/country/asset_type come along for the view model's exact test that a
@@ -62,7 +67,8 @@ const BUNDLE_SQL = `
         -- facts it publishes anyway. The name-sharing count that used to sit here is gone with the
         -- heuristic it fed.
         select ticker, company, exchange, sector, industry, country, asset_type, market_cap
-          from screener_stocks where ticker = $1
+          from screener_stocks where ticker = any($3::text[])
+         order by (ticker = $1) desc limit 1
       ) r) as identity,
 
     -- ⚠️ THE SECURITY MASTER, READ DIRECTLY — NOT ONLY ITS DOWNSTREAM COPY.
@@ -75,7 +81,8 @@ const BUNDLE_SQL = `
     -- renders a page with no company name while we hold "Liberty Global Ltd." from its own Form 4.
     -- That is 2,816 sitemap-shaped symbols. One more subquery in the same plan, same round trip.
     (select to_jsonb(r) from (
-        select name, source from security_identity where ticker = $1
+        select name, source from security_identity where ticker = any($3::text[])
+         order by (ticker = $1) desc limit 1
       ) r) as master,
 
     -- ── THE SHARE COUNT, AND THE REASON IT IS READ HERE AT ALL ────────────────
@@ -101,7 +108,8 @@ const BUNDLE_SQL = `
     (select to_jsonb(r) from (
         select shares_out, market_cap, annual_dividend, updated_at::text as updated_at
           from screener_meta
-         where ticker = $1 and source = any(${LICENSED_META_SOURCES_SQL})
+         where ticker = any($3::text[]) and source = any(${LICENSED_META_SOURCES_SQL})
+         order by (ticker = $1) desc limit 1
       ) r) as meta,
 
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
@@ -113,7 +121,7 @@ const BUNDLE_SQL = `
          -- ⚠️ BOTH HALVES, OR THE PAGE SHOWS A CORRECTED FILING'S OLD NUMBERS. Excluding amendments
          -- alone leaves the superseded original in, which is the version the 4/A came to replace;
          -- every other insider consumer pairs these two predicates.
-         where ticker = $1 and is_amendment is not true and coalesce(superseded_by, '') = ''
+         where ticker = any($3::text[]) and is_amendment is not true and coalesce(superseded_by, '') = ''
          order by filing_date desc, transaction_date desc
          limit 5
       ) r) as insider_recent,
@@ -132,7 +140,7 @@ const BUNDLE_SQL = `
                         else 0 end)::numeric                          as net,
                max(filing_date)::text                                 as latest
           from insider_trades
-         where ticker = $1
+         where ticker = any($3::text[])
            and is_amendment is not true and coalesce(superseded_by, '') = ''
            and filing_date > (current_date - $2::int)
       ) r) as insider_summary,
@@ -142,7 +150,7 @@ const BUNDLE_SQL = `
                disclosure_date::text  as disclosure_date,
                representative, member_slug, party, state, chamber, action, amount_range
           from congress_trades
-         where ticker = $1
+         where ticker = any($3::text[])
          order by transaction_date desc
          limit 5
       ) r) as congress,
@@ -156,7 +164,8 @@ const BUNDLE_SQL = `
         -- and publishing both is what turns a figure into a calculation somebody can verify.
         select as_of_quarter::text as as_of_quarter, filer_count, inst_shares, inst_value,
                shares_out, ownership_pct, updated_at
-          from ticker_institutional_ownership where ticker = $1
+          from ticker_institutional_ownership where ticker = any($3::text[])
+         order by (ticker = $1) desc limit 1
       ) r) as institutions,
 
     -- Canonical events only: cluster_id is null is ONE row per real-world story, which is the whole
@@ -169,11 +178,20 @@ const BUNDLE_SQL = `
         select headline,
                to_char(published_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as published_at
           from primary_events
-         where $1 = any(tickers)
+         where tickers && $3::text[]
            and cluster_id is null
            and display_ready
            and headline is not null
-         order by published_at desc
+         -- ⚠️ THE HEADLINE IS A TIEBREAK, NOT DECORATION, AND THIS WAS ALREADY BROKEN.
+         --
+         -- "order by published_at desc limit 5" alone is NOT deterministic. Coca-Cola carries four
+         -- events stamped 2026-12-02 14:00:00 and they straddle the cut, so two consecutive runs
+         -- of the IDENTICAL statement returned the last two rows in opposite orders — measured,
+         -- before this change and unrelated to it. A cached page could therefore be rebuilt with
+         -- its news block reshuffled, or with a different fifth story, for no reason a reader or a
+         -- crawler could see. It also made "this rewrite changed nothing" untestable, which is how
+         -- it was found. Any total order will do; the headline is the one column already selected.
+         order by published_at desc, headline
          limit 5
       ) r) as news,
 
@@ -182,7 +200,7 @@ const BUNDLE_SQL = `
                to_char(filed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as filed_at,
                items, filing_url
           from eightk_filings
-         where ticker = $1
+         where ticker = any($3::text[])
          order by filed_at desc
          limit 3
       ) r) as filings,
@@ -198,8 +216,8 @@ const BUNDLE_SQL = `
     (select to_jsonb(r) from (
         select date::text as date, close, volume
           from ticker_daily_candles
-         where ticker = $1 and source = any(${LICENSED_CANDLE_SOURCES_SQL})
-         order by date desc limit 1
+         where ticker = any($3::text[]) and source = any(${LICENSED_CANDLE_SOURCES_SQL})
+         order by date desc, (ticker = $1) desc limit 1
       ) r) as candle,
 
     -- ── THE COMPLETED-SESSION PERFORMANCE WINDOW ──────────────────────────────
@@ -216,11 +234,28 @@ const BUNDLE_SQL = `
     -- row_number() is computed over the whole series before ORDER BY/LIMIT at this level, and both
     -- orderings are date desc, so rn 1..N are exactly the N most recent sessions.
     (select to_jsonb(r) from (
-        with bars as (
+        -- ⚠️ ONE ROW PER SESSION, AND THIS IS WHERE A NAIVE UNION WOULD HAVE BROKEN THE ARITHMETIC.
+        -- Six of the alias groups carry candles under BOTH spellings — BRK-B holds 1,291 sessions
+        -- and BRK.B holds 810, overlapping on 810 of them. Reading ticker = any(...) without
+        -- deduplicating would put the same session in bars twice, and rn is not a date: rn = 22
+        -- would then mean ELEVEN completed sessions, so "1 month" would report a fortnight's
+        -- change under a month's label. Every figure in this subquery is derived from rn.
+        --
+        -- distinct on (date) is sound here because the two spellings AGREE: measured across all
+        -- 2,395 overlapping sessions in the six affected groups, zero disagreeing closes and a
+        -- maximum difference of 0. They are the same Tiingo series written under two keys. The
+        -- canonical spelling still wins the tie, so the choice is deterministic rather than
+        -- whichever row the planner reached first.
+        with sessions as (
+          select distinct on (date) date, close, high, low, volume
+            from ticker_daily_candles
+           where ticker = any($3::text[]) and source = any(${LICENSED_CANDLE_SOURCES_SQL})
+           order by date desc, (ticker = $1) desc
+        ),
+        bars as (
           select date, close, high, low, volume,
                  row_number() over (order by date desc) as rn
-            from ticker_daily_candles
-           where ticker = $1 and source = any(${LICENSED_CANDLE_SOURCES_SQL})
+            from sessions
            order by date desc
            limit ${HISTORY_SESSIONS}
         )
@@ -256,7 +291,8 @@ const BUNDLE_SQL = `
     -- model applies it to each baseline date with returnBlocked().
     (select to_jsonb(r) from (
         select usable, reason, last_break::text as last_break
-          from ticker_price_quality where ticker = $1
+          from ticker_price_quality where ticker = any($3::text[])
+         order by (ticker = $1) desc limit 1
       ) r) as price_quality,
 
     -- ── SEC-DERIVED FUNDAMENTALS, AND THE PROVENANCE GATE IS IN THE WHERE CLAUSE ───────────────
@@ -281,13 +317,14 @@ const BUNDLE_SQL = `
                rev_growth_ttm, eps_growth_ttm,
                gross_profit_basis, total_debt_basis
           from screener_fundamentals
-         where ticker = $1 and source = 'sec'
+         where ticker = any($3::text[]) and source = 'sec'
+         order by (ticker = $1) desc limit 1
       ) r) as fundamentals,
 
     (select to_jsonb(r) from (
         select settlement_date::text as settlement_date, short_int_shares, days_to_cover, avg_daily_volume
-          from short_interest where ticker = $1
-         order by settlement_date desc limit 1
+          from short_interest where ticker = any($3::text[])
+         order by settlement_date desc, (ticker = $1) desc limit 1
       ) r) as short_interest,
 
     -- ── OTHER COMPANIES IN THE SAME CLASSIFICATION ────────────────────────────
@@ -312,8 +349,12 @@ const BUNDLE_SQL = `
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
         select p.ticker, p.company, p.market_cap
           from screener_stocks p
-          join screener_stocks s on s.ticker = $1
-         where p.ticker <> s.ticker
+          -- ⚠️ A SUBQUERY, NOT A JOIN PREDICATE, because s.ticker = any(...) could match both
+          -- spellings and silently double every peer row. One self row, canonical preferred.
+          join (select * from screener_stocks where ticker = any($3::text[])
+                 order by (ticker = $1) desc limit 1) s on true
+         -- Excludes every spelling of THIS security, so an alias cannot be listed as its own peer.
+         where p.ticker <> all($3::text[])
            and p.company is not null
            and p.market_cap > 0
            and p.exchange is not null
@@ -353,9 +394,29 @@ const BUNDLE_SQL = `
 // smallest reliable option available. A symbol with no rollup row simply reports no institutional
 // data; there is no expensive fallback scan.
 
-/** Raw rows for one already-uppercased symbol. Throws on database failure; the caller catches. */
+/**
+ * Raw rows for one already-uppercased symbol. Throws on database failure; the caller catches.
+ *
+ * ⚠️ READS UNDER EVERY SPELLING OF THE SECURITY, NOT JUST THE ONE ASKED FOR.
+ *
+ * The SEC-derived ingests write SEC's hyphen convention (BRK-B) while the market ingests write the
+ * exchange's dot (BRK.B), so one security's research was split across two keys and neither page
+ * had all of it: BRK-B held the 8-K filings and 1,291 sessions, BRK.B held the insider trades, the
+ * congressional trades, the institutional rollup and 810 sessions. Both URLs were indexable, and
+ * on a day when one series had a row the other did not they showed DIFFERENT closing prices for
+ * the same security.
+ *
+ * $1 stays the canonical spelling and decides every tie; $3 is the whole group. For the ~21,300
+ * symbols with no alias the group is one element and the plan is what it always was — which is
+ * asserted, row for row, by verify-ticker-alias-consolidation.
+ *
+ * ⚠️ NOTHING IS MOVED, COPIED OR REWRITTEN. This is a read-time union, so every row keeps its own
+ * table, its own `source` column and therefore its own licensing gate — the clauses above still
+ * filter per row. A merge done by migration would have had to decide which provenance survived.
+ */
 async function fetchRaw(symbol) {
-  const rows = await conn().query(BUNDLE_SQL, [symbol, INSIDER_WINDOW_DAYS]);
+  const rows = await conn().query(BUNDLE_SQL,
+    [canonicalSymbol(symbol), INSIDER_WINDOW_DAYS, aliasGroup(symbol)]);
   const row = rows?.[0];
   if (!row) return null;
   return {

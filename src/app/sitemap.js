@@ -1,6 +1,7 @@
 import { INDEXABLE_ROUTES, canonical } from '../lib/seo';
 import { indexableSymbols, tickerLastModified } from '../lib/ticker-resolve.server.mjs';
 import { tickerPath } from '../lib/ticker-symbol.mjs';
+import { isAliasSymbol } from '../lib/ticker-alias.mjs';
 import { sitemapFundRows, sitemapMemberRows } from '../lib/profile-seo.server.mjs';
 
 // Next serves this at /sitemap.xml. There was no sitemap before, so nothing told a crawler which
@@ -82,7 +83,20 @@ export default async function sitemap() {
   //
   // lastModified IS emitted, where a real one exists — see tickerLastModified. A symbol with no
   // filing, disclosure or news on record gets no date rather than a fabricated one.
-  const tickers = symbols.map((s) => {
+  /**
+   * ⚠️ ONE SPELLING PER SECURITY. BRK.B and BRK-B are the same stock reached two ways, and both
+   * were advertised here — two claims about one security, each pointing at a page holding half
+   * its research. The exchange lists "BRK.B"; "BRK-B" is an artefact of SEC filing text that no
+   * symbol directory recognises, so the dotted form is what gets advertised and the hyphen form
+   * is dropped. See ticker-alias.mjs for how each pair was established — CUSIP and the venues'
+   * own symbol file, never the shape of the string.
+   *
+   * ⚠️ DROPPED FROM THE SITEMAP IS NOT noindex AND NOT A REDIRECT. The alias URL keeps working and
+   * keeps its self-canonical; it now serves the SAME consolidated research as the canonical one,
+   * because the bundle reads under every spelling of the security. We simply stop advertising the
+   * spelling the exchanges do not use. Nothing is deindexed here and nothing can 404.
+   */
+  const tickers = symbols.filter((s) => !isAliasSymbol(s)).map((s) => {
     const d = lastMod.get(s);
     return d ? { url: canonical(tickerPath(s)), lastModified: d } : { url: canonical(tickerPath(s)) };
   });
