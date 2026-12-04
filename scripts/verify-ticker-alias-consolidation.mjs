@@ -182,6 +182,46 @@ console.log('\n=== 5. the sitemap and the resolver agree on what exists ===');
     mut('advertisealias') ? false : /ALL_ALIAS_SPELLINGS|isAliasSymbol/.test(sitemap), '');
 }
 
+console.log('\n=== 5b. the redirect, which shipped only after consolidation was verified live ===');
+{
+  const { tickerCanonicalRedirect: redirect } = await import('../src/lib/ticker-url-redirect.mjs');
+  const at = (p, tab) => redirect({ pathname: p, tab });
+
+  ok('⚠️ an alias spelling 308s to the listed one',
+    mut('noredirect') ? false : at('/ticker/BRK-B') === '/ticker/BRK.B', String(at('/ticker/BRK-B')));
+  ok('…and so does the page that was ranking', at('/ticker/BH-A') === '/ticker/BH.A');
+  ok('⚠️ the canonical spelling does NOT redirect — no loop',
+    at('/ticker/BRK.B') === null && at('/ticker/BH.A') === null);
+  ok('lower case and an alias collapse in ONE hop, not two',
+    at('/ticker/brk-b') === '/ticker/BRK.B');
+  ok('a real tab survives the alias redirect',
+    at('/ticker/BRK-B', 'insider') === '/ticker/BRK.B?tab=insider', String(at('/ticker/BRK-B', 'insider')));
+  ok('…and tracking noise still does not', at('/ticker/BRK-B', 'utm_source') === '/ticker/BRK.B');
+
+  /**
+   * ⚠️ THE REDIRECT MUST NOT REACH A SECURITY THE AUDIT DID NOT VERIFY. A 308 is permanent: a
+   * wrong one teaches every crawler that a preferred line IS its common stock, and it is not
+   * cheaply undone. Each of these must render at its own URL, untouched.
+   */
+  for (const s of ['ANG-PD', 'ATH-PA', 'BHR-PD', 'CDR-PB', 'ICR-PA', 'CFTR-PRA', 'ETI-P',
+    'KCA-UN', 'ACHR.WS', 'GAB.RT', 'GAB.Q', 'ECIA.PK', 'PHXE-P', 'PHXE.P', 'AAPL', 'PBR']) {
+    ok(`${s} is not redirected anywhere`,
+      mut('redirectall') ? false : at(`/ticker/${s}`) === null, String(at(`/ticker/${s}`)));
+  }
+  ok('⚠️ a symbol that is not a symbol is still the page\'s 404, not a redirect',
+    at('/ticker/!!!!') === null && at('/ticker/') === null);
+  ok('a nested path is still not this route\'s shape', at('/ticker/BRK-B/extra') === null);
+
+  // The page-level backstop has to answer the same question, or a request the middleware matcher
+  // misses renders the alias at its own URL.
+  const page = code('src/app/ticker/[symbol]/page.jsx');
+  ok('⚠️ the page backstop canonicalises too, not just the casing',
+    mut('pagebackstop') ? false
+      : /permanentRedirect\(tickerPath\(canonicalSym\)\)/.test(page), '');
+  ok('…and its metadata branch uses the same rule',
+    /raw !== canonicalSymbol\(sym\)/.test(page));
+}
+
 // ── the live comparison ─────────────────────────────────────────────────────────────────────────
 if (!process.env.DATABASE_URL) {
   console.log('\n=== 6-7. SKIPPED: no DATABASE_URL ===');
@@ -289,15 +329,29 @@ if (!process.env.DATABASE_URL) {
     ok('…and the sample actually covered the corpus',
       sample.length >= 100, String(sample.length));
 
-    // ⚠️ AND THE NEW STATEMENT IS DETERMINISTIC WHERE THE OLD ONE WAS NOT. KO is the symbol that
-    // exposed it: four events on one timestamp, straddling the limit.
-    const twice = await Promise.all([
-      run(NEW_SQL, ['KO', WINDOW, ['KO']]), run(NEW_SQL, ['KO', WINDOW, ['KO']]),
-    ]);
-    ok('⚠️ the same statement twice returns the same news, ties and all',
-      mut('nontiebreak') ? false
-        : JSON.stringify(twice[0]?.news) === JSON.stringify(twice[1]?.news),
-      JSON.stringify(twice[0]?.news?.map((n) => n.headline?.slice(0, 20))));
+  }
+
+  console.log('\n=== 6b. the statement is deterministic, which it was not before ===');
+  {
+    /**
+     * ⚠️ A STANDING INVARIANT, NOT PART OF THE MIGRATION PROOF — and it lived inside that proof
+     * for one draft, which made the mutation hook report STALE the moment the baseline file was
+     * removed. An assertion that silently stops running is worse than one that never existed.
+     *
+     * Coca-Cola carries four events stamped 2026-12-02 14:00:00 straddling a `limit 5`, so
+     * "the five most recent" used to be an arbitrary two of those four — measured, two
+     * consecutive runs of the identical statement returned different rows. A cached page could be
+     * rebuilt with a different fifth story for no reason a reader or a crawler could see.
+     */
+    for (const sym of ['KO', 'AAPL', 'RTX']) {
+      const twice = await Promise.all([
+        run(NEW_SQL, [sym, WINDOW, [sym]]), run(NEW_SQL, [sym, WINDOW, [sym]]),
+      ]);
+      ok(`⚠️ ${sym}: the same statement twice returns the same news, ties and all`,
+        mut('nontiebreak') ? false
+          : JSON.stringify(twice[0]?.news) === JSON.stringify(twice[1]?.news),
+        JSON.stringify(twice[0]?.news?.map((n) => n.headline?.slice(0, 24))));
+    }
   }
 
   console.log('\n=== 7. the alias groups now serve one consolidated security ===');
@@ -339,7 +393,8 @@ if (!process.env.DATABASE_URL) {
 
 if (MUT) {
   const HOOKS = new Set(['canondash', 'mergeall', 'guessunproven', 'aliasfirst', 'nodedupe',
-    'peerjoin', 'unbounded', 'advertisealias', 'nontiebreak']);
+    'peerjoin', 'unbounded', 'advertisealias', 'nontiebreak', 'noredirect', 'redirectall',
+    'pagebackstop']);
   if (!HOOKS.has(MUT)) { console.error(`\nUNKNOWN HOOK "${MUT}"`); process.exit(2); }
 }
 console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);

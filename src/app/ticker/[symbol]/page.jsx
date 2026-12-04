@@ -1,6 +1,7 @@
 import { notFound, permanentRedirect } from 'next/navigation';
 import { canonical, SITE_NAME, OG_IMAGE } from '../../../lib/seo';
 import { normalizeSymbol, tickerPath } from '../../../lib/ticker-symbol.mjs';
+import { canonicalSymbol } from '../../../lib/ticker-alias.mjs';
 import { isKnownSymbol } from '../../../lib/ticker-resolve.server.mjs';
 import { getTickerSeoBundle } from '../../../lib/ticker-seo.server.mjs';
 import { tickerTitle, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
@@ -94,8 +95,9 @@ export async function generateMetadata({ params }) {
   if (!sym) return SYMBOL_NOT_FOUND;
 
   // About to be answered with a 308, so the document is never indexed and the verification probe
-  // would be pure waste. Left noindex so nothing can settle on the non-canonical casing.
-  if (raw !== sym) return { title: sym, robots: { index: false, follow: true } };
+  // would be pure waste. Left noindex so nothing can settle on the non-canonical casing — or, now,
+  // on an alias spelling of a security the exchanges list under another.
+  if (raw !== canonicalSymbol(sym)) return { title: sym, robots: { index: false, follow: true } };
 
   const url = canonical(`/ticker/${sym}`);
   const known = await isKnownSymbol(sym);
@@ -186,7 +188,12 @@ export default async function Page({ params }) {
   // 308 exists to prevent. It drops the tab rather than reading searchParams to keep it: landing on
   // Overview is a far smaller cost than making every ticker page dynamic again, and no internal link
   // can produce this case — tickerPath emits uppercase.
-  if (raw !== sym) permanentRedirect(tickerPath(sym));
+  // ⚠️ canonicalSymbol, NOT sym — the backstop has to answer the same question middleware does, or
+  // a request the matcher misses renders an alias spelling at its own URL and the duplicate comes
+  // back for exactly the symbols the matcher is least likely to handle. Identity for everything not
+  // in the verified alias table, so no other path changes.
+  const canonicalSym = canonicalSymbol(sym);
+  if (raw !== canonicalSym) permanentRedirect(tickerPath(canonicalSym));
 
   // ⚠️ ONLY `.public` CROSSES THE BOUNDARY. The bundle's other half, `.eligibility`, describes OUR
   // coverage — which datasets we hold, how many, whether the listing venue is one we verify — and

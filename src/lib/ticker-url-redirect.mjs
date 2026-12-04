@@ -27,6 +27,7 @@
 // out of a URL path.
 import { normalizeSymbol, tickerPath } from './ticker-symbol.mjs';
 import { tickerTabEnabled } from './feature-availability.mjs';
+import { canonicalSymbol } from './ticker-alias.mjs';
 
 const PREFIX = '/ticker/';
 
@@ -57,11 +58,30 @@ export function tickerCanonicalRedirect({ pathname, tab } = {}) {
 
   const sym = normalizeSymbol(raw);
   if (!sym) return null;        // not a symbol: the page's notFound() still owns this
-  if (raw === sym) return null; // already canonical: render it, and let it be cached
+
+  /**
+   * ⚠️ TWO SPELLINGS OF ONE SECURITY COLLAPSE HERE — AND ONLY THE VERIFIED ONES.
+   *
+   * /ticker/BRK-B and /ticker/BRK.B were both HTTP 200 for the same stock, each self-canonical,
+   * each holding part of its research. canonicalSymbol consults a table established from the
+   * venues' own symbol directory and from CUSIP (see ticker-alias.mjs); it is NOT a string rule,
+   * and it returns its input untouched for every symbol it has not verified. A preferred series,
+   * a warrant, a unit, a right, and the one pair the evidence could not settle all fall through
+   * this line unchanged.
+   *
+   * ⚠️ AND THE ORDER MATTERS: THIS SHIPPED ONLY AFTER CONSOLIDATION WAS LIVE. 17 of the 20 alias
+   * spellings held research the canonical one did not — 8-K filings, Schedule 13D, dividend
+   * events, Form 144 — because the SEC-derived ingests write SEC's hyphen. Redirecting first
+   * would have sent a reader to a page missing the very filings they came for. The bundle now
+   * reads under every spelling, that was verified on production across all 19 pairs, and only
+   * then does the hyphen stop resolving.
+   */
+  const canonical = canonicalSymbol(sym);
+  if (raw === canonical) return null; // already canonical: render it, and let it be cached
 
   // ⚠️ ONLY A REAL, CURRENTLY AVAILABLE TAB SURVIVES, which is exactly what the page did. A link to
   // a module that is switched off lands on Overview rather than being redirected to an empty panel,
   // and ?ref=/?utm_source= are dropped rather than minted into a second permanent URL for one view.
   const keep = tickerTabEnabled(tab) ? tab : undefined;
-  return tickerPath(sym, keep);
+  return tickerPath(canonical, keep);
 }

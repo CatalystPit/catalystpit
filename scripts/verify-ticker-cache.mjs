@@ -147,10 +147,39 @@ L('4. the grammar is reused, not re-implemented');
   // ⚠️ EDGE-SAFE BY CONSTRUCTION. This module is imported by middleware, which runs on the edge
   // runtime: a database client, `server-only`, or anything from node: would break every request on
   // the site, not just a ticker page.
+  ok('it imports canonicalSymbol from the verified alias table',
+    /import \{ canonicalSymbol \} from '\.\/ticker-alias\.mjs'/.test(mod));
+  /**
+   * ⚠️ EDGE-SAFE TRANSITIVELY, WHICH IS WHAT THE ALLOW-LIST WAS STANDING IN FOR.
+   *
+   * This used to assert `imports.length === 2` against two names. That is a proxy for the real
+   * property — middleware runs on the edge runtime, so a database client, `server-only` or any
+   * `node:` builtin reachable from here breaks EVERY request on the site — and the proxy went red
+   * when a third pure module was added while the property itself was untouched. Worse, it would
+   * have stayed green if one of the two allowed modules had later grown a `node:` import.
+   *
+   * So the check now follows the imports one level and tests each file, which is the claim.
+   */
   const imports = [...noComments(mod).matchAll(/from '([^']+)'/g)].map((m) => m[1]);
-  ok('⚠️ it imports NOTHING but those two pure modules',
-    imports.length === 2 && imports.every((i) => i === './ticker-symbol.mjs' || i === './feature-availability.mjs'));
-  ok('⚠️ no database, no server-only, no node builtins', !/server-only|node:|\/db|drizzle/.test(mod));
+  ok('⚠️ every import is a local, relative module',
+    imports.length > 0 && imports.every((i) => i.startsWith('./')), imports.join(' '));
+  const unsafe = /server-only|from 'node:|require\('node:|@neondatabase|drizzle|process\.env\.DATABASE_URL/;
+  ok('⚠️ no database, no server-only, no node builtins', !unsafe.test(mod));
+  // ⚠️ A MODULE THIS CANNOT READ IS A FAILURE, NOT A SKIP. The first version of this resolved the
+  // relative import against the wrong base, every read threw, the catch swallowed it and the
+  // assertion passed green while testing nothing — verified by planting a `@neondatabase/serverless`
+  // import in ticker-alias.mjs and watching it stay green. SRC takes repo-relative paths, so the
+  // import has to be resolved against the module's own directory first.
+  const dir = MOD.slice(0, MOD.lastIndexOf('/') + 1);
+  const unreadable = [];
+  const dirty = imports.filter((i) => {
+    try { return unsafe.test(SRC(dir + i.replace(/^\.\//, ''))); }
+    catch { unreadable.push(i); return false; }
+  });
+  ok('⚠️ every import was actually read, or this assertion is testing nothing',
+    unreadable.length === 0, unreadable.join(' '));
+  ok('⚠️ ...and none of its imports drags one in either',
+    dirty.length === 0, dirty.join(' '));
   // The symbol rules live in one place. A second regex here is how the two come to disagree about
   // what a symbol is — which is the whole reason verify-ticker-urls.mjs could stay unchanged.
   ok('⚠️ it does not carry its own idea of a valid symbol',
@@ -187,7 +216,10 @@ L('5. the page is cacheable, and stays cacheable');
   // ⚠️ THE ONE LINE THE WHOLE FIX DEPENDS ON. Reading searchParams anywhere in this file opts the
   // route out of static rendering for EVERY request, including the ones that never redirect.
   ok('⚠️ the page does not read searchParams', !/searchParams/.test(noComments(page)));
-  ok('the backstop 308 is still there', /if \(raw !== sym\) permanentRedirect\(tickerPath\(sym\)\);/.test(page));
+  // The backstop now canonicalises the share-class spelling as well as the casing, so it compares
+  // against canonicalSymbol(sym) rather than sym. Still one 308, still from the page.
+  ok('the backstop 308 is still there',
+    /if \(raw !== canonicalSym\) permanentRedirect\(tickerPath\(canonicalSym\)\);/.test(page));
   ok('a malformed segment is still a 404', /if \(!sym\) notFound\(\);/.test(page));
 
   // ⚠️ THE RENDER IS NOW SHARED BETWEEN VISITORS, so anything per-viewer in it would be served to
