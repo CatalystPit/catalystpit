@@ -4,7 +4,16 @@ The first real Google Search Console export for catalystpit.com. Every later exp
 against this file. Nothing in it is modelled, estimated or inferred from keyword tools: where a
 figure is derived rather than reported, it says so and shows the arithmetic.
 
-## The reported numbers
+## ⚠️ Two kinds of number live in this file, and they must not be mixed
+
+**OFFICIAL** — exactly what Search Console reported, unmodified. These are the figures to quote,
+to compare against, and to put in front of anyone else. They are in the first two sections.
+
+**DIAGNOSTIC** — figures *derived* by arithmetic from the official ones to isolate a segment. They
+are useful for deciding where to look and are **not** Search Console metrics. Every one of them is
+labelled DERIVED and shows its working. Never report a derived figure as the site's performance.
+
+## The reported numbers (OFFICIAL)
 
 | | |
 |---|---|
@@ -18,7 +27,7 @@ figure is derived rather than reported, it says so and shows the arithmetic.
 
 Four days. Treat every number below as a direction, not a measurement.
 
-## ⚠️ The headline average position is an artifact — read this before acting on anything
+## DERIVED — the device decomposition, and why it changes what to work on
 
 Average position is impression-weighted, so the device split can be decomposed exactly:
 
@@ -29,23 +38,29 @@ tablet     1,189 impressions @ 3.97    →   4,720.3
 desktop + mobile = 3,233 − 1,189 = 2,044 impressions @ (44,938.7 − 4,720.3) / 2,044 = 19.7
 ```
 
-**Desktop and mobile searchers see us at average position 19.7 — the middle of page two.**
-Tablet averages 3.97 and produced zero clicks from 1,189 impressions.
+**DERIVED: desktop and mobile together average position 19.7 — the middle of page two.** The
+official site-wide figure is 13.9; 19.7 is what remains once the tablet segment is removed, and it
+is the number that describes what a desktop or mobile searcher sees.
 
-Two consequences, and they set the whole strategy:
+Two consequences, and they set the priorities:
 
-1. **The real CTR is 3 / 2,044 = 0.147%, not 0.09%.** At position ~20 that is low but ordinary —
-   page two earns almost nothing by design. The site does not have a click-through problem that
-   titles and descriptions can fix. It has a position problem.
-2. **Tablet is 36.8% of all impressions.** For a finance site, tablet is normally 2–4%. A block
-   this large, at a position profile four times better than every other device, producing zero
-   clicks across 1,189 impressions, is not an ordinary human population. Its cause is **not
-   established** — see the open question below. It is also where most of the "high position, zero
-   clicks" mystery lives, which means those pages are probably not being seen by the people the
-   position implies.
+1. **DERIVED: non-tablet CTR is 3 / 2,044 = 0.147%**, against the official 0.09% site-wide. At
+   position ~20 that is low but unremarkable — page two earns very little by design. On this
+   evidence the pressing problem is **ranking position, not click-through**, so rewriting titles
+   and descriptions across the corpus would be optimising the wrong variable.
+2. **Tablet is 36.8% of impressions at position 3.97 with zero clicks.** That is a large share at
+   a position profile very different from the other devices.
 
-Do not chase CTR on the good positions until the tablet block is explained. They may be the same
-number.
+   ⚠️ **No claim is made here about what the tablet traffic is.** It has not been established
+   whether it is ordinary users, a particular query set, a particular country, a search surface,
+   or something else, and the summary figures cannot settle it. Calling it artificial, automated
+   or fake would be an assertion the data does not support. What *can* be said from the arithmetic
+   is narrow: the tablet segment ranks far better and converts far worse than the rest, which
+   means it is a **different population of queries** rather than the same queries behaving
+   differently on a different device.
+
+Because most of the good-position, zero-click volume sits inside that segment, CTR work aimed at
+those positions should wait until the Queries × Device export says what the segment actually is.
 
 ## High-priority pages, as reported
 
@@ -84,18 +99,23 @@ partly done. To complete the baseline, pull from Search Console → Performance 
 3. **Countries** — splits domestic from international. Expect "asx" to be Australian.
 4. **Search appearance** — confirms whether any of this is a rich result rather than a blue link.
 
-## Open question: the tablet block
+## Open question: the tablet segment
 
-**1,189 impressions, position 3.97, zero clicks, 36.8% of all impressions. Cause not established.**
+**OFFICIAL: 1,189 impressions, position 3.97, zero clicks — 36.8% of all impressions.**
 
-What is ruled out: nothing yet. What the data alone supports is that the tablet population ranks
-far better and converts far worse than every other device, which is a different query set rather
-than the same queries behaving differently.
+**The cause is not established and must not be asserted.** Nothing has been ruled out. In
+particular, do not describe this traffic as artificial, automated, bot or fake: no evidence
+collected so far distinguishes those from an ordinary audience on a surface we have not
+identified, and a wrong characterisation here would send the next round of work in the wrong
+direction.
 
-No site-side cause was found. A device-specific rendering fault could not produce this: CTR is
-decided on the results page, before any visit, so nothing we serve affects it.
+One site-side explanation can be set aside on mechanism rather than on evidence: a device-specific
+rendering fault cannot produce it, because click-through is decided on the results page before any
+visit, so nothing we serve reaches that decision.
 
-Do not assume a cause. Pull Queries × Device first.
+**The single export that resolves it is Queries × Device.** If the tablet queries match desktop's,
+the segment is a reporting or attribution effect; if they are a distinct set, it is a surface or
+geography effect and the queries themselves will say which. Pull that before forming a theory.
 
 ## Comparing the next export against this one
 
@@ -140,19 +160,12 @@ Deliberately small. Four days of data does not justify touching 11,845 pages.
 
 ## What was found and deliberately not changed
 
-- **Share-class URLs resolve under two spellings.** `/ticker/BRK.B` and `/ticker/BRK-B` are both
-  HTTP 200, both self-canonical, both indexable, and they carry **different data and different
-  closing prices** ($575.96 against $574.46 on the same day). The same split affects BH-A/BH.A,
-  HEI-A/HEI.A, LEN-B/LEN.B and others; indexability flips between spellings (BRK.A is indexed,
-  BRK-A is not). Only 4 sitemap entries are affected today, but any dual-class symbol is reachable
-  both ways. **Not fixed here** because every available fix is wrong in a different way: either
-  direction of redirect consolidates onto whichever page happens to hold less data, and the
-  correct fix — reading both spellings' rows under one canonical symbol — is a data-layer change
-  that cannot be verified from this environment, which has no database credentials.
+- **Share-class URLs resolving under two spellings — RESOLVED, see below.**
 - **No share class carries identity data.** BH-A, BRK-A, BRK-B, HEI-A, LEN-B, CWEN-A, GEF-B,
-  BIO-B, UHAL-B, MOG-A, MOG-B, CRD-A — all have no exchange, sector, industry or market cap,
-  because none has a `screener_stocks` row. This is what makes their descriptions degenerate. The
-  fix is data, not code.
+  BIO-B, UHAL-B, MOG-A, MOG-B, CRD-A — none has a `screener_stocks` row, so none has an exchange,
+  sector, industry or market cap. This is what makes their descriptions degenerate. Partly
+  mitigated by the consolidation below (the canonical dotted spelling does have a row); the
+  remaining gap is data, not code.
 - **Share-class labelling in titles was considered and rejected.** Naming BH-A as "Class A" would
   help disambiguate it from BH in the results page, but the symbol alone cannot distinguish a
   common share class from a preferred line: PBR.A, GNT.B and OPP.A are preferred series, not
@@ -160,3 +173,34 @@ Deliberately small. Four days of data does not justify touching 11,845 pages.
   is inferred from the suffix.
 - **"asx" at position 1.26.** Unqualified international demand for a different institution.
   Optimising for it would buy impressions that cannot convert.
+
+---
+
+## Follow-up, 2026-12-04: the duplicate share-class URLs are resolved
+
+Shipped as `564ca09c` (consolidation) then `5c3273c9` (redirect), deliberately in that order.
+
+**19 verified alias pairs, 1 left alone.** Classification came from three authorities that had to
+agree, never from the spelling: the venues' own symbol directory (`nasdaqtrader:symdir`), CUSIP,
+and price agreement on overlapping sessions. Every dotted spelling is a listed security with a
+CUSIP; no hyphen spelling appears in any symbol directory or resolves to a CUSIP. Across the six
+pairs holding candles under both spellings — 2,395 overlapping sessions — there were **zero**
+disagreeing closes.
+
+PHXE-P / PHXE.P is **UNPROVEN** and untouched: no symbol directory under either spelling, no CUSIP
+on either side, no price history to compare. Unproven is a verdict, not a gap.
+
+**The earlier note in this file said the two spellings carried different closing prices.** That was
+accurate as observed and imprecise as diagnosis: the two series agree exactly where they overlap,
+and the difference seen on 2026-12-03 was staleness — the dotted series started later and was
+briefly a row behind. The research split was real; the price disagreement was a symptom of it.
+
+What this does and does not change for search:
+
+- The duplicate is gone: one indexable URL per security, 308 from the other, and the sitemap
+  advertises 11,841 ticker URLs with **zero** alias spellings.
+- `/ticker/BH-A` — 104 impressions at position 4.66, the second-highest page in this baseline —
+  now 308s to `/ticker/BH.A`. **Expect its impressions to migrate, not vanish.** Judge the pair
+  together in the next export; a drop on BH-A alone is the redirect working.
+- No ranking improvement should be expected from this. It is a correctness and duplication fix.
+
