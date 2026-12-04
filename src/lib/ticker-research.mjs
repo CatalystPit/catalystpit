@@ -483,7 +483,8 @@ export function dataNotes(view) {
         + 'which: managers sharing voting authority over the same shares each report them, and a '
         + 'share count that does not cover every share class. The figure is shown with both of its '
         + 'inputs rather than capped, and it should not be read as a verified ownership share. Any '
-        + 'market capitalisation on this page is derived from that same share count.');
+        + 'market capitalisation on this page is derived from that same share count — where the gap '
+        + 'is too large for shared voting authority to explain it, none is shown at all.');
     }
     // ⚠️ AND THE ABSENCE IS EXPLAINED TOO, which is the half a reader otherwise reads as a gap in
     // the filings rather than a limit on what we may publish.
@@ -493,6 +494,19 @@ export function dataNotes(view) {
         + 'by comes from a source we are not cleared to redistribute, and dividing by it would '
         + 'publish that figure indirectly. The reported holdings, the manager count and the quarter '
         + 'are Form 13F facts and are shown in full.');
+    }
+    // ⚠️ THE CAPITALISATION IS THE ONE FIGURE A READER CANNOT CHECK. The ratio above is shown with
+    // both of its inputs, so an implausible one is visibly implausible; a market capitalisation is
+    // a single number that reads as a fact. Where the 13F total has just disproved the share count
+    // it was derived from, it is withheld — and the reason is stated rather than left as a gap.
+    if (view.institutions.marketCapWithheld) {
+      add('market-cap-withheld',
+        'No market capitalisation is shown for this security. The managers above report holding '
+        + 'several times more shares than the share count we hold says exist, which usually means '
+        + 'that count covers one share class while the holdings cover more than one. A '
+        + 'capitalisation multiplied out from a partial share count would understate the company '
+        + 'by the same factor, so it is withheld rather than shown or estimated. The share count '
+        + 'itself is still shown above, as the stated denominator of the percentage.');
     }
     if (view.institutions.ownershipUnavailable === 'no-denominator') {
       add('13f-no-ratio',

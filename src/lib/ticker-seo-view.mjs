@@ -116,6 +116,67 @@ const amountBand = (v) => {
  */
 export const MIN_CREDIBLE_SHARES = 10000;
 
+/**
+ * THE LARGEST 13F OVERAGE ORDINARY AGGREGATION CAN EXPLAIN.
+ *
+ * ⚠️ A 13F SUM ABOVE 100% OF THE SHARE COUNT IS NORMAL AND IS NOT WHAT THIS CATCHES. Two managers
+ * sharing voting authority both report the same block, a sub-adviser and its parent both file, the
+ * holdings are as-of quarter end while the share count is later, and stale filings linger. The
+ * page already says so in the `13f-over-100` note and deliberately does not cap the ratio.
+ *
+ * ⚠️ WHAT IT CATCHES IS A SHARE COUNT FOR A DIFFERENT SECURITY THAN THE HOLDINGS. Biglari Holdings
+ * is the case that found this: /ticker/BH published "Market cap $74.95M" and "206,864 shares
+ * outstanding" — the CLASS A count — while stating on the same page that 113 institutions hold
+ * 2,073,044 shares worth $708.63M of the Class B line. Holders cannot own ten times a company's
+ * shares or 9.45 times its market value. One of those figures was wrong and the page asserted both.
+ *
+ * ⚠️ MEASURED, NOT CHOSEN AS A ROUND NUMBER — and the FIRST measurement was wrong, which is worth
+ * recording because it is the trap this kind of threshold sets. Sampling every 29th sitemap URL
+ * gave a maximum of 1.569x and an apparent affected population of two symbols. That sample is
+ * dominated by small caps and ETFs; the worst contamination is on mega-caps, which it barely
+ * touched. MA alone sits at 7.32x and was invisible to it.
+ *
+ * Re-measured over 189 symbols carrying both figures — 140 large caps scanned explicitly plus a
+ * random draw through the sitemap:
+ *
+ *   median          0.903x
+ *   p90             1.134x
+ *   p95             1.234x
+ *   ── a clean gap: nothing at all lands between 1.24x and 1.88x ──
+ *   APH             1.879x
+ *   GBX             2.102x
+ *   ARES            2.303x
+ *   V               3.579x
+ *   MA              7.322x
+ *
+ * plus ZD at 1.569x and HEI at 1.835x from the first sample. Ordinary aggregation therefore sits
+ * below ~1.25x with a thin tail to 1.57x, and the contaminated counts sit above 1.8x. Any
+ * threshold in that gap selects the same set; 1.75 is placed in the middle of it.
+ *
+ * It withholds a capitalisation on 5 of 189 sampled pages — 2.6%. Two of those are checkable
+ * without leaving the page: MA reports 122,530,193 shares outstanding against 897,221,132 held,
+ * and BH 206,864 against 2,073,044.
+ *
+ * ⚠️ AND IT SUPPRESSES, IT DOES NOT CORRECT — the same rule as MIN_CREDIBLE_SHARES above. Nothing
+ * is scaled, summed across classes or inferred: we cannot tell which of the two figures is wrong,
+ * so the one we can least vouch for (a single vendor field) is withheld and the one backed by
+ * filings we parse ourselves (the 13F total, its manager count and its quarter) is published in
+ * full. A market capitalisation derived from a share count we have just refused goes with it.
+ */
+export const MAX_EXPLAINABLE_OWNERSHIP_RATIO = 1.75;
+
+/**
+ * True when the institutional total disproves the share count beside it.
+ *
+ * Pure and exported so the rule can be exercised against real figures without a database — the
+ * thing worth testing is where the boundary falls, and a test that needs a connection tests nothing.
+ */
+export function shareCountIsContradicted(sharesOutstanding, institutionalShares) {
+  if (!Number.isFinite(sharesOutstanding) || sharesOutstanding <= 0) return false;
+  if (!Number.isFinite(institutionalShares) || institutionalShares <= 0) return false;
+  return institutionalShares / sharesOutstanding > MAX_EXPLAINABLE_OWNERSHIP_RATIO;
+}
+
 function identityOf(symbol, row, master, meta) {
   // ⚠️ THE MASTER NAME ALONE IS ENOUGH TO HAVE AN IDENTITY. A symbol we know only through its
   // filings has no screener_stocks row, so requiring one dropped the name we hold for 2,816
@@ -485,7 +546,7 @@ function congressTrade(row) {
  * anyone who wanted it. A holder count, a total and an ownership percentage say everything a reader
  * needs and reveal nothing about how they were derived.
  */
-function institutionsOf(row, servableShares) {
+function institutionsOf(row, servableShares, { capWithheld = false } = {}) {
   if (!row) return null;
   const holders = int(row.filer_count);
   if (!holders) return null;
@@ -542,6 +603,11 @@ function institutionsOf(row, servableShares) {
         ? 'no-denominator'      // the rollup withheld it: a single position exceeds the share count
         : 'denominator-not-servable')
       : null,
+    // ⚠️ A SEPARATE FLAG, NOT A VARIANT OF THE ONE ABOVE. `ownershipUnavailable` explains a missing
+    // RATIO; this explains a missing CAPITALISATION, and on these pages the ratio is present. They
+    // co-occur freely and folding them together would force the page to tell one of two truths.
+    // True when the 13F total disproved the share count the capitalisation rested on.
+    marketCapWithheld: capWithheld,
     // When the rollup was built. The holdings ingest runs hourly and this rollup rebuilds every six
     // hours, so a manager count can be up to one rebuild behind the filings — which is a fact about
     // our pipeline and is stated as one rather than left for a reader to discover.
@@ -625,8 +691,39 @@ export function buildPublicView(symbol, raw = {}) {
   // on the share count — the licensing one in the query and the credibility one here — and the
   // institutional percentage may only be published against the figure that survives both. Building
   // it inline in the return object would have left institutionsOf with nothing to check against.
-  const identity = identityOf(symbol, raw.identity, raw.master, raw.meta);
-  const institutions = institutionsOf(raw.institutions, identity?.sharesOutstanding ?? null);
+  const identityRaw = identityOf(symbol, raw.identity, raw.master, raw.meta);
+  /**
+   * ⚠️ THE 13F TOTAL IS ALSO A TEST OF THE SHARE COUNT — BUT ONLY THE CAPITALISATION IS WITHHELD.
+   *
+   * The ratio and the capitalisation are two different publishing decisions and the first draft of
+   * this guard wrongly treated them as one.
+   *
+   *   THE RATIO STAYS. It is shown with BOTH of its inputs — "732.24% of the 122,530,193 shares
+   *   outstanding in our data" — and a note saying it is not a verified ownership share. A reader
+   *   can see the arithmetic and judge it. That is a deliberate, documented choice (see the
+   *   13f-over-100 note) and it is the right one; nothing here caps, hides or adjusts it.
+   *
+   *   THE CAPITALISATION GOES. It is ONE number with no visible inputs, and nothing on the face of
+   *   it tells a reader it was derived from a share count the ratio has just shown to be partial.
+   *   /ticker/MA reports 122,530,193 shares outstanding while 13F filers report 897,221,132 — so
+   *   the published capitalisation is off by roughly seven times, and reads as a fact.
+   *
+   * ⚠️ THE COUNT ITSELF ALSO STAYS, for the same reason the ratio does: it is the ratio's
+   * denominator, and the rule one screen down is that a percentage is never published without it.
+   * Withholding it to protect the capitalisation would break the figure that is honest.
+   *
+   * So `identityRaw.sharesOutstanding` — not the suppressed copy — is what institutionsOf divides
+   * by. See MAX_EXPLAINABLE_OWNERSHIP_RATIO for the measurement behind the threshold.
+   */
+  const shareCountContradicted = shareCountIsContradicted(
+    identityRaw?.sharesOutstanding ?? null,
+    num(raw.institutions?.inst_shares),
+  );
+  const identity = identityRaw && shareCountContradicted
+    ? { ...identityRaw, marketCap: null }
+    : identityRaw;
+  const institutions = institutionsOf(raw.institutions, identityRaw?.sharesOutstanding ?? null,
+    { capWithheld: shareCountContradicted });
   const shortInterest = shortInterestOf(raw.shortInterest);
   const market = marketOf(raw.candle);
   const performance = performanceOf(raw.history, raw.priceQuality);

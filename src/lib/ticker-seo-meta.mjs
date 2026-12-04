@@ -17,6 +17,33 @@
 import { SITE_NAME } from './seo.js';
 
 const DESC_MAX = 158;      // what Google renders before truncating on desktop; not a hard limit
+
+/**
+ * THE LENGTH BELOW WHICH A DESCRIPTION IS NOT DOING ITS JOB.
+ *
+ * ⚠️ FOUND IN THE FIRST SEARCH CONSOLE EXPORT, NOT REASONED ABOUT. /ticker/BH-A drew 104
+ * impressions at average position 4.66 over four days — our second-highest page, and the landing
+ * page for "biglari holdings" at position 3.52 — and earned ZERO clicks. Its description, in full:
+ *
+ *   "Biglari Holdings Inc. (BH-A). Latest SEC filings."          48 characters
+ *
+ * against its own sibling class and the rest of the ranking cohort:
+ *
+ *   BH    "…(BH) on NYSE · Consumer Cyclical. Latest insider trades, …"      119
+ *   XLE   "…(XLE). Latest congressional trades and institutional ownership."  106
+ *   RTX   "…(RTX) on NYSE · Industrials. Latest insider trades, …"            140
+ *
+ * The split is not thinness of the PAGE — BH-A shows a last close, five dated performance windows
+ * and a 260-session range — it is that we hold no exchange or sector for a share class, so the
+ * venue clause is empty and only one dataset survives to name. The description then describes
+ * almost nothing while the page itself is substantial.
+ *
+ * ⚠️ 90 SEPARATES THE TWO POPULATIONS AND NOTHING ELSE. Every page carrying a venue clause lands
+ * at 98 or above; the identity-poor ones land near 48. A page already above this is left exactly
+ * as it is, which is the point: this must not become a rewrite of eleven thousand descriptions on
+ * four days of data. It only fills a snippet that was going to be half empty.
+ */
+const MIN_USEFUL_DESC = 90;
 const str = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return s || null; };
 
 /** The identity clause every string starts from: "Apple Inc. (AAPL)", or just "AAPL". */
@@ -124,7 +151,32 @@ export function tickerDescription(view) {
   // reads like a truncation. It gets one neutral clause saying what the page IS — not a claim that it
   // holds data, which is exactly what `holds` above refuses to fabricate.
   const tail = holds || (where ? null : `Symbol overview on ${SITE_NAME}.`);
-  const out = [where ? `${label} on ${where}.` : `${label}.`, tail].filter(Boolean).join(' ');
+  const head = where ? `${label} on ${where}.` : `${label}.`;
+  const base = [head, tail].filter(Boolean).join(' ');
+
+  /**
+   * ⚠️ ONLY WHERE THE SNIPPET WOULD OTHERWISE BE HALF EMPTY, and still only from what we hold.
+   *
+   * The price history is deliberately absent from `present()` above, because a close exists for
+   * 14,489 symbols and counting it toward coverage would make the dataset clause meaningless. That
+   * is right for deciding what to ENUMERATE and wrong for a description that has run out of things
+   * to say: the page genuinely shows a last close and dated performance, and saying so is a claim
+   * about this page that a reader can check in one glance.
+   *
+   * ⚠️ NO FIGURE GOES IN. A close in a meta description is a price we would be publishing into a
+   * surface we do not control and cannot refresh — stale within the hour, and a number Google may
+   * keep long after it is wrong. The clause names the KIND of fact, never its value.
+   */
+  const out = base.length >= MIN_USEFUL_DESC ? base : (() => {
+    const priced = (view?.coverage?.market ?? 0) > 0;
+    if (!priced) return base;
+    const dated = (view?.coverage?.performance ?? 0) > 0;
+    const clause = dated ? 'Last close and dated price performance.' : 'Last close.';
+    // Ahead of the dataset clause: it is the more concrete of the two, and on these pages it is
+    // also the larger part of what the reader will actually find.
+    return [head, clause, tail].filter(Boolean).join(' ');
+  })();
+
   return out.length <= DESC_MAX ? out : `${out.slice(0, DESC_MAX - 1).replace(/[\s,·]+\S*$/, '')}…`;
 }
 

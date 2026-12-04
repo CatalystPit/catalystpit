@@ -50,8 +50,16 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
  *   v2  + performance, fundamentals, peers, identity.sharesOutstanding, insiders.window.other,
  *         institutions.ownershipDenominator / ownershipUnavailable / builtAt
  *   v3  + dividend (perShareAnnual, yieldPct, yieldBasisClose, yieldBasisDate, asOf)
+ *   v4  identity.sharesOutstanding / identity.marketCap withheld where the 13F total disproves
+ *         them; institutions.ownershipUnavailable gains 'denominator-contradicted'
+ *
+ * ⚠️ v4 ADDS NO FIELD, AND STILL HAS TO BUMP. The rule above says bump when a field is gained,
+ * lost or renamed, which undersold it: what matters is whether a cached entry can still be TRUE
+ * under the new code. v4 removes a figure that was wrong — a $74.95M capitalisation on a company
+ * whose holders report $708.63M of it — and a cached v3 entry would have gone on serving that
+ * wrong figure for the rest of its six-hour window on exactly the pages the change exists to fix.
  */
-export const TICKER_BUNDLE_SHAPE = 'v3';
+export const TICKER_BUNDLE_SHAPE = 'v4';
 
 const cached = unstable_cache(
   async (symbol) => fetchBundle(symbol),
