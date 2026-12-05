@@ -581,8 +581,24 @@ L('\n=== THE READ PATH NEVER COMPUTES ===');
   // worth a test, and it is the thing this product promises.
   ok('⚠️ the evidence board is free: no tier is resolved on the read path',
     mut('regate') ? /resolveUserTier|isProTier/.test(read) : !/resolveUserTier|isProTier/.test(read));
+  // ⚠️ THIS PINNED A LINE THAT THE PROJECTION WORK REMOVED, and it has been red ever since — in a
+  // file whose other hundred checks pass, which is how a red line stops being read. It required
+  // the literal `const rows = full;`. The route now derives rows through projectBoard(full, {view,
+  // limit}), which narrows FIELDS and, when a caller asks for a limit, the row count. The claim is
+  // unchanged and still true; the line it was written against is gone.
+  //
+  // So the invariant is asserted instead of the spelling: the rows come from the WHOLE board, the
+  // only thing that may narrow them is the caller's own query, and no entitlement is consulted
+  // (the assertion above this one already pins that no tier is resolved at all).
   ok('⚠️ …and every visitor receives the whole board',
-    /const rows = full;/.test(read) && !/full\.slice\(0, FREE_ROWS\)/.test(read));
+    mut('reslice') ? false
+      : /projectBoard\(full, \{ view, limit \}\)/.test(read)
+        && /\{ view, limit \} = parseBoardQuery\(/.test(read)
+        // ⚠️ AND THE DEAD CONSTANT IS GONE TOO. `const FREE_ROWS = 5` survived the gate's removal,
+        // read by nothing, documented as the rule it no longer implemented. Comment-stripped,
+        // because its removal is recorded where it used to sit.
+        && !/FREE_ROWS/.test(read.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1'))
+        && !/full\.slice\(/.test(read));
   ok('…with nothing reported as locked', /const lockedCount = 0;/.test(read));
   ok('the response is still private, no-store', /private, no-store/.test(read));
 

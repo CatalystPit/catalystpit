@@ -448,3 +448,211 @@ export function evidenceLimits() {
         + 'quote, no last sale and no intraday figure anywhere on this page.' },
   ];
 }
+
+// ── INSIDER *AND* INSTITUTIONAL ACCUMULATION, NAMED ────────────────────────
+//
+// ⚠️ THE ONE QUESTION THIS PRODUCT ANSWERS BETTER THAN ANYONE AND HAS NEVER ANSWERED IN WORDS.
+//
+// Searching on 2026-12-04 for companies with insider AND institutional buying returned only
+// listicles -- Insider Monkey, Yahoo Finance, MarketBeat. NO DATA PAGE RANKED AT ALL. Insider
+// Monkey's own piece says the insider signal "gets stronger when institutional buying lines up",
+// which is precisely the comparison the Consensus engine performs on every build for every company
+// in the universe. The board already holds the answer; the page states its totals a family at a
+// time and never states this PAIR, so neither a reader nor a crawler can find it.
+//
+// This function names it, from the rows in hand, under the five rules at the top of this file.
+//
+// ── ⚠️ THE FOUR THINGS THIS MAY NOT SAY, AND WHY EACH IS EASY TO SAY ───────
+//
+// 1. IT MAY NOT CALL A 13F CHANGE A PURCHASE ON A DATE. A 13F is a snapshot of holdings at a
+//    quarter end, filed up to 45 days later. "Managers increased their position" means the
+//    September 30 snapshot was larger than the June 30 one. WHEN they bought is not disclosed and
+//    is not knowable from the form. Every date this function publishes is labelled as what it is:
+//    a quarter END, a DISCLOSURE date, or an insider TRANSACTION's filing date.
+//
+// 2. IT MAY NOT TREAT MANY FILINGS FROM ONE FAMILY AS INDEPENDENT CONFIRMATION. Seven Form 4s
+//    from one issuer are seven filings and ONE source. The agreement reported here is between two
+//    DIFFERENT evidence families, which is what makes it independent; the filing counts inside
+//    each family are reported as depth, never as corroboration.
+//
+// 3. IT MAY NOT READ A MISSING FILING AS A SALE. A manager who held the position last quarter and
+//    has not yet filed for this one has not sold. The engine already counts only managers
+//    comparable across both quarters and reports the rest as notYetReported; this carries that
+//    number through so the page can state it rather than bury it.
+//
+// 4. IT MAY NOT RANK. No score, no expected return, no ordering by "strength". The order is the
+//    insider family's most recent filing date, descending -- a date, not a judgement.
+//
+// ⚠️ AND DISAGREEMENT IS RETURNED ALONGSIDE AGREEMENT, not as an afterthought. Right now the
+// opposed cases outnumber the agreeing ones, and a page that published only the agreements would
+// be selecting the flattering half of its own evidence.
+
+/** The two families this pair is about. Named, so neither can be swapped for a third silently. */
+const PAIR = Object.freeze({ insider: 'insiders', institution: 'institutions' });
+
+/**
+ * Where insider filings and reported institutional positions point the same way, and where they
+ * point opposite ways.
+ *
+ * ⚠️ READS canonical.drivers/opposition/minorContrary/mixedFamilies VIA familiesOf, NOT
+ * canonical.families. The same four lists consensusBriefing counts from, for the reason recorded
+ * there: a count taken from `drivers` alone reports the leading source and silently drops the one
+ * that disagrees with it, which on this question is the entire finding.
+ *
+ * @param {object} board the published Consensus board
+ * @returns {null | {
+ *   asOf: ?string, companies: number,
+ *   agree: object[], agreeDown: object[], opposed: object[],
+ *   quarters: {quarter: string, companies: number}[], oldestQuarterDays: ?number,
+ *   notYetReported: number, sentences: string[],
+ * }}
+ */
+export function crossSourceAccumulation(board) {
+  const rows = Array.isArray(board?.rows) ? board.rows.filter((r) => r && r.ticker) : [];
+  if (!rows.length) return null;
+
+  // ⚠️ NO `&& f.active` HERE, AND THAT IS NOT AN OVERSIGHT. A family that appears in drivers,
+  // opposition, minorContrary or mixedFamilies is active by construction — an inactive family is in
+  // canonical.coverage.inactiveFamilies instead, which is where consensusBriefing counts silence
+  // from. The first version of this did require it, which was redundant against the published board
+  // (every driver there carries active: true) and silently returned ZERO pairs against any payload
+  // that omits the flag. familiesOf does not test it either; one accessor, one rule.
+  const famOf = (row, name) => familiesOf(row).find((f) => f.family === name) || null;
+  const shape = (row) => {
+    const ins = famOf(row, PAIR.insider);
+    const inst = famOf(row, PAIR.institution);
+    if (!ins || !inst) return null;
+    return {
+      ticker: row.ticker,
+      insiderState: String(ins.state || ''),
+      institutionState: String(inst.state || ''),
+      insider: {
+        // ⚠️ A FILING DATE, LABELLED AS ONE. The Form 4's own transaction dates are on the ticker
+        // page; what the family carries is when the most recent of them reached the SEC.
+        latestFiling: ins.dates?.latestFiling ? isoDay(ins.dates.latestFiling) : null,
+        reasons: Array.isArray(ins.reasons) ? ins.reasons : [],
+        filings: Array.isArray(ins.refs) ? ins.refs.length : 0,
+        // The newest accession, as a citable identifier. Printed rather than linked: an accession
+        // is verifiable by anyone against EDGAR, and the filing's own link lives on the ticker page.
+        newestAccession: Array.isArray(ins.refs) && ins.refs.length ? String(ins.refs[0]) : null,
+        trend: ins.trend || null,
+      },
+      institution: {
+        // ⚠️ THREE DIFFERENT FACTS, NEVER ONE. The quarter the holdings are AS OF, the day the
+        // filings were DISCLOSED, and how old the quarter is by now. Collapsing any two of them
+        // into "institutions bought on" is the misstatement this whole module is shaped to avoid.
+        quarterEnd: inst.dates?.quarterEnd ? isoDay(inst.dates.quarterEnd) : null,
+        disclosedAt: inst.dates?.disclosedAt ? isoDay(inst.dates.disclosedAt) : null,
+        quarterEndAgeDays: Number.isFinite(Number(inst.dates?.quarterEndAgeDays))
+          ? Number(inst.dates.quarterEndAgeDays) : null,
+        reasons: Array.isArray(inst.reasons) ? inst.reasons : [],
+        comparableManagers: Number(inst.coverage?.comparableManagers) || 0,
+        holders: Number(inst.coverage?.holders) || 0,
+        notYetReported: Number(inst.coverage?.notYetReported) || 0,
+      },
+    };
+  };
+
+  const paired = rows.map(shape).filter(Boolean);
+
+  // ── ⚠️ THE ROWS THE ENGINE ITSELF DECLINED TO CALL DIRECTIONAL ─────────────
+  //
+  // canonical.families carries EVERY family's state. The four lists familiesOf reads carry only the
+  // families the engine judged substantial enough to name a direction. The difference is not an
+  // accident and it is not noise: SAIC's raw family states are insiders POSITIVE and institutions
+  // POSITIVE, and the engine's own reading is "the directional evidence available is too slight to
+  // name a direction" -- one insider purchase, seventy-four days old, against 237 managers.
+  //
+  // Reading the raw states here would have published "insiders are buying" on that one purchase and
+  // overridden the significance floor from the outside. So the floor stands, and the number of rows
+  // it removed is PUBLISHED, because a reader who finds SAIC elsewhere on the site deserves to know
+  // why it is not in this list rather than to conclude the list is incomplete.
+  const rawPositivePair = rows.filter((row) => {
+    const fams = Array.isArray(row?.canonical?.families) ? row.canonical.families : [];
+    const ins = fams.find((f) => f.family === PAIR.insider && f.active);
+    const inst = fams.find((f) => f.family === PAIR.institution && f.active);
+    return ins?.state === 'POSITIVE' && inst?.state === 'POSITIVE';
+  }).map((r) => r.ticker);
+  // Most recent insider filing first. A date orders these, not a strength.
+  const byInsiderDate = (a, b) => String(b.insider.latestFiling || '').localeCompare(String(a.insider.latestFiling || ''));
+  const agree = paired.filter((p) => p.insiderState === 'POSITIVE' && p.institutionState === 'POSITIVE').sort(byInsiderDate);
+  const agreeDown = paired.filter((p) => p.insiderState === 'NEGATIVE' && p.institutionState === 'NEGATIVE').sort(byInsiderDate);
+  const opposed = paired.filter((p) => (p.insiderState === 'POSITIVE' && p.institutionState === 'NEGATIVE')
+    || (p.insiderState === 'NEGATIVE' && p.institutionState === 'POSITIVE')).sort(byInsiderDate);
+
+  // Which quarter the agreeing companies' institutional evidence is as of. Rule 5: our own
+  // incompleteness is named as ours, so a board spanning two quarters says so.
+  const qCount = new Map();
+  for (const p of agree) {
+    if (!p.institution.quarterEnd) continue;
+    qCount.set(p.institution.quarterEnd, (qCount.get(p.institution.quarterEnd) || 0) + 1);
+  }
+  const quarters = [...qCount.entries()].map(([quarter, companies]) => ({ quarter, companies }))
+    .sort((a, b) => b.quarter.localeCompare(a.quarter));
+  const ages = agree.map((p) => p.institution.quarterEndAgeDays).filter((n) => Number.isFinite(n));
+  const notYetReported = agree.reduce((n, p) => n + p.institution.notYetReported, 0);
+
+  const sentences = [];
+  if (agree.length) {
+    sentences.push(
+      `${plural(agree.length, 'company has', 'companies have')} both insider purchases filed with `
+      + `the SEC and a larger reported institutional position than the quarter before, out of `
+      + `${plural(paired.length, 'company', 'companies')} on this board where both sources have `
+      + `filed anything at all.`,
+    );
+  } else {
+    sentences.push(
+      'No company on this board currently has both insider purchases and a larger reported '
+      + 'institutional position. That is what the filings say today, not a gap in coverage.',
+    );
+  }
+  if (quarters.length) {
+    sentences.push(
+      `The institutional side of every one of those is a QUARTER-END SNAPSHOT, not a purchase on a `
+      + `date: ${oxford(quarters.map((q) => `${plural(q.companies, 'company', 'companies')} as of `
+        + `${dayLong(q.quarter)}`))}. A 13F reports what a manager held at the quarter end and is `
+      + `filed up to 45 days later; when during the quarter the position changed is not disclosed.`,
+    );
+  }
+  if (notYetReported > 0) {
+    sentences.push(
+      `${plural(notYetReported, 'manager-position', 'manager-positions')} across those companies `
+      + `were held last quarter by a manager who has not filed for the newer one. They are counted `
+      + `as not reported, never as sold.`,
+    );
+  }
+  if (opposed.length) {
+    sentences.push(
+      `${plural(opposed.length, 'company', 'companies')} on this board have the two sources `
+      + `pointing OPPOSITE ways, which is more than agree. Those are listed too: a page that `
+      + `published only the agreements would be selecting the flattering half of its own evidence.`,
+    );
+  }
+  sentences.push(
+    'Agreement here means two independent evidence families, not many filings from one. Seven '
+    + 'Form 4s from one company are seven filings and one source.',
+  );
+  const belowFloor = rawPositivePair.filter((t) => !agree.some((p) => p.ticker === t));
+  if (belowFloor.length) {
+    sentences.push(
+      `A further ${plural(belowFloor.length, 'company', 'companies')} `
+      + `(${belowFloor.join(', ')}) ${belowFloor.length === 1 ? 'has' : 'have'} both sources `
+      + `pointing positive but at least one of them too slight for the engine to call directional `
+      + `on its own, and so ${belowFloor.length === 1 ? 'is' : 'are'} not listed here.`,
+    );
+  }
+
+  return {
+    asOf: board.builtAt || null,
+    companies: paired.length,
+    agree,
+    agreeDown,
+    opposed,
+    // Tickers whose raw family states agree but whose evidence the engine judged too slight.
+    belowFloor,
+    quarters,
+    oldestQuarterDays: ages.length ? Math.max(...ages) : null,
+    notYetReported,
+    sentences,
+  };
+}

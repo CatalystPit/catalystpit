@@ -33,7 +33,7 @@ import { SETUP_FILTERS, filterSetups } from '../../lib/consensus/setup.mjs';
 // The evidence accounting: pure functions over the SAME published board these rows render
 // from, so the briefing and the cards cannot disagree about what is on the board. See
 // lib/evidence-briefing.mjs for the five rules.
-import { consensusBriefing, scopeLine, evidenceLimits, isoDay } from '../../lib/evidence-briefing.mjs';
+import { consensusBriefing, crossSourceAccumulation, scopeLine, evidenceLimits, isoDay } from '../../lib/evidence-briefing.mjs';
 
 // Discovery filters over the CANONICAL states, imported from the engine so a filter cannot
 // disagree with the label on the row it shows — or quietly leave a state unreachable.
@@ -82,6 +82,147 @@ function EvidenceBriefing({ brief }) {
       {brief.sentences.map((s, i) => (
         <p key={i} style={{ fontSize: 13, lineHeight: 1.55, color: C.ink, margin: '0 0 8px', maxWidth: 760 }}>{s}</p>
       ))}
+    </section>
+  );
+}
+
+/**
+ * ⚠️ THE ONE QUESTION THIS PRODUCT ANSWERS BETTER THAN ANYONE AND NEVER ANSWERED IN WORDS.
+ *
+ * Searching on 2026-12-04 for companies with insider AND institutional buying returned only
+ * listicles — Insider Monkey, Yahoo Finance, MarketBeat. NO DATA PAGE RANKED AT ALL, and Insider
+ * Monkey's own piece says the insider signal "gets stronger when institutional buying lines up",
+ * which is exactly the comparison this engine performs on every build for every company in the
+ * universe. The board held the answer; the page stated its totals one family at a time and never
+ * stated this PAIR, so neither a reader nor a crawler could find it.
+ *
+ * ⚠️ IT IS A SECTION, NOT A SECOND URL, and that is a deliberate restraint. A page titled for this
+ * query, carrying a twelve-row subset of the board above it, would be a near-duplicate of the page
+ * it sits on — the thing the standing instruction forbids. The page's own TITLE is what competes in
+ * search, and that is what changed; this is the answer the title now promises.
+ *
+ * Every figure comes from crossSourceAccumulation() in lib/evidence-briefing.mjs, which is pure and
+ * carries the four things this section may not say. The one worth repeating here: a 13F change is
+ * NOT a purchase on a date. Each row below shows the quarter the holdings are as of, the day the
+ * filings were disclosed, and — separately — the day the most recent Form 4 was filed.
+ */
+function CrossSource({ x, bind }) {
+  if (!x) return null;
+  const H = { fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, letterSpacing: '0.5px',
+    margin: '0 0 8px', fontWeight: 400 };
+  const card = { background: C.white, border: `1px solid ${C.border}`, borderRadius: 10,
+    padding: '16px 18px', marginBottom: 14 };
+  const th = { textAlign: 'left', padding: '6px 10px 6px 0', fontSize: 10, fontWeight: 700,
+    color: C.muted, letterSpacing: '0.5px', borderBottom: `1px solid ${C.border2}`, whiteSpace: 'nowrap' };
+  const td = { padding: '9px 10px 9px 0', fontSize: 12.5, color: C.ink, lineHeight: 1.5,
+    borderBottom: `1px solid ${C.border}`, verticalAlign: 'top' };
+  return (
+    <section style={card}>
+      {/* The heading a searcher would type, not the name of our module. */}
+      <h2 style={H}>COMPANIES WITH BOTH INSIDER BUYING AND A RISING INSTITUTIONAL POSITION</h2>
+      {x.sentences.map((s, i) => (
+        <p key={i} style={{ fontSize: 13, lineHeight: 1.55, color: C.ink, margin: '0 0 8px', maxWidth: 760 }}>{s}</p>
+      ))}
+
+      {x.agree.length ? (
+        <div style={{ overflowX: 'auto', marginTop: 12 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <caption style={{ captionSide: 'top', textAlign: 'left', fontSize: 10, fontWeight: 700,
+              color: C.muted, letterSpacing: '0.5px', padding: '0 0 8px' }}>
+              INSIDER PURCHASES AND A LARGER REPORTED INSTITUTIONAL POSITION · NEWEST FORM 4 FIRST
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col" style={th}>Ticker</th>
+                <th scope="col" style={th}>Insider filings</th>
+                <th scope="col" style={th}>Form 4 filed</th>
+                <th scope="col" style={th}>Reported institutional position</th>
+                <th scope="col" style={th}>Quarter end</th>
+                <th scope="col" style={th}>13F disclosed</th>
+              </tr>
+            </thead>
+            <tbody>
+              {x.agree.map((p) => (
+                <tr key={p.ticker}>
+                  <td style={{ ...td, whiteSpace: 'nowrap' }}>
+                    <a href={`/ticker/${encodeURIComponent(p.ticker)}`} {...(bind ? bind(p.ticker) : {})}
+                      style={{ fontSize: 13, fontWeight: 700, color: C.green, textDecoration: 'none' }}>
+                      {p.ticker}
+                    </a>
+                  </td>
+                  <td style={{ ...td, maxWidth: 230 }}>
+                    {p.insider.reasons[0] || `${p.insider.filings} insider filings`}
+                    {/* The accession, printed rather than linked. It is a citable identifier anyone
+                        can verify against EDGAR, and the filing's own link lives on the ticker
+                        page — a link we can guarantee resolves. */}
+                    {p.insider.newestAccession ? (
+                      <div style={{ fontSize: 10, color: C.dim, marginTop: 2, fontVariantNumeric: 'tabular-nums' }}>
+                        {p.insider.newestAccession}
+                      </div>
+                    ) : null}
+                  </td>
+                  <td style={{ ...td, whiteSpace: 'nowrap', color: C.muted }}>
+                    {p.insider.latestFiling
+                      ? <time dateTime={p.insider.latestFiling}>{p.insider.latestFiling}</time> : '—'}
+                  </td>
+                  <td style={{ ...td, maxWidth: 260 }}>
+                    {p.institution.reasons[0] || 'Larger than the quarter before'}
+                    {p.institution.notYetReported ? (
+                      <div style={{ fontSize: 10, color: C.muted, marginTop: 2 }}>
+                        {p.institution.notYetReported} not yet reported for this quarter — not counted as sold
+                      </div>
+                    ) : null}
+                  </td>
+                  <td style={{ ...td, whiteSpace: 'nowrap', color: C.muted }}>
+                    {p.institution.quarterEnd
+                      ? <time dateTime={p.institution.quarterEnd}>{p.institution.quarterEnd}</time> : '—'}
+                  </td>
+                  <td style={{ ...td, whiteSpace: 'nowrap', color: C.muted }}>
+                    {p.institution.disclosedAt
+                      ? <time dateTime={p.institution.disclosedAt}>{p.institution.disclosedAt}</time> : '—'}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
+
+      {/* ⚠️ THE OPPOSED CASES, IN THE SAME SECTION. They outnumber the agreements today, and a
+          section that published only the agreements would be selecting its own evidence. */}
+      {x.opposed.length ? (
+        <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.border}` }}>
+          <h3 style={{ ...H, fontSize: 10.5, margin: '0 0 6px' }}>
+            WHERE THESE TWO SOURCES POINT OPPOSITE WAYS
+          </h3>
+          <div style={{ fontSize: 12.5, color: C.ink, lineHeight: 1.6, maxWidth: 760 }}>
+            {x.opposed.map((p, i) => (
+              <span key={p.ticker}>
+                <a href={`/ticker/${encodeURIComponent(p.ticker)}`} {...(bind ? bind(p.ticker) : {})}
+                  style={{ color: C.green, textDecoration: 'none', fontWeight: 600 }}>{p.ticker}</a>
+                <span style={{ color: C.muted }}>
+                  {' '}(insiders {p.insiderState.toLowerCase()}, institutions {p.institutionState.toLowerCase()})
+                </span>
+                {i < x.opposed.length - 1 ? <span style={{ color: C.dim }}>{' · '}</span> : null}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {/* ⚠️ THE LIMITS OF THE COMPARISON, IN THE SECTION THAT MAKES IT. Not in a footer. */}
+      <div style={{ marginTop: 14, paddingTop: 12, borderTop: `1px solid ${C.border}`,
+        fontSize: 12, color: C.muted, lineHeight: 1.6, maxWidth: 760 }}>
+        <strong style={{ color: C.ink }}>What this comparison cannot establish.</strong> It does not
+        say the stock will rise, that either side knows something, or that the two acted on the same
+        information — the insider filings and the institutional snapshot describe different periods
+        and the comparison cannot make them simultaneous. A larger reported position is a difference
+        between two quarter-end snapshots among managers who filed for both quarters; managers who
+        have not filed for the newer quarter are reported as not reported, never as sellers, and a
+        manager who has stopped filing entirely leaves a gap that is ours and not a sale. Insiders
+        buy for reasons a Form 4 never states. No score, rating or expected return is published for
+        any of this &mdash; see our <a href="/disclaimer" style={{ color: C.green }}>disclaimer</a>.
+      </div>
     </section>
   );
 }
@@ -333,6 +474,9 @@ export default function ConsensusClient({ initialBoard = null }) {
   // The accounting, from the same board the cards render from. Null when there is no board, so a
   // failed read never becomes the finding "no evidence".
   const brief = consensusBriefing(data);
+  // The insider-and-institution pair, from the same board, by the same five rules. Null when there
+  // is no board, so a failed read never becomes the finding "nothing agrees".
+  const crossSource = crossSourceAccumulation(data);
 
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -359,6 +503,10 @@ export default function ConsensusClient({ initialBoard = null }) {
             has already formed an impression from whichever card happened to be first — the same
             placement rule the coverage notice above follows. */}
         <EvidenceBriefing brief={brief} />
+
+        {/* ⚠️ DIRECTLY UNDER THE ACCOUNTING, AND ABOVE THE CONTROLS. This is the answer the
+            page title now promises, so it cannot sit below ninety-six cards and a filter bar. */}
+        <CrossSource x={crossSource} bind={bind} />
 
         {/* DISCOVERY CONTROLS. Every filter maps to canonical states, so a filter can never show a
             row whose own label contradicts it. None of these ranks securities by expected return. */}

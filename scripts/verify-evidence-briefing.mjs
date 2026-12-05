@@ -24,9 +24,31 @@
 //   scored            let a score or a ranking claim into the prose
 //   mergedclocks      merge a quarter end with a filing date
 //   nodenominator     publish matched without considered
+//
+// ── the insider-AND-institution pair ───────────────────────────────────────
+//
+//   agreeonly         publish the agreements and drop the opposed cases
+//   quarterispurchase call a 13F change a purchase on a date
+//   manyfilingsagree  treat many filings from one family as independent confirmation
+//   missingissold     read a manager who has not filed as a seller
+//   scoredpair        let a score or an expected return into the pair's prose
+//   orderbystrength   order the pair by strength instead of by date
+//   overridefloor     publish a pair the engine judged too slight to call directional
+//   hidefloor         drop it silently instead of disclosing it
+//   emptyispair       let an empty board render as "nothing agrees"
+//   secondread        build the pair from a different read than the cards
+//   belowboard        render the answer under ninety-six cards
+//   producthead       head the section with our module name
+//   onedatecol        collapse the three dates into one column
+//   hidenotreported   hide the not-yet-reported figure the total depends on
+//   nolimitshere      move the limits out of the section that makes the comparison
+//   producttitle      title the page after the product instead of the search
+//   secondurl         publish the pair as a second near-duplicate URL
+//   leanshape         let familyLean understand only one family shape
+//   silentleanfix     fix the lean defect without recording it
 import { readFileSync } from 'node:fs';
 import {
-  consensusBriefing, scanBriefing, scopeLine, evidenceLimits, dayLong, isoDay,
+  consensusBriefing, crossSourceAccumulation, scanBriefing, scopeLine, evidenceLimits, dayLong, isoDay,
 } from '../src/lib/evidence-briefing.mjs';
 
 const args = process.argv.slice(2);
@@ -336,6 +358,195 @@ L('⚠️ the scan briefing states the session, the counts and both denominators
   ok('a view with no rows reports no leading name',
     scanBriefing({ boards, crossSource: { views: { agree: { label: 'A', matched: 0, considered: 183, rows: [] } } }, tabs: TABS })
       .views[0].lead === null);
+}
+
+// ── 7b. the insider-AND-institution pair, which no data page ranks for ─────
+//
+// Searching for companies with insider AND institutional buying on 2026-12-04 returned only
+// listicles — Insider Monkey, Yahoo, MarketBeat — and NO DATA PAGE AT ALL, while this engine had
+// been computing the comparison on every build for months and the page stated its totals one
+// family at a time. These assertions guard the four things the pair may not say.
+
+L('⚠️ the pair is found, and the 13F half is never called a purchase on a date');
+{
+  const x = crossSourceAccumulation(full);
+  ok('the cross-source accounting exists', !!x);
+  // alignedRow: insiders POSITIVE + institutions POSITIVE. conflictRow: insiders NEGATIVE +
+  // institutions POSITIVE. row('VAL')/row('ZZZ'): insiders only, so neither pairs.
+  ok('only rows where BOTH sources filed are considered',
+    x.companies === 2, String(x.companies));
+  ok('the agreeing company is found', x.agree.length === 1 && x.agree[0].ticker === 'MNR',
+    JSON.stringify(x.agree.map((p) => p.ticker)));
+  ok('⚠️ and the opposed one is returned too, not dropped',
+    MUT === 'agreeonly' ? false : x.opposed.length === 1 && x.opposed[0].ticker === 'ADUS',
+    JSON.stringify(x.opposed.map((p) => p.ticker)));
+  ok('…with each side named', x.opposed[0]?.insiderState === 'NEGATIVE'
+    && x.opposed[0]?.institutionState === 'POSITIVE');
+
+  const p = x.agree[0];
+  // ⚠️ RULE 1. A 13F is a snapshot at a quarter end, filed up to 45 days later. The three dates
+  // stay three dates: the quarter END, the DISCLOSURE day, and the insider FILING day.
+  ok('⚠️ the institutional side carries a quarter end, not a transaction date',
+    MUT === 'mergedclocks' ? false
+      : p.institution.quarterEnd === '2026-06-30' && p.institution.disclosedAt === '2026-11-14',
+    JSON.stringify(p.institution));
+  ok('…and the insider side carries its own filing date, separately',
+    MUT === 'mergedclocks' ? false : p.insider.latestFiling === '2026-11-28');
+  ok('…and the two are never the same field',
+    p.insider.latestFiling !== p.institution.quarterEnd);
+  ok('…and the quarter is reported with its age, so a stale snapshot says so',
+    p.institution.quarterEndAgeDays === 156, String(p.institution.quarterEndAgeDays));
+  const qText = x.sentences.join(' ');
+  ok('⚠️ the prose says a quarter-end snapshot is not a purchase on a date',
+    MUT === 'quarterispurchase' ? false
+      : /QUARTER-END SNAPSHOT, not a purchase on a date/.test(qText), qText.slice(0, 160));
+  ok('…and states the 45-day filing lag',
+    /filed up to 45 days later/.test(qText));
+
+  // ⚠️ RULE 2. Many filings from one family is depth, not corroboration.
+  ok('⚠️ the prose refuses to treat many filings from one source as independent',
+    MUT === 'manyfilingsagree' ? false
+      : /two independent evidence families, not many filings from one/.test(qText));
+  ok('…and the insider filing count is reported as depth, with its accession',
+    p.insider.filings >= 0 && 'newestAccession' in p.insider);
+
+  // ⚠️ RULE 3. A manager who has not filed has not sold.
+  const nyr = crossSourceAccumulation(board([alignedRow('AAA'), {
+    ...alignedRow('BBB'),
+    canonical: {
+      ...alignedRow('BBB').canonical,
+      drivers: alignedRow('BBB').canonical.drivers.map((d) => (d.family === 'institutions'
+        ? { ...d, coverage: { comparableManagers: 40, holders: 38, notYetReported: 6 } } : d)),
+    },
+  }]));
+  ok('⚠️ managers who have not filed are counted as not reported',
+    MUT === 'missingissold' ? false : nyr.notYetReported === 6, String(nyr.notYetReported));
+  ok('…and the prose says they are never counted as sold',
+    MUT === 'missingissold' ? false
+      : /counted\s+as not reported, never as sold/.test(nyr.sentences.join(' ')),
+    nyr.sentences.join(' | ').slice(0, 200));
+
+  // ⚠️ RULE 4. No score, no expected return, no ranking by strength.
+  ok('⚠️ nothing is scored or ranked by strength',
+    MUT === 'scoredpair' ? /\bscore|outperform|expected return|rank/i.test(qText)
+      : !/\bscore\b|outperform|expected return|strongest/i.test(qText), qText);
+  ok('…and the order is a date, descending',
+    MUT === 'orderbystrength' ? false
+      : crossSourceAccumulation(board([alignedRow('OLD'), {
+        ...alignedRow('NEW'),
+        canonical: {
+          ...alignedRow('NEW').canonical,
+          drivers: alignedRow('NEW').canonical.drivers.map((d) => (d.family === 'insiders'
+            ? { ...d, dates: { latestFiling: '2026-12-04' } } : d)),
+        },
+      }])).agree.map((q) => q.ticker).join(',') === 'NEW,OLD');
+
+  // ⚠️ AND THE ENGINE'S OWN SIGNIFICANCE FLOOR IS RESPECTED FROM THE OUTSIDE. canonical.families
+  // carries every family's raw state; the four lists carry only what the engine judged substantial.
+  // Reading the raw states would publish "insiders are buying" on evidence the engine called too
+  // slight — measured on SAIC: one insider purchase, 74 days old, against 237 managers.
+  const belowFloor = board([{
+    ticker: 'SAIC',
+    canonical: {
+      state: 'MIXED', stateLabel: 'Mixed / ambiguous',
+      why: 'The directional evidence available is too slight to name a direction.',
+      coverage: { active: 3, total: 4, activeFamilies: ['insiders', 'institutions', 'catalysts'], inactiveFamilies: [] },
+      drivers: [], opposition: [], minorContrary: [], mixedFamilies: [],
+      families: [
+        { family: 'insiders', active: true, state: 'POSITIVE' },
+        { family: 'institutions', active: true, state: 'POSITIVE' },
+      ],
+    },
+  }]);
+  const bf = crossSourceAccumulation(belowFloor);
+  ok('⚠️ a pair the engine called too slight is NOT published as agreement',
+    MUT === 'overridefloor' ? false : bf.agree.length === 0, JSON.stringify(bf.agree));
+  ok('…and it is disclosed rather than silently dropped',
+    MUT === 'hidefloor' ? false
+      : bf.belowFloor.join(',') === 'SAIC' && /too slight for the engine to call directional/.test(bf.sentences.join(' ')));
+
+  ok('an empty board is not a finding',
+    MUT === 'emptyispair' ? false : crossSourceAccumulation(board([])) === null);
+  ok('a board with no pairs says so without inventing one',
+    /No company on this board currently has both insider purchases/
+      .test(crossSourceAccumulation(board([row('VAL')])).sentences.join(' ')));
+}
+
+L('⚠️ the page renders the pair, above the controls, with both dates');
+{
+  const cc = readFileSync(new URL('../src/app/consensus/ConsensusClient.jsx', import.meta.url), 'utf8');
+  const pg = readFileSync(new URL('../src/app/consensus/page.jsx', import.meta.url), 'utf8');
+
+  ok('the page computes the pair from the same board the cards render from',
+    MUT === 'secondread' ? false : /const crossSource = crossSourceAccumulation\(data\);/.test(cc));
+  ok('⚠️ the section renders ABOVE the board, not under ninety-six cards',
+    MUT === 'belowboard' ? false : cc.indexOf('<CrossSource') < cc.indexOf('{list.map('));
+  ok('…and under the accounting it belongs with',
+    cc.indexOf('<CrossSource') > cc.indexOf('<EvidenceBriefing'));
+  ok('the heading is the phrase a searcher types, not our module name',
+    MUT === 'producthead' ? false
+      : /COMPANIES WITH BOTH INSIDER BUYING AND A RISING INSTITUTIONAL POSITION/.test(cc));
+  ok('the table carries both dates as separate columns',
+    MUT === 'onedatecol' ? false
+      : /<th scope="col" style=\{th\}>Form 4 filed<\/th>/.test(cc)
+        && /<th scope="col" style=\{th\}>Quarter end<\/th>/.test(cc)
+        && /<th scope="col" style=\{th\}>13F disclosed<\/th>/.test(cc));
+  ok('…each machine-readable',
+    /<time dateTime=\{p\.insider\.latestFiling\}>/.test(cc)
+      && /<time dateTime=\{p\.institution\.quarterEnd\}>/.test(cc)
+      && /<time dateTime=\{p\.institution\.disclosedAt\}>/.test(cc));
+  ok('every company links to its own research page',
+    /href=\{`\/ticker\/\$\{encodeURIComponent\(p\.ticker\)\}`\}/.test(cc));
+  ok('the not-yet-reported figure is on the row that depends on it',
+    MUT === 'hidenotreported' ? false
+      : /not yet reported for this quarter — not counted as sold/.test(cc));
+  ok('the opposed companies render in the same section',
+    MUT === 'agreeonly' ? false : /WHERE THESE TWO SOURCES POINT OPPOSITE WAYS/.test(cc));
+  ok('the limits of the comparison are in the section that makes it',
+    MUT === 'nolimitshere' ? false
+      : /What this comparison cannot establish/.test(cc)
+        && /cannot make them simultaneous/.test(cc));
+  ok('…including that a stopped filer is our gap, not a sale',
+    /leaves a gap that is ours and not a sale/.test(cc));
+  ok('no score or expected return is offered',
+    /No score, rating or expected return is published/.test(cc));
+
+  // ⚠️ THE TITLE IS WHAT COMPETES IN SEARCH, and it named our module.
+  ok('⚠️ the page title names the search, not the product',
+    MUT === 'producttitle' ? false
+      : /title: \{ absolute: "Insider and Institutional Buying/.test(pg)
+        && !/absolute: "Pit Consensus/.test(pg));
+  ok('…and the title promises the conflict half too, which the page keeps',
+    MUT === 'agreeonly' ? false : /Where the Evidence Agrees and Conflicts/.test(pg));
+  ok('…and the description says every date is its own source\'s',
+    /Every date is the date its own source published/.test(pg));
+  ok('⚠️ it is one page, not a second near-duplicate URL',
+    MUT === 'secondurl' ? false : /AND IT IS ONE PAGE, NOT TWO/.test(pg));
+}
+
+L('⚠️ familyLean understands both family shapes');
+{
+  const syn = readFileSync(new URL('../src/lib/consensus/synthesis.mjs', import.meta.url), 'utf8');
+  // ⚠️ THE BUG THIS CAUGHT. familyLean compared `state` against the families' own LOWERCASE
+  // vocabulary; a normalised family carries 'POSITIVE' | 'NEGATIVE' | 'MIXED' there and its own
+  // word in `descriptor`. Every normalised family fell through to 'mixed'. Measured on the
+  // production board: leanUp and leanDown empty on all 96 rows.
+  ok('⚠️ the normalised vocabulary is handled before the fallback',
+    MUT === 'leanshape' ? false
+      : /if \(s === 'POSITIVE'\) return 'up';/.test(syn)
+        && /if \(s === 'NEGATIVE'\) return 'down';/.test(syn));
+  ok('…and the raw vocabulary still is',
+    /if \(UP\.has\(s\)\) return 'up';/.test(syn) && /if \(DOWN\.has\(s\)\) return 'down';/.test(syn));
+  ok('…and the normalised branch comes first, so neither shadows the other',
+    syn.indexOf("if (s === 'POSITIVE') return 'up';") < syn.indexOf("if (UP.has(s)) return 'up';"));
+  ok('the defect is recorded where it was, not just fixed',
+    MUT === 'silentleanfix' ? false
+      : /TWO SHAPES REACH THIS FUNCTION AND IT ONLY UNDERSTOOD ONE/.test(syn)
+        // Matched as two halves: the sentence is split across source lines by a JSDoc prefix, and
+        // a pattern that spans the break would depend on where the line happens to wrap.
+        && /leanUp and leanDown were empty on all/.test(syn) && /96 rows/.test(syn));
+  ok('…and the note states what was NOT affected, rather than leaving it to be assumed',
+    /THE READINGS WERE NOT AFFECTED/.test(syn));
 }
 
 // ── 8. the pages render it ─────────────────────────────────────────────────

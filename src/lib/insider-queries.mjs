@@ -398,15 +398,24 @@ export async function insiderClusterBuys() {
 
 // ── /insiders/ceo-cfo-buying: WHAT THE SITTING CEO AND CFO ACTUALLY BOUGHT ──
 //
-// ⚠️ THIS IS AN AGGREGATE BECAUSE THE ROW FEED IS GATED, AND THAT CONSTRAINT SHAPED THE PAGE.
+// ⚠️ THIS IS AN AGGREGATE BECAUSE THAT IS THE RIGHT SHAPE FOR A CRAWLED PAGE -- NOT BECAUSE THE
+// ROW FEED IS GATED.
 //
-// /insiders has had a 'ceo' CATEGORY for months (ROW_VIEWS.ceo, above) and it is a ROW view, so
-// /api/insiders serves a signed-out caller its first ten rows and a lockedCount. A crawler is a
-// signed-out caller. Ten rows behind a sign-in wall is not a research page, and lifting the gate to
-// get one would be trading an access control for traffic. So the gate stays exactly as it is and
-// this is a different object: one row per ISSUER, no per-filing shares, price or value, no
-// pagination and no filters -- the same public-aggregate shape /api/insiders already serves to
-// everyone as pulse, heatmap, notable, cluster_buys and trends.
+// The first version of this note said /api/insiders "serves a signed-out caller its first ten rows
+// and a lockedCount", and built the whole design on not trading that access control for traffic.
+// IT WAS FALSE. The row limit was removed on purpose long ago (Free is the full paginated EOD
+// research product; what Pro buys is freshness), and the removal left an unreachable preview branch
+// behind three comments that went on describing it. The live probe asked production for
+// view=ceo and got 50 rows and no lockedCount, which is how the claim was caught -- by a check, not
+// by a reader. The dead branch is gone and route.js now says what it does.
+//
+// The reason that survives is the one that was always doing the work: /insiders has had a 'ceo'
+// CATEGORY for months (ROW_VIEWS.ceo, above) and it is CLIENT STATE. Clicking it moves a React
+// variable and fetches JSON; the URL never changes. A JSON endpoint is not an indexable page. So
+// what a search engine can see of "CEO and CFO activity" is nothing at all, and the object worth
+// publishing is one row per ISSUER -- no per-filing shares, price or value, no pagination, no
+// filters -- the same public-aggregate shape /api/insiders already serves as pulse, heatmap,
+// notable, cluster_buys and trends.
 //
 // ⚠️ AND IT CORRECTS THE CATEGORY IT REPLACES. ROW_VIEWS.ceo is
 //

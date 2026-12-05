@@ -8,8 +8,27 @@ export const metadata = pageMeta({
   // The frozen Consensus surfaces DISAGREEMENT as readily as agreement — every row on the live
   // board today reads "Cross-source conflict" — so the old copy promised the opposite of what a
   // visitor finds, in the browser tab and in search results.
-  title: { absolute: "Pit Consensus · Evidence Alignment and Conflict · CatalystPit" },
-  description: "Where public evidence from insiders, Congress, institutions and SEC filings agrees — and where it conflicts. Evidence accounting, not a score.",
+  // ── ⚠️ AND NOW IT DESCRIBED THE PRODUCT INSTEAD OF THE SEARCH ─────────────
+  //
+  // "Pit Consensus" is our module's name. Nobody types it. The phrase people actually search, and
+  // the one this page answers better than anything that currently ranks for it, is insider AND
+  // institutional buying: searching for that on 2026-12-04 returned only listicles — Insider
+  // Monkey, Yahoo Finance, MarketBeat — and NO DATA PAGE AT ALL, while this page has computed the
+  // comparison on every build for months.
+  //
+  // ⚠️ THE TITLE IS NOT A PROMISE THE PAGE CANNOT KEEP, WHICH IS WHY IT CHANGED WITH THE PAGE AND
+  // NOT BEFORE IT. The board stated its totals one family at a time and never stated this pair, so
+  // a title aimed at the pair would have been a page that does not answer it. ConsensusClient's
+  // CrossSource section now names the companies where insider filings and reported institutional
+  // positions point the same way, with both dates, the quarter the 13F snapshot is as of, what the
+  // comparison cannot establish — and the companies where the two point OPPOSITE ways, which today
+  // outnumber the agreements. The second half of the title is as load-bearing as the first.
+  //
+  // ⚠️ AND IT IS ONE PAGE, NOT TWO. A separate URL for the pair would carry a subset of the board
+  // above it under a near-identical heading, which is the duplicate-page pattern the standing
+  // instruction forbids. The intent is the same research question at a different grain.
+  title: { absolute: "Insider and Institutional Buying · Where the Evidence Agrees and Conflicts · CatalystPit" },
+  description: "US-listed companies where insiders filed open-market purchases and institutions reported a larger position than the quarter before — and where the two sources point opposite ways. Every date is the date its own source published.",
   path: "/consensus",
 });
 

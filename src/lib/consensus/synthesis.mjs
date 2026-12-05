@@ -48,10 +48,42 @@ const DOWN = new Set(['bearish', 'distributing', 'negative', 'cluster-sale', 'lo
 // evidence is the single most common way insider data is misused.
 const NEUTRAL = new Set(['mixed', 'routine-sale', 'no-clear-sequence']);
 
-/** 'up' | 'down' | 'mixed' | null (not active). */
+/**
+ * 'up' | 'down' | 'mixed' | null (not active).
+ *
+ * ── ⚠️ TWO SHAPES REACH THIS FUNCTION AND IT ONLY UNDERSTOOD ONE ───────────
+ *
+ * The sets above are the families' OWN vocabulary, which is what a RAW family from resolveEvidence
+ * carries in `state`: 'accumulating', 'bearish', 'lower-highs-and-lows'. A NORMALISED family — what
+ * normaliseFamily below produces, and what every board row carries on canonical.families — carries
+ * 'POSITIVE' | 'NEGATIVE' | 'MIXED' in `state` and moves the family's own word to `descriptor`.
+ *
+ * Reading only the lowercase sets therefore returned 'mixed' for EVERY normalised family, through
+ * the fallback, silently. Measured on the production board: leanUp and leanDown were empty on all
+ * 96 rows and every active family on every row was classified mixed. board-display.mjs is the
+ * caller that passes normalised families, and its own comment predicted this exact failure for a
+ * different field name — "would silently produce empty leans on every row while looking like it
+ * worked" — which is what was happening one field over.
+ *
+ * ⚠️ THE READINGS WERE NOT AFFECTED, and that is worth stating precisely rather than leaving a
+ * reader to assume the board was wrong. synthesise, canonicalConsensus, evidenceContributions and
+ * familyAuthority are all called with RAW families (board.mjs consensusRow passes the
+ * resolveEvidence output straight through), so the state, the reading and the conflict lists were
+ * always computed from the vocabulary these sets were written for. What was wrong was
+ * leanUp/leanDown/leanMixed on board rows — fields the `board` projection drops, so no pixel read
+ * them, and which /api/consensus-board serves in full to anyone who asks.
+ *
+ * Both vocabularies are now understood. The uppercase forms cannot collide with the lowercase ones,
+ * so a raw family's answer is unchanged, and a normalised family passed to familyState() below now
+ * round-trips to the state it already had instead of collapsing to MIXED.
+ */
 export function familyLean(f) {
   if (!f || !f.active) return null;
   const s = String(f.state || '');
+  // Normalised first: these are the exact strings familyState() emits.
+  if (s === 'POSITIVE') return 'up';
+  if (s === 'NEGATIVE') return 'down';
+  if (s === 'MIXED') return 'mixed';
   if (UP.has(s)) return 'up';
   if (DOWN.has(s)) return 'down';
   if (NEUTRAL.has(s)) return 'mixed';

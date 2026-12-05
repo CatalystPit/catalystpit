@@ -382,17 +382,42 @@ console.log('\n── the exclusions are counted and published, not applied sile
         && /it corroborates the\s*\n?\s*title rule neither way/.test(v));
 }
 
-console.log('\n── the access control is preserved, not traded for traffic ──');
+// ── ⚠️ THIS SECTION ASSERTED A GATE THAT DOES NOT EXIST ────────────────────
+//
+// It used to require that route.js still carried "Signed-out: first 10 + lockedCount", on the
+// belief that /api/insiders capped an anonymous caller's row views — the stated justification for
+// building an aggregate. verify-ceo-cfo-live asked production and got 50 rows and no lockedCount.
+// The cap had been deliberately removed; a bare block returned before the preview path, leaving it
+// unreachable behind three comments that still described it. So these assertions now pin the
+// opposite: that the dead branch is gone, that nothing claims a ten-row preview, and that the
+// licensed boundary which IS enforced stays enforced.
+console.log('\n── the gate that was claimed, the one that is real, and the dead code between ──');
 {
   const api = load(API);
   const p = load(PAGE);
 
-  ok('the aggregate is served beside the gated row views, in the public block',
+  ok('the aggregate is served in the public block, above the row views',
     mut('gateaggregate') ? false
       : api.indexOf("view === 'ceo_cfo_buying'") > api.indexOf("view === 'cluster_buys'")
-        && api.indexOf("view === 'ceo_cfo_buying'") < api.indexOf('Row/category views — AUTH-GATED'));
-  ok('the row gate comment is still there, describing the still-gated views',
-    mut('removegate') ? false : /Signed-out: first 10 \+ lockedCount/.test(api));
+        && api.indexOf("view === 'ceo_cfo_buying'") < api.indexOf('Row/category views.'));
+  // Comment-stripped, because the corrected comments QUOTE the removed code as the record of what
+  // was wrong — and a guard that reddens on its own explanation is no guard.
+  ok('the unreachable ten-row preview branch is gone',
+    mut('deadpreview') ? false
+      : !/FREE_PREVIEW_ROWS/.test(strip(api)) && !/lockedCount/.test(strip(api)));
+  ok('…and the correction is recorded where the claim was made',
+    mut('silentcorrection') ? false
+      : /THERE IS NO ROW-COUNT GATE ON THIS ROUTE, AND THREE COMMENTS SAID THERE WAS/.test(api)
+        && /AND NOT BECAUSE THE ROW FEED IS GATED/.test(p));
+  // ⚠️ THE LIMIT THAT IS REAL. Freshness is the licensed boundary and the one thing on this route
+  // that must never become dead code the way the row cap did.
+  ok('the free end-of-day cutoff is still applied to every row view',
+    mut('leakfreshness') ? false
+      : /const cutoff = eodCutoffIso\(tier\);/.test(api)
+        && /if \(cutoff\) conds\.push\(sql`\$\{insiderTrades\.insertedAt\} <= \$\{cutoff\}::timestamptz`\)/.test(api));
+  ok('…and the aggregate page is justified on having no URL, not on a gate',
+    mut('stalegateclaim') ? false
+      : /Because that category has no URL/.test(p));
   // Comment-stripped: the page's own note explains that it calls none of these, and matching the
   // explanation would redden a correct file.
   ok('the page asks nobody who is calling',
@@ -602,7 +627,8 @@ if (MUT) {
     'aliasedtable', 'noqualifying', 'backtick', 'emptyiszero', 'sharesfree', 'hidewithheld',
     'coercenull', 'clusterzero', 'reordercluster', 'onecount', 'callitfilings', 'onedate',
     'sixcopies', 'nocounts', 'noflagcheck', 'capasanswer', 'hidezero', 'hardcodestat',
-    'fakecorroboration', 'gateaggregate', 'removegate', 'perrequest', 'throwonfail',
+    'fakecorroboration', 'gateaggregate', 'deadpreview', 'silentcorrection', 'leakfreshness', 'stalegateclaim',
+    'perrequest', 'throwonfail',
     'silentempty', 'notindexable', 'twice', 'badcanonical', 'nocanonical', 'orphan', 'noonward',
     'importedrevalidate', 'pagefarm', 'nopolicy', 'producttitle', 'vaguedesc', 'noanswer',
     'divsoup', 'nolinks', 'nosec', 'silentdash', 'roundtozero', 'nolimits', 'addsignal',

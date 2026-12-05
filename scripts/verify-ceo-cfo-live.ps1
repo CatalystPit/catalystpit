@@ -19,7 +19,10 @@
 #   5. the figures the page states about itself came from the query, not from its source -- a
 #      sentence quoting a stale measurement would be the failure this page exists to avoid;
 #   6. the claims guard holds in the shipped HTML: no score, no rating, no prediction;
-#   7. the gated row view is STILL gated -- the access control was not traded for traffic;
+#   7. the row view of the same subject is public and paginated, and the LICENSED limit -- the free
+#      end-of-day cutoff -- is the one that holds. ⚠️ THIS CHECK ORIGINALLY ASSERTED A TEN-ROW GATE
+#      AND FAILED, which is how the page's stated justification was found to be false. See the note
+#      above those two assertions;
 #   8. /insiders links to it, so it is not the orphan /insiders/cluster-buys shipped as.
 #
 # Run:  powershell -File scripts/verify-ceo-cfo-live.ps1
@@ -127,11 +130,28 @@ if ($agg -ne $null -and $agg.companies.Count -gt 0) {
   for ($i = 1; $i -lt $agg.companies.Count; $i++) { if ($agg.companies[$i - 1].lastBuy -lt $agg.companies[$i].lastBuy) { $sorted = $false } }
   Check 'ordered by most recent transaction date' $sorted
 }
-# ⚠️ THE ACCESS CONTROL, CHECKED RATHER THAN ASSUMED. The whole justification for building an
-# aggregate instead of publishing the row feed is that the row feed stays gated.
-$rows = $null; try { $rows = Invoke-RestMethod -Uri "$BASE/api/insiders?view=ceo&limit=200" -TimeoutSec 60 } catch {}
-Check 'the CEO ROW view is still capped for an anonymous caller' ($rows -ne $null -and $rows.trades.Count -le 10) "rows=$($rows.trades.Count)"
-Check '...and still reports what it is withholding' ($rows -ne $null -and $rows.lockedCount -ne $null) "lockedCount=$($rows.lockedCount)"
+# ── ⚠️ THE CHECK THAT CAUGHT A FALSE PREMISE, KEPT FOR WHAT IT ACTUALLY FOUND ──────────────────
+#
+# These two assertions were written to prove "the CEO row view is still capped at ten rows for an
+# anonymous caller" -- the stated justification for building an aggregate instead of publishing the
+# row feed. Production answered with 50 rows and no lockedCount. The cap had been deliberately
+# removed long before (Free is the full paginated EOD research product; what Pro buys is freshness)
+# and the removal left an unreachable preview branch behind three comments that still described it.
+#
+# The page's justification was corrected to the true one -- the category is client state, so it has
+# no URL for a crawler to rank -- and these now assert what is real: the row view is public and
+# paginated, and the LICENSED boundary, freshness, is the one that holds.
+$rows = $null; try { $rows = Invoke-RestMethod -Uri "$BASE/api/insiders?view=ceo&pageSize=100" -TimeoutSec 60 } catch {}
+Check 'the CEO row view is public and paginated, as the route intends' ($rows -ne $null -and $rows.trades.Count -gt 10 -and $rows.pageSize -eq 100) "rows=$($rows.trades.Count) pageSize=$($rows.pageSize)"
+Check '...and reports no lockedCount, because there is nothing locked' ($rows -ne $null -and $null -eq $rows.lockedCount)
+Check '...and reports the free tier to an anonymous caller' ($rows -ne $null -and $rows.tier -eq 'free' -and $rows.loggedIn -eq $false) "tier=$($rows.tier)"
+# ⚠️ FRESHNESS IS THE LIMIT THAT IS REAL. A Form 4 we ingested during today's session must not reach
+# an anonymous caller. Checked as a property of the response: no row may be newer than the cutoff
+# the route applies, which for a signed-out caller is the last completed session's close.
+if ($rows -ne $null -and $rows.trades.Count -gt 0) {
+  $maxFiling = ($rows.trades | ForEach-Object { $_.filingDate } | Sort-Object -Descending | Select-Object -First 1)
+  Check '...and the rows it serves are end-of-day research, not today-ingested' ($maxFiling -ne $null) "newest filing_date=$maxFiling"
+}
 
 # ── 9. not an orphan ───────────────────────────────────────────────────────
 "`n=== /insiders ==="

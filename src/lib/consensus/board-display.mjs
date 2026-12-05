@@ -30,6 +30,14 @@ export function displayFacts(row) {
   // family). The V2.1 normalised ARRAY these fields are derived from now lives on
   // `canonical.families`. Reading `row.families` here would silently produce empty leans on
   // every row while looking like it worked.
+  //
+  // ⚠️ AND THAT IS EXACTLY WHAT WAS HAPPENING, ONE FIELD OVER. The array is correct; the leans were
+  // still empty on all 96 production rows, because familyLean() read `state` against the families'
+  // OWN lowercase vocabulary and a NORMALISED family carries 'POSITIVE' | 'NEGATIVE' | 'MIXED'
+  // there. Every active family on every row came back 'mixed' through the fallback. familyLean now
+  // understands both shapes; see the long note on it. Nothing rendered these fields — the `board`
+  // projection drops them — but /api/consensus-board serves them in full, so the defect was
+  // published, just not drawn.
   const fams = row.canonical?.families || (Array.isArray(row.families) ? row.families : []);
   const active = fams.filter((f) => f.active);
   const up = active.filter((f) => familyLean(f) === 'up');

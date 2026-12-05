@@ -8,8 +8,16 @@ import { parseBoardQuery, projectBoard } from '../../../lib/consensus/board-proj
 export const runtime = 'nodejs';
 export const maxDuration = 20;
 
-/** Rows a signed-out or free viewer sees, matching the existing confluence board's gate. */
-const FREE_ROWS = 5;
+// ⚠️ `const FREE_ROWS = 5;` USED TO BE HERE, documented as "rows a signed-out or free viewer sees,
+// matching the existing confluence board's gate". Nothing read it. The gate it described was
+// removed when first-party evidence intelligence became free for every visitor — lockedCount is a
+// literal 0 and no tier is resolved on this path at all — and the constant outlived the rule.
+//
+// It is the second dead gate found in this batch: /api/insiders carried FREE_PREVIEW_ROWS behind an
+// unconditional block that returned before the preview path could run, with three comments still
+// describing a ten-row cap that production does not apply. A gate that exists only as a constant
+// and a comment is worse than no gate, because it is what the next person builds on — a page in
+// this very batch was justified on the other one.
 
 // THE CONSENSUS BOARD, SERVED.
 //

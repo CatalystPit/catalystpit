@@ -17,10 +17,29 @@ import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows,
 export const runtime = 'nodejs';
 
 
-// AUTH gate (sign-in, NOT tier — mirrors /api/news): signed-in users of ANY tier
-// get the full set; signed-out get a FREE_PREVIEW_ROWS preview + lockedCount, with
-// the locked rows never leaving the server. Response varies by auth → never CDN-cached.
-const FREE_PREVIEW_ROWS = 10;
+// ── ⚠️ THERE IS NO ROW-COUNT GATE ON THIS ROUTE, AND THREE COMMENTS SAID THERE WAS ────────────
+//
+// This comment used to read: "AUTH gate (sign-in, NOT tier — mirrors /api/news): signed-in users of
+// ANY tier get the full set; signed-out get a FREE_PREVIEW_ROWS preview + lockedCount, with the
+// locked rows never leaving the server." That stopped being true when the row limit was deliberately
+// removed — see the long note at the paginated branch, which records the reason: branching on isPro
+// made a signed-in Free account worth nothing over logged-out. Free is the full EOD research
+// product, paginated; what Pro buys is FRESHNESS.
+//
+// The removal left behind an unconditional bare block that returns before the preview path, so
+// FREE_PREVIEW_ROWS and everything after it became UNREACHABLE, while this comment, the one above
+// the row views and the one above pageSize all went on describing a ten-row preview. Measured on
+// production: /api/insiders?view=ceo returns 50 rows to an anonymous caller and no lockedCount.
+//
+// ⚠️ THE DEAD CODE IS THE DANGEROUS HALF, NOT THE STALE PROSE. A gate that is described in three
+// places and implemented in none is a gate the next person builds on. A page was in fact justified
+// on it in this very change — "the row feed stays gated, so publish an aggregate instead" — and the
+// live probe caught the claim, not the reader. The branch is gone and the comments say what the
+// route does.
+//
+// ⚠️ WHAT IS STILL ENFORCED, and must stay: the eodCutoffIso predicate below. That is the licensed
+// boundary — a Form 4 ingested during today's session cannot reach a Free or anonymous caller
+// through any view, filter or page. It is untouched here.
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 // ── KV cache for the (heavier) aggregation endpoints — short TTL, they move slowly intra-day ──
@@ -275,11 +294,15 @@ export async function GET(request) {
       console.log(`[insiders_api] view=cluster_buys clusters=${payload.clusters.length} loggedIn=${loggedIn}`);
       return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
     }
-    // ⚠️ AN AGGREGATE, SERVED TO EVERYONE, BESIDE A ROW VIEW OF THE SAME SUBJECT THAT IS GATED.
-    // ROW_VIEWS.ceo below still caps a signed-out caller at ten rows and that is unchanged. This is
-    // one row per issuer with no per-filing price, value or pagination — the same shape as the four
-    // aggregates above it — and it is what /insiders/ceo-cfo-buying server-renders. See the long
-    // note on insiderCeoCfoBuying for why the two coexist rather than one replacing the other.
+    // ⚠️ AN AGGREGATE, SERVED TO EVERYONE, BESIDE A ROW VIEW OF THE SAME SUBJECT.
+    //
+    // ⚠️ AND NOT BECAUSE THE ROW VIEW IS GATED. This comment first claimed "ROW_VIEWS.ceo below
+    // still caps a signed-out caller at ten rows" — the justification the page was built on, and
+    // false: the cap is dead code, as the note at the top of this file records. What is true is
+    // that ROW_VIEWS.ceo reaches a reader only as JSON fetched by InsidersClient, so it has no URL,
+    // no server-rendered HTML and no title; that its predicate is wrong in four measured ways
+    // (insider-officer-role.mjs); and that an issuer-level aggregate is the right SHAPE for a
+    // crawled page regardless. See the long note on insiderCeoCfoBuying.
     if (view === 'ceo_cfo_buying') {
       const payload = await insiderCeoCfoBuying();
       console.log(`[insiders_api] view=ceo_cfo_buying companies=${payload.companies.length} qualifying=${payload.qualifying} loggedIn=${loggedIn}`);
@@ -291,7 +314,9 @@ export async function GET(request) {
       return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
     }
 
-    // Row/category views — AUTH-GATED. Signed-in: full. Signed-out: first 10 + lockedCount.
+    // Row/category views. ⚠️ NOT AUTH-GATED — this line read "AUTH-GATED. Signed-in: full.
+    // Signed-out: first 10 + lockedCount" and that has been false since the row limit was removed.
+    // Every one of these is paginated and public; the free EOD cutoff below is the only limit.
     // Screener params layered on top of the selected view's own WHERE.
     const num = (k) => { const n = parseInt(searchParams.get(k) ?? '', 10); return Number.isFinite(n) ? n : null; };
     const days = num('days');
@@ -388,7 +413,8 @@ export async function GET(request) {
 
     const whereClause = conds.length === 1 ? conds[0] : and(...conds);
 
-    // Server-side pagination (Pro). Free tier keeps the 10-row preview + lockedCount (unchanged).
+    // Server-side pagination, for everyone. ⚠️ THIS SAID "(Pro). Free tier keeps the 10-row
+    // preview + lockedCount (unchanged)" — there is no preview and no lockedCount.
     const pageSize = [25, 50, 100].includes(num('pageSize')) ? num('pageSize') : 50;
     const page = Math.max(0, num('page') || 0);
 
@@ -402,17 +428,14 @@ export async function GET(request) {
     // worth nothing over logged-out and contradicted the tier model. Free is the EOD research
     // product: full history, paginated. What Pro buys is FRESHNESS, and that is the eodCutoffIso
     // predicate above, not this page size.
-    { // All paginated historical research is publicly available.
-      const rows = await base.orderBy(...orderBy).limit(pageSize).offset(page * pageSize);
-      const [{ n: total }] = await countQ;
-      const trades = await enrichRows(rows);
-      return Response.json({ view: resolvedView, trades, page, pageSize, total, tier, loggedIn }, { headers: NO_STORE });
-    }
-    const preview = await base.orderBy(...orderBy).limit(FREE_PREVIEW_ROWS);
-    let total = preview.length;
-    try { const [{ n }] = await countQ; total = n; } catch { /* fall back */ }
-    const trades = await enrichRows(preview);
-    return Response.json({ view: resolvedView, trades, count: trades.length, lockedCount: Math.max(0, total - FREE_PREVIEW_ROWS), total, page: 0, pageSize: FREE_PREVIEW_ROWS, tier, loggedIn }, { headers: NO_STORE });
+    // All paginated historical research is publicly available. ⚠️ THE BARE BLOCK AND THE
+    // TEN-ROW PREVIEW PATH BELOW IT ARE GONE: the block returned unconditionally, so the preview
+    // was unreachable, and three comments went on describing it as the live behaviour. See the
+    // note at the top of this file.
+    const rows = await base.orderBy(...orderBy).limit(pageSize).offset(page * pageSize);
+    const [{ n: total }] = await countQ;
+    const trades = await enrichRows(rows);
+    return Response.json({ view: resolvedView, trades, page, pageSize, total, tier, loggedIn }, { headers: NO_STORE });
   } catch (e) {
     console.log(`[insiders_api] failed: ${e.message}`);
     return Response.json({ error: e.message }, { status: 500, headers: NO_STORE });

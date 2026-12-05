@@ -4,13 +4,23 @@ import { insiderCeoCfoBuying } from '../../../lib/insider-queries.mjs';
 
 // ── ⚠️ WHY THIS ROUTE EXISTS WHEN /insiders ALREADY HAS A 'ceo' CATEGORY ────
 //
-// Because that category is a ROW view, and /api/insiders gives a signed-out caller its first ten
-// rows and a lockedCount. A crawler is a signed-out caller, so what a search engine can see of
-// "CEO and CFO activity" -- advertised in the /insiders description for months -- is ten rows
-// behind a sign-in prompt. The honest options were to lift the gate or to publish a different
-// object. The gate stays; this is the different object, built in the same public-aggregate shape
-// /api/insiders already serves to everyone (pulse, heatmap, notable, cluster_buys, trends): one row
-// per ISSUER, no per-filing price or value, no pagination, no filters.
+// Because that category has no URL. CATEGORIES in InsidersClient is client state: clicking "CEO
+// PURCHASES" changes a React variable, fetches /api/insiders as JSON and never moves the address
+// bar. So "CEO and CFO activity" -- advertised in the /insiders description for months -- has no
+// page, no server-rendered HTML and no title, and a search engine has nothing to rank.
+//
+// ⚠️ AND NOT BECAUSE THE ROW FEED IS GATED. The first version of this comment said /api/insiders
+// gives a signed-out caller "its first ten rows and a lockedCount", and justified an aggregate as
+// the way to publish research without lifting that gate. THE GATE DOES NOT EXIST. The row limit
+// was deliberately removed -- Free is the full paginated EOD research product, and what Pro buys is
+// freshness -- and the removal left an unreachable preview branch behind three comments that still
+// described it. verify-ceo-cfo-live asked production and got 50 rows and no lockedCount. The dead
+// branch is gone and those comments now say what the route does.
+//
+// What survives the correction is the reason that was always load-bearing: a JSON endpoint is not
+// an indexable page, and an issuer-level aggregate is the right SHAPE for one -- the same shape
+// /api/insiders already serves as pulse, heatmap, notable, cluster_buys and trends. One row per
+// ISSUER, no per-filing price or value, no pagination, no filters.
 //
 // The demand is observable rather than assumed. Searching for this on 2026-12-04 returned dedicated
 // URLs at hedgefollow.com/ceo-cfo-insider-buys.php and
