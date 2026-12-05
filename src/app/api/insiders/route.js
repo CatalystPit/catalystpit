@@ -11,7 +11,7 @@ import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
 // NOT_SUPERSEDED is how a retracted filing comes back on one surface after being fixed on the
 // other — this route was itself the eighth consumer that got missed. What stays here is its own
 // filter layer: fifteen optional query parameters that belong to a request, not to a page.
-import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags }
+import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags, insiderClusterBuys }
   from '../../../lib/insider-queries.mjs';
 
 export const runtime = 'nodejs';
@@ -36,32 +36,11 @@ const CEO_CFO_SQL = sql`(${insiderTrades.title} ilike '%chief executive%' or ${i
 const sinceWindow = (w) => sql.raw(`current_date - interval '${winDays(w)} days'`);
 
 
-async function clusterBuys() {
-  const clusters = await db
-    .select({
-      ticker:     insiderTrades.ticker,
-      company:    sql`max(${insiderTrades.company})`,
-      buyers:     sql`count(distinct ${insiderTrades.executive})`.mapWith(Number),
-      trades:     sql`count(*)`.mapWith(Number),
-      totalValue: sql`sum(${insiderTrades.totalValue})`.mapWith(Number),
-      firstBuy:   sql`min(${insiderTrades.transactionDate})`,
-      lastBuy:    sql`max(${insiderTrades.transactionDate})`,
-    })
-    .from(insiderTrades)
-    .where(and(
-      eq(insiderTrades.action, 'BUY'),
-      sql`${insiderTrades.transactionDate} >= current_date - interval '30 days'`,
-      TICKER_IS_A_SYMBOL,
-      // A cluster counts DISTINCT INSIDERS, so a superseded original and its correction are one
-      // person twice — it inflates the buyer count as well as the dollar total.
-      NOT_SUPERSEDED,
-    ))
-    .groupBy(insiderTrades.ticker)
-    .having(sql`count(distinct ${insiderTrades.executive}) >= 3`)
-    .orderBy(sql`count(distinct ${insiderTrades.executive}) desc`, sql`sum(${insiderTrades.totalValue}) desc`)
-    .limit(50);
-  return { view: 'cluster_buys', clusters };
-}
+// ⚠️ clusterBuys() USED TO LIVE HERE. It moved to lib/insider-queries.mjs beside the other
+// insider rules, because /insiders/cluster-buys now server-renders the same aggregate and two
+// copies of it is how one surface keeps a defect the other had fixed. It was also corrected on the
+// way: derivatives, future-dated rows and amendments are excluded, people are counted by CIK, and
+// the dollar total now obeys the same price-reconciliation rule the ticker pages do.
 
 async function trends() {
   const sentiment = await db
@@ -292,7 +271,7 @@ export async function GET(request) {
       return Response.json({ ...payload, conviction: await cachedCoverage(), loggedIn }, { headers: NO_STORE });
     }
     if (view === 'cluster_buys') {
-      const payload = await clusterBuys();
+      const payload = await insiderClusterBuys();
       console.log(`[insiders_api] view=cluster_buys clusters=${payload.clusters.length} loggedIn=${loggedIn}`);
       return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
     }

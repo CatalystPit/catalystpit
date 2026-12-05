@@ -72,6 +72,12 @@ export const INDEXABLE_ROUTES = [
   { path: '/', priority: 1.0, changeFrequency: 'hourly' },
   { path: '/news', priority: 0.9, changeFrequency: 'hourly' },
   { path: '/insiders', priority: 0.9, changeFrequency: 'hourly' },
+  // ⚠️ A SUB-PATH OF A ROOM, AND THE ONLY ONE. It is here because it is a distinct dataset with a
+  // distinct question behind it — three or more people buying one issuer — not a filtered view of
+  // the room above it. The room's own nine other categories deliberately stay without URLs: a URL
+  // per filter is how a room becomes forty near-identical pages. Daily, because a cluster forms and
+  // ages out over days, not hours.
+  { path: '/insiders/cluster-buys', priority: 0.7, changeFrequency: 'daily' },
   { path: '/scan', priority: 0.8, changeFrequency: 'hourly' },
   { path: '/politicians', priority: 0.8, changeFrequency: 'daily' },
   { path: '/institutions', priority: 0.8, changeFrequency: 'daily' },

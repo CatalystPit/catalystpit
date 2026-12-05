@@ -17,6 +17,10 @@ import { db } from './db';
 import { insiderTrades } from './schema';
 import { and, or, eq, gt, gte, ilike, inArray, desc, sql } from 'drizzle-orm';
 import { ownershipChangePct as ownPctShared } from './insider-format';
+// The cluster aggregate sums dollars, so it answers to the same rule the ticker pages do — one
+// threshold, imported, never retyped. See insiderClusterBuys at the foot of this file.
+import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from './licensing/providers.mjs';
 
 // ⚠️ A ROW WHOSE TICKER IS NOT A SYMBOL MUST NOT LEAVE THIS QUERY.
 //
@@ -192,5 +196,171 @@ export async function insiderRoomRows({ view = 'latest', cutoff = null, page = 0
     page,
     pageSize,
     total: counted?.[0]?.n ?? rows.length,
+  };
+}
+
+// ── /insiders cluster buys, DEFINED ONCE FOR THE API AND THE PAGE ──────────
+//
+// ⚠️ MOVED OUT OF /api/insiders FOR THE REASON AT THE TOP OF THIS FILE, and then corrected in five
+// ways. The old version lived in the route as `clusterBuys()` and was reachable only as client
+// state at /insiders: no URL, no server-rendered HTML, no title. It is the dataset competitors put
+// behind paywalls -- insiderscreener.com gates cluster_buys above its Plus tier and GuruFocus makes
+// it premium -- and ours was invisible to a crawler.
+//
+// What the old query got wrong, each measured against production:
+//
+//   1. IT SUMMED total_value WITH NO PRICE CHECK, so it inherited the whole defect fixed in
+//      insider-price-sanity.mjs. Within the clusters this actually publishes, 9 filings on 3
+//      tickers state a price irreconcilable with our own close.
+//   2. IT COUNTED DERIVATIVES. Wynn Resorts' "insider buying" is written call options whose price
+//      is a PREMIUM ($3.72-$7.36) and not a share price ($82.85). 596 such BUY/SELL filings exist
+//      across 84 tickers.
+//   3. IT HAD NO UPPER DATE BOUND. One open-market BUY row is dated 2026-12-24, in the future.
+//   4. IT ADMITTED AMENDMENTS. NOT_SUPERSEDED alone leaves a 4/A's original in when the amendment
+//      has not yet been linked, and a cluster counts DISTINCT PEOPLE, so one filer lands twice.
+//   5. IT COUNTED DISTINCT executive, A NAME. owner_cik identifies the person; the name is a label
+//      that can be spelled more than one way. ⚠️ THIS CHANGES NOTHING TODAY -- measured, the two
+//      agree on every current cluster and no CIK carries two spellings -- so it is robustness, not
+//      a fix, and is recorded as such rather than claimed as one.
+//
+// ── ⚠️ WHY THE ORDER IS INSIDERS AND NOT DOLLARS ───────────────────────────
+//
+// Because a dollar total cannot order these rows honestly, and the cluster count can. Measured over
+// the 30-day window, inside the clusters that reach three distinct insiders:
+//
+//     reconciled with our close    688 filings   98 tickers   $209,172,951
+//     irreconcilable (>10x)          9 filings    3 tickers        $446,272
+//     between 2x and 10x            44 filings    4 tickers        $970,696
+//     NO LICENSED CLOSE AT ALL       3 filings    1 ticker      $54,875,014
+//
+// That last line is the decisive one. All three rows are Windward Bio Group (WWB): three directors
+// buying 1,176,471 / 1,176,471 / 875,000 shares at a uniform $17.00 on a single date, for a
+// security we hold no price history for whatsoever. Ordered by dollars, that is the number one
+// entry on the page -- and a uniform round price across three buyers on one day is the shape of a
+// private placement, not of three people deciding independently to buy at the market. We cannot
+// PROVE that from the filings, and we do not assert it. What we can state is exactly what we know:
+// there is no licensed close to check it against.
+//
+// So dollars never decide the ordering. Distinct insiders do, which is the definition of a cluster
+// and is immune to currency, unit and price defects alike. The 2x-10x band is left in the total on
+// purpose: those rows are almost entirely PREFERRED lines (GAM's 5.95% preferred, BHR's Series B
+// and D) priced against the common stock our candle tracks, plus Taiwan Semiconductor's officers
+// filing the local 2330.TW line in TWD at a 0.19 ratio. Real instruments, legitimately priced
+// differently, and 0.37% of the total.
+//
+// ⚠️ AND UNKNOWN IS HANDLED DIFFERENTLY HERE THAN ON A TICKER PAGE, DELIBERATELY. The predicate is
+// the same one, single-sourced and three-valued; the POLICY on its null differs because the
+// question differs. A ticker page's net describes one security, so an unpriceable row keeps
+// counting rather than blanking the net for every ticker outside the licensed candle set. This page
+// RANKS securities against each other, so a row that cannot be priced cannot be compared with one
+// that can -- it is counted, disclosed, and kept out of the total.
+
+/** Distinct insiders needed before a group of purchases is a cluster. The common convention. */
+export const CLUSTER_MIN_INSIDERS = 3;
+/** The lookback, in days. Also the convention, and what the UI has always said: "3+ insiders · 30d". */
+export const CLUSTER_WINDOW_DAYS = 30;
+/** How many clusters the page and the API publish. */
+export const CLUSTER_LIMIT = 50;
+
+/**
+ * Issuers where at least CLUSTER_MIN_INSIDERS distinct people filed open-market purchases inside
+ * CLUSTER_WINDOW_DAYS, newest window first by insider count.
+ *
+ * Each row carries its own accounting, because a total that silently omits filings is its own
+ * misstatement:
+ *   insiders        distinct people, by CIK
+ *   filings         Form 4 transaction rows behind them
+ *   reconciledValue dollars from filings whose stated price agrees with our licensed close
+ *   valueWithheld   filings whose stated price is irreconcilable with it
+ *   unpricedFilings filings for a security we hold no licensed close for
+ *
+ * @returns {Promise<{view: string, windowDays: number, minInsiders: number, clusters: object[]}>}
+ */
+export async function insiderClusterBuys() {
+  const res = await db.execute(sql`
+    with window_buys as (
+      select t.ticker, t.company, t.executive, t.owner_cik, t.title,
+             t.total_value, t.price_per_share, t.transaction_date,
+             ref.close as ref_close
+        from insider_trades t
+        -- left join: no licensed close must not delete the filing, only its contribution.
+        left join lateral (
+          select c.close from ticker_daily_candles c
+           where c.ticker = t.ticker
+             and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+             and c.date <= t.transaction_date and c.close > 0
+           order by c.date desc limit 1
+        ) ref on true
+       where t.action = 'BUY'
+         -- A written call option's price is a premium, not a share price. See note 2 above.
+         and t.is_derivative is not true
+         -- Both halves, or an unlinked 4/A counts its filer twice. See note 4.
+         and t.is_amendment is not true
+         and ${NOT_SUPERSEDED}
+         and ${TICKER_IS_A_SYMBOL}
+         and t.transaction_date >= current_date - ${sql.raw(String(CLUSTER_WINDOW_DAYS))}
+         -- See note 3: one BUY row is dated 2026-12-24.
+         and t.transaction_date <= current_date
+    ),
+    priced as (
+      select w.*,
+             case
+               when w.price_per_share > 0 and w.ref_close > 0
+                 and (w.price_per_share / w.ref_close > ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))}
+                      or w.price_per_share / w.ref_close
+                         < 1.0 / ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))})
+                 then 'irreconcilable'
+               when w.price_per_share > 0 and w.ref_close > 0 then 'reconciled'
+               else 'unpriced'
+             end as price_state
+        from window_buys w
+    )
+    select ticker,
+           max(company)                                                  as company,
+           count(distinct coalesce(owner_cik, executive))::int           as insiders,
+           count(*)::int                                                 as filings,
+           sum(case when price_state = 'reconciled' then total_value else 0 end) as reconciled_value,
+           count(*) filter (where price_state = 'irreconcilable')::int    as value_withheld,
+           count(*) filter (where price_state = 'unpriced')::int          as unpriced_filings,
+           min(transaction_date)                                         as first_buy,
+           max(transaction_date)                                         as last_buy,
+           -- ⚠️ HOW MANY ISSUERS QUALIFY IN TOTAL, NOT HOW MANY ARE RETURNED. A window function is
+           -- evaluated after HAVING and before LIMIT, so this is the full qualifying count while the
+           -- rows themselves stay capped at CLUSTER_LIMIT. Without it the page can only report the
+           -- number it happens to show, and "50 companies" would be the cap talking, not the market.
+           count(*) over ()::int                                         as qualifying
+      from priced
+     group by ticker
+    having count(distinct coalesce(owner_cik, executive))
+             >= ${sql.raw(String(CLUSTER_MIN_INSIDERS))}
+     -- ⚠️ INSIDERS FIRST, DOLLARS ONLY AS A TIEBREAK. See the note above: ordering by dollars puts a
+     -- $54.9m cluster we hold no price series for at the top of the page.
+     order by count(distinct coalesce(owner_cik, executive)) desc,
+              sum(case when price_state = 'reconciled' then total_value else 0 end) desc nulls last,
+              ticker asc
+     limit ${sql.raw(String(CLUSTER_LIMIT))}
+  `);
+  const rows = res.rows ?? res;
+  return {
+    view: 'cluster_buys',
+    windowDays: CLUSTER_WINDOW_DAYS,
+    minInsiders: CLUSTER_MIN_INSIDERS,
+    limit: CLUSTER_LIMIT,
+    // Zero rows means zero qualifying issuers, which is a real answer and not a missing one.
+    qualifying: rows.length ? (Number(rows[0].qualifying) || rows.length) : 0,
+    clusters: rows.map((r) => ({
+      ticker: r.ticker,
+      company: r.company ?? null,
+      buyers: Number(r.insiders) || 0,
+      trades: Number(r.filings) || 0,
+      // ⚠️ NAMED FOR WHAT IT IS. The old payload called this `totalValue`, which claimed to be every
+      // filing's dollars; it is the dollars we can stand behind, and the two counts beside it say
+      // what is not in here.
+      reconciledValue: r.reconciled_value == null ? null : Number(r.reconciled_value),
+      valueWithheld: Number(r.value_withheld) || 0,
+      unpricedFilings: Number(r.unpriced_filings) || 0,
+      firstBuy: r.first_buy ? String(r.first_buy).slice(0, 10) : null,
+      lastBuy: r.last_buy ? String(r.last_buy).slice(0, 10) : null,
+    })),
   };
 }
