@@ -140,8 +140,13 @@ export default function ClusterBuysView({ data }) {
                     <th scope="col" style={th}>Ticker</th>
                     <th scope="col" style={th}>Company</th>
                     <th scope="col" style={{ ...th, textAlign: 'right' }}>Insiders</th>
-                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Filings</th>
+                    {/* ⚠️ THIS COLUMN WAS HEADED "Filings" AND IT IS NOT FILINGS. A row of
+                        insider_trades is one TRANSACTION LINE, and a single Form 4 commonly
+                        carries several — the same distinction measured over the CEO/CFO window is
+                        776 lines inside 485 Form 4s. The prose above this table always said "Form
+                        4 transactions"; the column header contradicted it. */}
                     <th scope="col" style={{ ...th, textAlign: 'right' }}>Purchases</th>
+                    <th scope="col" style={{ ...th, textAlign: 'right' }}>Value</th>
                     <th scope="col" style={th}>First buy</th>
                     <th scope="col" style={th}>Latest buy</th>
                   </tr>
@@ -214,11 +219,16 @@ export default function ClusterBuysView({ data }) {
               filed up to two business days after the trade.
             </li>
             <li>
-              <strong>The Purchases column is the dollars we can check.</strong> It sums only
-              filings whose stated price per share agrees with our own licensed closing price for
+              <strong>Purchases are transaction lines, not filings.</strong> A Form 4 reports each
+              purchase separately, so one filing often carries several lines &mdash; a single
+              day&rsquo;s buying split across price tranches. This column counts the purchases.
+            </li>
+            <li>
+              <strong>The Value column is the dollars we can check.</strong> It sums only
+              purchases whose stated price per share agrees with our own licensed closing price for
               that security. Where a filing&rsquo;s price cannot be reconciled with it, or where we
-              hold no price history for the security at all, the filing is still counted in
-              Insiders and Filings but contributes no dollars, and the row says so.
+              hold no price history for the security at all, the purchase is still counted in
+              Insiders and Purchases but contributes no dollars, and the row says so.
               {totalWithheld || totalUnpriced ? (
                 <> Right now that is {totalUnpriced ? plural(totalUnpriced, 'unpriced filing', 'unpriced filings') : null}
                   {totalUnpriced && totalWithheld ? ' and ' : null}

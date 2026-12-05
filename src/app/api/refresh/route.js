@@ -343,6 +343,7 @@ function parseForm4(xml, filing) {
   const isDirector   = ['true','1'].includes(extractFormText(xml, 'isDirector'));
   const isOfficer    = ['true','1'].includes(extractFormText(xml, 'isOfficer'));
   const isTenPercent = ['true','1'].includes(extractFormText(xml, 'isTenPercentOwner'));
+  const isOther      = ['true','1'].includes(extractFormText(xml, 'isOther'));
   const officerTitle = decodeEntities(extractFormText(xml, 'officerTitle') || '');
   let title;
   if (isOfficer && officerTitle) title = officerTitle;
@@ -395,6 +396,36 @@ function parseForm4(xml, filing) {
       // The SEC's own identifiers, carried through so the context and conviction pipelines
       // downstream have the keys they partition on.
       issuerCik, ownerCik,
+      // ── ⚠️ THE FOUR RELATION FLAGS, WHICH THIS PATH HAS NEVER WRITTEN ──────
+      //
+      // All four are parsed above and were used for ONE thing: deriving `title`. They were never
+      // put in this object, so this path has written NULL to all four columns on every row it has
+      // ever inserted. Measured: is_officer, is_director, is_ten_pct_owner and is_other_relation
+      // are NULL on all 36,872 rows dated on or after 2026-10-01, and partially populated before
+      // that only because the BACKFILL path (lib/form4.mjs, which does set them) had reached those
+      // filings. The last backfill ran through September, so the live stream has been the only
+      // writer since, and the four columns have been silently dead for three months.
+      //
+      // ⚠️ IT IS NOT A COSMETIC GAP, BECAUSE FIVE MODULES READ THEM. conviction.server.js resolves
+      // a filer's role with `if (row.is_officer) return 'OFFICER'`, and consensus/build-context,
+      // consensus/evidence, evidence/resolve and evidence/timeline each read
+      // `coalesce(is_officer, false) as officer` — a coalesce that cannot tell "the filer said no"
+      // from "nobody wrote anything", so every officer who filed since October has been read as a
+      // non-officer by the evidence engine.
+      //
+      // ⚠️ is_derivative IS NOT IN THIS LIST AND IS NOT BROKEN. This path parses
+      // <nonDerivativeTable> only (see the comment at the top of the transaction loop), so every
+      // row it writes genuinely is non-derivative and the column's schema default of false is the
+      // right answer. deriv_true = 0 since October is an absence of derivative rows, not a
+      // misclassification of them — which is why `is_derivative is not true` is still a sound
+      // filter on the pages that depend on it.
+      //
+      // ⚠️ THIS FIXES NEW ROWS ONLY. The 36,872 existing NULLs are recoverable without re-fetching
+      // anything, because `title` was derived FROM isOfficer here: a title that is not one of
+      // 'Director', '10% Owner' or 'Other' can only have come from the isOfficer branch. That is a
+      // data migration over a live table, so it is written up as a follow-up rather than run as a
+      // side effect of a parser fix.
+      isOfficer, isDirector, isTenPctOwner: isTenPercent, isOtherRelation: isOther,
       // Provenance the amendment lineage needs. The live path wrote none of it, so even once it
       // accepted a 4/A there would have been nothing to resolve a lineage from.
       periodOfReport: normalizeDate(extractFormText(xml, 'periodOfReport')),

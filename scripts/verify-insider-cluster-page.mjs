@@ -168,9 +168,15 @@ console.log('\n── one definition: the route no longer owns a copy ──');
   ok('⚠️ the route defines no clusterBuys of its own',
     mut('routecopy') ? false : !/async function clusterBuys\s*\(/.test(r));
   ok('…and calls the shared one', /await insiderClusterBuys\(\)/.test(r));
+  // ⚠️ POSITION-INDEPENDENT, DELIBERATELY. This assertion used to require `insiderClusterBuys }` —
+  // the name immediately before the closing brace — so it went red the moment a second aggregate
+  // (insiderCeoCfoBuying) was imported after it. Nothing about the claim depends on the ordering of
+  // an import list, and an assertion that reddens when a correct change is made trains people to
+  // ignore it. What matters is that the name comes from that module.
   ok('…which it imports from the module the other insider rules live in',
-    /insiderClusterBuys \}\s*\n?\s*from '[^']*insider-queries/.test(r.replace(/\s+/g, ' ').replace(/ /g, ' '))
-    || /insiderClusterBuys \}/.test(r));
+    mut('routecopy') ? false
+      : /import \{[^}]*\binsiderClusterBuys\b[^}]*\}\s*\n?\s*from '[^']*insider-queries/
+        .test(r.replace(/\r\n/g, '\n')));
   ok('the removal is recorded where the function used to be, not silently dropped',
     /clusterBuys\(\) USED TO LIVE HERE/.test(r));
   ok('⚠️ the cluster view is still served to everyone, signed in or not',

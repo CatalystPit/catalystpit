@@ -913,6 +913,23 @@ export default function InsidersClient({ initialData = null }) {
         </div>
       </div>
 
+      {/* ── ⚠️ THE TWO RESEARCH PAGES, AS LINKS, BECAUSE THE CATEGORY CHIPS ARE NOT LINKS ────
+          CATEGORIES above are client state: clicking "CLUSTER BUYS" changes a React variable and
+          the URL never moves. So /insiders/cluster-buys shipped into the sitemap with NOTHING on
+          the site linking to it — an orphan, reachable only by a crawler that reads sitemaps and
+          with no internal signal of its own. These are real anchors in the server-rendered HTML,
+          in the one place a reader looking for either dataset would look, and they are the only
+          two sub-pages that exist: a link per category is how a room becomes forty pages. */}
+      <div style={{maxWidth:1380,margin:"0 auto",padding:"16px 24px 0",display:"flex",gap:10,flexWrap:"wrap",alignItems:"center"}}>
+        <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:10,fontWeight:700,color:C.dim,letterSpacing:"0.6px"}}>RESEARCH PAGES</span>
+        <a href="/insiders/ceo-cfo-buying" style={{fontSize:12,color:C.green,textDecoration:"none",border:`1px solid ${C.border}`,borderRadius:5,padding:"5px 10px",background:C.white}}>
+          CEO and CFO purchases →
+        </a>
+        <a href="/insiders/cluster-buys" style={{fontSize:12,color:C.green,textDecoration:"none",border:`1px solid ${C.border}`,borderRadius:5,padding:"5px 10px",background:C.white}}>
+          Insider cluster buys →
+        </a>
+      </div>
+
       {/* DISCOVERY → INTELLIGENCE (above the existing research layer) */}
       <div style={{maxWidth:1380,margin:"0 auto",padding:"18px 24px 0"}}>
         <MarketPulse data={pulse} window={intelWindow} onWindow={setIntelWindow} />

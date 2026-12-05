@@ -72,12 +72,17 @@ export const INDEXABLE_ROUTES = [
   { path: '/', priority: 1.0, changeFrequency: 'hourly' },
   { path: '/news', priority: 0.9, changeFrequency: 'hourly' },
   { path: '/insiders', priority: 0.9, changeFrequency: 'hourly' },
-  // ⚠️ A SUB-PATH OF A ROOM, AND THE ONLY ONE. It is here because it is a distinct dataset with a
-  // distinct question behind it — three or more people buying one issuer — not a filtered view of
-  // the room above it. The room's own nine other categories deliberately stay without URLs: a URL
-  // per filter is how a room becomes forty near-identical pages. Daily, because a cluster forms and
-  // ages out over days, not hours.
+  // ⚠️ TWO SUB-PATHS OF A ROOM, AND THESE TWO ONLY. Each is here because it is a distinct dataset
+  // with a distinct question behind it — three or more people buying one issuer, and the sitting
+  // chief executive or chief financial officer buying at all — not a filtered view of the room
+  // above them. The room's own remaining categories deliberately stay without URLs: a URL per
+  // filter is how a room becomes forty near-identical pages, and each of these two had to earn its
+  // place by being a different object from the room's row feed, which a crawler sees ten rows of.
+  //
+  // Daily on both: a cluster forms and ages out over days, and an officer purchase enters the
+  // 30-day window on the day it is filed and leaves it a month later.
   { path: '/insiders/cluster-buys', priority: 0.7, changeFrequency: 'daily' },
+  { path: '/insiders/ceo-cfo-buying', priority: 0.7, changeFrequency: 'daily' },
   { path: '/scan', priority: 0.8, changeFrequency: 'hourly' },
   { path: '/politicians', priority: 0.8, changeFrequency: 'daily' },
   { path: '/institutions', priority: 0.8, changeFrequency: 'daily' },

@@ -11,7 +11,7 @@ import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
 // NOT_SUPERSEDED is how a retracted filing comes back on one surface after being fixed on the
 // other — this route was itself the eighth consumer that got missed. What stays here is its own
 // filter layer: fifteen optional query parameters that belong to a request, not to a page.
-import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags, insiderClusterBuys }
+import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags, insiderClusterBuys, insiderCeoCfoBuying }
   from '../../../lib/insider-queries.mjs';
 
 export const runtime = 'nodejs';
@@ -273,6 +273,16 @@ export async function GET(request) {
     if (view === 'cluster_buys') {
       const payload = await insiderClusterBuys();
       console.log(`[insiders_api] view=cluster_buys clusters=${payload.clusters.length} loggedIn=${loggedIn}`);
+      return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
+    }
+    // ⚠️ AN AGGREGATE, SERVED TO EVERYONE, BESIDE A ROW VIEW OF THE SAME SUBJECT THAT IS GATED.
+    // ROW_VIEWS.ceo below still caps a signed-out caller at ten rows and that is unchanged. This is
+    // one row per issuer with no per-filing price, value or pagination — the same shape as the four
+    // aggregates above it — and it is what /insiders/ceo-cfo-buying server-renders. See the long
+    // note on insiderCeoCfoBuying for why the two coexist rather than one replacing the other.
+    if (view === 'ceo_cfo_buying') {
+      const payload = await insiderCeoCfoBuying();
+      console.log(`[insiders_api] view=ceo_cfo_buying companies=${payload.companies.length} qualifying=${payload.qualifying} loggedIn=${loggedIn}`);
       return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
     }
     if (view === 'trends') {

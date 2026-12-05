@@ -21,6 +21,14 @@ import { ownershipChangePct as ownPctShared } from './insider-format';
 // threshold, imported, never retyped. See insiderClusterBuys at the foot of this file.
 import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL } from './licensing/providers.mjs';
+// ⚠️ THE ROLE RULE IS ONE RULE RUN BY TWO ENGINES. These are the pattern SOURCES, bound into
+// Postgres as parameters below and compiled with new RegExp(src, 'i') inside the module itself.
+// Not two regexes that look alike -- the same strings, so there is nothing here to drift.
+// verify-insider-officer-role compares the two engines over every distinct title in the table.
+import {
+  CEO_TITLE_RE_SRC, CFO_TITLE_RE_SRC, FORMER_TITLE_RE_SRC,
+  UNIT_WORD_RE_SRC, ROLE_OF_RE_SRC, ISSUER_SCOPE_RE_SRC,
+} from './insider-officer-role.mjs';
 
 // ⚠️ A ROW WHOSE TICKER IS NOT A SYMBOL MUST NOT LEAVE THIS QUERY.
 //
@@ -328,7 +336,14 @@ export async function insiderClusterBuys() {
            max(company)                                                  as company,
            count(distinct coalesce(owner_cik, executive))::int           as insiders,
            count(*)::int                                                 as filings,
-           sum(case when price_state = 'reconciled' then total_value else 0 end) as reconciled_value,
+           -- ⚠️ NULL WHEN NOTHING RECONCILES, NOT 0. The view already refuses to print a zero here,
+           -- so the page was never wrong; the PAYLOAD was, and /api/insiders serves it to callers
+           -- that have no such guard. SelectQuote (SLQT) is the live case: five insiders, six
+           -- filings, all six irreconcilable, $446,271 stated and nothing we can stand behind. A 0
+           -- there reads as "they bought nothing", which is the opposite of what happened.
+           case when count(*) filter (where price_state = 'reconciled') = 0 then null
+                else sum(case when price_state = 'reconciled' then total_value else 0 end)
+           end                                                            as reconciled_value,
            count(*) filter (where price_state = 'irreconcilable')::int    as value_withheld,
            count(*) filter (where price_state = 'unpriced')::int          as unpriced_filings,
            min(transaction_date)                                         as first_buy,
@@ -346,6 +361,11 @@ export async function insiderClusterBuys() {
              >= ${sql.raw(String(CLUSTER_MIN_INSIDERS))}
      -- ⚠️ INSIDERS FIRST, DOLLARS ONLY AS A TIEBREAK. See the note above: ordering by dollars puts a
      -- $54.9m cluster we hold no price series for at the top of the page.
+     --
+     -- ⚠️ AND THE TIEBREAK KEEPS THE RAW SUM, DELIBERATELY, rather than the nulled column above.
+     -- They sort identically -- 0 and NULLS LAST both land at the end -- so the published order
+     -- does not move when the payload stops saying 0. Making the payload honest was not a licence
+     -- to reorder a page that is already indexed.
      order by count(distinct coalesce(owner_cik, executive)) desc,
               sum(case when price_state = 'reconciled' then total_value else 0 end) desc nulls last,
               ticker asc
@@ -372,6 +392,295 @@ export async function insiderClusterBuys() {
       unpricedFilings: Number(r.unpriced_filings) || 0,
       firstBuy: r.first_buy ? String(r.first_buy).slice(0, 10) : null,
       lastBuy: r.last_buy ? String(r.last_buy).slice(0, 10) : null,
+    })),
+  };
+}
+
+// ── /insiders/ceo-cfo-buying: WHAT THE SITTING CEO AND CFO ACTUALLY BOUGHT ──
+//
+// ⚠️ THIS IS AN AGGREGATE BECAUSE THE ROW FEED IS GATED, AND THAT CONSTRAINT SHAPED THE PAGE.
+//
+// /insiders has had a 'ceo' CATEGORY for months (ROW_VIEWS.ceo, above) and it is a ROW view, so
+// /api/insiders serves a signed-out caller its first ten rows and a lockedCount. A crawler is a
+// signed-out caller. Ten rows behind a sign-in wall is not a research page, and lifting the gate to
+// get one would be trading an access control for traffic. So the gate stays exactly as it is and
+// this is a different object: one row per ISSUER, no per-filing shares, price or value, no
+// pagination and no filters -- the same public-aggregate shape /api/insiders already serves to
+// everyone as pulse, heatmap, notable, cluster_buys and trends.
+//
+// ⚠️ AND IT CORRECTS THE CATEGORY IT REPLACES. ROW_VIEWS.ceo is
+//
+//     action = BUY and (title ilike '%chief executive%' or title ilike '%CEO%')
+//
+// which is wrong in four ways that insider-officer-role.mjs measures and fixes: it matches
+// "E.V.P. - ChoiceOne Bank (Sub.)" on the substring CEO, counts a FORMER chief executive as the
+// chief executive, counts a DIVISION's chief executive as the company's, and has no CFO half at all
+// despite the room's own description advertising "CEO and CFO activity". It also admits
+// derivatives, amendments and future-dated rows, which is the same list of four the cluster query
+// was corrected for. ⚠️ ROW_VIEWS.ceo IS LEFT ALONE HERE ON PURPOSE -- it is a logged-in
+// browsing filter with its own UI, and changing what it returns is a product change. What is
+// published to the open web is this.
+//
+// ── WHAT ONE ROW OF THIS PAGE MAY AND MAY NOT CLAIM ────────────────────────
+//
+// It may claim: this many sitting CEOs and CFOs of this issuer filed open-market purchases in the
+// window, on these transaction dates, disclosed on these filing dates, and here are the filings.
+//
+// It may NOT claim a dollar total that includes a figure we cannot stand behind. The price rule is
+// the imported one -- MAX_RECONCILABLE_PRICE_RATIO, never retyped -- and BOTH the share count and
+// the dollar total are summed over EXACTLY the rows that pass it. One rule, one set of rows.
+//
+// ⚠️ SHARES ARE SUMMED UNDER THE PRICE RULE TOO, WHICH IS NOT OBVIOUS. The instinct is that a share
+// count cannot be wrong about a price, so it can be summed freely. It can: one of the five defects
+// in insider-price-sanity.mjs is an ADS UNIT MISMATCH, where Toyota's officer bought ordinary
+// shares and our close is for an ADS worth ten of them. That filing's share count is correct about
+// ordinary shares and wrong by a factor of ten about the security this page names. The price ratio
+// is the only signal we have that the two are different instruments, so it governs both columns.
+//
+// ⚠️ AND AN EMPTY SUM IS NULL, NOT ZERO. If every filing for an issuer fails the price rule, the
+// dollar total is NULL and the page says the total cannot be stated -- it does not print $0, which
+// reads as "they bought nothing". This is live on the cluster page today: SelectQuote (SLQT) has
+// five insiders and six filings, all six irreconcilable, $446,271 stated.
+
+/** The lookback. Matches CLUSTER_WINDOW_DAYS so the two insider pages describe the same month. */
+export const CEO_CFO_WINDOW_DAYS = 30;
+/**
+ * How many issuers the page publishes, newest purchase first.
+ *
+ * ⚠️ IT IS A CAP, NOT THE ANSWER. 269 issuers qualify over the current 30 days, so the page carries
+ * the full qualifying count beside the hundred it shows. A reader who is told "100" when the real
+ * number is 269 has been given the limit as a finding.
+ */
+export const CEO_CFO_LIMIT = 100;
+
+/**
+ * "This row names a sitting officer of the issuer" -- the two role exclusions, written once.
+ *
+ * ⚠️ IT APPEARS IN THE QUERY SIX TIMES: once to select the rows that count, and five times inside
+ * FILTER clauses that count what the exclusions removed and how far the filers' own officer
+ * checkbox agrees. Six copies of a predicate is how a page starts reporting statistics about a
+ * different set of rows than the one it publishes.
+ */
+const SITTING_OFFICER_SQL = sql`former is not true and unit_scoped is not true`;
+
+/**
+ * Issuers whose sitting CEO or CFO filed an open-market purchase inside CEO_CFO_WINDOW_DAYS.
+ *
+ * Ordered by the most recent TRANSACTION date, not by dollars. Two reasons, both load-bearing:
+ * recency is the thing no competitor's page has (every SERP observed on 2026-12-04 failed on
+ * freshness), and a dollar ordering inherits every price defect -- it is the mistake the cluster
+ * page documents at length, where ranking by money puts a $54.9m total we hold no price series for
+ * at the top. Dollars are a tiebreak and nothing more.
+ *
+ * Each row carries its own accounting:
+ *   officers         distinct people, by CIK, whose title names a sitting CEO or CFO
+ *   purchases        TRANSACTION LINES -- a Form 4 commonly carries several
+ *   form4s           distinct Form 4s those lines arrived in
+ *   shares/value     summed over the lines that pass the price rule -- NULL if none do
+ *   valueWithheld    filings whose stated price is irreconcilable with our licensed close
+ *   unpricedFilings  filings for a security we hold no licensed close for
+ *   lastBuy          most recent TRANSACTION date  (when the purchase happened)
+ *   lastFiled        most recent FILING date       (when the SEC was told)
+ *
+ * @returns {Promise<object>} view payload; see the page and ROLE EXCLUSIONS below
+ */
+export async function insiderCeoCfoBuying() {
+  const res = await db.execute(sql`
+    with window_rows as (
+      -- ⚠️ NOT ALIASED. The two imported predicates name the table, so an alias breaks them and
+      -- re-expressing them here would be the second copy this file exists to prevent. The cluster
+      -- query learned this with a 500 on production.
+      select insider_trades.ticker, insider_trades.company, insider_trades.executive,
+             insider_trades.owner_cik, insider_trades.title, insider_trades.shares,
+             insider_trades.total_value, insider_trades.price_per_share,
+             insider_trades.transaction_date, insider_trades.filing_date,
+             insider_trades.filing_url, insider_trades.accession, insider_trades.id,
+             -- Carried only to be COUNTED, never to gate. See the officer-flag note below.
+             insider_trades.is_officer,
+             ref.close as ref_close
+        from insider_trades
+        -- left join: no licensed close must not delete the filing, only its contribution.
+        left join lateral (
+          select c.close from ticker_daily_candles c
+           where c.ticker = insider_trades.ticker
+             and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+             and c.date <= insider_trades.transaction_date and c.close > 0
+           order by c.date desc limit 1
+        ) ref on true
+       where insider_trades.action = 'BUY'
+         -- A written option premium is not a share price.
+         and insider_trades.is_derivative is not true
+         -- Both halves: an unlinked 4/A would otherwise count its filer twice.
+         and insider_trades.is_amendment is not true
+         and ${NOT_SUPERSEDED}
+         and ${TICKER_IS_A_SYMBOL}
+         and insider_trades.transaction_date
+               >= current_date - ${sql.raw(String(CEO_CFO_WINDOW_DAYS))}
+         -- One open-market BUY row in this table is dated 2026-12-24.
+         and insider_trades.transaction_date <= current_date
+         -- The role gate, from insider-officer-role.mjs. Bound as PARAMETERS, not interpolated:
+         -- these are regular expressions and they stay data.
+         and (insider_trades.title ~* ${CEO_TITLE_RE_SRC}
+              or insider_trades.title ~* ${CFO_TITLE_RE_SRC})
+    ),
+    roled as (
+      select w.*,
+             (w.title ~* ${CEO_TITLE_RE_SRC}) as ceo_mention,
+             (w.title ~* ${CFO_TITLE_RE_SRC}) as cfo_mention,
+             (w.title ~* ${FORMER_TITLE_RE_SRC}) as former,
+             (w.title ~* ${UNIT_WORD_RE_SRC}
+              or (w.title ~* ${ROLE_OF_RE_SRC} and w.title !~* ${ISSUER_SCOPE_RE_SRC}))
+               as unit_scoped,
+             case
+               when w.price_per_share > 0 and w.ref_close > 0
+                 and (w.price_per_share / w.ref_close
+                        > ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))}
+                      or w.price_per_share / w.ref_close
+                        < 1.0 / ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))})
+                 then 'irreconcilable'
+               when w.price_per_share > 0 and w.ref_close > 0 then 'reconciled'
+               else 'unpriced'
+             end as price_state
+        from window_rows w
+    ),
+    counted as (
+      select * from roled where ${SITTING_OFFICER_SQL}
+    ),
+    -- ⚠️ ROLE EXCLUSIONS ARE COUNTED, NOT DISCARDED. A page that drops rows silently is a page
+    -- whose totals cannot be checked. Both figures are published as prose on the page, and both
+    -- are 0 over the current window -- which is a measurement, not a reason to stop counting.
+    --
+    -- ⚠️ AND EVERY FIGURE THE PAGE'S PROSE USES IS COMPUTED HERE, not written into the page. The
+    -- first draft of the view had "1,289 of 1,357", "all 68" and "776 lines inside 485 Form 4s"
+    -- typed into its sentences. All three were true the day they were measured and all three
+    -- become false with the next ingest, on a page whose entire argument is that it is the fresh
+    -- one. A measurement a page states about itself has to be taken by the page.
+    window_stats as (
+      select count(*) filter (where former)::int                            as former_filings,
+             count(*) filter (where former is not true and unit_scoped)::int as unit_filings,
+             count(*) filter (where ${SITTING_OFFICER_SQL})::int                     as counted_lines,
+             count(distinct accession) filter (where ${SITTING_OFFICER_SQL})::int    as counted_form4s,
+             -- ⚠️ THE STRUCTURED COLUMN IS VALIDATED, NOT USED. is_officer cannot gate this page
+             -- -- it is blank on 95% of these rows -- but where the filer DID tick it, it is
+             -- independent evidence about the same question, so the page publishes the agreement
+             -- rather than asserting the title rule is sound. flag_contradicting is the number
+             -- that would matter: a filing whose title names an officer and whose checkbox says
+             -- they are not one.
+             count(*) filter (where ${SITTING_OFFICER_SQL} and is_officer is true)::int  as flag_officer,
+             count(*) filter (where ${SITTING_OFFICER_SQL} and is_officer is null)::int  as flag_blank,
+             count(*) filter (where ${SITTING_OFFICER_SQL} and is_officer is false)::int as flag_contradicting
+        from roled
+    )
+    select ticker,
+           max(company)                                                    as company,
+           count(distinct coalesce(owner_cik, executive))::int             as officers,
+           -- ⚠️ TWO DIFFERENT NUMBERS, AND CALLING EITHER ONE "FILINGS" WOULD BE WRONG. A row of
+           -- insider_trades is a TRANSACTION LINE, not a filing: over the current 30-day window
+           -- the counted set is 776 lines inside 485 Form 4s. Atlassian's chief executive is the
+           -- extreme case -- 84 lines in about sixteen Form 4s, one per trading day, each splitting
+           -- the day's purchase across three to nine price tranches, which is what a 10b5-1
+           -- programme looks like on the wire. Publishing 84 under a heading that says "filings"
+           -- would overstate the activity more than fivefold for the single largest buyer on the
+           -- page, so the page shows both and names each for what it is.
+           count(*)::int                                                   as purchase_lines,
+           count(distinct accession)::int                                  as form4s,
+           bool_or(ceo_mention)                                            as has_ceo,
+           bool_or(cfo_mention)                                            as has_cfo,
+           -- Both columns over exactly the rows that pass the price rule, and NULL when none do.
+           case when count(*) filter (where price_state = 'reconciled') = 0 then null
+                else sum(case when price_state = 'reconciled' then shares else 0 end)
+           end                                                             as reconciled_shares,
+           case when count(*) filter (where price_state = 'reconciled') = 0 then null
+                else sum(case when price_state = 'reconciled' then total_value else 0 end)
+           end                                                             as reconciled_value,
+           count(*) filter (where price_state = 'irreconcilable')::int      as value_withheld,
+           count(*) filter (where price_state = 'unpriced')::int            as unpriced_filings,
+           min(transaction_date)                                           as first_buy,
+           max(transaction_date)                                           as last_buy,
+           -- ⚠️ A SEPARATE COLUMN, AND THE WHOLE POINT. The transaction date is when the officer
+           -- bought; the filing date is when the SEC was told, up to two business days later and
+           -- sometimes far more. XRN's chief executive bought on 2026-12-02 and it was disclosed on
+           -- 2026-12-04. Collapsing the two is the commonest misstatement on pages like this one.
+           max(filing_date)                                                as last_filed,
+           -- The primary source for the most recent of these purchases. All 776 rows in the current
+           -- window carry an sec.gov index URL and an accession, so this is never a dead link.
+           (array_agg(filing_url order by filing_date desc, transaction_date desc, id desc))[1]
+                                                                           as latest_filing_url,
+           array_agg(distinct executive)                                   as executives,
+           -- Full qualifying count: a window function is evaluated after HAVING and before LIMIT,
+           -- so this is every issuer that qualifies while the rows stay capped. Parenthesised
+           -- before the cast, or the cast lands on the empty frame instead of the count.
+           (count(*) over ())::int                                         as qualifying,
+           -- Window-wide, constant across every row: scalar subqueries over a single-row CTE, so
+           -- they need no place in the GROUP BY.
+           (select former_filings     from window_stats)                   as excl_former,
+           (select unit_filings       from window_stats)                   as excl_unit,
+           (select counted_lines      from window_stats)                   as window_lines,
+           (select counted_form4s     from window_stats)                   as window_form4s,
+           (select flag_officer       from window_stats)                   as flag_officer,
+           (select flag_blank         from window_stats)                   as flag_blank,
+           (select flag_contradicting from window_stats)                   as flag_contradicting
+      from counted
+     group by ticker
+     -- Recency decides. See the note above: dollars cannot order these rows honestly.
+     order by max(transaction_date) desc,
+              max(filing_date) desc,
+              case when count(*) filter (where price_state = 'reconciled') = 0 then null
+                   else sum(case when price_state = 'reconciled' then total_value else 0 end)
+              end desc nulls last,
+              ticker asc
+     limit ${sql.raw(String(CEO_CFO_LIMIT))}
+  `);
+  const rows = res.rows ?? res;
+  const day = (v) => (v ? String(v).slice(0, 10) : null);
+  const n = (v) => (v == null ? null : Number(v));
+  return {
+    view: 'ceo_cfo_buying',
+    windowDays: CEO_CFO_WINDOW_DAYS,
+    limit: CEO_CFO_LIMIT,
+    // Zero rows is a real answer, not a missing one.
+    qualifying: rows.length ? (Number(rows[0].qualifying) || rows.length) : 0,
+    // Published as prose, so a reader can see what the totals leave out.
+    roleExclusions: {
+      formerOfficerFilings: rows.length ? Number(rows[0].excl_former) || 0 : 0,
+      unitScopedFilings: rows.length ? Number(rows[0].excl_unit) || 0 : 0,
+    },
+    // ⚠️ THE WHOLE WINDOW, NOT THE HUNDRED PUBLISHED. The page's "purchases are lines, not
+    // filings" paragraph quotes these, so they must describe the set the rule selected rather
+    // than the page's own cap.
+    window: {
+      purchases: rows.length ? Number(rows[0].window_lines) || 0 : 0,
+      form4s: rows.length ? Number(rows[0].window_form4s) || 0 : 0,
+    },
+    // How far the filers' own officer checkbox corroborates the title rule. See the SQL note:
+    // validated and published, never used as a gate.
+    officerFlag: {
+      ticked: rows.length ? Number(rows[0].flag_officer) || 0 : 0,
+      blank: rows.length ? Number(rows[0].flag_blank) || 0 : 0,
+      contradicting: rows.length ? Number(rows[0].flag_contradicting) || 0 : 0,
+    },
+    companies: rows.map((r) => ({
+      ticker: r.ticker,
+      company: r.company ?? null,
+      // 'CEO', 'CFO' or 'CEO & CFO' -- which offices bought, not which people.
+      roles: r.has_ceo && r.has_cfo ? 'CEO & CFO' : r.has_ceo ? 'CEO' : 'CFO',
+      officers: Number(r.officers) || 0,
+      // Transaction lines and the Form 4s that carry them. See the SQL note: they differ by 1.6x
+      // across the window and by 5x for the largest buyer on the page.
+      purchases: Number(r.purchase_lines) || 0,
+      form4s: Number(r.form4s) || 0,
+      // ⚠️ null, NOT 0, when nothing passes the price rule.
+      shares: n(r.reconciled_shares),
+      value: n(r.reconciled_value),
+      valueWithheld: Number(r.value_withheld) || 0,
+      unpricedFilings: Number(r.unpriced_filings) || 0,
+      firstBuy: day(r.first_buy),
+      lastBuy: day(r.last_buy),
+      lastFiled: day(r.last_filed),
+      filingUrl: r.latest_filing_url ?? null,
+      executives: Array.isArray(r.executives)
+        ? [...new Set(r.executives.filter(Boolean))].sort()
+        : [],
     })),
   };
 }
