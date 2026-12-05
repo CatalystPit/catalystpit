@@ -226,6 +226,20 @@ export default function ClusterBuysView({ data }) {
                 </>
               ) : null}
             </li>
+            {/* ⚠️ THE ONE KNOWN OVERSTATEMENT IN THE DOLLAR COLUMN, STATED RATHER THAN LEFT TO BE
+                FOUND. A foreign issuer's officers often file the LOCAL listing — Taiwan
+                Semiconductor's file "Common Shares (2330.TW)" in Taiwan dollars beside their
+                dollar-denominated ADS purchases — and Form 4 data carries no currency field at
+                all, so there is nothing to convert from. Those filings sit well inside the
+                reconciliation band, so they are included at the amount stated. We will not guess a
+                rate, and we will not pretend the figure is cleaner than it is. */}
+            <li>
+              <strong>Currency is not recorded on a Form 4</strong>, and some officers of
+              foreign-domiciled issuers file their home-market listing rather than the US-listed
+              line. Where that happens the amount is counted as stated, so a dollar figure for such
+              an issuer can be overstated. The insider and filing counts are unaffected, which is
+              the other reason this page ranks by people rather than by money.
+            </li>
           </ul>
         </div>
 

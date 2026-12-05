@@ -93,14 +93,14 @@ console.log('── the aggregate answers to the same price rule as the ticker p
 
   // ⚠️ THE FOUR CORRECTIONS TO THE OLD QUERY, each asserted separately so a red says which went.
   ok('⚠️ derivatives are excluded — a written call is priced at a premium, not a share price',
-    mut('keepderivatives') ? false : /t\.is_derivative is not true/.test(q));
+    mut('keepderivatives') ? false : /insider_trades\.is_derivative is not true/.test(q));
   ok('⚠️ amendments are excluded, so a corrected 4/A cannot count its filer twice',
-    mut('keepamendments') ? false : /t\.is_amendment is not true/.test(q));
+    mut('keepamendments') ? false : /insider_trades\.is_amendment is not true/.test(q));
   ok('…alongside the superseded predicate, which is imported rather than rewritten',
     /\$\{NOT_SUPERSEDED\}/.test(q));
   ok('…and the symbol predicate likewise', /\$\{TICKER_IS_A_SYMBOL\}/.test(q));
   ok('⚠️ the window is bounded above — one open-market BUY row is dated 2026-12-24',
-    mut('nofuturebound') ? false : /t\.transaction_date <= current_date/.test(q));
+    mut('nofuturebound') ? false : /insider_trades\.transaction_date <= current_date/.test(q));
   ok('⚠️ people are counted by CIK, with the name only as a fallback',
     mut('countbyname') ? false : /count\(distinct coalesce\(owner_cik, executive\)\)/.test(q));
 
@@ -112,13 +112,39 @@ console.log('── the aggregate answers to the same price rule as the ticker p
   ok('…and a deterministic final tiebreak, so the page does not reshuffle between rebuilds',
     mut('nontiebreak') ? false : /ticker asc/.test(q));
 
+  // ⚠️ THE BUG THAT COST A DEPLOY. The first version wrote `from insider_trades t`, and the two
+  // imported predicates reference the table by its real name — NOT_SUPERSEDED is literally
+  // "insider_trades.superseded_by IS NULL" and TICKER_IS_A_SYMBOL renders as
+  // "insider_trades"."ticker" — so under an alias neither resolves and the statement 500s. The
+  // page degraded to its empty state and the API returned "Failed query", which is exactly how a
+  // shared predicate punishes a local rename. Re-expressing them against the alias would have been
+  // the second copy this file exists to prevent, so the alias is what goes.
+  // ⚠️ MATCHED BY THE ABSENCE OF ALIAS REFERENCES, NOT BY THE FROM CLAUSE. The first version of
+  // this assertion tested /from insider_trades\s+[a-z]\b/ and went red on the real file, because
+  // after comment-stripping the FROM is followed by "left join" and `l` is [a-z]. Testing for a
+  // one-letter qualifier anywhere in the statement is both stricter and not fooled by a keyword.
+  ok('⚠️ insider_trades is NOT aliased, or the imported predicates cannot resolve',
+    mut('aliasedtable') ? false : !/\b[a-z]\.(is_derivative|is_amendment|action|transaction_date)\b/.test(q));
+  ok('…and the columns are qualified by the real table name',
+    /insider_trades\.ticker, insider_trades\.company/.test(q));
+  ok('…and the note records why, so nobody re-adds the alias for tidiness',
+    /THE TABLE IS NOT ALIASED/.test(qRaw));
+  ok('the window-function cast is parenthesised, or it casts the frame and not the count',
+    /\(count\(\*\) over \(\)\)::int/.test(q));
+  ok('⚠️ the SQL template literal contains no backtick, which would terminate it',
+    (() => {
+      const i = qRaw.indexOf('db.execute(sql`');
+      const j = qRaw.indexOf('`);', i + 15);
+      return i > 0 && j > i && !qRaw.slice(i + 15, j).includes('`');
+    })());
+
   ok('the reference close is licensed-sources only',
     mut('unlicensedclose') ? false : /c\.source = any\(\$\{sql\.raw\(LICENSED_CANDLE_SOURCES_SQL\)\}\)/.test(q));
   ok('⚠️ it is a LEFT join, so a security with no close keeps its filings',
     mut('innerjoin') ? false : /left join lateral \(/.test(q));
 
   ok('the true qualifying count is published, not just the number of rows returned',
-    mut('noqualifying') ? false : /count\(\*\) over \(\)::int\s+as qualifying/.test(q));
+    mut('noqualifying') ? false : /\(count\(\*\) over \(\)\)::int\s+as qualifying/.test(q));
   ok('…and the payload carries it', /qualifying: rows\.length \?/.test(q));
   ok('the dollar field is NOT called totalValue, which would claim to be every filing',
     mut('misnamedtotal') ? false : /reconciledValue:/.test(q) && !/\btotalValue:/.test(q));
@@ -234,6 +260,15 @@ console.log('\n── the rendered view: answer first, and no prediction ──'
     || /not the date it was filed/.test(v));
   ok('it says open-market purchases only, and what that excludes',
     /transaction code P/.test(v) && /Grants, option exercises, gifts/.test(v));
+  // ⚠️ THE KNOWN OVERSTATEMENT IS DISCLOSED ON THE PAGE, not only in a source comment. TSM's
+  // officers file "Common Shares (2330.TW)" in Taiwan dollars, those rows sit inside the
+  // reconciliation band, and insider_trades has no currency column to convert from. A page that
+  // ranks issuers by a dollar figure has to say when that figure can be too high.
+  ok('⚠️ it discloses that Form 4 records no currency, so a dollar figure can be overstated',
+    mut('hidecurrency') ? false
+      : /Currency is not recorded on a Form 4/.test(v) && /can be overstated/.test(v));
+  ok('…and says which columns that does NOT affect',
+    /insider and filing counts are unaffected/.test(v));
 }
 
 console.log('\n── the measurement the ordering rests on ──');
@@ -257,7 +292,8 @@ if (MUT) {
     'noqualifying', 'misnamedtotal', 'overclaim', 'routecopy', 'gatecluster', 'notindexable',
     'noindexed', 'importedrevalidate', 'throwonfail', 'pagefarm', 'noanswer', 'capsilently',
     'rendertime', 'silentdash', 'nolimits', 'outperform', 'addsignal', 'realtime', 'killads',
-    'noonward', 'producttitle', 'emptyisbroken', 'nolinks', 'nofinancing',
+    'noonward', 'producttitle', 'emptyisbroken', 'nolinks', 'nofinancing', 'hidecurrency',
+    'aliasedtable',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);

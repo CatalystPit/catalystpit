@@ -279,28 +279,37 @@ export const CLUSTER_LIMIT = 50;
 export async function insiderClusterBuys() {
   const res = await db.execute(sql`
     with window_buys as (
-      select t.ticker, t.company, t.executive, t.owner_cik, t.title,
-             t.total_value, t.price_per_share, t.transaction_date,
+      -- ⚠️ THE TABLE IS NOT ALIASED, AND THAT IS NOT A STYLE CHOICE. The first version of this
+      -- query wrote: from insider_trades t -- and failed on production with a 500: the two imported
+      -- predicates reference the table by its real name — NOT_SUPERSEDED is literally
+      -- "insider_trades.superseded_by IS NULL", and TICKER_IS_A_SYMBOL renders through drizzle as
+      -- "insider_trades"."ticker" — so under an alias neither resolves. Re-expressing them against
+      -- the alias t would have been the second copy of a predicate this whole file exists to prevent, so
+      -- the alias goes instead.
+      select insider_trades.ticker, insider_trades.company, insider_trades.executive,
+             insider_trades.owner_cik, insider_trades.title, insider_trades.total_value,
+             insider_trades.price_per_share, insider_trades.transaction_date,
              ref.close as ref_close
-        from insider_trades t
+        from insider_trades
         -- left join: no licensed close must not delete the filing, only its contribution.
         left join lateral (
           select c.close from ticker_daily_candles c
-           where c.ticker = t.ticker
+           where c.ticker = insider_trades.ticker
              and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
-             and c.date <= t.transaction_date and c.close > 0
+             and c.date <= insider_trades.transaction_date and c.close > 0
            order by c.date desc limit 1
         ) ref on true
-       where t.action = 'BUY'
+       where insider_trades.action = 'BUY'
          -- A written call option's price is a premium, not a share price. See note 2 above.
-         and t.is_derivative is not true
+         and insider_trades.is_derivative is not true
          -- Both halves, or an unlinked 4/A counts its filer twice. See note 4.
-         and t.is_amendment is not true
+         and insider_trades.is_amendment is not true
          and ${NOT_SUPERSEDED}
          and ${TICKER_IS_A_SYMBOL}
-         and t.transaction_date >= current_date - ${sql.raw(String(CLUSTER_WINDOW_DAYS))}
+         and insider_trades.transaction_date
+               >= current_date - ${sql.raw(String(CLUSTER_WINDOW_DAYS))}
          -- See note 3: one BUY row is dated 2026-12-24.
-         and t.transaction_date <= current_date
+         and insider_trades.transaction_date <= current_date
     ),
     priced as (
       select w.*,
@@ -328,7 +337,9 @@ export async function insiderClusterBuys() {
            -- evaluated after HAVING and before LIMIT, so this is the full qualifying count while the
            -- rows themselves stay capped at CLUSTER_LIMIT. Without it the page can only report the
            -- number it happens to show, and "50 companies" would be the cap talking, not the market.
-           count(*) over ()::int                                         as qualifying
+           -- Parenthesised before the cast: count(*) over ()::int casts the empty window frame,
+           -- not the count.
+           (count(*) over ())::int                                       as qualifying
       from priced
      group by ticker
     having count(distinct coalesce(owner_cik, executive))
