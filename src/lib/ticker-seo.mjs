@@ -20,6 +20,12 @@ import { neon } from '@neondatabase/serverless';
 import { buildPublicView, buildEligibility } from './ticker-seo-view.mjs';
 import { canonicalSymbol, aliasGroup } from './ticker-alias.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/providers.mjs';
+// ⚠️ THE THRESHOLD IS IMPORTED, NOT RETYPED, and the reason is the same one the licensed-source
+// constant carries. The per-row view withholds a dollar figure using this number and the net below
+// excludes rows using it; a second copy would let the two drift, and the symptom would be a net
+// that none of the filings printed beside it add up to. See insider-price-sanity.mjs for why the
+// number is 10 and for the five distinct causes a mismatch turned out to have.
+import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';
 
 /**
  * The servable-provenance clause for screener_meta, built from the licensing list rather than
@@ -113,17 +119,63 @@ export const BUNDLE_SQL = `
       ) r) as meta,
 
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
-        select transaction_date::text as transaction_date,
-               filing_date::text      as filing_date,
-               executive, title, action, shares, price_per_share, total_value,
-               rule_10b5_1, filing_url
-          from insider_trades
-         -- ⚠️ BOTH HALVES, OR THE PAGE SHOWS A CORRECTED FILING'S OLD NUMBERS. Excluding amendments
-         -- alone leaves the superseded original in, which is the version the 4/A came to replace;
-         -- every other insider consumer pairs these two predicates.
-         where ticker = any($3::text[]) and is_amendment is not true and coalesce(superseded_by, '') = ''
-         order by filing_date desc, transaction_date desc
-         limit 5
+        select t.transaction_date::text as transaction_date,
+               t.filing_date::text      as filing_date,
+               t.executive, t.title, t.action, t.shares, t.price_per_share, t.total_value,
+               t.rule_10b5_1, t.filing_url,
+               -- ⚠️ CARRIED OUT TO THE VIEW RATHER THAN DECIDED HERE. The row travels with the
+               -- close it was compared against so that ticker-seo-view.mjs can apply
+               -- priceIsIrreconcilable itself and the decision stays testable in one pure module.
+               -- A boolean computed here would be a second implementation of the same rule.
+               ref.close                as ref_close
+          from (
+            -- The limit has to happen before the close lookup, or this joins every filing the
+            -- issuer ever made. Five rows, five index seeks.
+            --
+            -- ── ⚠️ NO TIEBREAK, AND NOT ADDING ONE IS A MEASURED DECISION ────
+            --
+            -- Filings that share a filing_date AND a transaction_date are ordered by whatever the
+            -- plan produces, so in principle the five could differ between regenerations. An
+            -- explicit id tiebreak was written here and then REMOVED, because measuring it said
+            -- the opposite of what the theory said:
+            --
+            --   · the existing statement, run twice against production over 120 tickers, returned
+            --     IDENTICAL rows every time — the instability is theoretical, not observed;
+            --   · id asc and id desc BOTH changed which same-day rows appear, on 83 and 75 of
+            --     152 tickers respectively, so neither reproduces the current order — the plan's
+            --     tie order is the index's physical order, not an id order;
+            --   · the five filings' DATES were identical in all 120 either way, so nothing was
+            --     being corrected: the change would only swap one equally valid same-day row for
+            --     another on half the ticker corpus.
+            --
+            -- Making that swap inside a release whose purpose is withholding a false dollar figure
+            -- would be an unrelated change to the research on ~5,000 pages, bought with no measured
+            -- benefit. If reproducibility is wanted later it needs its own change and its own
+            -- before-and-after, with a tiebreak chosen to MATCH the current order rather than to
+            -- replace it.
+            select transaction_date, filing_date, executive, title, action, shares,
+                   price_per_share, total_value, rule_10b5_1, filing_url
+              from insider_trades
+             -- ⚠️ BOTH HALVES, OR THE PAGE SHOWS A CORRECTED FILING'S OLD NUMBERS. Excluding
+             -- amendments alone leaves the superseded original in, which is the version the 4/A came
+             -- to replace; every other insider consumer pairs these two predicates.
+             where ticker = any($3::text[]) and is_amendment is not true and coalesce(superseded_by, '') = ''
+             order by filing_date desc, transaction_date desc
+             limit 5
+          ) t
+          -- ⚠️ left join, SO A SECURITY WE HOLD NO LICENSED CLOSE FOR STILL PUBLISHES ITS FILINGS.
+          -- An inner join here would silently drop every insider row for any ticker outside the
+          -- licensed candle set. A null close means the comparison cannot be made, which the view
+          -- treats as unknown rather than as a failure.
+          left join lateral (
+            select c.close from ticker_daily_candles c
+             where c.ticker = any($3::text[]) and c.source = any(${LICENSED_CANDLE_SOURCES_SQL})
+               and c.date <= t.transaction_date and c.close > 0
+             order by c.date desc limit 1
+          ) ref on true
+         -- Re-stated after the join because a lateral join does not promise to preserve the inner
+         -- order. Same keys as the subselect, so the five rows keep the order they were chosen in.
+         order by t.filing_date desc, t.transaction_date desc
       ) r) as insider_recent,
 
     (select to_jsonb(r) from (
@@ -131,18 +183,88 @@ export const BUNDLE_SQL = `
         -- rather than against a literal, because a mismatch here is silent: every count comes back
         -- zero and a page reports "35 trades, 0 buys, 0 sells" without anything failing.
         select count(*)::int                                          as trades,
-               count(*) filter (where upper(action) = 'BUY')::int     as buys,
-               count(*) filter (where upper(action) = 'SELL')::int    as sells,
+               count(*) filter (where upper(w.action) = 'BUY')::int   as buys,
+               count(*) filter (where upper(w.action) = 'SELL')::int  as sells,
                -- OTHER covers grants, option exercises and gifts. They are real Form 4 rows and are
                -- counted in the trades total, but they are not purchases or sales and must not move a net.
-               sum(case when upper(action) = 'BUY'  then  total_value
-                        when upper(action) = 'SELL' then -total_value
-                        else 0 end)::numeric                          as net,
-               max(filing_date)::text                                 as latest
-          from insider_trades
-         where ticker = any($3::text[])
-           and is_amendment is not true and coalesce(superseded_by, '') = ''
-           and filing_date > (current_date - $2::int)
+               --
+               -- ── ⚠️ AND NEITHER MAY A FIGURE THAT CANNOT BE TRUE ───────────
+               --
+               -- Measured over a year of open-market purchases, SIX filings carried $13.27bn of
+               -- stated value against $15.87bn for all 16,561 reconcilable rows — so this sum was
+               -- decided by a handful of rows rather than by the market. One Form 4 states 3,149,470
+               -- shares at $3,149.47 on a stock that closed at $4.76, which is $9.9bn of "insider
+               -- buying" on a microcap, and its own footnotes describe a warrant exercise. Another
+               -- is Toyota's ordinary share price set against our ADS close, a 1:10 unit mismatch
+               -- where neither number is wrong. See insider-price-sanity.mjs for all five causes.
+               --
+               -- ⚠️ is true, NOT is not false. A row we cannot compare — no stated price, or no
+               -- licensed close for that date — is UNKNOWN, and unknown rows keep counting. Only a
+               -- comparison that was made and failed drops out of the sum.
+               -- ── ⚠️ null, NOT ZERO, WHEN NOTHING RECONCILABLE IS LEFT ─────
+               --
+               -- Subtracting the withheld rows leaves a sum of nothing, and a sum of nothing is 0,
+               -- which reads as "purchases and sales balanced out" — the opposite of "we cannot
+               -- say". Wynn Resorts is the case that showed it: all 21 of its market-coded sales in
+               -- the window are written call options priced at a $3.72-$7.36 PREMIUM against an
+               -- $82.85 share close, so every one is withheld and the honest answer is that this
+               -- window has no statable net. Twelve pages behaved this way, including ASX, which is
+               -- the best-ranking query in the Search Console baseline.
+               --
+               -- The condition is deliberately narrow: there WERE market transactions, and not one
+               -- of them survived. A window with no purchases or sales at all keeps returning 0
+               -- exactly as before, because that genuinely is a net of zero.
+               case
+                 when count(*) filter (where upper(w.action) in ('BUY', 'SELL')) > 0
+                  and count(*) filter (where upper(w.action) in ('BUY', 'SELL')
+                                         and w.irreconcilable is not true) = 0
+                   then null
+                 else sum(case when w.irreconcilable is true    then  0
+                               when upper(w.action) = 'BUY'     then  w.total_value
+                               when upper(w.action) = 'SELL'    then -w.total_value
+                               else 0 end)
+               end::numeric                                           as net,
+               -- ⚠️ PUBLISHED, BECAUSE A SILENT EXCLUSION IS ITS OWN MISSTATEMENT. The buys and
+               -- sells counts still include these filings — they happened, and the page still lists
+               -- them — so without this number a reader sees "4 buys" over a net that only three of
+               -- them add up to. The view turns it into a sentence; see PRICE_IRRECONCILABLE_NOTE.
+               -- ⚠️ BUY AND SELL ONLY, OR THE NUMBER OVERSTATES ITSELF. A grant, option exercise or
+               -- gift contributes nothing to the net whatever its price says, so an irreconcilable
+               -- OTHER row is not a filing "the net excludes" — it was never in it. Counting those
+               -- gave LONA 2 withheld against 1 purchase, a sentence no reader could reconcile.
+               count(*) filter (where w.irreconcilable is true
+                                  and upper(w.action) in ('BUY', 'SELL'))::int as value_withheld,
+               max(w.filing_date)::text                               as latest
+          from (
+            select t.action, t.total_value, t.filing_date,
+                   -- ⚠️ BUY AND SELL ONLY, AND THAT CONDITION IS THE RULE, not a shortcut because
+                   -- other actions do not reach the net anyway. A Form 4's price column holds a
+                   -- STRIKE on an exercise and a grant price on an award, and both are meant to sit
+                   -- far from the market — Musk's Tesla exercise is $23.34 against a $404.66 close.
+                   -- Judging those rows withheld $7.09bn that was genuinely paid. Mirrors
+                   -- isMarketPriced in insider-price-sanity.mjs, which the view applies per row.
+                   case
+                     when upper(t.action) not in ('BUY', 'SELL') then null
+                     when t.price_per_share > 0 and ref.close > 0
+                       and (t.price_per_share / ref.close > ${MAX_RECONCILABLE_PRICE_RATIO}
+                            or t.price_per_share / ref.close < 1.0 / ${MAX_RECONCILABLE_PRICE_RATIO})
+                       then true
+                     when t.price_per_share > 0 and ref.close > 0 then false
+                     else null
+                   end as irreconcilable
+              from insider_trades t
+              -- left join for the same reason as insider_recent: no licensed close must never mean
+              -- no insider history.
+              left join lateral (
+                select c.close from ticker_daily_candles c
+                 where c.ticker = any($3::text[]) and c.source = any(${LICENSED_CANDLE_SOURCES_SQL})
+                   and c.date <= t.transaction_date and c.close > 0
+                 order by c.date desc limit 1
+              ) ref on true
+             where t.ticker = any($3::text[])
+               and t.is_amendment is not true and coalesce(t.superseded_by, '') = ''
+               and t.filing_date > (current_date - $2::int)
+          ) w
       ) r) as insider_summary,
 
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (

@@ -172,9 +172,43 @@ function insiderSentence(v) {
   if (w.other) buckets.push(`${count(w.other)} other transactions (grants, option exercises or gifts)`);
   const net = w.netValue != null && (w.buys || w.sells)
     ? ` Purchases and sales net to ${money(w.netValue)}.` : '';
+  // ⚠️ WHEN THE NET LEAVES A FILING OUT, THE SENTENCE SAYS SO IN THE SAME BREATH. The counts above
+  // include every Form 4 in the window; the net excludes any whose stated price per share this
+  // security's own closing price contradicts by more than an order of magnitude. One filing claimed
+  // 3,149,470 shares at $3,149.47 of a stock that closed at $4.76 — $9.9bn of "insider buying" on a
+  // microcap — and six such rows carried $13.27bn against $15.87bn for every reconcilable purchase
+  // in a year. Leaving them in made the net meaningless; taking them out silently would make the
+  // counts and the net contradict each other with nothing to explain it.
+  //
+  // ⚠️ AND IT DOES NOT SAY THE FILING IS WRONG. Among the causes are Toyota's ordinary-share price
+  // set against our ADS close, where neither number is in error, and at least one case where OUR
+  // close is the implausible one. "Cannot be reconciled" is the whole claim.
+  // ⚠️ TWO DIFFERENT SENTENCES, BECAUSE "the net excludes one filing" AND "there is no net" ARE NOT
+  // THE SAME STATEMENT. Where every market transaction in the window was withheld the net is null
+  // rather than zero, and saying it "excludes" them would imply a figure that does not exist.
+  // The shared half: why a figure was set aside. Written to stand after either opening below, and
+  // to blame neither side — our own close is the implausible one in at least one known case.
+  // ⚠️ THE VERB AGREES WITH ITS SUBJECT, which is the filing count and not always plural. "1 filing
+  // that state a price" is the kind of sentence that makes a page read as machine output, on the
+  // exact surface this release exists to make quotable.
+  const because = (verb) => `${verb} a price per share that differs from this security’s `
+    + 'closing price by more than tenfold, so the two cannot describe the same instrument, '
+    + 'currency or unit';
+  const asFiled = ' The filings themselves remain listed, as filed.';
+  const n = w.netValueExcludedFilings;
+  const excluded = n > 0
+    ? (w.netValue == null
+      // Every market transaction in the window went. There is no total, and calling the empty sum
+      // zero would read as "purchases and sales balanced out".
+      ? ` No net is stated for this window, because all ${count(n)} of its purchases and sales `
+        + `${because('state')} — leaving nothing to total.${asFiled}`
+      // Some went. The net is real, and the sentence says what it leaves out.
+      : ` That net leaves out ${plural(n, 'filing', 'filings')} that `
+        + `${because(n === 1 ? 'states' : 'state')}.${asFiled}`)
+    : '';
   const latest = w.latestFilingDate ? ` The most recent was filed on ${dayLong(w.latestFilingDate)}.` : '';
   return `Company insiders filed ${plural(w.trades, 'Form 4 transaction', 'Form 4 transactions')} `
-    + `over the last ${w.windowDays} days: ${oxford(buckets)}.${net}${latest}`;
+    + `over the last ${w.windowDays} days: ${oxford(buckets)}.${net}${excluded}${latest}`;
 }
 
 /** The 13F aggregate, with the quarter it describes. */

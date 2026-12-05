@@ -1,11 +1,12 @@
 // THE PUBLIC VIEW MODEL for server-rendered ticker pages, and the security boundary for ticker SSR.
 //
-// Pure functions: no database, no network, no environment, and the ONLY import is the pure
-// price-continuity rule module. That is deliberate — it means the whitelist can be tested directly
-// in plain Node, and it means nothing in this file can reach out and pick up something it should not
-// be publishing. (The one import is itself importless and does no I/O; it is here because the rule
-// deciding whether a RETURN may be published has to run where the return is built, not one layer
-// away where somebody can forget to call it.)
+// Pure functions: no database, no network, no environment, and the only imports are the two pure
+// publishability rules — price-continuity.mjs for returns, insider-price-sanity.mjs for Form 4
+// dollar figures. That is deliberate — it means the whitelist can be tested directly in plain Node,
+// and it means nothing in this file can reach out and pick up something it should not be publishing.
+// (Both imports are themselves importless and do no I/O; they are here because a rule deciding
+// whether a FIGURE may be published has to run where the figure is built, not one layer away where
+// somebody can forget to call it.)
 //
 // WHY A WHITELIST AND NOT A DELETE-LIST. /api/wire used to spread the decorated row and delete a
 // handful of publisher fields; audited live, that shipped nine pipeline fields nobody had decided to
@@ -22,6 +23,9 @@
 //   other internal score, cusip, cik, accession, internal row ids, table names, vendor identifiers.
 
 import { returnBlocked, BLOCK_COPY } from './price-continuity.mjs';
+// The second such module, and it qualifies on the same terms: importless, no I/O, and it decides
+// whether a figure may be published — so it has to run where the figure is built.
+import { valueIsIrreconcilable } from './insider-price-sanity.mjs';
 
 // ── coercion helpers ────────────────────────────────────────────────────────
 // Postgres hands back numerics as strings and dates in whatever shape the driver chose. Everything
@@ -475,8 +479,31 @@ function fundamentalsOf(row) {
   return out;
 }
 
-/** One insider transaction, as the Form 4 states it. No conviction score, no performance columns. */
+/**
+ * One insider transaction, as the Form 4 states it. No conviction score, no performance columns.
+ *
+ * ── ⚠️ EXCEPT FOR A DOLLAR FIGURE THE SECURITY'S OWN PRICE CONTRADICTS ──────
+ *
+ * The filing's price per share arrives beside `ref_close`, our licensed close on or before the
+ * transaction date, and where the two cannot be reconciled the value and the per-share price are
+ * withheld. Everything the Form 4 actually asserts — who, what role, how many shares, which dates,
+ * and the link to the filing — survives untouched, because all of it is still true.
+ *
+ * ⚠️ WHAT IS WITHHELD IS A PRODUCT OF THE TWO DISAGREEING NUMBERS, WHICH IS WHY BOTH GO. `value` is
+ * shares × price, so a price that cannot be right makes the value wrong too; publishing the price
+ * alone would just move the misstatement one column left. The share count is NOT a product of
+ * either and stays.
+ */
 function insiderTrade(row) {
+  // ⚠️ valueIsIrreconcilable TAKES THE ACTION, and leaving it out was this rule's worst bug. Only an
+  // open-market purchase or sale is transacted at a market price; an option exercise is struck at
+  // terms set years earlier, so Musk's 303,960,630 Tesla options at a $23.34 strike against a
+  // $404.66 close is a 0.06x ratio and $7.09bn genuinely paid. A price-only test withheld it.
+  //
+  // ⚠️ AND IT IS THE POSITIVE PREDICATE, NOT !reconciles. The price comparison is three-valued and
+  // the negation of "unknown" is not "bad": a filing that states no price, or a ticker we hold no
+  // licensed close for, must publish exactly what it did before this gate existed.
+  const irreconcilable = valueIsIrreconcilable(row.action, row.price_per_share, row.ref_close);
   return {
     transactionDate: ymd(row.transaction_date),
     filedDate: ymd(row.filing_date),
@@ -484,8 +511,12 @@ function insiderTrade(row) {
     role: str(row.title),
     action: str(row.action),
     shares: num(row.shares),
-    pricePerShare: num(row.price_per_share),
-    value: num(row.total_value),
+    pricePerShare: irreconcilable ? null : num(row.price_per_share),
+    value: irreconcilable ? null : num(row.total_value),
+    // ⚠️ A FLAG, NOT A SILENT null. `value: null` already happens for a filing that states no price
+    // at all, and a reader — or a template — cannot tell those two apart. This says which it is, so
+    // the page can print the reason instead of an empty cell.
+    valueWithheld: irreconcilable,
     // A checkbox on the form itself: was this a pre-arranged 10b5-1 plan sale? Public, and the
     // difference between "the CFO sold" and "a scheduled plan sold".
     planned10b5_1: row.rule_10b5_1 === true ? true : row.rule_10b5_1 === false ? false : null,
@@ -518,6 +549,12 @@ function insiderWindow(row, windowDays) {
     // numbers and the actual answer. Apple's window is 61, 0 and 41, so twenty of those are here.
     other: Math.max(0, trades - buys - sells),
     netValue: num(row.net),
+    // ⚠️ HOW MANY FILINGS THE NET LEAVES OUT, AND IT HAS TO TRAVEL WITH THE NET. The counts above
+    // include every filing in the window; the sum excludes those whose stated price this security's
+    // own closing price contradicts. Without this number the two disagree in public and nothing
+    // says why — "4 purchases" over a net that three of them account for. Zero on almost every
+    // ticker, which is the point: it is the exception that needs a sentence, not the rule.
+    netValueExcludedFilings: int(row.value_withheld) ?? 0,
     latestFilingDate: ymd(row.latest),
   };
 }

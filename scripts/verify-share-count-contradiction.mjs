@@ -313,9 +313,16 @@ console.log('\n=== 8. the rule is documented where it is read, and the cache can
     /189 symbols carrying both figures/.test(view));
   ok('⚠️ and records that the first sample was wrong, so nobody re-derives it from the bad one',
     /FIRST measurement was wrong/.test(view));
-  ok('⚠️ the cache shape moved, or every fixed page serves the wrong figure for six hours',
-    mut('staleshape') ? false : /TICKER_BUNDLE_SHAPE = 'v4'/.test(load(SERVER)));
-  ok('…and the bump records why a no-new-field change still had to bump',
+  // ⚠️ "PAST v3", NOT "EQUAL TO v4". This assertion pinned the exact string 'v4' and went red the
+  // next time the key legitimately moved — for the insider price-sanity release, which bumped to
+  // v5 for exactly the same reason this one bumped to v4. What it is actually for is that cached
+  // entries built BEFORE the market-cap fix can no longer be served, and that is a claim about v3
+  // being left behind, not about which version is current. The current version is pinned by the
+  // suite that owns the change which set it; see verify-insider-price-sanity.
+  const shape = (load(SERVER).match(/TICKER_BUNDLE_SHAPE = '(v\d+)'/) || [])[1] || '';
+  ok('⚠️ the cache shape moved past v3, or every fixed page serves the wrong figure for six hours',
+    mut('staleshape') ? false : /^v\d+$/.test(shape) && Number(shape.slice(1)) >= 4, shape);
+  ok('…and the v4 bump still records why a no-new-field change had to bump at all',
     /v4 ADDS NO FIELD, AND STILL HAS TO BUMP/.test(load(SERVER)));
   ok('⚠️ the reader is told why the capitalisation is absent',
     mut('silentgap') ? false : /marketCapWithheld/.test(strip(load(RESEARCH))));

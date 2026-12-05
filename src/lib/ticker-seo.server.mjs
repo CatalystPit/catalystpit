@@ -59,7 +59,13 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
  * whose holders report $708.63M of it — and a cached v3 entry would have gone on serving that
  * wrong figure for the rest of its six-hour window on exactly the pages the change exists to fix.
  */
-export const TICKER_BUNDLE_SHAPE = 'v4';
+// v5 is the same kind of change as v4 and bumps for the same reason, not because a field moved.
+// Two fields DID appear — valueWithheld on a filing and netValueExcludedFilings on the window — but
+// that is not what forces the key. What forces it is that v4 entries hold insider dollar figures
+// this release decided may not be published: a $9.9bn purchase of a $4.76 stock, a Toyota ADS value
+// built from an ordinary-share price, and nets summed from both. A six-hour window of cached v4
+// bundles would keep serving them from the edge on exactly the pages this exists to correct.
+export const TICKER_BUNDLE_SHAPE = 'v5';
 
 const cached = unstable_cache(
   async (symbol) => fetchBundle(symbol),
