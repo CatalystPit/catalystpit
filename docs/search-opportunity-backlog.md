@@ -66,10 +66,10 @@ Rank is judgement, informed by the four visible factors. `Status` is the honest 
 | # | Opportunity | Evidence observed | What we hold | Status |
 |---|---|---|---|---|
 | 1 | **Insider dollar figures that can be trusted at all** | Precondition for every insider opportunity below, and for AEO/AIO: Pillar 3 wants "the exact supporting number", Pillar 4 "financial figures with clear units" | Measured: of $177,440,672,205 of insider buy/sell value published across the 180-day ticker window, **$85,760,313,233 (48.3%) came from 361 unreconcilable filings** | ✅ **DONE** `beddad6a` |
-| 2 | **Insider cluster buys** (3+ insiders, one issuer, 30 days) | `insiderscreener.com/en/screener/cluster_buys` ranks and is **paywalled above Plus**; `gurufocus.com/insider/ceo` is **premium**; `hedgefollow.com/insider-cluster-buys.php`; plus four Apify scrapers built for it. Dedicated URLs = real demand; paywalls = a reachable gap | We already compute it. 50 issuers at ≥3 distinct insiders in 30d; `cluster_insiders_10d` precomputed on every row. The view is **explicitly public** (not auth-gated, unlike row views) | ⏳ **NEXT** — exists as client state at `/insiders` with no URL, no HTML, no title |
-| 3 | **CEO and CFO purchases** | `hedgefollow.com/ceo-cfo-insider-buys.php` and `benzinga.com/sec/insider-trades/search/ceo_cfo_purchases_above_25k` both hold dedicated URLs | `/insiders` has a `ceo` view with a CEO/CFO title predicate. 465 "Chief Executive Officer" + 161 "CEO" + 132 "Chief Financial Officer" open-market buys in 90d | Not started. ⚠️ This is a **row view, so auth-gated** — a crawler sees 10 rows. Needs a public-aggregate shape first |
-| 4 | **Cross-evidence agreement — insider *and* institutional accumulation** | **The strongest gap found.** No data page ranks; only Insider Monkey / Yahoo / MarketBeat prose. Insider Monkey's own piece says the signal "gets stronger when institutional buying lines up" — the exact thing `/consensus` computes | `/consensus` exists, is server-rendered and cached, and publishes agreement *and* conflict | Not started. Page exists but its title ("Pit Consensus · Evidence Alignment and Conflict") names our product, not the search |
-| 5 | **Material SEC filings today / why a stock moved** | Weakest SERP of the eight: SEC.gov definitions, Wikipedia, and one scanner on a `duckdns.org` host | `eightk_filings`, `primary_events`, `/scan`, `/markets`. Item-level 8-K data | Not started |
+| 2 | **Insider cluster buys** (3+ insiders, one issuer, 30 days) | `insiderscreener.com/en/screener/cluster_buys` ranks and is **paywalled above Plus**; `gurufocus.com/insider/ceo` is **premium**; `hedgefollow.com/insider-cluster-buys.php`; plus four Apify scrapers built for it. Dedicated URLs = real demand; paywalls = a reachable gap | We already compute it. 50 issuers at ≥3 distinct insiders in 30d; `cluster_insiders_10d` precomputed on every row. The view is **explicitly public** (not auth-gated, unlike row views) | ✅ **DONE** `d6e71adb` + `c2be412f` · live at /insiders/cluster-buys |
+| 3 | **CEO and CFO purchases** | `hedgefollow.com/ceo-cfo-insider-buys.php` and `benzinga.com/sec/insider-trades/search/ceo_cfo_purchases_above_25k` both hold dedicated URLs | `/insiders` has a `ceo` view with a CEO/CFO title predicate. 465 "Chief Executive Officer" + 161 "CEO" + 132 "Chief Financial Officer" open-market buys in 90d | ✅ **DONE** `a0dc2385` · /insiders/ceo-cfo-buying. ⚠️ The auth-gate premise was FALSE — see the Batch 2 record |
+| 4 | **Cross-evidence agreement — insider *and* institutional accumulation** | **The strongest gap found.** No data page ranks; only Insider Monkey / Yahoo / MarketBeat prose. Insider Monkey's own piece says the signal "gets stronger when institutional buying lines up" — the exact thing `/consensus` computes | `/consensus` exists, is server-rendered and cached, and publishes agreement *and* conflict | ✅ **DONE** `3abdc40f` · /consensus retitled and the pair server-rendered |
+| 5 | **Material SEC filings today / why a stock moved** | Weakest SERP of the eight: SEC.gov definitions, Wikipedia, and one scanner on a `duckdns.org` host | `eightk_filings`, `primary_events`, `/scan`, `/markets`. Item-level 8-K data | ✅ **DONE** `23594496` · /filings/material-8k |
 
 ### Tier 2 — the data is there and the page exists, but it is not aimed at the question
 
@@ -171,6 +171,167 @@ the rendered insider list **identical on 152 of 152** tickers, **79 of 4,579** p
   unique index allows it (differing accession or `shares_owned_after`). Unquantified.
 - **No share class carries a `screener_stocks` identity row**, so none has an exchange, sector or
   market cap. Partly mitigated by the alias consolidation. A data-ingest gap, not code.
+
+## Batch 2 implementation record
+
+All five Tier-1 opportunities are now implemented and deployed. Three new indexable routes exist
+where there were none, and one existing page was re-aimed at a query it already answered.
+
+### ✅ #3 — CEO and CFO purchases · `a0dc2385` · `/insiders/ceo-cfo-buying`
+
+269 issuers qualify over 30 days; the page publishes the 100 most recent, newest purchase first.
+1,357 open-market officer purchases over 90 days.
+
+**⚠️ The premise in this backlog's own Tier-1 row was wrong, and a production check caught it.**
+This file said the opportunity needed "a public-aggregate shape first" because the row view is
+"auth-gated — a crawler sees 10 rows". It is not. `verify-ceo-cfo-live` asked production for
+`view=ceo` and got **50 rows and no `lockedCount`**. The ten-row cap had been deliberately removed
+long ago — Free is the full paginated end-of-day research product and what Pro buys is freshness —
+and the removal left an unconditional bare block returning before the preview path, making
+`FREE_PREVIEW_ROWS` unreachable behind **three comments** that still described it. `/api/consensus-board`
+carried the same thing: `const FREE_ROWS = 5`, read by nothing. Both dead branches are gone and the
+comments now say what the routes do.
+
+The aggregate was still the right thing to build, for the reason that was always load-bearing: the
+`/insiders` CEO category is **client state**, so clicking it moves a React variable and never the
+URL. A JSON endpoint is not an indexable page. The licensed boundary — `eodCutoffIso` — is untouched
+and is now asserted so it cannot rot the same way.
+
+**The role rule is the work.** `lib/insider-officer-role.mjs` replaces a substring test that is
+wrong in four measured ways:
+
+| Defect | What it does | Example |
+|---|---|---|
+| `ILIKE '%CEO%'` | matches a bank | "E.V.P. - ChoiceOne Bank (Sub.)" — ChoiC**EO**ne |
+| no "former" test | counts an officer who has left | "EVP & Former CFO" (15 rows), "Former President and CEO" |
+| no unit test | counts a division's chief executive | "KFC Division CEO" (40), "CEO of Reinsurance" (7) |
+| no CFO half | never matched a CFO at all | — |
+
+The negation is deliberately **not positional**: "Former President and CEO" puts four characters
+between the qualifier and the role, so an adjacency test misses it. "Interim" and "acting" are not
+negations — those people hold the office now. "CEO & Chairman of the Board" (288 rows) must survive,
+so an "of" belonging to a chairmanship does not scope the role.
+
+**One rule, two engines.** The pattern *sources* are shared: bound into Postgres `~*` as parameters
+and compiled with `new RegExp(src, 'i')` in the module. The suite runs both over **all 7,573
+distinct titles in the table — 0 disagreements.** The construct that could have differed is the
+edge guard: under case-insensitive matching `[^a-z]` must exclude `A-Z` in both engines, or
+"ChoiceOne" passes one and fails the other.
+
+**Shares obey the price rule too**, which looks wrong until the ADS case: a filed share count can
+be correct about ordinary shares and wrong by a factor of ten about the security the row names. The
+price ratio is the only available signal that the two are different instruments, so it governs both
+columns, and both are **null — never 0** — when nothing reconciles. Five of the 100 issuers have no
+statable total; each says which kind of missing it is.
+
+**A row of `insider_trades` is a transaction line, not a filing.** The counted window is **776 lines
+inside 485 Form 4s**, and Atlassian's chief executive is 84 lines in 15 filings — a daily programme
+split across price tranches. The cluster page's column header said "Filings" over that count; it now
+says "Purchases", with "Value" beside it.
+
+### ✅ #4 — Insider *and* institutional accumulation · `3abdc40f` · `/consensus`
+
+The strongest gap found, and **one page rather than two**: a separate URL carrying a twelve-row
+subset of the board above it is the duplicate the standing instruction forbids. The page title is
+what competes in search, and that is what changed — from "Pit Consensus · Evidence Alignment and
+Conflict", which names our module, to "Insider and Institutional Buying · Where the Evidence Agrees
+and Conflicts".
+
+`crossSourceAccumulation()` now names the pair, server-rendered directly under the accounting:
+
+- **12 companies** with insider purchases filed *and* a larger reported institutional position than
+  the quarter before, out of **49** where both sources have filed anything at all.
+- **19 companies** where the two point **opposite** ways — more than agree, and in the same section.
+- **1 company (SAIC)** whose raw family states both read positive but whose insider evidence the
+  engine judged too slight to call directional: one purchase, 74 days old, against 237 managers.
+  Disclosed by name rather than dropped.
+
+Each row carries the Form 4 filing date, the newest accession, the quarter the 13F snapshot is **as
+of** (2026-09-30), the day it was disclosed (2026-12-04), and the managers **not yet reported** (19
+across the twelve). The prose states that a 13F reports what a manager held at a quarter end, is
+filed up to 45 days later, and does not disclose when during the quarter the position changed.
+
+**`familyLean` was comparing the wrong field.** It read `state` against the families' own *lowercase*
+vocabulary; a normalised family carries `POSITIVE`/`NEGATIVE`/`MIXED` there and its own word in
+`descriptor`. Every normalised family fell through to `mixed`. Measured on the production board:
+**`leanUp` and `leanDown` empty on all 96 rows.** The readings were *not* affected — `synthesise`,
+`canonicalConsensus` and `familyAuthority` all receive raw families — so what was wrong was
+`leanUp`/`leanDown`/`leanMixed`, which the `board` projection drops and `/api/consensus-board` serves
+in full. Published, just not drawn. Now 83 rows carry a lean up and 70 a lean down.
+
+### ✅ #5 — Material SEC 8-K filings · `23594496` · `/filings/material-8k`
+
+The weakest SERP of the eight. **122 material filings** on the latest filing day, **26** in a rare
+category, **543 filings from 497 companies** over seven days.
+
+**It does not order by materiality**, because 122 of 178 filings are material and `impactOf()` scores
+every one of them `high` — three separate surfaces in this codebase had already made that mistake.
+The ordering is the item-code partition **imported** from `lib/impact.js`. And an exceptional row
+leads with the label that put it there: `classifyItems` returns the *first* item's label, so MDIA
+read "Material agreement" while promoted for a debt-trigger event — 5 of the 26.
+
+**The event date and the filing date are separate columns, and the measurement is the page's second
+sentence: only 16 of the day's 120 datable filings were filed on the day of the event.** 64 came
+within three days, 36 within a week, 4 later — the longest **107 days**, a legitimate catch-up filing
+reporting an August event.
+
+**It publishes no price at all**, deliberately. "Why is my stock down" is the search behind much of
+this demand and the inference is one sentence away. The page states that a disclosure and a price
+move on the same day are two facts about the same day, that an 8-K often confirms a press release
+from hours earlier, and where a measured reaction *does* live — split-adjusted, benchmark-relative
+against the S&P 500, suppressed where `ticker_price_breaks` says the series stops describing the
+same security. That is computed **per ticker**, so a market-wide page of 122 issuers would be 122
+candle queries per regeneration *and* would invite the one inference the page may not make.
+
+It also answers *which disclosure categories are represented* — counted for the filing day and the
+trailing seven days, so a single busy day cannot read as a trend. Nothing in that SERP states it.
+
+### Found on the way, and fixed
+
+- **`/insiders/cluster-buys` shipped as an orphan.** It went into the sitemap with **nothing on the
+  site linking to it**, because the room's category chips are client state and the URL never moves.
+  `/insiders` now carries real anchors to both research pages, and `/scan` to the 8-K page.
+- **The live Form 4 ingest never wrote the four relation flags.** `/api/refresh` parses `isOfficer`
+  and uses it only to derive `title`; it was absent from the inserted row object. `is_officer`,
+  `is_director`, `is_ten_pct_owner` and `is_other_relation` are **NULL on all 36,872 rows dated on or
+  after 2026-10-01**. Five modules read it — `conviction.server.js` resolves a filer's role with
+  `if (row.is_officer)`, and four consensus/evidence readers do `coalesce(is_officer, false)`, which
+  cannot tell "the filer said no" from "nobody wrote anything". **Fixed forward.** `is_derivative` is
+  *not* in that list and is not broken: the live path parses `<nonDerivativeTable>` only, so `false`
+  is the right answer for every row it writes.
+- **The cluster payload reported `0` for an unstatable total.** The view already refused to print it;
+  `/api/insiders` served it. SelectQuote: five insiders, six filings, all six irreconcilable. Now
+  null, with the published order deliberately unchanged.
+- **Three over-specified assertions were red or became red on correct code.** One pinned
+  `insiderClusterBuys` as the last name in an import list; one required `const rows = full;`, a line
+  the projection refactor replaced — it had been failing in a file whose other hundred checks pass,
+  which is how a red line stops being read; one asserted the ten-row gate that does not exist.
+
+### Recommended follow-up, not done here
+
+**Backfill the four relation flags on the 36,872 rows.** They are recoverable without re-fetching
+anything, because `title` was derived *from* `isOfficer` in the ingest: a title that is not one of
+`Director`, `10% Owner` or `Other` can only have come from the `isOfficer` branch. That is a data
+migration over a live table and is the owner's call, not a side effect of a parser fix.
+
+### Verification
+
+| Suite | Result |
+|---|---|
+| `verify-insider-officer-role` | **216 / 0**, 82 mutation hooks all red |
+| `verify-material-8k-page` | **76 / 0**, 45 mutation hooks all red |
+| `verify-evidence-briefing` | **136 / 0**, 20 new hooks all red |
+| `verify-consensus-materialization` | **108 / 0** (was 107/1 on correct code) |
+| `verify-impact` | 232 / 0 |
+| `verify-insider-cluster-page` | 71 / 0 |
+| `verify-insider-price-sanity` | 103 / 0 |
+| `verify-consensus-board` · `v1` · `payload` · `synthesis` | 169 / 116 / 74 / 37, all 0 failed |
+| `verify-rooms-ssr` · `ticker-urls` · `pro-adfree` · `ad-placement` · `news-media` | 192 / 187 / 122 / 24 / 31, all 0 failed |
+| `verify-ceo-cfo-live.ps1` (production) | **55 / 0** |
+
+Pre-existing and **not** introduced by this batch: `verify-insider-integrity` 57/1 and
+`verify-pipelines` 199/7 fail identically at `c2be412f`; `verify-commercial-licensing` 86/3 concerns
+`api/watchlist`, untouched here.
 
 ## What remains unmeasured
 
