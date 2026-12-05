@@ -84,6 +84,11 @@ export const INDEXABLE_ROUTES = [
   { path: '/insiders/cluster-buys', priority: 0.7, changeFrequency: 'daily' },
   { path: '/insiders/ceo-cfo-buying', priority: 0.7, changeFrequency: 'daily' },
   { path: '/scan', priority: 0.8, changeFrequency: 'hourly' },
+  // ⚠️ HOURLY, AND IT IS THE ONLY ROUTE HERE THAT GENUINELY CHANGES THAT OFTEN. Roughly 190 8-Ks
+  // reach EDGAR each session and about 60% are material, so this page's first sentence counts a
+  // different number most hours of the trading day. It is a sub-path of nothing — /scan sets
+  // disclosures against price, which is a different question from "what was disclosed".
+  { path: '/filings/material-8k', priority: 0.8, changeFrequency: 'hourly' },
   { path: '/politicians', priority: 0.8, changeFrequency: 'daily' },
   { path: '/institutions', priority: 0.8, changeFrequency: 'daily' },
   { path: '/consensus', priority: 0.8, changeFrequency: 'daily' },

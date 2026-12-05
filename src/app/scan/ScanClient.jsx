@@ -145,9 +145,21 @@ export default function ScanClient({ initialBoards = null, initialCrossSource = 
       <div style={{ maxWidth: 900, margin: '22px auto', padding: '0 20px 48px' }}>
         <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 30, fontWeight: 600,
           color: C.ink, margin: '0 0 2px' }}>Pit Scan</h1>
-        <p style={{ fontSize: 13, color: C.muted, margin: '0 0 14px', fontWeight: 300, maxWidth: 640 }}>
+        <p style={{ fontSize: 13, color: C.muted, margin: '0 0 10px', fontWeight: 300, maxWidth: 640 }}>
           What is moving, and what the public evidence says about it. Pit Consensus answers what the
           evidence means; this answers what price is doing about it.
+        </p>
+        {/* ⚠️ A REAL ANCHOR, BECAUSE THE FILINGS THIS PAGE REASONS ABOUT HAVE A PAGE OF THEIR OWN
+            NOW AND THE TWO ARE DIFFERENT QUESTIONS. This page sets disclosures against price;
+            /filings/material-8k answers "what was disclosed" with no price in it at all. Linking
+            it here is also what stops it shipping as the orphan /insiders/cluster-buys was. */}
+        <p style={{ fontSize: 12, color: C.muted, margin: '0 0 14px', fontWeight: 300 }}>
+          <a href="/filings/material-8k" style={{ color: C.green, textDecoration: 'none' }}>
+            Material SEC 8-K filings →
+          </a>
+          <span style={{ color: C.dim }}>
+            {' '}&mdash; what companies disclosed on the latest filing day, by category, with no price attached.
+          </span>
         </p>
 
         <FeedBanner freshness={freshness} />

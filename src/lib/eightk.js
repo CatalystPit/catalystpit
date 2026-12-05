@@ -350,3 +350,178 @@ export async function recentEightK({ materialOnly = true, limit = 40, days = 7, 
     };
   });
 }
+
+// ── /filings/material-8k: THE DAY'S MATERIAL DISCLOSURES, AS A RESEARCH PAGE ─
+//
+// ⚠️ THE WEAKEST SERP OF THE EIGHT OBSERVED ON 2026-12-04. Asking which companies disclosed
+// something material returned SEC.gov's own definition of Form 8-K, a Wikipedia article, and one
+// auto-refreshing scanner on a duckdns.org host. Nothing authoritative covers the current day's
+// filings, and we hold 14,386 of them with item codes resolved, ~190 a day, ~60% material.
+//
+// ⚠️ NO NEW PIPELINE. The ingest, the item map and classifyItems are the ones already feeding the
+// News rail and the Terminal panel. This is a second READ of that table, shaped for a page.
+//
+// ── ⚠️ THE FOUR THINGS THIS MAY NOT DO ─────────────────────────────────────
+//
+// 1. IT MAY NOT ORDER BY MATERIALITY. `material: true` is correct on 122 of the 178 filings on a
+//    normal day, and impactOf() scores every one of them 'high' -- so a surface ordered by
+//    materiality is a surface showing everything in filing order. Three separate places in this
+//    codebase had already made that mistake. The ordering here is the PARTITION BY ITEM CODE from
+//    lib/impact.js: EXCEPTIONAL_FILING_LABELS (bankruptcy, delisting, restatement, change of
+//    control, auditor change, impairment -- rare, and genuinely allowed to lead) above everything
+//    else. The partition is imported, never retyped, and verify-impact already asserts it covers
+//    every material label in ITEM_MAP above.
+//
+// 2. IT MAY NOT CALL THE FILING DATE THE EVENT DATE. They are different columns and they disagree
+//    often: over 30 days of material filings, 1,917 were filed the day the event was reported, 413
+//    a day later, and the tail runs past a week. The page publishes both and states the split.
+//
+// 3. IT MAY NOT SAY A FILING MOVED A STOCK. Nothing here computes a price reaction, and that is a
+//    decision rather than an omission -- see the note on the returned shape.
+//
+// 4. IT MAY NOT PRESENT "TODAY" WHEN IT MEANS THE LAST FILING DAY. On a Monday the newest filings
+//    are Friday's. The window is anchored to the latest filing date actually in the table and the
+//    page names that date.
+
+/** Material filings published on the anchor day, at most. ~122 on a normal day. */
+export const EIGHTK_DAY_LIMIT = 150;
+/** The trailing window the category breakdown is counted over. */
+export const EIGHTK_CONTEXT_DAYS = 7;
+
+/**
+ * The most recent filing day's material 8-K disclosures, with the day's category mix.
+ *
+ * ⚠️ THERE IS NO PRICE REACTION IN THIS PAYLOAD, DELIBERATELY. We do compute one -- split-adjusted,
+ * benchmark-relative against SPY, suppressed where ticker_price_breaks says the series stops
+ * describing the same security -- in lib/evidence/reaction-data.js. It is PER TICKER: one candle
+ * range fetched per issuer. A market-wide page of 122 issuers would be 122 candle queries on an
+ * ISR regeneration, and the figure it produced would invite exactly the inference the page is not
+ * allowed to make. So the page says where the reaction is computed and links each filing to the
+ * issuer's own research page, which is both cheaper and the only honest shape for it.
+ *
+ * @returns {Promise<{
+ *   asOf: ?string, filings: object[], qualifying: number, limit: number,
+ *   exceptional: number, categories: {label: string, day: number, window: number}[],
+ *   sameDay: number, laterDays: number, maxGapDays: ?number,
+ *   contextDays: number, windowMaterial: number, windowIssuers: number,
+ * }>}
+ */
+export async function materialEightKDigest() {
+  // Imported, not retyped. See note 1: this partition is the ordering.
+  const { EXCEPTIONAL_FILING_LABELS } = await import('./impact.js');
+
+  // ⚠️ ONE STATEMENT, NOT ONE PER SECTION. The anchor day, the day's rows, the window counts and
+  // the event-date split all come from the same scan, so the page's prose cannot describe a
+  // different set of filings than its table.
+  const res = await db.execute(sql`
+    with anchor as (
+      select max(filed_at::date) as day from eightk_filings
+    ),
+    window_rows as (
+      select eightk_filings.ticker, eightk_filings.company, eightk_filings.cik,
+             eightk_filings.items, eightk_filings.accession,
+             eightk_filings.primary_doc_url, eightk_filings.filing_url,
+             -- ⚠️ TWO DATES, TWO COLUMNS, AND THEY DISAGREE. report_date is the date of the event
+             -- the filing reports; filed_at is when it reached EDGAR. See note 2.
+             eightk_filings.report_date, eightk_filings.filed_at,
+             (eightk_filings.filed_at::date = (select day from anchor)) as is_anchor_day
+        from eightk_filings
+       where eightk_filings.material = true
+         and eightk_filings.ticker is not null
+         and trim(eightk_filings.ticker) <> ''
+         and eightk_filings.filed_at::date
+               > (select day from anchor) - ${sql.raw(String(EIGHTK_CONTEXT_DAYS))}
+    )
+    select ticker, company, cik, items, accession, primary_doc_url, filing_url,
+           report_date, filed_at, is_anchor_day,
+           (select day from anchor)                                        as anchor_day,
+           (select count(*) from window_rows where is_anchor_day)::int     as day_total,
+           (select count(*) from window_rows)::int                         as window_total,
+           (select count(distinct ticker) from window_rows)::int           as window_issuers
+      from window_rows
+     order by is_anchor_day desc, filed_at desc
+  `);
+  const all = res.rows ?? res;
+  if (!all.length) {
+    return {
+      asOf: null, filings: [], qualifying: 0, limit: EIGHTK_DAY_LIMIT, exceptional: 0,
+      categories: [], sameDay: 0, laterDays: 0, maxGapDays: null,
+      contextDays: EIGHTK_CONTEXT_DAYS, windowMaterial: 0, windowIssuers: 0,
+    };
+  }
+
+  const day = (v) => (v ? String(v).slice(0, 10) : null);
+  const shape = (r) => {
+    const cls = classifyItems(r.items);
+    const eventDate = day(r.report_date);
+    const filedDate = day(r.filed_at);
+    return {
+      accession: r.accession,
+      ticker: r.ticker,
+      company: r.company ?? null,
+      cik: r.cik ?? null,
+      items: cls.labels,
+      codes: cls.codes,
+      primaryLabel: cls.primaryLabel,
+      // ⚠️ exceptional IS THE ORDERING KEY AND THE ONLY ONE. See note 1.
+      exceptional: cls.labels.some((l) => EXCEPTIONAL_FILING_LABELS.has(l)),
+      // ⚠️ AND THE LABEL A ROW LEADS WITH MUST BE THE REASON IT IS WHERE IT IS. classifyItems
+      // returns the FIRST item's label as primary, which on a multi-item filing is often the
+      // milder one: MDIA files 1.01 and 2.04 and reads "Material agreement" while it is in the
+      // exceptional group for the debt-trigger event; ZSTK files 1.01/2.01/3.02/5.02 and reads
+      // "Material agreement" for what is an M&A completion. Measured: 5 of the 26 exceptional
+      // filings on the current day. A row placed at the top of the page under a label that does
+      // not explain why it is there is a row the reader has to take on trust.
+      leadLabel: cls.labels.find((l) => EXCEPTIONAL_FILING_LABELS.has(l)) || cls.primaryLabel,
+      eventDate,
+      filedDate,
+      // Null rather than 0 when either date is missing: an unknown gap is not a same-day filing.
+      gapDays: eventDate && filedDate
+        ? Math.round((Date.parse(`${filedDate}T00:00:00Z`) - Date.parse(`${eventDate}T00:00:00Z`)) / 86400000)
+        : null,
+      url: r.primary_doc_url || r.filing_url || null,
+    };
+  };
+
+  const windowShaped = all.map(shape);
+  const dayRows = all.map((r, i) => ({ r, s: windowShaped[i] })).filter((x) => x.r.is_anchor_day).map((x) => x.s);
+  // Exceptional first, then filing time. Within each group the order is a timestamp, not a score.
+  const ordered = [
+    ...dayRows.filter((f) => f.exceptional),
+    ...dayRows.filter((f) => !f.exceptional),
+  ].slice(0, EIGHTK_DAY_LIMIT);
+
+  // Which disclosure CATEGORIES are represented — the question the brief for this page asks in
+  // those words, and a thing no competing page states at all.
+  const cat = new Map();
+  for (const f of windowShaped) {
+    const k = f.primaryLabel || 'Other event';
+    const e = cat.get(k) || { label: k, day: 0, window: 0 };
+    e.window += 1;
+    cat.set(k, e);
+  }
+  for (const f of dayRows) {
+    const k = f.primaryLabel || 'Other event';
+    const e = cat.get(k) || { label: k, day: 0, window: 0 };
+    e.day += 1;
+    cat.set(k, e);
+  }
+  const categories = [...cat.values()].sort((a, b) => b.day - a.day || b.window - a.window
+    || a.label.localeCompare(b.label));
+
+  const gaps = dayRows.map((f) => f.gapDays).filter((n) => Number.isFinite(n));
+  return {
+    asOf: day(all[0].anchor_day),
+    filings: ordered,
+    qualifying: Number(all[0].day_total) || dayRows.length,
+    limit: EIGHTK_DAY_LIMIT,
+    exceptional: ordered.filter((f) => f.exceptional).length,
+    categories,
+    sameDay: gaps.filter((n) => n === 0).length,
+    laterDays: gaps.filter((n) => n > 0).length,
+    maxGapDays: gaps.length ? Math.max(...gaps) : null,
+    contextDays: EIGHTK_CONTEXT_DAYS,
+    windowMaterial: Number(all[0].window_total) || windowShaped.length,
+    windowIssuers: Number(all[0].window_issuers) || 0,
+  };
+}
