@@ -344,3 +344,60 @@ Pre-existing and **not** introduced by this batch: `verify-insider-integrity` 57
 - **AdSense revenue attributable to organic search.** Only the owner can read the authoritative
   numbers.
 - **Bing.** No property exists at all, so AI Performance reporting is unavailable.
+
+---
+
+## Batch 3 record — discovery, and two share surfaces (2026-12-06)
+
+### Priority 1, discovery: what was actually broken
+
+Measured as Googlebot against production, counting `href="…"` occurrences in the **server-rendered
+HTML** of ten hub pages (`/`, `/insiders`, `/scan`, `/news`, `/dividends`, `/politicians`,
+`/institutions`, `/screener`, `/markets`, `/ticker/AAPL`):
+
+| route | inbound links before | after |
+|---|---|---|
+| `/dividends` (4,948 words — the largest server-rendered body on the site) | **0** | sitewide |
+| `/heatmap` | **0** | sitewide |
+| `/fear-greed` | **0** | sitewide |
+| `/filings/material-8k` | 1 (from `/scan`) | sitewide + 2 siblings |
+| `/insiders/ceo-cfo-buying` | 2 | sitewide + 2 siblings |
+| `/insiders/cluster-buys` | 3 (siblings only) | sitewide + 2 siblings |
+
+**The nav was the cause, not an oversight in the pages.** `TopNav`'s `MENU_ONLY` list — Dividends,
+Fear & Greed, Heatmap — renders only inside the More panel, which is behind `moreOpen` client
+state, so those links exist for a reader with JavaScript and for nobody else. The footer was
+already the only sitewide server-rendered link surface we have, and it carried only legal pages:
+`/privacy`, `/terms`, `/disclaimer`, `/affiliates` and `/contact` each appeared once on
+`/ticker/AAPL`. The legal pages were better connected than the research.
+
+Fixed at `420a497c` with a labelled `<nav>` in the footer holding the six rooms that measured a
+deficit. Rooms already in the nav are deliberately not repeated — adding one would be padding,
+adding an unlinked one closes a hole. Verified in `.next/server/app/{disclaimer,privacy}.html`.
+
+**Everything else in Priority 1 was already correct** and is recorded here so it is not re-audited:
+all four routes answer 200 to a Googlebot user-agent, are `index`, are self-canonical, and appear
+in `sitemap.xml` exactly once. `robots.txt` allows all four.
+
+### Still open from the Batch 3 brief
+
+Priorities 2–5 (competitor SERP research, AI-citation testing, Search Console / Bing measurement,
+and the next three opportunities) were **not** started — two later briefs took priority. No
+ranking, click or AI citation has been observed; the GSC export is still unavailable and no Bing
+property exists.
+
+### Daily insider activity and the two share cards
+
+Not a search opportunity, so recorded only for the dataset facts it established:
+
+- `action` is an exact proxy for the SEC code: BUY↔P, SELL↔S, everything else OTHER. It does **not**
+  exclude derivatives — 1,154 BUY and 1,329 SELL rows carry `is_derivative`, because a written
+  option is still coded P or S.
+- The dollars the price rule refuses can exceed the dollars it publishes. 2026-12-04:
+  $17,577,593 reconciled across 84 buy lines, $34,329,180 claimed by the lines that fail.
+- One transaction can arrive as two filings: 82 identical
+  (action, ticker, insider, date, shares, value) groups and 92 surplus lines over 30 days.
+- The free end-of-day cutoff hides most of the newest filing day: 473 lines filed on 2026-12-04,
+  79 ingested before that session's close.
+
+Commits: `6f54c401`, `a57a9f05`, `ec3fbcc3`, `1db48054`, `0c2ba3fd`.
