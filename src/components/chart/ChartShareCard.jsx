@@ -165,6 +165,12 @@ export function drawChartCard(canvas, {
   // ⚠️ AND THE FLOOR IS THE BAND, NOT THE INTENTION. Each line is drawn only if it fits ENTIRELY
   // above the footer; a comparison clipped in half is worse than one that is absent, because a
   // reader cannot tell which it was.
+  // ⚠️ F.state.x, NOT F.pad. In the portrait layout the strip spans the full width and the two are
+  // the same number, so hardcoding the padding looked right for as long as there was one layout.
+  // The moment landscape put the configuration in a COLUMN at x=724, every line was still drawn at
+  // x=36 and ran straight across the chart: production rendered "Evidence markers (103) · News
+  // markers" over the candles. A region has an origin; using the page's instead is a coincidence
+  // waiting to be broken.
   let sy = F.state.y + 24;
   const lineGap = f.id === 'portrait' ? 34 : 24;
   const floor = F.footer.y - 10;
@@ -173,12 +179,12 @@ export function drawChartCard(canvas, {
     if (sy > floor) break;
     ctx.font = `600 ${f.id === 'portrait' ? 21 : 17}px ${B.sans}`;
     ctx.fillStyle = B.text;
-    ctx.fillText(fit(ctx, ln.label, F.state.w), F.pad, sy);
+    ctx.fillText(fit(ctx, ln.label, F.state.w), F.state.x, sy);
     sy += lineGap;
     if (ln.detail && sy <= floor) {
       ctx.font = `400 ${f.id === 'portrait' ? 19 : 15}px ${B.sans}`;
       ctx.fillStyle = B.muted;
-      ctx.fillText(fit(ctx, ln.detail, F.state.w), F.pad, sy);
+      ctx.fillText(fit(ctx, ln.detail, F.state.w), F.state.x, sy);
       sy += lineGap - 4;
     }
   }

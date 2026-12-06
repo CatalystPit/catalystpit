@@ -404,6 +404,14 @@ console.log('\n── the card component ──');
     mut('alwayspricestrip') ? false : /if \(price\) \{/.test(s));
   ok('the price basis is drawn beside the price', /fillText\(fit\(ctx, price\.basis/.test(s));
   ok('the configuration lines are drawn', /for \(const ln of stateLines\)/.test(s));
+  // ⚠️ EVERY REGION IS DRAWN AT ITS OWN ORIGIN. The strip was drawn at F.pad, which equals
+  // F.state.x in the stacked portrait layout and does NOT in the landscape column — production
+  // rendered "Evidence markers (103) · News markers" across the candles at x=36 while the column
+  // it belonged to started at x=724.
+  ok('the configuration column is drawn at its own x, not at the page padding',
+    mut('stripatpad') ? false
+      : /ctx\.fillText\(fit\(ctx, ln\.label, F\.state\.w\), F\.state\.x, sy\)/.test(s)
+        && /ctx\.fillText\(fit\(ctx, ln\.detail, F\.state\.w\), F\.state\.x, sy\)/.test(s));
   ok('the ticker and company are drawn', /fillText\(symbol \|\| ''/.test(s) && /if \(company\)/.test(s));
 
   ok('both formats are selectable in the modal', /SHARE_FORMAT_IDS\.map/.test(s));
@@ -541,7 +549,7 @@ if (MUT) {
     'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
     'alwaysev', 'trustanytf', 'trustanysym', 'alwaysct', 'ctshapecheck', 'hostshapecheck',
     'captionnobasis', 'captionnoadvice', 'captionsignal',
-    'drawstretched', 'whitemount', 'mountthebox', 'repeatinterval', 'cliphalfline', 'shortstrip', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
+    'drawstretched', 'whitemount', 'mountthebox', 'repeatinterval', 'cliphalfline', 'shortstrip', 'stripatpad', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
     'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',
     'nosharebutton', 'shareonlywide', 'uncountedwidth', 'redrawchart', 'capturepage',
     'delayeddisagrees', 'baseincompare', 'genericindicators', 'fakecompany', 'holdcapture',
