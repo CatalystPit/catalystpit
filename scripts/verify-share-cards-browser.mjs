@@ -199,6 +199,90 @@ try {
     console.log(`\n  --- caption ---\n${(ccap || '').split('\n').map((l) => `  | ${l}`).join('\n')}\n`);
   }
 
+  // ───────────────────────────────────────────────────────────────────────────
+  // ⚠️ THE ARROWS MUST SAY WHAT THEY ARE, AND ONLY PIXELS CAN PROVE IT.
+  //
+  // A shared image has no hover, so an insider marker on it is unexplained decoration. The unit
+  // suite proves the label TEXT and the placement arithmetic; it cannot prove anything was
+  // painted. So this measures the exported canvas for the two things that must be there:
+  //
+  //   a CHIP — a horizontal run of 60+ pixels of exactly the insider buy green or sell red. A
+  //            marker arrow is about 10px wide and a candle body a few, so a run that long inside
+  //            the chart area is a filled label and nothing else.
+  //   a KEY  — the same two colours appearing as short runs (the legend's dots).
+  //
+  // ⚠️ AND IT IS RUN ON A TICKER WITH BOTH SIDES, which the brief asks for explicitly. TEAM carries
+  // 86 open-market purchases and 958 sales over the last 400 days.
+  console.log('\n=== /ticker/TEAM — insider marker labels on the exported image ===');
+  await s.goto(`${BASE}/ticker/TEAM`, { settleMs: 8000 });
+  const openedT = await s.eval(`(() => {
+    const b = [...document.querySelectorAll('button')].find(e => e.title === 'Share this chart');
+    if (b) { b.click(); return 'toolbar'; }
+    const m = [...document.querySelectorAll('button,[role=menuitem]')].find(e => /Share chart/.test(e.textContent||''));
+    if (m) { m.click(); return 'menu'; }
+    return null;
+  })()`);
+  ok('the chart share opens on a ticker with buys and sells', !!openedT, String(openedT));
+  if (openedT) {
+    await s.waitFor(`!!document.querySelector('[aria-label="Share this chart"] canvas')`, { timeoutMs: 20000 });
+    await new Promise((r) => setTimeout(r, 2200));
+    // Runs of each exact colour, measured between the header and the footer bands so the brand
+    // green of those bands cannot be mistaken for a chip.
+    const RUNS = `(() => {
+      const c = document.querySelector('[aria-label="Share this chart"] canvas');
+      if (!c) return null;
+      const ctx = c.getContext('2d');
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
+      const want = { buy: [30,92,56], sell: [168,48,48] };
+      const out = { buy: { max: 0, runs: 0 }, sell: { max: 0, runs: 0 }, w: c.width, h: c.height };
+      const top = Math.round(c.height * 0.14), bot = Math.round(c.height * 0.88);
+      for (const k of ['buy','sell']) {
+        const [R,G,Bb] = want[k];
+        for (let y = top; y < bot; y++) {
+          let run = 0;
+          for (let x = 0; x < c.width; x++) {
+            const o = (y * c.width + x) * 4;
+            if (d[o] === R && d[o+1] === G && d[o+2] === Bb) { run++; }
+            else {
+              if (run >= 8) out[k].runs++;
+              if (run > out[k].max) out[k].max = run;
+              run = 0;
+            }
+          }
+          if (run >= 8) out[k].runs++;
+          if (run > out[k].max) out[k].max = run;
+        }
+      }
+      return out;
+    })()`;
+    for (const [label, w, h] of [['landscape', 1200, 675], ['portrait', 1080, 1350]]) {
+      await s.eval(`(() => {
+        const b = [...document.querySelectorAll('[aria-label="Share this chart"] button')]
+          .find(e => /${w}/.test(e.textContent||''));
+        if (b) { b.click(); return true; } return false;
+      })()`);
+      await new Promise((r) => setTimeout(r, 2000));
+      const m = await s.eval(PROBE('[aria-label="Share this chart"] canvas'));
+      ok(`TEAM ${label}: the canvas is ${w}x${h}`, m && m.w === w && m.h === h, m ? `${m.w}x${m.h}` : 'none');
+      const runs = await s.eval(RUNS);
+      // ⚠️ A FILLED LABEL, NOT AN ARROW. 60 pixels is six times the width of a marker glyph.
+      ok(`TEAM ${label}: a filled insider label is painted on the image`,
+        runs && Math.max(runs.buy.max, runs.sell.max) >= 60,
+        runs ? `buy max run ${runs.buy.max}px, sell max run ${runs.sell.max}px` : 'no canvas');
+      ok(`TEAM ${label}: both the buy and the sell colour appear`,
+        runs && runs.buy.runs > 0 && runs.sell.runs > 0,
+        runs ? `buy runs ${runs.buy.runs}, sell runs ${runs.sell.runs}` : '');
+      save(`chart-team-${label}.png`, m?.png);
+    }
+    const tcap = await s.eval(`(() => {
+      const t = document.querySelector('[aria-label="Share this chart"] textarea');
+      return t ? t.value : null;
+    })()`);
+    ok('the TEAM caption names the ticker and the company', /TEAM/.test(tcap || '') && /Atlassian/i.test(tcap || ''));
+    ok('the TEAM caption still reports the evidence markers',
+      /Evidence markers/.test(tcap || ''), (tcap || '').split('\n')[2] || '');
+  }
+
   // ⚠️ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT — a card that draws while the
   // page logs a hydration mismatch is not a working page.
   const noise = s.console.filter((l) => !/clerk|adsbygoogle|googletag|Download the React|third-party cookie/i.test(l));

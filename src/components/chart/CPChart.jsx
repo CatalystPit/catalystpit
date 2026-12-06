@@ -87,7 +87,11 @@ import DrawingToolbar from './DrawingToolbar';
 import { barsKey, getBars, putBars } from '../../lib/chart/chart-bar-cache.mjs';
 import TickerNewsBody from '../terminal/TickerNews';
 import EvidenceCard from './EvidenceCard';
-import { buildEvidenceMarkers, evidenceAtBar } from '../../lib/chart/evidence-markers.mjs';
+import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch } from '../../lib/chart/evidence-markers.mjs';
+// ⚠️ THE EXPORT'S LABELS ONLY. The live marker policy — shapes, sides, colours, sizes, the promoted
+// text — is evidence-markers.mjs's and is untouched; this adds words to the IMAGE, where there is
+// no hover to explain an arrow. See share-marker-labels.mjs.
+import { planShareLabels, shareLegend } from '../../lib/chart/share-marker-labels.mjs';
 import {
   defaultVisibility, loadVisibility, saveVisibility, filterEvidence,
   allFamiliesOn, visibleFamilyCount,
@@ -398,6 +402,7 @@ export default function CPChart({
   const markersSeriesRef = useRef(null);     // the series that handle belongs to
   const evidenceRef = useRef([]);            // current canonical evidence
   const markerMapRef = useRef(new Map());    // groupKey -> evidence[], for the detail card
+  const evidenceBuiltRef = useRef(null);     // the last buildEvidenceMarkers result, for the share card
 
   // Which evidence families are drawn. DISPLAY STATE ONLY — it filters the evidence already in
   // memory and never causes a fetch. Held in a ref as well as state because applyEvidenceMarkers
@@ -1024,6 +1029,11 @@ export default function CPChart({
       { theme: themeRef.current },
     );
     markerMapRef.current = built.byKey;
+    // ⚠️ THE WHOLE BUILD IS KEPT, NOT ONLY THE LOOKUP. The share card has to put words next to the
+    // arrows it exports, which needs each group's time, side and colour as well as its records —
+    // and rebuilding it at capture time would be a second call to buildEvidenceMarkers that could
+    // disagree with the one on screen if the evidence or the visibility changed in between.
+    evidenceBuiltRef.current = built;
 
     try {
       if (markersApiRef.current && markersSeriesRef.current === series) {
@@ -1846,6 +1856,65 @@ export default function CPChart({
    * panel's chrome, a neighbouring panel, a watchlist or a signed-in account's name cannot reach an
    * image that is about to be posted publicly.
    */
+  /**
+   * ── WHERE EACH EVIDENCE MARKER LANDED, AND WHAT IT SAYS ───────────────────
+   *
+   * A shared image has no hover, so an insider arrow on it is unexplained decoration. This reads
+   * the positions back out of the live chart at capture time and hands them to the card, which
+   * draws the words. The live chart is not touched: same markers, same colours, same sizes.
+   *
+   * ⚠️ COORDINATES COME FROM THE CHART, NOT FROM ARITHMETIC OVER THE BARS. timeToCoordinate and
+   * priceToCoordinate are the library's own mapping, including whatever pan and zoom the reader
+   * has applied — which is also what makes this honest about the VISIBLE range: a marker scrolled
+   * off the edge returns null and simply has no label, rather than being drawn at a guessed x.
+   *
+   * ⚠️ AND THE Y IS THE BAR'S OWN HIGH OR LOW, matching the side the marker was placed on. Using
+   * the close would float a belowBar label into the candle it belongs under.
+   */
+  const markerOverlay = useCallback(() => {
+    const chart = chartRef.current;
+    const series = priceRef.current;
+    const built = evidenceBuiltRef.current;
+    if (!chart || !series || !built?.markers?.length) return { markerLabels: [], markerLegend: [] };
+    const bars = barsRef.current || [];
+    const barByTime = new Map(bars.map((b) => [typeof b.time === 'number' ? b.time : String(b.time), b]));
+    const ts = chart.timeScale();
+    const groups = [];
+    for (const m of built.markers) {
+      const items = built.byKey?.get(m.id) || [];
+      if (!items.length) continue;
+      const bar = barByTime.get(typeof m.time === 'number' ? m.time : String(m.time));
+      if (!bar) continue;
+      let x = null; let y = null;
+      try { x = ts.timeToCoordinate(m.time); } catch { x = null; }
+      try {
+        y = series.priceToCoordinate(m.position === 'belowBar' ? bar.low : bar.high);
+      } catch { y = null; }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      groups.push({
+        x, y,
+        position: m.position,
+        color: m.color,
+        family: items[0]?.family,
+        // The group's direction, as evidence-markers settled it: a bar carrying both a purchase and
+        // a sale is 'mixed' and must not be called either.
+        direction: items.length > 1 && items.some((e) => e.direction !== items[0].direction)
+          ? 'mixed' : items[0]?.direction,
+        items,
+        // The canonical attention tag the chart already used to size this marker — not a second
+        // significance rule invented for the export.
+        prominent: Number(m.size) > TIER_SIZE.routine,
+        epoch: barEpoch(m.time) ?? 0,
+      });
+    }
+    return {
+      markerLabels: planShareLabels(groups, {
+        bounds: { x: 0, y: 0, w: hostRef.current?.clientWidth || 0, h: hostRef.current?.clientHeight || 0 },
+      }),
+      markerLegend: shareLegend(groups),
+    };
+  }, []);
+
   const openShare = useCallback(() => {
     const chart = chartRef.current;
     const host = hostRef.current;
@@ -1874,7 +1943,13 @@ export default function CPChart({
             canvas: composed,
             width: composed.width,
             height: composed.height,
+            // ⚠️ THE CSS SIZE AS WELL AS THE PIXEL SIZE, because the marker coordinates below are in
+            // CSS pixels and the composed canvas is devicePixelRatio times larger. Without both, a
+            // label would land at a third of its marker's position on a retina capture.
+            cssWidth: host.clientWidth,
+            cssHeight: host.clientHeight,
             background: pal.background,
+            ...markerOverlay(),
           };
         }
       }

@@ -42,6 +42,9 @@ import {
 } from '../src/lib/chart/chart-share.mjs';
 import { CHART_ATTRIBUTION } from '../src/lib/chart/chart-theme.mjs';
 import { CHART_TYPE_IDS } from '../src/lib/chart/chart-types.mjs';
+import {
+  shareMarkerLabel, planShareLabels, shareLegend, MAX_SHARE_LABELS, MIN_LABEL_GAP_PX,
+} from '../src/lib/chart/share-marker-labels.mjs';
 
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
 const mut = (h) => MUT === h;
@@ -321,6 +324,135 @@ console.log('\n── the link reopens the chart and indexes nothing ──');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the arrows have to say what they are ──');
+
+// ⚠️ A SHARED IMAGE HAS NO HOVER. On the live chart an insider marker is an arrow — direction by
+// side and shape, family by colour, everything else on hover — and evidence-markers.mjs argues at
+// length for keeping it that way. Posted to X or Instagram, that arrow is unexplained decoration.
+{
+  const grp = (o = {}) => ({
+    family: 'insider', direction: 'positive', items: [{ facts: {} }],
+    x: 100, y: 100, position: 'belowBar', color: '#1E5C38', prominent: false, epoch: 1, ...o,
+  });
+
+  ok('a buy says Insider Buy',
+    shareMarkerLabel(grp()) === (mut('nobuyword') ? 'Insider' : 'Insider Buy'));
+  ok('a sell says Insider Sell',
+    mut('sellsaysbuy') ? false : shareMarkerLabel(grp({ direction: 'negative' })) === 'Insider Sell');
+  ok('a value is kept when the engine produced one',
+    shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$3.2M' } }] })) === 'Insider Buy $3.2M');
+  ok('...on sells too',
+    shareMarkerLabel(grp({ direction: 'negative', items: [{ facts: { totalValueLabel: '$850K' } }] }))
+      === 'Insider Sell $850K');
+  ok('no value means the words alone, never a computed one',
+    mut('inventvalue') ? false : shareMarkerLabel(grp()) === 'Insider Buy');
+  // ⚠️ TWO RECORDS ON ONE BAR DO NOT GET THEIR VALUES ADDED. That total would be this file's
+  // invention; the count is a fact.
+  ok('several records on one bar get a count, not a summed figure',
+    mut('sumvalues') ? false
+      : shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$1M' } }, { facts: {} }] })) === 'Insider Buys ×2');
+  // ⚠️ A BAR CARRYING A PURCHASE AND A SALE IS NEITHER.
+  ok('a mixed bar is not called a buy or a sell',
+    mut('mixedisbuy') ? false
+      : shareMarkerLabel(grp({ direction: 'mixed', items: [{}, {}] })) === 'Insider activity ×2');
+  ok('a non-insider family takes no inline label',
+    shareMarkerLabel(grp({ family: 'congress' })) === null
+    && shareMarkerLabel(grp({ family: 'catalyst' })) === null);
+
+  // The plan.
+  const many = Array.from({ length: 40 }, (_, i) => grp({ x: i * 12, y: 100, epoch: i, prominent: i === 30 }));
+  const plan = planShareLabels(many, { bounds: { x: 0, y: 0, w: 600, h: 400 } });
+  ok('the number of inline labels is bounded', plan.length <= MAX_SHARE_LABELS, String(plan.length));
+  ok('no two labels land on top of each other',
+    mut('nogap') ? false : plan.every((a, i) => i === 0 || Math.abs(a.x - plan[i - 1].x) >= MIN_LABEL_GAP_PX),
+    plan.map((p) => p.x).join(','));
+  ok('the labels come out in left-to-right order', plan.every((a, i) => i === 0 || a.x >= plan[i - 1].x));
+  // ⚠️ SIGNIFICANCE FIRST, THEN RECENCY — and `prominent` is the canonical attention tag the chart
+  // already sized the marker by, not a second rule invented for the export.
+  ok('a promoted marker is never crowded out by ordinary ones',
+    mut('ignoreprominence') ? false : plan.some((p) => p.prominent === true));
+  const recent = planShareLabels(
+    [grp({ x: 10, epoch: 1 }), grp({ x: 500, epoch: 99 })],
+    { maxLabels: 1, bounds: { x: 0, y: 0, w: 600, h: 400 } },
+  );
+  ok('with room for one, the most recent wins', recent.length === 1 && recent[0].epoch === 99);
+  ok('a marker scrolled off the chart gets no label',
+    planShareLabels([grp({ x: -400 }), grp({ x: 9000 })], { bounds: { x: 0, y: 0, w: 600, h: 400 } }).length === 0);
+  ok('a marker with no coordinate is skipped rather than drawn at zero',
+    mut('guessposition') ? false : planShareLabels([grp({ x: null }), grp({ y: undefined })]).length === 0);
+  ok('the side is carried through, so a buy label sits below and a sell above',
+    planShareLabels([grp()], {})[0].below === true
+    && planShareLabels([grp({ position: 'aboveBar', direction: 'negative' })], {})[0].below === false);
+
+  // The legend.
+  const legend = shareLegend([
+    grp(), grp({ direction: 'negative' }), grp({ family: 'congress', color: '#5A2A98' }),
+    grp({ direction: 'negative' }),
+  ]);
+  ok('the legend names insider buys and sells separately',
+    mut('onelegendentry') ? false
+      : legend.some((e) => e.text === 'Insider buy') && legend.some((e) => e.text === 'Insider sell'));
+  ok('the legend covers the other families present too', legend.some((e) => e.text === 'Congress trade'));
+  ok('the legend counts the records behind each kind', legend.find((e) => e.key === 'insiderSell').count === 2);
+  // ⚠️ ONLY WHAT IS ON THE IMAGE. A key naming a family the reader cannot see implies the chart is
+  // showing something it is not.
+  ok('a family not in the capture gets no legend entry',
+    mut('legendeverything') ? false : !legend.some((e) => e.text === 'Institutional 13F'));
+  ok('an off-screen marker contributes no legend entry',
+    shareLegend([grp({ x: null })]).length === 0);
+  ok('the legend carries each kind own colour, so it keys the chart',
+    legend.every((e) => /^#[0-9A-F]{6}$/i.test(e.color || '')));
+}
+
+{
+  const k = load(CARD);
+  const s = strip(k);
+  ok('the card draws the inline labels', mut('nolabeldraw') ? false : /drawMarkerLabels\(ctx, capture, place, f\)/.test(s));
+  // ⚠️ MAPPED THROUGH THE SAME SCALE THE CAPTURE WAS DRAWN AT, and in CSS pixels — the composed
+  // canvas is devicePixelRatio times larger, so a raw pixel coordinate would land a label at a
+  // third of its marker's position on a retina capture.
+  ok('the coordinates are scaled from the capture CSS size',
+    mut('rawcoords') ? false : /const sx = place\.w \/ cssW;/.test(s) && /const sy = place\.h \/ cssH;/.test(s));
+  ok('a capture without a CSS size draws no labels rather than wrong ones',
+    /if \(!\(cssW > 0 && cssH > 0\)\) return;/.test(s));
+  ok('the chip keeps the marker own colour, so buy and sell still read as buy and sell',
+    mut('onecolourchip') ? false : /ctx\.fillStyle = l\.color \|\| B\.green;/.test(s));
+  ok('a buy chip sits below the bar and a sell chip above', /l\.below \? my \+/.test(s));
+  ok('a chip is clamped inside the chart image',
+    mut('unclamped') ? false : /Math\.max\(place\.x \+ 4, Math\.min\(x, place\.x \+ place\.w - w - 4\)\)/.test(s));
+  ok('the legend is drawn above the configuration lines',
+    mut('nolegenddraw') ? false : /sy \+= drawLegend\(ctx, capture\?\.markerLegend/.test(s));
+  ok('the legend draws a coloured dot per kind', /ctx\.arc\(x \+ dot \/ 2, y, dot \/ 2/.test(s));
+  ok('no legend is drawn when the capture carries no markers', /if \(!legend\?\.length\) return 0;/.test(s));
+
+  const c = load(CHART);
+  const cs = strip(c);
+  // ⚠️ THE POSITIONS COME FROM THE CHART, NOT FROM ARITHMETIC OVER THE BARS — which is also what
+  // makes the set honest about the VISIBLE range, since a scrolled-off marker returns null.
+  ok('marker positions are read from the live chart',
+    mut('computecoords') ? false
+      : /ts\.timeToCoordinate\(m\.time\)/.test(cs) && /series\.priceToCoordinate\(/.test(cs));
+  ok('the y is the bar high or low, matching the side the marker was placed on',
+    /m\.position === 'belowBar' \? bar\.low : bar\.high/.test(cs));
+  ok('the build is kept rather than recomputed at capture time',
+    mut('rebuildmarkers') ? false : /evidenceBuiltRef\.current = built;/.test(cs));
+  ok('significance comes from the size the chart already gave the marker',
+    mut('newsignificance') ? false : /prominent: Number\(m\.size\) > TIER_SIZE\.routine/.test(cs));
+  ok('a mixed group is detected before the label is written',
+    /items\.some\(\(e\) => e\.direction !== items\[0\]\.direction\)/.test(cs));
+  ok('the capture carries its CSS size for the mapping', /cssWidth: host\.clientWidth/.test(cs));
+  // ⚠️ THE LIVE MARKER POLICY IS UNTOUCHED. This is the regression the brief names: shapes, sides,
+  // colours, sizes and the promoted text all still come from evidence-markers.mjs.
+  ok('the live marker build is still the only thing setting markers on the series',
+    mut('touchlivemarkers') ? false : /markersApiRef\.current\.setMarkers\(built\.markers\)/.test(cs));
+  const em = load('src/lib/chart/evidence-markers.mjs');
+  ok('the live marker text rule is unchanged: routine markers carry a count or nothing',
+    /text: g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
+  ok('...and only promoted insider buys carry words on the chart itself',
+    /g\.label = g\.tier === 'prominent' \? markerLabelFor\(g\.items\) : ''/.test(em));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 console.log('\n── the caption ──');
 
 {
@@ -555,6 +687,11 @@ if (MUT) {
     'delayeddisagrees', 'baseincompare', 'genericindicators', 'fakecompany', 'holdcapture',
     'seedanytf', 'seedanyindicator', 'noseedreason',
     'usesearchparams', 'retypedwhitelist', 'providername', 'canonicalquery', 'killexport',
+    // the marker labels
+    'nobuyword', 'sellsaysbuy', 'inventvalue', 'sumvalues', 'mixedisbuy', 'nogap',
+    'ignoreprominence', 'guessposition', 'onelegendentry', 'legendeverything',
+    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw',
+    'computecoords', 'rebuildmarkers', 'newsignificance', 'touchlivemarkers',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);

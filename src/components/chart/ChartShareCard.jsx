@@ -52,6 +52,99 @@ function etStamp(d = new Date()) {
   return `${date}, ${time} ET`;
 }
 
+const roundRect = (ctx, x, y, w, h, r) => {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+};
+
+/**
+ * A readable chip, in the marker's own colour, beside the marker it explains.
+ *
+ * ⚠️ THE CHIP IS FILLED AND THE TEXT IS WHITE, rather than coloured text on the chart. A caption
+ * laid straight onto candles is unreadable the moment it crosses a wick, and this one has to
+ * survive being looked at as a thumbnail on a phone. The fill is the marker's existing colour, so
+ * a buy chip is the buy green and a sell chip is the sell red — direction and family keep reading
+ * exactly as they do on the chart.
+ *
+ * ⚠️ AND IT IS CLAMPED INSIDE THE CHART IMAGE. A label for a marker near the right-hand edge would
+ * otherwise run over the price scale or off the card entirely.
+ */
+function drawMarkerLabels(ctx, capture, place, f) {
+  const labels = Array.isArray(capture?.markerLabels) ? capture.markerLabels : [];
+  if (!labels.length) return;
+  const cssW = Number(capture.cssWidth) || 0;
+  const cssH = Number(capture.cssHeight) || 0;
+  if (!(cssW > 0 && cssH > 0)) return;
+  const sx = place.w / cssW;
+  const sy = place.h / cssH;
+  const size = f.id === 'portrait' ? 21 : 18;
+  const padX = Math.round(size * 0.62);
+  const h = Math.round(size * 1.9);
+  ctx.font = `600 ${size}px ${B.sans}`;
+  ctx.textBaseline = 'middle';
+  for (const l of labels) {
+    const text = String(l.text || '');
+    if (!text) continue;
+    const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
+    const mx = place.x + l.x * sx;
+    const my = place.y + l.y * sy;
+    // Below the bar for a buy (the arrow points up from underneath), above it for a sell.
+    let x = Math.round(mx - w / 2);
+    let y = Math.round(l.below ? my + 16 * sy + 6 : my - 16 * sy - 6 - h);
+    x = Math.max(place.x + 4, Math.min(x, place.x + place.w - w - 4));
+    y = Math.max(place.y + 4, Math.min(y, place.y + place.h - h - 4));
+    ctx.fillStyle = l.color || B.green;
+    roundRect(ctx, x, y, w, h, Math.round(h / 2));
+    ctx.fill();
+    // A hairline in the card's own background separates a chip from a candle of the same colour.
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 2;
+    roundRect(ctx, x, y, w, h, Math.round(h / 2));
+    ctx.stroke();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(text, x + padX, y + h / 2 + 1);
+  }
+  ctx.textBaseline = 'alphabetic';
+}
+
+/**
+ * The key, so an UNLABELLED arrow still means something.
+ *
+ * ⚠️ THIS IS THE HALF THAT ACTUALLY MEETS THE BRIEF ON A BUSY CHART. A five-year AAPL chart
+ * carries 103 evidence markers; six of them can be labelled before the price disappears under
+ * words. The legend names every marker kind present in the capture, with its own colour, so a
+ * reader looking only at the image can tell an insider purchase from an insider sale from a
+ * congressional disclosure — which is the acceptance criterion.
+ */
+function drawLegend(ctx, legend, box, f) {
+  if (!legend?.length) return 0;
+  const size = f.id === 'portrait' ? 19 : 16;
+  const gap = f.id === 'portrait' ? 22 : 18;
+  const dot = Math.round(size * 0.62);
+  let x = box.x;
+  const y = box.y;
+  ctx.textBaseline = 'middle';
+  ctx.font = `500 ${size}px ${B.sans}`;
+  for (const e of legend) {
+    const label = `${e.text}${e.count > 1 ? ` (${e.count})` : ''}`;
+    const w = dot + 7 + ctx.measureText(label).width;
+    if (x + w > box.x + box.w && x > box.x) break;    // one row only; the rest are in the hover
+    ctx.fillStyle = e.color || B.muted;
+    ctx.beginPath();
+    ctx.arc(x + dot / 2, y, dot / 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = B.text;
+    ctx.fillText(label, x + dot + 7, y + 1);
+    x += w + gap;
+  }
+  ctx.textBaseline = 'alphabetic';
+  return size + 10;
+}
+
 /**
  * DRAW THE CARD.
  *
@@ -146,6 +239,10 @@ export function drawChartCard(canvas, {
     ctx.drawImage(capture.canvas, place.x, place.y, place.w, place.h);
     ctx.strokeStyle = B.border; ctx.lineWidth = 2;
     ctx.strokeRect(place.x + 1, place.y + 1, place.w - 2, place.h - 2);
+    // ⚠️ THE ARROWS GET THEIR WORDS HERE, ON THE IMAGE, because the image is where there is no
+    // hover to ask. The coordinates were read off the live chart at capture time, in CSS pixels,
+    // so they are mapped through the same scale the capture itself was drawn at.
+    drawMarkerLabels(ctx, capture, place, f);
   } else {
     ctx.fillStyle = B.white;
     ctx.fillRect(F.chart.x, F.chart.y, F.chart.w, F.chart.h);
@@ -174,6 +271,11 @@ export function drawChartCard(canvas, {
   let sy = F.state.y + 24;
   const lineGap = f.id === 'portrait' ? 34 : 24;
   const floor = F.footer.y - 10;
+  // ⚠️ THE MARKER KEY LEADS THE CONFIGURATION, above the compare and indicator lines. It explains
+  // the thing a reader is looking AT; the rest describes how the chart was set up. It is drawn only
+  // when the capture actually carries markers — a key to symbols that are not on the image would
+  // be worse than none.
+  sy += drawLegend(ctx, capture?.markerLegend, { x: F.state.x, y: sy - 6, w: F.state.w }, f);
   for (const ln of stateLines) {
     if (ln.key === 'interval') continue;
     if (sy > floor) break;
