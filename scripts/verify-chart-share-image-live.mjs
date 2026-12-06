@@ -179,10 +179,6 @@ const run = async () => {
         pending: /Preparing the link preview/.test(t),
       };
     })()`);
-    if (process.env.DUMP) {
-      const dump = await s.eval(`document.querySelector('${MODAL}')?.innerText || 'NO MODAL'`);
-      console.log('MODAL TEXT >>>', JSON.stringify(dump).slice(0, 1100));
-    }
     ok('the modal reports the preview is ready, rather than pending or failed',
       !!status?.ready, JSON.stringify(status));
 

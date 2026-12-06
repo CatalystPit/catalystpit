@@ -200,12 +200,21 @@ try {
     // ⚠️ THE LIVE STATE, NOT A DEFAULT. The compare symbol and the indicator came from the URL and
     // must appear in what the card says about itself.
     ok('the chart caption reflects the shared comparison', /Compared with .*MSFT/.test(ccap || ''));
-    ok('the chart caption reflects the enabled indicator', /EMA/i.test(ccap || ''), (ccap || ''));
+    // ⚠️ THE INDICATOR IS NO LONGER RECITED, AND THAT IS THE POINT. The caption used to list every
+    // indicator and marker count — "Indicators: EMA 20. Evidence markers (43)" — all of which is
+    // drawn ON the picture, labelled, in the reader's own colours. The comparison above survives
+    // because a second symbol is the one thing the picture does not explain.
+    ok('the chart caption does not recite the indicator list',
+      !/Indicators:/.test(ccap || '') && !/EMA \d/.test(ccap || ''), (ccap || '').slice(0, 120));
     ok('the chart caption carries the price basis',
       /Real-time price|delayed|Last close/.test(ccap || ''), (ccap || '').split('\n')[1] || '');
     ok('the chart caption disclaims advice', /Not investment advice/.test(ccap || ''));
-    ok('the chart caption carries a link back to the same configuration',
-      /\/ticker\/AAPL\?/.test(ccap || ''), (ccap || '').slice(-200));
+    // ⚠️ THE SHARE LINK ONCE THERE IS ONE, THE CONFIGURED TICKER URL UNTIL THEN. The export is
+    // uploaded when the modal opens and the caption then carries the chart's own address, whose
+    // card IS that export. Either is a real page that reopens this configuration.
+    ok('the chart caption carries a link back to this chart',
+      /\/share\/chart\/AAPL\/[A-Za-z0-9_-]{22}/.test(ccap || '') || /\/ticker\/AAPL\?/.test(ccap || ''),
+      (ccap || '').slice(-200));
     console.log(`\n  --- caption ---\n${(ccap || '').split('\n').map((l) => `  | ${l}`).join('\n')}\n`);
   }
 
@@ -289,8 +298,12 @@ try {
       return t ? t.value : null;
     })()`);
     ok('the TEAM caption names the ticker and the company', /TEAM/.test(tcap || '') && /Atlassian/i.test(tcap || ''));
-    ok('the TEAM caption still reports the evidence markers',
-      /Evidence markers/.test(tcap || ''), (tcap || '').split('\n')[2] || '');
+    // ⚠️ AS A SENTENCE, NOT AS A COUNT. "Evidence markers (43), News markers." was the chart
+    // describing itself to somebody looking at it; the markers are labelled on the picture.
+    ok('the TEAM caption says what the markers are, without listing them',
+      /Insider buys and sells are marked directly on the chart\./.test(tcap || '')
+        && !/Evidence markers \(/.test(tcap || ''),
+      (tcap || '').split('\n').find((l) => /marked directly/.test(l)) || (tcap || '').slice(0, 90));
   }
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -327,7 +340,7 @@ try {
   })()`);
   const labels = await s.eval(`(() => [...document.querySelectorAll('[aria-label="Share insider activity"] button')]
     .map(b => b.textContent.trim()))()`);
-  for (const name of ['X', 'Facebook photo', 'Facebook link', 'Instagram', 'TikTok']) {
+  for (const name of ['X photo', 'Facebook photo', 'Facebook link', 'Instagram', 'TikTok']) {
     ok(`the insider card offers a ${name} button`, (labels || []).includes(name), (labels || []).join(' | '));
   }
   ok('Download image, Copy caption and Copy link survive as secondary actions',
@@ -349,7 +362,7 @@ try {
       steps: [...document.querySelectorAll('[aria-label="Share insider activity"] li')].map(l => l.textContent) }))()`);
   };
 
-  const xr = await press('X');
+  const xr = await press('X photo');
   ok('X opens the X post composer',
     (xr.opened || []).some((u) => u.startsWith('https://x.com/intent/post?')), (xr.opened || []).join(' | '));
   // ⚠️ THE WHOLE POINT. On a desktop, pressing a named platform must not reach navigator.share.
@@ -358,21 +371,31 @@ try {
   ok('X copies the caption', (xr.copied || []).length > 0);
   // The card and the attachment are two different posts, and both are named.
   ok('X says the link will show the report’s own preview card',
-    (xr.steps || []).some((t) => /preview card for that link/.test(t)), (xr.steps || []).join(' | '));
+    (xr.steps || []).some((t) => /the link still previews as a card/.test(t)), (xr.steps || []).join(' | '));
   ok('X says the image must be attached by hand for the full graphic',
     (xr.steps || []).some((t) => /cannot attach it from a website/.test(t)), (xr.steps || []).join(' | '));
   ok('no step claims anything was posted',
     !(xr.steps || []).some((t) => /posted|published|success/i.test(t)));
   const xUrl = (xr.opened || []).find((u) => u.startsWith('https://x.com/')) || '';
-  const xText = xUrl ? new URL(xUrl).searchParams.get('text') : '';
-  ok('the X composer carries the real caption', /INSIDER/.test(xText || ''), (xText || '').slice(0, 60));
-  // ⚠️ THE REPORT URL, NOT THE ROOM. X renders a card for the link it is given, and it was being
-  // given /insiders — whose card is the brand wordmark and "Insider Trading Tracker". That is
-  // exactly what a post about one day's insider activity was showing.
-  ok('the X composer carries the REPORT link, not the room',
-    /\/insiders\/daily\/\d{4}-\d{2}-\d{2}\/(buys|sells|both)$/.test(new URL(xUrl).searchParams.get('url') || ''),
-    new URL(xUrl).searchParams.get('url'));
-  ok('the link is not in the text as well as the parameter', !(xText || '').includes('catalystpit.com'));
+  const xParams = xUrl ? new URL(xUrl).searchParams : new URLSearchParams();
+  const xText = xParams.get('text') || '';
+  ok('the X composer carries the real caption', /INSIDER/.test(xText), xText.slice(0, 60));
+  // ── ⚠️ THE REPORT URL, NOT THE ROOM, AND EXACTLY ONE OF THEM ──────────────
+  //
+  // X renders a card for the link it is given, and it was being given /insiders — whose card is
+  // the brand wordmark and "Insider Trading Tracker". That is exactly what a post about one day's
+  // insider activity was showing.
+  //
+  // ⚠️ MEASURED ON THE WHOLE POST RATHER THAN ON THE `url` PARAMETER. X appends that parameter to
+  // the text, so the two are one post; a caption that already introduces its own link now keeps it
+  // in place and sets no parameter. Both arrangements are correct and this pair of assertions —
+  // one link, and it is the report's — is what actually has to hold. Checking only the parameter
+  // reported a defect where there was none.
+  const xLinks = [...(xText.match(/https?:\/\/\S+/g) || []), ...(xParams.get('url') ? [xParams.get('url')] : [])];
+  ok('the X post carries the REPORT link, not the room',
+    xLinks.length > 0 && /\/insiders\/daily\/\d{4}-\d{2}-\d{2}\/(buys|sells|both)$/.test(xLinks[0]),
+    xLinks.join(' | '));
+  ok('the link appears exactly once in the post', xLinks.length === 1, xLinks.join(' | '));
 
   // ── ⚠️ THE LINK POST MUST POINT AT THE REPORT, NOT AT THE ROOM ────────────────────────────
   //
@@ -475,7 +498,7 @@ try {
     ok('on a phone, TikTok gets the image too', (tk.shared || []).some((t) => /1 file/.test(t)));
     // ⚠️ X AND FACEBOOK STILL USE THEIR COMPOSERS ON A PHONE, because the share sheet would lose
     // the caption they can carry.
-    const xm = await tap('X');
+    const xm = await tap('X photo');
     ok('X still opens its composer on a phone',
       (xm.opened || []).some((u) => u.startsWith('https://x.com/intent/post?')), (xm.opened || []).join(' | '));
     ok('...and does not divert to the share sheet', (xm.shared || []).length === 0);
