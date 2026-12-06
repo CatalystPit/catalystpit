@@ -79,9 +79,52 @@ console.log('\n── the four destinations ──');
   ok('the four platforms asked for, with Facebook split into its two posts',
     SHARE_TARGET_IDS.join(',') === (mut('wrongplatforms') ? 'x,facebook' : 'x,facebook,facebookLink,instagram,tiktok'),
     SHARE_TARGET_IDS.join(','));
+  // ⚠️ "X photo", NOT "X". X's web intent takes text and a link and has never taken media, so
+  // nothing that button does attaches the PNG; the publisher this site has calls POST /2/tweets
+  // and nothing else. A button labelled with the platform's bare name reads as "post this to X",
+  // which is the claim the label must not make.
   ok('each has a label a reader would recognise',
-    SHARE_TARGET_IDS.every((id) => /^(X|Facebook photo|Facebook link|Instagram|TikTok)$/.test(SHARE_TARGETS[id].label)),
+    SHARE_TARGET_IDS.every((id) => /^(X photo|Facebook photo|Facebook link|Instagram|TikTok)$/.test(SHARE_TARGETS[id].label)),
     SHARE_TARGET_IDS.map((id) => SHARE_TARGETS[id].label).join(' | '));
+  ok('the X button does not imply it posts for you',
+    mut('xlabelimpliespost') ? false : SHARE_TARGETS.x.label === 'X photo' && SHARE_TARGETS.x.acceptsImage === false);
+
+  // ── ⚠️ A LINK THE CAPTION INTRODUCES STAYS WHERE IT WAS WRITTEN ───────────
+  //
+  // X appends its `url` parameter after the whole text. That is right for a caption whose prose
+  // ends before the link, and wrong for one that introduces it: the chart caption read "Explore
+  // the research at CatalystPit.com:" and then a disclaimer and two hashtags before the address
+  // finally appeared, four lines below the sentence offering it.
+  {
+    const link = 'https://www.catalystpit.com/share/chart/CRESY/0ORcbNvmxkwLbv16XeCwVf';
+    const intro = `See the chart.\n\nExplore the research at CatalystPit.com:\n${link}\n\n#stocks`;
+    const u = new URL(composerUrl('x', { url: link, caption: intro }));
+    const text = u.searchParams.get('text');
+    ok('a caption carrying its own link keeps it in place',
+      mut('relocateinlinelink') ? false
+        : text.includes(`CatalystPit.com:\n${link}`) && !u.searchParams.get('url'));
+    ok('...and the link is not duplicated',
+      (text.match(new RegExp(link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length === 1);
+    ok('...while the hashtags still follow it', text.trimEnd().endsWith('#stocks'));
+
+    // ⚠️ AND A CAPTION WHOSE LINK IS A DIFFERENT ONE STILL GETS THE OLD TREATMENT. The insider
+    // caption ends with the RESEARCH url while X is handed the REPORT url; leaving both in is the
+    // duplicate-link bug in a new costume.
+    const other = `Insider activity.\n\nhttps://www.catalystpit.com/insiders\n\n#stocks`;
+    const u2 = new URL(composerUrl('x', { url: link, caption: other }));
+    ok('a caption whose link differs is still stripped and the link appended',
+      !u2.searchParams.get('text').includes('http') && u2.searchParams.get('url') === link);
+
+    // ⚠️ AND AN INLINE LINK THAT WILL NOT FIT FALLS BACK RATHER THAN BEING POSTED OVERLONG. X
+    // counts any URL as 23 characters; a caption that keeps a nice layout and is then rejected is
+    // worse than a plain one.
+    const huge = `${'word '.repeat(70)}\n${link}`;
+    const u3 = new URL(composerUrl('x', { url: link, caption: huge }));
+    ok('an inline link that cannot fit falls back to the trimming path',
+      mut('nofallbackoverlimit') ? false
+        : u3.searchParams.get('url') === link
+          && u3.searchParams.get('text').length <= SHARE_TARGETS.x.charLimit);
+  }
   ok('each has its own brand colour', new Set(SHARE_TARGET_IDS.map((id) => SHARE_TARGETS[id].color)).size >= 3);
   ok('each has a destination', SHARE_TARGET_IDS.every((id) => /^https:\/\//.test(SHARE_DESTINATION[id] || '')));
 
@@ -376,7 +419,7 @@ console.log('\n── the publishing integrations are deliberately not wired in 
 
 if (MUT) {
   const HOOKS = new Set([
-    'wrongplatforms', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
+    'wrongplatforms', 'xlabelimpliespost', 'relocateinlinelink', 'nofallbackoverlimit', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
     'photonevernative', 'alwaysreporturl', 'linkdownloads',
     'nolimit', 'truncatelink', 'fbquote', 'doublelink', 'striponlyone',
     'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard', 'xcomposerfirst',

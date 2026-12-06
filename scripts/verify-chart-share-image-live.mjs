@@ -122,12 +122,49 @@ const run = async () => {
     ok('the chart is not squeezed into a corner',
       !!m && (m.green + m.red + m.dark) > m.total * 0.08,
       m ? `content=${m.green + m.red + m.dark}/${m.total}` : '');
-    const canvasPng = m?.png ? Buffer.from(m.png, 'base64') : null;
+    let canvasPng = m?.png ? Buffer.from(m.png, 'base64') : null;
     if (canvasPng) writeFileSync(join(OUT, `${SYMBOL}-modal-canvas.png`), canvasPng);
     ok('the export was written to disk', !!canvasPng && canvasPng.length > 20000,
       canvasPng ? `${canvasPng.length} bytes` : '');
 
+    // ── ⚠️ BOTH FORMATS, BECAUSE ONE CAPTURE CANNOT SERVE TWO ASPECTS ──────
+    //
+    // Landscape's chart box is 804x409 and portrait's is 992x830. A capture sized for one
+    // letterboxes badly in the other, and the first attempt at filling the landscape card did
+    // exactly that to the Instagram card. Both are measured here.
+    console.log('\n── the Instagram portrait card ──');
+    const switched = await s.eval(`(() => {
+      const b = [...document.querySelectorAll('${MODAL} button')].find(e => /1080/.test(e.textContent||''));
+      if (b) { b.click(); return true; } return false;
+    })()`);
+    ok('the portrait format can be chosen', !!switched);
+    await sleep(4500);
+    const pm = await s.eval(PROBE);
+    ok('the portrait canvas is 1080x1350', !!pm && pm.w === 1080 && pm.h === 1350,
+      pm ? `${pm.w}x${pm.h}` : 'no canvas');
+    ok('portrait: every sampled pixel was painted', !!pm && pm.opaque === pm.total,
+      pm ? `${pm.opaque}/${pm.total}` : '');
+    ok('portrait: both candle colours are present', !!pm && pm.green > 40 && pm.red > 15,
+      pm ? `green=${pm.green} red=${pm.red}` : '');
+    ok('portrait: the chart is not squeezed into a corner',
+      !!pm && (pm.green + pm.red + pm.dark) > pm.total * 0.08,
+      pm ? `content=${pm.green + pm.red + pm.dark}/${pm.total}` : '');
+    if (pm?.png) writeFileSync(join(OUT, `${SYMBOL}-portrait.png`), Buffer.from(pm.png, 'base64'));
+
+    // Back to landscape, which is the format a link preview uses.
+    await s.eval(`(() => {
+      const b = [...document.querySelectorAll('${MODAL} button')].find(e => /1200/.test(e.textContent||''));
+      if (b) { b.click(); return true; } return false;
+    })()`);
+    await sleep(6000);
+
     console.log('\n── the upload, and the link it produces ──');
+    // ⚠️ RE-READ AFTER THE SWITCH BACK, because the card carries a drawn timestamp: comparing the
+    // first probe's bytes against an upload made a minute later would fail on the clock rather
+    // than on the picture, which is the kind of flake that gets a real assertion deleted.
+    const m2 = await s.eval(PROBE);
+    canvasPng = m2?.png ? Buffer.from(m2.png, 'base64') : canvasPng;
+    if (canvasPng) writeFileSync(join(OUT, `${SYMBOL}-modal-canvas.png`), canvasPng);
     // The modal uploads as soon as the card is drawn. Wait for it to report a URL.
     await s.waitFor(
       `/Link previews on X and Facebook will show this exact image|could not be stored for a link preview/`

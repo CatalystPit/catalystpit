@@ -397,10 +397,13 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
   const canvasRef = useRef(null);
   const blobRef = useRef(null);
 
+  // ⚠️ THE CAPTION CARRIES THE SHARE LINK ONCE THERE IS ONE, so the sentence that offers the chart
+  // is followed by the chart's own address rather than by the ticker page. Until the upload
+  // finishes it falls back to the research URL, which is a real page either way.
   const caption = useMemo(() => chartShareCaption({
     symbol: info?.symbol, company: info?.company, tfLabel: info?.tfLabel,
-    price: info?.price, stateLines: info?.stateLines || [], url,
-  }), [info, url]);
+    price: info?.price, stateLines: info?.stateLines || [], url: shareUrl || url,
+  }), [info, url, shareUrl]);
 
   // ⚠️ THE PNG IS ENCODED AS SOON AS THE CARD IS DRAWN, NOT ON THE FIRST PRESS. A platform button
   // must open its composer, or call navigator.share, while the click's user activation is still

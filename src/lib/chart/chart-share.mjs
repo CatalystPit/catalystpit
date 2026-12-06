@@ -401,8 +401,13 @@ export function chartShareCaption({
     lines.push('');
     lines.push(`${compare.label}.`);
   }
+  // ⚠️ THE LINK SITS UNDER THE SENTENCE THAT OFFERS IT, not at the bottom of the post. X's web
+  // intent appends its `url` parameter after everything else, which left "Explore the research at
+  // CatalystPit.com:" dangling above a disclaimer and two hashtags with the address nowhere near
+  // it. The caption carries its own link and composerUrl leaves it alone.
   lines.push('');
-  lines.push(`Explore the research at CatalystPit.com: ${url}`);
+  lines.push('Explore the research at CatalystPit.com:');
+  lines.push(url);
   lines.push('');
   lines.push('Not investment advice.');
   lines.push('#stocks #stockmarket');

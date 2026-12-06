@@ -57,7 +57,13 @@ export const SHARE_TARGET_IDS = Object.freeze(['x', 'facebook', 'facebookLink', 
 export const SHARE_TARGETS = Object.freeze({
   x: Object.freeze({
     id: 'x',
-    label: 'X',
+    // ⚠️ "X photo", NOT "X", BECAUSE THE PHOTO IS THE READER'S JOB. X's web intent takes text and a
+    // link and has never taken media: nothing this button does attaches the PNG. The publisher
+    // this site already has (lib/x-publisher.js) calls POST /2/tweets and nothing else — there is
+    // no media upload in it, and X's media endpoint is not on the free tier — so posting the image
+    // from here is not something our access permits. The label says what the button is for, and
+    // the steps say plainly who attaches the file.
+    label: 'X photo',
     // Brand colours, used for the button face. Monochrome marks, as each platform's guidelines ask.
     color: '#000000',
     fg: '#FFFFFF',
@@ -231,6 +237,22 @@ export function composerUrl(targetId, { url, caption }) {
     // ⚠️ THE LINK IS PASSED SEPARATELY AND EVERY URL IS REMOVED FROM THE TEXT. X renders its own
     // card for the `url` parameter — now the REPORT url, which is what carries this day's
     // preview — and any URL left in the prose is posted twice.
+    // ⚠️ UNLESS THE CAPTION ALREADY CARRIES THIS LINK, IN WHICH CASE IT STAYS WHERE IT WAS WRITTEN.
+    // X appends the `url` parameter after the whole text, which is right for a caption whose own
+    // prose ends before the link — and wrong for one that introduces it: the chart caption read
+    // "Explore the research at CatalystPit.com:" and then a disclaimer and two hashtags before the
+    // address finally appeared. Stripping a link only to re-add it somewhere else is not a saving.
+    // ⚠️ X COUNTS ANY URL AS 23 CHARACTERS, however long it is, so the post's real length is the
+    // text with the link's own length swapped for 23. If even that does not fit, the inline form
+    // is abandoned for the strip-and-append path below, which trims reliably — a caption that
+    // keeps its link in a nice position and then gets rejected by X is worse than a plain one.
+    const body = String(caption || '');
+    const inline = !!url && body.includes(url);
+    const effective = inline ? body.length - url.length + t.linkCost : Infinity;
+    if (inline && effective <= t.charLimit) {
+      q.set('text', body);
+      return `${SHARE_DESTINATION.x}?${q.toString()}`;
+    }
     const text = fitToLimit(caption, '', {
       charLimit: t.charLimit - t.linkCost - 2,
       stripUrls: true,
