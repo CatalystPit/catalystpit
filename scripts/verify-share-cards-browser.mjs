@@ -67,6 +67,9 @@ const PROBE = (sel, i) => `(() => {
   return { w: c.width, h: c.height, opaque, total, green, white, png: c.toDataURL('image/png') };
 })()`;
 
+// The named-platform rule, written once: a desktop press must not reach the system share sheet.
+const mutFree = (shared) => Array.isArray(shared) && shared.length === 0;
+
 const save = (name, dataUrl) => {
   const b64 = String(dataUrl || '').replace(/^data:image\/png;base64,/, '');
   if (!b64) return null;
@@ -282,6 +285,101 @@ try {
     ok('the TEAM caption still reports the evidence markers',
       /Evidence markers/.test(tcap || ''), (tcap || '').split('\n')[2] || '');
   }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // ⚠️ A NAMED PLATFORM BUTTON MUST NOT OPEN THE OPERATING SYSTEM'S SHARE SHEET.
+  //
+  // This runs on a DESKTOP viewport, which is where the complaint came from: Edge on Windows
+  // answers navigator.canShare({files}) with true and then opens the Windows dialog. So the test
+  // replaces window.open and navigator.share with recorders and presses each of the four buttons,
+  // asserting where each one actually went. A unit test can prove the URL builder; only this can
+  // prove the button is wired to it and that nothing reached the share sheet on the way.
+  console.log('\n=== the four platform buttons, on a desktop viewport ===');
+  await s.goto(`${BASE}/insiders?day=latest`, { settleMs: 4500 });
+  await s.eval(`(() => {
+    const b = [...document.querySelectorAll('button')].find(e => /Share this day/.test(e.textContent||''));
+    if (b) { b.click(); return true; } return false;
+  })()`);
+  await s.waitFor(`!!document.querySelector('[aria-label="Share insider activity"] canvas')`, { timeoutMs: 20000 });
+  await new Promise((r) => setTimeout(r, 1800));
+  // Recorders. navigator.share is forced to EXIST and to report file support, which is the exact
+  // desktop-Edge shape that used to hijack a named button.
+  await s.eval(`(() => {
+    window.__opened = []; window.__shared = []; window.__copied = [];
+    window.open = (u) => { window.__opened.push(String(u)); return { focus(){} }; };
+    navigator.share = (d) => { window.__shared.push(Object.keys(d||{}).join(',')); return Promise.resolve(); };
+    navigator.canShare = () => true;
+    try {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: (t) => { window.__copied.push(String(t)); return Promise.resolve(); } },
+      });
+    } catch (e) { /* a locked clipboard is not what is being tested */ }
+    HTMLAnchorElement.prototype.click = function () { window.__opened.push('download:' + (this.download || '')); };
+    return true;
+  })()`);
+  const labels = await s.eval(`(() => [...document.querySelectorAll('[aria-label="Share insider activity"] button')]
+    .map(b => b.textContent.trim()))()`);
+  for (const name of ['X', 'Facebook', 'Instagram', 'TikTok']) {
+    ok(`the insider card offers a ${name} button`, (labels || []).includes(name), (labels || []).join(' | '));
+  }
+  ok('Download image, Copy caption and Copy link survive as secondary actions',
+    ['Download image', 'Copy caption', 'Copy link'].every((l) => (labels || []).includes(l)));
+  ok('the bare "Share" button is gone', !(labels || []).includes('Share'));
+  ok('the system sheet is still offered, under its own name',
+    (labels || []).some((l) => /More apps/.test(l)), (labels || []).join(' | '));
+
+  const press = async (name) => {
+    await s.eval(`(() => {
+      window.__opened = []; window.__shared = []; window.__copied = [];
+      const b = [...document.querySelectorAll('[aria-label="Share insider activity"] button')]
+        .find(e => e.textContent.trim() === ${JSON.stringify(name)});
+      if (b) { b.click(); return true; } return false;
+    })()`);
+    await new Promise((r) => setTimeout(r, 700));
+    return s.eval(`(() => ({ opened: window.__opened, shared: window.__shared,
+      copied: (window.__copied||[]).map(t => t.slice(0, 90)),
+      steps: [...document.querySelectorAll('[aria-label="Share insider activity"] li')].map(l => l.textContent) }))()`);
+  };
+
+  const xr = await press('X');
+  ok('X opens the X post composer',
+    (xr.opened || []).some((u) => u.startsWith('https://x.com/intent/post?')), (xr.opened || []).join(' | '));
+  // ⚠️ THE WHOLE POINT. On a desktop, pressing a named platform must not reach navigator.share.
+  ok('X does not touch the system share sheet', (xr.shared || []).length === 0);
+  ok('X saves the image for manual attachment', (xr.opened || []).some((u) => u.startsWith('download:')));
+  ok('X copies the caption', (xr.copied || []).length > 0);
+  ok('X says the image must be attached by hand',
+    (xr.steps || []).some((t) => /cannot take an image from a website/.test(t)), (xr.steps || []).join(' | '));
+  ok('no step claims anything was posted',
+    !(xr.steps || []).some((t) => /posted|published|success/i.test(t)));
+  const xUrl = (xr.opened || []).find((u) => u.startsWith('https://x.com/')) || '';
+  const xText = xUrl ? new URL(xUrl).searchParams.get('text') : '';
+  ok('the X composer carries the real caption', /INSIDER/.test(xText || ''), (xText || '').slice(0, 60));
+  ok('the X composer carries the dated research link',
+    /\/insiders\?day=\d{4}-\d{2}-\d{2}/.test(new URL(xUrl).searchParams.get('url') || ''));
+  ok('the link is not in the text as well as the parameter', !(xText || '').includes('catalystpit.com'));
+
+  const fr = await press('Facebook');
+  ok('Facebook opens its sharer for the research link',
+    (fr.opened || []).some((u) => u.startsWith('https://www.facebook.com/sharer/sharer.php?u=')), (fr.opened || []).join(' | '));
+  ok('Facebook does not touch the system share sheet', (fr.shared || []).length === 0);
+  ok('Facebook says the preview is the link, not the card',
+    (fr.steps || []).some((t) => /link preview, not this card/.test(t)));
+
+  const ir = await press('Instagram');
+  // ⚠️ canShare WAS FORCED TO TRUE ABOVE. A desktop must still take the save-and-open path.
+  ok('Instagram does NOT open the system sheet on a desktop, even with file support reported',
+    mutFree(ir.shared), `shared=${(ir.shared || []).join(',')}`);
+  ok('Instagram opens Instagram', (ir.opened || []).some((u) => u.startsWith('https://www.instagram.com/')));
+  ok('Instagram saves the image for upload', (ir.opened || []).some((u) => u.startsWith('download:')));
+  ok('Instagram warns its captions do not link',
+    (ir.steps || []).some((t) => /do not make links clickable/.test(t)));
+
+  const tr = await press('TikTok');
+  ok('TikTok opens its upload page', (tr.opened || []).some((u) => u.startsWith('https://www.tiktok.com/upload')));
+  ok('TikTok does not touch the system share sheet', (tr.shared || []).length === 0);
+  ok('TikTok saves the image for upload', (tr.opened || []).some((u) => u.startsWith('download:')));
 
   // ⚠️ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT — a card that draws while the
   // page logs a hydration mismatch is not a working page.

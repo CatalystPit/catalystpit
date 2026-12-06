@@ -408,6 +408,20 @@ console.log('\n── the arrows have to say what they are ──');
   const k = load(CARD);
   const s = strip(k);
   ok('the card draws the inline labels', mut('nolabeldraw') ? false : /drawMarkerLabels\(ctx, capture, place, f\)/.test(s));
+  // ── ⚠️ THE COLLISION PLAN RUNS IN CARD PIXELS, AFTER THE SCALING ─────────────────────────────
+  //
+  // The capture is contained into the frame — a 540px-tall chart inside a 409px landscape box is
+  // compressed by 0.76 — so a gap rule applied BEFORE that scaling is applied to the wrong
+  // distances. Chips that cleared each other by 110px in chart space landed 83px apart on the
+  // card. Measured on production: three chips on TEAM drew over one another. Only the card knows
+  // its scale, and the two formats do not share one.
+  ok('the candidates are mapped into card space before they are planned',
+    mut('planbeforescale') ? false
+      : /planShareLabels\(\s*\n?\s*candidates\.map\(\(c\) => \(\{ \.\.\.c, x: place\.x \+ c\.x \* sx, y: place\.y \+ c\.y \* sy \}\)\)/.test(s));
+  ok('...and the chart hands over candidates rather than a finished plan',
+    /markerCandidates: groups\.slice\(0, 200\)/.test(strip(load(CHART))));
+  ok('...so the chip is drawn at the planned coordinate, not re-scaled a second time',
+    mut('doublescale') ? false : /const mx = l\.x;/.test(s) && /const my = l\.y;/.test(s));
   // ⚠️ MAPPED THROUGH THE SAME SCALE THE CAPTURE WAS DRAWN AT, and in CSS pixels — the composed
   // canvas is devicePixelRatio times larger, so a raw pixel coordinate would land a label at a
   // third of its marker's position on a retina capture.
@@ -690,7 +704,7 @@ if (MUT) {
     // the marker labels
     'nobuyword', 'sellsaysbuy', 'inventvalue', 'sumvalues', 'mixedisbuy', 'nogap',
     'ignoreprominence', 'guessposition', 'onelegendentry', 'legendeverything',
-    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw',
+    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale',
     'computecoords', 'rebuildmarkers', 'newsignificance', 'touchlivemarkers',
   ]);
   if (!HOOKS.has(MUT)) {

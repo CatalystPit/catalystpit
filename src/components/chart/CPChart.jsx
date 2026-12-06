@@ -1875,7 +1875,7 @@ export default function CPChart({
     const chart = chartRef.current;
     const series = priceRef.current;
     const built = evidenceBuiltRef.current;
-    if (!chart || !series || !built?.markers?.length) return { markerLabels: [], markerLegend: [] };
+    if (!chart || !series || !built?.markers?.length) return { markerCandidates: [], markerLegend: [] };
     const bars = barsRef.current || [];
     const barByTime = new Map(bars.map((b) => [typeof b.time === 'number' ? b.time : String(b.time), b]));
     const ts = chart.timeScale();
@@ -1907,10 +1907,16 @@ export default function CPChart({
         epoch: barEpoch(m.time) ?? 0,
       });
     }
+    // ⚠️ THE CANDIDATES ARE HANDED OVER UNPLANNED, AND THAT IS THE FIX FOR A REAL COLLISION. The
+    // first version chose the labels HERE, in the chart's own CSS pixels, and the card then drew
+    // them scaled into its frame — a 409px-tall landscape box showing a 540px chart compresses
+    // every planned gap by 0.76, so chips that cleared each other by 110px landed 83px apart and
+    // overlapped. Measured on production: three chips on TEAM drew over one another.
+    //
+    // Only the card knows its scale, and the two formats do not share one, so the plan belongs
+    // there. This stays responsible for what it alone can know: where each marker actually is.
     return {
-      markerLabels: planShareLabels(groups, {
-        bounds: { x: 0, y: 0, w: hostRef.current?.clientWidth || 0, h: hostRef.current?.clientHeight || 0 },
-      }),
+      markerCandidates: groups.slice(0, 200),
       markerLegend: shareLegend(groups),
     };
   }, []);

@@ -19,6 +19,7 @@ import {
   SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND as B, SHARE_FOOTER_NOTE,
   shareFrame, fitChart, priceText, changeText, chartShareCaption, chartShareFilename,
 } from '../../lib/chart/chart-share.mjs';
+import { planShareLabels } from '../../lib/chart/share-marker-labels.mjs';
 
 const FONT_SPECS = [
   `500 64px ${B.serif}`, `700 italic 64px ${B.serif}`,
@@ -76,13 +77,23 @@ const roundRect = (ctx, x, y, w, h, r) => {
  * otherwise run over the price scale or off the card entirely.
  */
 function drawMarkerLabels(ctx, capture, place, f) {
-  const labels = Array.isArray(capture?.markerLabels) ? capture.markerLabels : [];
-  if (!labels.length) return;
+  const candidates = Array.isArray(capture?.markerCandidates) ? capture.markerCandidates : [];
+  if (!candidates.length) return;
   const cssW = Number(capture.cssWidth) || 0;
   const cssH = Number(capture.cssHeight) || 0;
   if (!(cssW > 0 && cssH > 0)) return;
   const sx = place.w / cssW;
   const sy = place.h / cssH;
+  // ⚠️ PLANNED IN CARD PIXELS, NOT IN CHART PIXELS. The capture is scaled into the frame — a
+  // 540px-tall chart inside a 409px box is compressed by 0.76 — so a collision rule applied before
+  // that scaling is applied to the wrong distances. Production drew three TEAM chips over one
+  // another for exactly this reason. Mapping first and planning second is the whole fix, and it
+  // also means the landscape and portrait frames each get a plan that suits their own scale.
+  const labels = planShareLabels(
+    candidates.map((c) => ({ ...c, x: place.x + c.x * sx, y: place.y + c.y * sy })),
+    { bounds: { x: place.x, y: place.y, w: place.w, h: place.h } },
+  );
+  if (!labels.length) return;
   const size = f.id === 'portrait' ? 21 : 18;
   const padX = Math.round(size * 0.62);
   const h = Math.round(size * 1.9);
@@ -92,8 +103,8 @@ function drawMarkerLabels(ctx, capture, place, f) {
     const text = String(l.text || '');
     if (!text) continue;
     const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
-    const mx = place.x + l.x * sx;
-    const my = place.y + l.y * sy;
+    const mx = l.x;
+    const my = l.y;
     // Below the bar for a buy (the arrow points up from underneath), above it for a sell.
     let x = Math.round(mx - w / 2);
     let y = Math.round(l.below ? my + 16 * sy + 6 : my - 16 * sy - 6 - h);
