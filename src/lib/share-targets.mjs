@@ -48,7 +48,11 @@ import { cleanCaption } from './caption-style.mjs';
  * Pressing "X" and getting the Windows share dialog is the complaint this module exists to fix, and
  * `navigator.canShare({files})` is true on desktop Edge, so capability alone must not decide it.
  */
-export const SHARE_TARGET_IDS = Object.freeze(['x', 'facebook', 'instagram', 'tiktok']);
+// ⚠️ FACEBOOK IS TWO BUTTONS, BECAUSE IT IS TWO DIFFERENT POSTS. A photo post carries the graphic
+// and no link preview; a link post carries the preview and no graphic. Facebook offers no way to
+// do both from a web page, and which one somebody wants is not ours to guess — so both are
+// offered, labelled for what they produce.
+export const SHARE_TARGET_IDS = Object.freeze(['x', 'facebook', 'facebookLink', 'instagram', 'tiktok']);
 
 export const SHARE_TARGETS = Object.freeze({
   x: Object.freeze({
@@ -64,10 +68,33 @@ export const SHARE_TARGETS = Object.freeze({
     charLimit: 280,
     linkCost: 23,
   }),
+  // ── THE PHOTO POST ────────────────────────────────────────────────────
+  // The graphic itself, which is what "people should see the insider report, not our logo" means
+  // when the goal is the picture. On a phone the file goes through the share sheet, where Facebook
+  // is a target; on a desktop it is saved and facebook.com is opened for the upload. No link
+  // preview is involved, so no Open Graph card is consulted.
   facebook: Object.freeze({
     id: 'facebook',
-    label: 'Facebook',
+    label: 'Facebook photo',
+    mark: 'facebook',
     color: '#1877F2',
+    fg: '#FFFFFF',
+    mode: 'native',
+    acceptsImage: true,
+    acceptsText: false,
+    charLimit: 63206,
+    linkCost: 0,
+  }),
+  // ── THE LINK POST ─────────────────────────────────────────────────────
+  // ⚠️ THIS IS THE ONE THAT WAS BROKEN. sharer.php renders the LINK's Open Graph card, and the
+  // link used to be /insiders?day=…&type=… — a room whose og:image is the brand wordmark and whose
+  // og:title is "Insider Trading Tracker". Pointed at the report's own URL it renders the report's
+  // own 1200x630 card. See lib/insider-share-report.mjs.
+  facebookLink: Object.freeze({
+    id: 'facebookLink',
+    label: 'Facebook link',
+    mark: 'facebook',
+    color: '#0C5BC4',
     fg: '#FFFFFF',
     mode: 'composer',
     acceptsImage: false,
@@ -75,6 +102,8 @@ export const SHARE_TARGETS = Object.freeze({
     acceptsText: false,
     charLimit: null,
     linkCost: 0,
+    // Prefers the report URL when the caller has one, so the preview is the report.
+    prefersReportUrl: true,
   }),
   instagram: Object.freeze({
     id: 'instagram',
@@ -106,7 +135,9 @@ export const SHARE_TARGETS = Object.freeze({
 /** Where the platform opens when there is no file to hand it. */
 export const SHARE_DESTINATION = Object.freeze({
   x: 'https://x.com/intent/post',
-  facebook: 'https://www.facebook.com/sharer/sharer.php',
+  // The photo post has no addressable composer; facebook.com is where the upload starts.
+  facebook: 'https://www.facebook.com/',
+  facebookLink: 'https://www.facebook.com/sharer/sharer.php',
   instagram: 'https://www.instagram.com/',
   tiktok: 'https://www.tiktok.com/upload',
 });
@@ -178,11 +209,14 @@ export function composerUrl(targetId, { url, caption }) {
     if (url) q.set('url', url);
     return `${SHARE_DESTINATION.x}?${q.toString()}`;
   }
-  if (targetId === 'facebook') {
+  if (targetId === 'facebookLink') {
     // ⚠️ u ONLY. sharer.php dropped its `quote` parameter years ago; passing one would put a
     // caption in the URL that Facebook silently discards, and we would be telling the reader their
     // text had gone through when it had not.
-    return url ? `${SHARE_DESTINATION.facebook}?u=${encodeURIComponent(url)}` : SHARE_DESTINATION.facebook;
+    //
+    // ⚠️ AND `url` HERE IS THE REPORT'S OWN URL WHEN THERE IS ONE. That is the entire fix: the
+    // preview Facebook renders is whatever Open Graph card lives at this address.
+    return url ? `${SHARE_DESTINATION.facebookLink}?u=${encodeURIComponent(url)}` : SHARE_DESTINATION.facebookLink;
   }
   return SHARE_DESTINATION[targetId] || null;
 }
@@ -203,11 +237,21 @@ export function shareSteps(targetId, { native = false } = {}) {
     steps.push('X cannot take an image from a website — attach the saved file in the composer');
     return steps;
   }
-  if (targetId === 'facebook') {
+  if (targetId === 'facebookLink') {
+    steps.push('Facebook share composer opened for the report link');
+    steps.push('Caption copied');
+    // ⚠️ WHAT FACEBOOK WILL SHOW, STATED PLAINLY. It renders the link's own preview card; the
+    // graphic is not attached to a link post and saying otherwise would be the "do not claim a
+    // file was attached" failure.
+    steps.push('Facebook renders the report’s own preview card: the date, the totals and the largest transactions');
+    steps.push('A link post shows that preview rather than the full graphic. Use Facebook photo to post the image itself');
+    return steps;
+  }
+  if (targetId === 'facebook' && !native) {
     steps.push('Image saved to your downloads');
     steps.push('Caption copied');
-    steps.push('Facebook share composer opened for the research link');
-    steps.push('Facebook shows the link preview, not this card — attach the saved file and paste the caption to post the graphic');
+    steps.push('Facebook opened');
+    steps.push('Create a photo post and attach the saved image, then paste the caption');
     return steps;
   }
   if (native) {
@@ -234,7 +278,8 @@ export function shareSteps(targetId, { native = false } = {}) {
 export function targetHint(targetId) {
   switch (targetId) {
     case 'x': return 'Opens the X composer with your caption and link. Attach the saved image there.';
-    case 'facebook': return 'Opens the Facebook composer for the link. Attach the saved image to post the graphic.';
+    case 'facebook': return 'Posts the graphic itself. On a phone it goes straight to Facebook; on a desktop the image is saved for you to attach.';
+    case 'facebookLink': return 'Shares the report link, so Facebook renders this day’s own preview card rather than the site logo.';
     case 'instagram': return 'On a phone, shares the image straight to Instagram. On a desktop, saves the image and opens Instagram.';
     case 'tiktok': return 'Saves the image for a TikTok photo post and opens the upload page.';
     default: return '';
@@ -253,4 +298,20 @@ export function useNativeFor(targetId, { canShareFiles = false, coarsePointer = 
   const t = SHARE_TARGETS[targetId];
   if (!t || t.mode !== 'native') return false;
   return canShareFiles === true && coarsePointer === true;
+}
+
+/**
+ * Which URL a target should be given.
+ *
+ * ⚠️ THE FACEBOOK LINK POST GETS THE REPORT'S OWN URL, and every other target keeps the research
+ * link. That is the whole difference between a card showing "Insider Trading Tracker" over the
+ * brand wordmark and one showing the day, the totals and the largest transactions — Facebook
+ * renders whatever Open Graph card lives at the address it is handed.
+ *
+ * Falls back to the research link when no report URL exists, so a surface without one (the chart
+ * card) behaves exactly as it did.
+ */
+export function urlFor(targetId, { url, reportUrl = null }) {
+  const t = SHARE_TARGETS[targetId];
+  return (t?.prefersReportUrl && reportUrl) ? reportUrl : url;
 }

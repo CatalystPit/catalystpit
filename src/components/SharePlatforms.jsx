@@ -26,6 +26,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   SHARE_TARGET_IDS, SHARE_TARGETS, captionFor, composerUrl, shareSteps, targetHint, useNativeFor,
+  urlFor,
 } from '../lib/share-targets.mjs';
 
 /**
@@ -71,6 +72,11 @@ function envCapabilities(file) {
  */
 export default function SharePlatforms({
   getBlob, filename, caption, url, title, dark = false, disabled = false, C,
+  // ⚠️ THE REPORT'S OWN URL, WHEN THE SURFACE HAS ONE. Only the Facebook LINK post uses it, and
+  // it is the entire fix for "Facebook showed our logo": sharer.php renders the Open Graph card
+  // that lives at the address it is handed. Absent, every target keeps the research link and the
+  // behaviour is unchanged.
+  reportUrl = null,
 }) {
   const [done, setDone] = useState(null);     // { target, steps[] }
 
@@ -79,8 +85,8 @@ export default function SharePlatforms({
   const subCol = dark ? 'rgba(242,245,241,0.68)' : (C?.muted || '#5A6458');
 
   const platformCaptions = useMemo(() => Object.fromEntries(
-    SHARE_TARGET_IDS.map((id) => [id, captionFor(id, caption, url)]),
-  ), [caption, url]);
+    SHARE_TARGET_IDS.map((id) => [id, captionFor(id, caption, urlFor(id, { url, reportUrl }))]),
+  ), [caption, url, reportUrl]);
 
   /** Save the PNG. Synchronous from an already-prepared blob, so it cannot lose the gesture. */
   const saveImage = useCallback(() => {
@@ -119,12 +125,15 @@ export default function SharePlatforms({
 
     // ⚠️ THE WINDOW OPENS BEFORE THE DOWNLOAD, INSIDE THE CLICK. Reversing these two lines is all
     // it takes for a popup blocker to swallow the composer.
-    const href = composerUrl(id, { url, caption: text });
+    const href = composerUrl(id, { url: urlFor(id, { url, reportUrl }), caption: text });
     if (href) window.open(href, '_blank', 'noopener,noreferrer');
-    saveImage();
+    // ⚠️ A LINK POST GETS NO DOWNLOAD. Facebook renders the preview card for the link; saving a
+    // file the reader was not asked to attach, and then listing it as something that happened,
+    // would be noise at best and a misleading instruction at worst.
+    if (!t.prefersReportUrl) saveImage();
     copy(text);
     setDone({ target: id, steps: shareSteps(id, { native: false }) });
-  }, [copy, filename, getBlob, platformCaptions, saveImage, title, url]);
+  }, [copy, filename, getBlob, platformCaptions, reportUrl, saveImage, title, url]);
 
   const btn = (id) => {
     const t = SHARE_TARGETS[id];
@@ -138,7 +147,7 @@ export default function SharePlatforms({
           opacity: disabled ? 0.55 : 1,
           fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600,
         }}>
-        <Mark id={id} color={t.fg} />
+        <Mark id={t.mark || id} color={t.fg} />
         <span>{t.label}</span>
       </button>
     );

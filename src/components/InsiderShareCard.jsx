@@ -23,6 +23,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { C } from '../lib/cp-shared';
 import SharePlatforms from './SharePlatforms';
+import { reportPath } from '../lib/insider-share-report.mjs';
 import { CARD, Y, statTiles, listPlan, cardNotes, shortName, shortRole } from '../lib/share-card-layout.mjs';
 import {
   SHARE_KINDS, SHARE_KIND_LABEL, shareHeadline, shareSummary, shareCaption, shareUrl,
@@ -432,6 +433,10 @@ export default function InsiderShareCard({ data, kind: kind0 = 'both', onClose }
               filename={shareFilename(data, kind)}
               caption={caption}
               url={url}
+              // ⚠️ THE REPORT'S OWN URL, so a Facebook LINK post renders this day's preview card
+              // rather than the brand wordmark and the room's generic title. Only built when the
+              // day is actually resolved; without one the Facebook link falls back to the room.
+              reportUrl={data?.day ? `${origin}${reportPath(data.day, kind)}` : null}
               title={`${SHARE_KIND_LABEL[kind]} · ${dayLabel(data?.day)}`}
               disabled={!ready}
               C={C}
