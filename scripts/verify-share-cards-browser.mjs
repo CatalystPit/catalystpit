@@ -138,7 +138,14 @@ try {
     const t = document.querySelector('[aria-label="Share insider activity"] textarea');
     return t ? t.value : null;
   })()`);
-  ok('the caption names the filing day with its weekday', /\\w+day, \\d+ \\w+ \\d{4}/.test(cap || '') || /day, \d+ \w+ \d{4}/.test(cap || ''), (cap || '').split('\n')[0]);
+  // ⚠️ US ORDER, because that is the house style for a caption — "Friday, December 4, 2026". The
+  // CARD still renders "4 December 2026"; it is a graphic and was deliberately not changed.
+  ok('the caption names the filing day with its weekday, in US order',
+    /\w+day, \w+ \d{1,2}, \d{4}/.test(cap || ''), (cap || '').split('\n')[0]);
+  ok('the caption carries no long dash',
+    !/[—–]/.test(cap || ''), (cap || '').split('\n').find((l) => /[—–]/.test(l)) || '');
+  ok('a filed name is cased for reading rather than shouting',
+    !/: [A-Z]{4,} [A-Z]/.test(cap || ''), (cap || '').split('\n').find((l) => /: [A-Z]{4,} /.test(l)) || '');
   ok('the caption cites SEC Form 4', /SEC Form 4/.test(cap || ''));
   ok('the caption states the price rule', /could be corroborated/.test(cap || ''));
   ok('the caption disclaims advice', /Not investment advice/.test(cap || ''));
@@ -320,7 +327,7 @@ try {
   })()`);
   const labels = await s.eval(`(() => [...document.querySelectorAll('[aria-label="Share insider activity"] button')]
     .map(b => b.textContent.trim()))()`);
-  for (const name of ['X', 'Facebook', 'Instagram', 'TikTok']) {
+  for (const name of ['X', 'Facebook photo', 'Facebook link', 'Instagram', 'TikTok']) {
     ok(`the insider card offers a ${name} button`, (labels || []).includes(name), (labels || []).join(' | '));
   }
   ok('Download image, Copy caption and Copy link survive as secondary actions',
@@ -360,12 +367,28 @@ try {
     /\/insiders\?day=\d{4}-\d{2}-\d{2}/.test(new URL(xUrl).searchParams.get('url') || ''));
   ok('the link is not in the text as well as the parameter', !(xText || '').includes('catalystpit.com'));
 
-  const fr = await press('Facebook');
-  ok('Facebook opens its sharer for the research link',
-    (fr.opened || []).some((u) => u.startsWith('https://www.facebook.com/sharer/sharer.php?u=')), (fr.opened || []).join(' | '));
-  ok('Facebook does not touch the system share sheet', (fr.shared || []).length === 0);
-  ok('Facebook says the preview is the link, not the card',
-    (fr.steps || []).some((t) => /link preview, not this card/.test(t)));
+  // ── ⚠️ THE LINK POST MUST POINT AT THE REPORT, NOT AT THE ROOM ────────────────────────────
+  //
+  // This is the whole fix. sharer.php renders the Open Graph card of whatever URL it is handed,
+  // and the URL used to be /insiders?day=…&type=… — a room whose og:image is the brand wordmark
+  // and whose og:title is "Insider Trading Tracker". That is exactly what Facebook showed.
+  const fr = await press('Facebook link');
+  const fbUrl = (fr.opened || []).find((u) => u.startsWith('https://www.facebook.com/sharer/')) || '';
+  ok('the Facebook link post opens the sharer', !!fbUrl, (fr.opened || []).join(' | '));
+  ok('...pointed at the REPORT url, not the room',
+    /\/insiders\/daily\/\d{4}-\d{2}-\d{2}\/(buys|sells|both)/.test(decodeURIComponent(fbUrl)),
+    decodeURIComponent(fbUrl));
+  ok('the Facebook link post does not touch the system share sheet', (fr.shared || []).length === 0);
+  // A link post attaches no file, so it must not pretend to have saved one.
+  ok('the Facebook link post saves no image',
+    !(fr.opened || []).some((u) => u.startsWith('download:')), (fr.opened || []).join(' | '));
+  ok('...and says what Facebook will render',
+    (fr.steps || []).some((t) => /renders the report/.test(t)), (fr.steps || []).join(' | '));
+
+  const fp = await press('Facebook photo');
+  ok('the Facebook photo post saves the image', (fp.opened || []).some((u) => u.startsWith('download:')));
+  ok('...opens Facebook', (fp.opened || []).some((u) => u === 'https://www.facebook.com/'));
+  ok('...and does not touch the system share sheet on a desktop', (fp.shared || []).length === 0);
 
   const ir = await press('Instagram');
   // â ï¸ canShare WAS FORCED TO TRUE ABOVE. A desktop must still take the save-and-open path.
@@ -426,6 +449,15 @@ try {
       return s.eval(`(() => ({ opened: window.__opened, shared: window.__shared,
         steps: [...document.querySelectorAll('[aria-label="Share insider activity"] li')].map(l => l.textContent) }))()`);
     };
+    // ⚠️ ON A PHONE THE PHOTO POST GOES THROUGH THE SHARE SHEET, where Facebook is a target — and
+    // the link post still uses its composer, because the sheet would lose the preview card.
+    const fbm = await tap('Facebook photo');
+    ok('on a phone, the Facebook photo post attaches the image',
+      (fbm.shared || []).some((t) => /1 file/.test(t)), (fbm.shared || []).join(','));
+    const fbl = await tap('Facebook link');
+    ok('...while the link post still opens the sharer for the report',
+      (fbl.opened || []).some((u) => u.startsWith('https://www.facebook.com/sharer/')));
+
     const ig = await tap('Instagram');
     ok('on a phone, Instagram gets the image through the share sheet',
       (ig.shared || []).some((t) => /1 file/.test(t)), `shared=${(ig.shared || []).join(',')}`);
@@ -440,9 +472,10 @@ try {
     ok('X still opens its composer on a phone',
       (xm.opened || []).some((u) => u.startsWith('https://x.com/intent/post?')), (xm.opened || []).join(' | '));
     ok('...and does not divert to the share sheet', (xm.shared || []).length === 0);
-    const fm = await tap('Facebook');
-    ok('Facebook still opens its sharer on a phone',
-      (fm.opened || []).some((u) => u.startsWith('https://www.facebook.com/sharer/')));
+    const fm = await tap('Facebook link');
+    ok('the Facebook link post still opens its sharer on a phone',
+      (fm.opened || []).some((u) => u.startsWith('https://www.facebook.com/sharer/')),
+      (fm.opened || []).join(' | '));
   }
 
   // â ï¸ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT â a card that draws while the
