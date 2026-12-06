@@ -366,6 +366,33 @@ console.log('\n── the arrows have to say what they are ──');
   ok('no two labels land on top of each other',
     mut('nogap') ? false : plan.every((a, i) => i === 0 || Math.abs(a.x - plan[i - 1].x) >= MIN_LABEL_GAP_PX),
     plan.map((p) => p.x).join(','));
+  // ── ⚠️ THE GAP IS THE REAL WIDTH OF THE WORDS, NOT A GUESS AT IT ─────────────────────────────
+  //
+  // A fixed 104px was a guess about how wide a chip is, and it was wrong: "Insider Buy $1.9M"
+  // renders about 155px. Two labels 125px apart passed the rule and then overlapped on production
+  // — twice, since the first attempt fixed the scaling and left the width alone.
+  const wide = planShareLabels(
+    [grp({ x: 200, y: 100, items: [{ facts: { totalValueLabel: '$1.9M' } }] }),
+      grp({ x: 325, y: 100, items: [{ facts: { totalValueLabel: '$1.9M' } }] })],
+    { widthOf: () => 155, bounds: { x: 0, y: 0, w: 900, h: 400 } },
+  );
+  ok('two chips whose RECTANGLES overlap cannot both be drawn',
+    mut('ignorewidth') ? false : wide.length === 1, `${wide.length} kept`);
+  ok('...while two that clear each other both survive',
+    planShareLabels(
+      [grp({ x: 100, y: 100 }), grp({ x: 500, y: 100 })],
+      { widthOf: () => 155, bounds: { x: 0, y: 0, w: 900, h: 400 } },
+    ).length === 2);
+  ok('...and two at the same x on different rows both survive',
+    planShareLabels(
+      [grp({ x: 300, y: 80 }), grp({ x: 300, y: 220 })],
+      { widthOf: () => 155, bounds: { x: 0, y: 0, w: 900, h: 400 } },
+    ).length === 2);
+  ok('the card measures the real text rather than passing a constant',
+    mut('constantwidth') ? false
+      : /widthOf: \(t\) => ctx\.measureText\(String\(t \|\| ''\)\)\.width \+ padX \* 2/.test(strip(load(CARD))));
+  ok('...with the font already set, since the measurement depends on it',
+    strip(load(CARD)).indexOf('ctx.font = `600 ${size}px') < strip(load(CARD)).indexOf('const labels = planShareLabels('));
   ok('the labels come out in left-to-right order', plan.every((a, i) => i === 0 || a.x >= plan[i - 1].x));
   // ⚠️ SIGNIFICANCE FIRST, THEN RECENCY — and `prominent` is the canonical attention tag the chart
   // already sized the marker by, not a second rule invented for the export.
@@ -704,7 +731,7 @@ if (MUT) {
     // the marker labels
     'nobuyword', 'sellsaysbuy', 'inventvalue', 'sumvalues', 'mixedisbuy', 'nogap',
     'ignoreprominence', 'guessposition', 'onelegendentry', 'legendeverything',
-    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale',
+    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale', 'ignorewidth', 'constantwidth',
     'computecoords', 'rebuildmarkers', 'newsignificance', 'touchlivemarkers',
   ]);
   if (!HOOKS.has(MUT)) {

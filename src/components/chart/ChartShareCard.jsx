@@ -89,15 +89,21 @@ function drawMarkerLabels(ctx, capture, place, f) {
   // that scaling is applied to the wrong distances. Production drew three TEAM chips over one
   // another for exactly this reason. Mapping first and planning second is the whole fix, and it
   // also means the landscape and portrait frames each get a plan that suits their own scale.
-  const labels = planShareLabels(
-    candidates.map((c) => ({ ...c, x: place.x + c.x * sx, y: place.y + c.y * sy })),
-    { bounds: { x: place.x, y: place.y, w: place.w, h: place.h } },
-  );
-  if (!labels.length) return;
   const size = f.id === 'portrait' ? 21 : 18;
   const padX = Math.round(size * 0.62);
   const h = Math.round(size * 1.9);
+  // ⚠️ THE FONT IS SET BEFORE THE PLAN, because the plan measures with it. A fixed gap was a guess
+  // about chip width and the guess was wrong by 50px.
   ctx.font = `600 ${size}px ${B.sans}`;
+  const labels = planShareLabels(
+    candidates.map((c) => ({ ...c, x: place.x + c.x * sx, y: place.y + c.y * sy })),
+    {
+      bounds: { x: place.x, y: place.y, w: place.w, h: place.h },
+      widthOf: (t) => ctx.measureText(String(t || '')).width + padX * 2,
+      labelHeight: h,
+    },
+  );
+  if (!labels.length) return;
   ctx.textBaseline = 'middle';
   for (const l of labels) {
     const text = String(l.text || '');

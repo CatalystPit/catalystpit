@@ -47,6 +47,9 @@ export const MAX_SHARE_LABELS = 6;
  */
 export const MIN_LABEL_GAP_PX = 104;
 
+/** A chip's drawn height, so two labels on the same column are separated by more than they occupy. */
+export const LABEL_HEIGHT_PX = 36;
+
 /** Families that get a share label at all. Others keep their marker and their legend entry. */
 const LABELLED_FAMILIES = new Set(['insider']);
 
@@ -110,6 +113,7 @@ export function shareMarkerLabel(group) {
  */
 export function planShareLabels(candidates, {
   maxLabels = MAX_SHARE_LABELS, minGapPx = MIN_LABEL_GAP_PX, bounds = null,
+  widthOf = null, labelHeight = LABEL_HEIGHT_PX,
 } = {}) {
   const usable = (Array.isArray(candidates) ? candidates : []).filter((c) => (
     c && Number.isFinite(c.x) && Number.isFinite(c.y) && shareMarkerLabel(c)
@@ -125,13 +129,24 @@ export function planShareLabels(candidates, {
     || a.x - b.x
   ));
 
+  // ⚠️ THE REAL WIDTH OF THE WORDS, WHEN THE CALLER CAN MEASURE IT. A fixed gap is a guess about
+  // how wide a chip is, and the guess was wrong: 104px, against an "Insider Buy $1.9M" chip that
+  // renders about 155px wide. Two labels 125px apart therefore passed the rule and then overlapped
+  // on production. With a measurer the test becomes what it should always have been — do these two
+  // rectangles intersect — and the fallback keeps working where nothing can measure text.
+  const halfWidth = (c) => (widthOf ? Math.max(24, widthOf(shareMarkerLabel(c)) / 2) : minGapPx / 2);
+
   const chosen = [];
   for (const c of ranked) {
     if (chosen.length >= maxLabels) break;
-    // ⚠️ THE GAP IS CHECKED AGAINST EVERY LABEL ALREADY CHOSEN, not against the previous one. A
-    // left-to-right "last printed" rule is correct when the input is in time order; this input is
-    // in SIGNIFICANCE order, so the neighbour a label collides with may not be its predecessor.
-    if (chosen.some((k) => Math.abs(k.x - c.x) < minGapPx && Math.abs(k.y - c.y) < 48)) continue;
+    // ⚠️ CHECKED AGAINST EVERY LABEL ALREADY CHOSEN, not against the previous one. A left-to-right
+    // "last printed" rule is correct when the input is in time order; this input is in
+    // SIGNIFICANCE order, so the neighbour a label collides with may not be its predecessor.
+    const overlaps = chosen.some((k) => (
+      Math.abs(k.x - c.x) < halfWidth(k) + halfWidth(c) + 12
+      && Math.abs(k.y - c.y) < labelHeight + 6
+    ));
+    if (overlaps) continue;
     chosen.push(c);
   }
   return chosen
