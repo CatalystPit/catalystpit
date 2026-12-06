@@ -77,6 +77,8 @@ export default function SharePlatforms({
   // that lives at the address it is handed. Absent, every target keeps the research link and the
   // behaviour is unchanged.
   reportUrl = null,
+  // Which card this is, so a step can say 'this chart' or 'this day's figures' rather than both.
+  kind = 'report',
 }) {
   const [done, setDone] = useState(null);     // { target, steps[] }
 
@@ -119,7 +121,7 @@ export default function SharePlatforms({
       navigator.share({ files: [file], title, text })
         .catch(() => { /* an abort is the reader closing the sheet, not a failure */ });
       copy(text);
-      setDone({ target: id, steps: shareSteps(id, { native: true }) });
+      setDone({ target: id, steps: shareSteps(id, { native: true, kind }) });
       return;
     }
 
@@ -135,8 +137,8 @@ export default function SharePlatforms({
     // post and a file nobody asked for is a misleading instruction.
     if (t.savesImage !== false) saveImage();
     copy(text);
-    setDone({ target: id, steps: shareSteps(id, { native: false }) });
-  }, [copy, filename, getBlob, platformCaptions, reportUrl, saveImage, title, url]);
+    setDone({ target: id, steps: shareSteps(id, { native: false, kind }) });
+  }, [copy, filename, getBlob, kind, platformCaptions, reportUrl, saveImage, title, url]);
 
   const btn = (id) => {
     const t = SHARE_TARGETS[id];

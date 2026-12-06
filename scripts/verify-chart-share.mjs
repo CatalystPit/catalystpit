@@ -531,17 +531,36 @@ console.log('\n── the caption ──');
     url: 'https://www.catalystpit.com/ticker/AAPL?tf=1h',
   });
   ok('the caption names the ticker and the company', /AAPL \(Apple Inc\.\)/.test(cap));
-  ok('the caption names the timeframe', /1 hour view/.test(cap));
+  ok('the caption names the timeframe', /stock chart, 1 hour/.test(cap));
   ok('the caption carries the price and its basis',
     mut('captionnobasis') ? false : /\$210\.40/.test(cap) && /Last close 2026-12-04/.test(cap));
-  ok('the caption carries the configuration', /Compared with MSFT/.test(cap) && /EMA 21/.test(cap));
+  // ── ⚠️ THE CONFIGURATION IS NOT RECITED ANY MORE ──────────────────────────
+  //
+  // This used to require "EMA 21" in the caption, along with every other indicator and every
+  // marker count. All of it is drawn ON the picture, labelled, in the reader's own colours.
+  // Repeating it reads as machine output and buries the one line a reader needs. What survives is
+  // what the picture cannot say: the comparison symbol, which is otherwise just a second line.
+  ok('the caption names a comparison, which the picture alone does not explain',
+    /Compared with MSFT/.test(cap));
+  ok('...and does not recite the indicator list',
+    mut('captionlistsindicators') ? false : !/EMA 21/.test(cap) && !/Indicators:/.test(cap));
   ok('the caption carries the link', /ticker\/AAPL\?tf=1h/.test(cap));
   ok('the caption disclaims advice',
     mut('captionnoadvice') ? false : /Not investment advice/.test(cap));
   // ⚠️ NO VIEW ON THE STOCK, AND NO TAG FARM. The thing a chart card is normally for is exactly
   // what this one must not do.
+  // ⚠️ IT LOOKS FOR A RECOMMENDATION, NOT FOR THE WORDS "BUY" AND "SELL". The old pattern banned
+  // the bare words, and so reddened on "Insider buys and sells are marked directly on the chart" —
+  // a description of what is drawn on the picture, which is the opposite of a call. A guard that
+  // cannot tell a noun from an imperative gets relaxed by whoever trips it next; this one names the
+  // constructions that would actually be advice.
   ok('the caption makes no call',
-    mut('captionsignal') ? false : !/buy|sell now|target|bullish|bearish|breakout imminent|will/i.test(cap.replace(/#\w+/g, '')));
+    mut('captionsignal') ? false
+      : !/\b(buy|sell|short|long) (now|here|this|the dip)|price target|our target|bullish|bearish|breakout imminent|(will|going to) (rise|fall|run|moon|crash|pop|dump)|should (buy|sell)|strong (buy|sell)|load(ing)? up/i
+        .test(cap.replace(/#\w+/g, '')));
+  // ⚠️ AND THE FACTUAL SENTENCE IS STILL ALLOWED, so nobody "fixes" the guard by deleting it.
+  ok('...while still describing what the markers are',
+    cap.includes('Insider buys and sells are marked directly on the chart.'));
   ok('the tags describe the content and there are three at most',
     (cap.match(/#\w+/g) || []).length <= 3);
   ok('a company we do not know is omitted rather than invented',
@@ -744,7 +763,7 @@ if (MUT) {
     'msnotseconds',
     'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
     'alwaysev', 'trustanytf', 'trustanysym', 'alwaysct', 'ctshapecheck', 'hostshapecheck',
-    'captionnobasis', 'captionnoadvice', 'captionsignal',
+    'captionnobasis', 'captionnoadvice', 'captionsignal', 'captionlistsindicators',
     'drawstretched', 'whitemount', 'mountthebox', 'repeatinterval', 'cliphalfline', 'shortstrip', 'stripatpad', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
     'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',
     'nosharebutton', 'shareonlywide', 'uncountedwidth', 'redrawchart', 'capturepage',

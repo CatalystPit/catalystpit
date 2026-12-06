@@ -366,24 +366,38 @@ export function parseChartShareParams(search, {
 export function chartShareCaption({
   symbol, company, tfLabel, price = null, stateLines = [], url,
 }) {
+  // ── ⚠️ SHORT, BECAUSE THE CHART ALREADY SAYS IT ───────────────────────────
+  //
+  // This used to list every indicator and every evidence marker: "Indicators: SMA 200, EMA 13,
+  // EMA 8. Evidence markers (19), News markers." All of that is drawn ON the picture, labelled,
+  // in the reader's own colours. Repeating it in the post is noise that reads as machine output
+  // and buries the one line a reader actually needs.
+  //
+  // What survives is what the picture cannot say: which company, what kind of chart, that the
+  // insider marks are insider marks, and where to go next.
   const lines = [];
   const who = company ? `${symbol} (${company})` : symbol;
-  // ⚠️ A COLON, NOT A LONG DASH, AND COMMAS BETWEEN THE CLAUSES. See lib/caption-style.mjs.
-  lines.push(`${who} chart on Catalyst Pit: ${tfLabel || 'daily'} view.`);
+  lines.push(`${who} stock chart${tfLabel ? `, ${tfLabel}` : ''}`);
   if (price) {
+    lines.push('');
     lines.push(`${priceText(price.value)}${changeText(price) ? ` ${changeText(price)}` : ''}, ${price.basis}.`);
   }
-  // ⚠️ THE STRIP'S OWN SEPARATOR IS A MIDDLE DOT, WHICH BELONGS ON THE CARD AND NOT IN PROSE. The
-  // graphic is unchanged; the caption reads its content as sentences.
-  const detail = stateLines
-    .filter((l) => l.key !== 'interval')
-    .map((l) => String(l.label).replace(/\s*·\s*/g, ', '));
-  if (detail.length) lines.push(`${detail.join('. ')}.`);
+  // One line about the markers, only when there are any — never a list of them.
+  const markers = stateLines.find((l) => l.key === 'markers');
+  if (markers && /Evidence/i.test(markers.label)) {
+    lines.push('');
+    lines.push('Insider buys and sells are marked directly on the chart.');
+  }
+  const compare = stateLines.find((l) => l.key === 'compare');
+  if (compare) {
+    lines.push('');
+    lines.push(`${compare.label}.`);
+  }
   lines.push('');
-  lines.push(`See the chart and research: ${url}`);
+  lines.push(`Explore the research at CatalystPit.com: ${url}`);
   lines.push('');
   lines.push('Not investment advice.');
-  lines.push('#stocks #stockmarket #investing');
+  lines.push('#stocks #stockmarket');
   return cleanCaption(lines.join('\n'));
 }
 

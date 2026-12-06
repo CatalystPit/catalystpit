@@ -258,18 +258,21 @@ export function composerUrl(targetId, { url, caption }) {
  * DONE, never as a post that was made. "Image saved" is checkable; "Posted to X" would be a lie
  * this code has no way of verifying.
  */
-export function shareSteps(targetId, { native = false } = {}) {
+export function shareSteps(targetId, { native = false, kind = 'report' } = {}) {
   const steps = [];
   if (targetId === 'x') {
-    steps.push('X composer opened with the caption and the report link');
-    steps.push('Caption and link copied');
-    // ⚠️ THE CARD AND THE ATTACHMENT ARE TWO DIFFERENT POSTS, AND THE BRIEF ASKS FOR THE
-    // DISTINCTION IN SO MANY WORDS. X renders a preview card for the link on its own; attaching
-    // the file instead posts the full graphic. Both are offered, and neither is claimed to have
-    // happened.
-    steps.push('X will show this day’s preview card for that link: the date, the totals and the largest transactions');
+    // ⚠️ THE IMAGE FIRST, BECAUSE THE IMAGE IS WHAT THE READER WANTS POSTED. X's web intent cannot
+    // upload media — there is no parameter for it and there never has been — so the honest order
+    // is: here is the file, here is where to attach it, and separately, the link will also render
+    // a card. Saying "composer opened" first reads as though the picture went with it.
     steps.push('Image saved to your downloads');
-    steps.push('Attach it in the composer to post the full graphic instead of the preview card. X cannot attach it from a website');
+    steps.push('X composer opened with a short caption and the link');
+    steps.push('Attach the saved PNG with the photo icon to post the image itself. X cannot attach it from a website');
+    // ⚠️ AND THE CARD IS A SEPARATE, WEAKER OUTCOME. The link renders a preview on its own, which
+    // is better than a bare link and is not the same as a posted image.
+    steps.push(kind === 'chart'
+      ? 'Without attaching, the link still previews as a card showing this chart'
+      : 'Without attaching, the link still previews as a card showing this day’s figures');
     return steps;
   }
   if (targetId === 'facebookLink') {
@@ -278,8 +281,10 @@ export function shareSteps(targetId, { native = false } = {}) {
     // ⚠️ WHAT FACEBOOK WILL SHOW, STATED PLAINLY. It renders the link's own preview card; the
     // graphic is not attached to a link post and saying otherwise would be the "do not claim a
     // file was attached" failure.
-    steps.push('Facebook renders the report’s own preview card: the date, the totals and the largest transactions');
-    steps.push('A link post shows that preview rather than the full graphic. Use Facebook photo to post the image itself');
+    steps.push(kind === 'chart'
+      ? 'Facebook renders this chart’s own preview card, showing the exported image'
+      : 'Facebook renders the report’s own preview card: the date, the totals and the largest transactions');
+    steps.push('A link post shows that preview rather than a native photo. Use Facebook photo to post the image itself');
     return steps;
   }
   if (targetId === 'facebook' && !native) {

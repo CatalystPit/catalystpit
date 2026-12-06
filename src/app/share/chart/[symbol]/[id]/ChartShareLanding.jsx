@@ -21,6 +21,7 @@ const H2 = {
 export default function ChartShareLanding({
   symbol, company, asOf, priceText, changeText, up, tfLabel, chartTypeLabel,
   compare, indicatorLabels, evidenceOn, newsOn, researchHref, shareUrl,
+  imageUrl, imageWidth, imageHeight,
 }) {
   const tone = up == null ? C.muted : (up ? C.green : C.red);
   const row = (label, value) => (
@@ -68,6 +69,18 @@ export default function ChartShareLanding({
           Open the interactive chart with this setup →
         </a>
 
+        {/* ⚠️ THE EXPORT ITSELF, NOT A RENDERING OF IT. This is the same file og:image and
+            twitter:image point at, so what a reader sees here is byte-for-byte what Facebook and X
+            show — there is no second picture to disagree with. */}
+        {imageUrl ? (
+          <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={imageUrl} alt={`${symbol} chart shared from Catalyst Pit`}
+              width={imageWidth || undefined} height={imageHeight || undefined}
+              style={{ width: '100%', height: 'auto', display: 'block' }} />
+          </div>
+        ) : null}
+
         <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '14px 16px' }}>
           <h2 style={H2}>THE CHART THAT WAS SHARED</h2>
           <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.85 }}>
@@ -82,12 +95,12 @@ export default function ChartShareLanding({
 
         {/* ⚠️ SAID PLAINLY, BECAUSE THE PREVIEW LOOKS LIKE A CHART AND IS NOT THE SENDER'S SCREEN. */}
         <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '14px 16px' }}>
-          <h2 style={H2}>ABOUT THE PREVIEW PICTURE</h2>
+          <h2 style={H2}>ABOUT THIS PICTURE</h2>
           <p style={{ margin: 0, fontSize: 12.5, color: C.muted, lineHeight: 1.75, fontWeight: 300 }}>
-            The image on the shared link is drawn by Catalyst Pit from our own licensed daily
-            closes, at the settings listed above. It is not a screenshot of the sender&rsquo;s chart:
-            their pan, zoom and any drawings are theirs. Open the interactive chart for the real
-            thing, including live evidence markers and every indicator.
+            This is the chart export the sender made, at the moment they shared it &mdash; the same
+            candlesticks, volume, indicators, evidence markers and insider labels they were looking
+            at. It is a still picture of that moment, so prices have moved since. Open the
+            interactive chart for the live version.
           </p>
           <p style={{ margin: '8px 0 0', fontSize: 12.5, color: C.muted, lineHeight: 1.75, fontWeight: 300 }}>
             Prices here are end-of-day closes{asOf ? ` as of ${asOf}` : ''}. Nothing on this page is

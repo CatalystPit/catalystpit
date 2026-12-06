@@ -29,7 +29,7 @@
 // Run:      node scripts/verify-chart-share-og.mjs
 // Mutate:   node scripts/verify-chart-share-og.mjs --mutate=<hook>
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import {
   encodeChartState, decodeChartState, chartSharePath, chartResearchPath, isShareSymbol,
   chartOgTitle, chartOgDescription, CHART_TOKEN_MAX, MAX_COMPARE_IN_LINK, MAX_INDICATORS_IN_LINK,
@@ -37,6 +37,15 @@ import {
 import { TIMEFRAMES } from '../src/lib/chart/chart-source.mjs';
 import { CHART_TYPE_IDS } from '../src/lib/chart/chart-types.mjs';
 import { INDICATORS } from '../src/lib/chart/chart-indicators.mjs';
+
+// ⚠️ PLAIN STRING CHECKS, NOT REGEXES, for anything containing braces, dollars, slashes or dots.
+// A mis-escaped guard is a guard that passes on broken code, and this file has already lost two
+// assertions that way. `includes` cannot be wrong about a literal.
+
+// ⚠️ PLAIN STRING CHECKS, NOT REGEXES, for anything containing braces, dollars, slashes or dots.
+// A mis-escaped guard is a guard that passes on broken code, and this file has already lost two
+// assertions that way. `includes` cannot be wrong about a literal.
+const has = (hay, needle) => String(hay).includes(needle);
 
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
 const mut = (h) => MUT === h;
@@ -51,9 +60,10 @@ const load = (p) => {
 };
 const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
 
-const PAGE = 'src/app/share/chart/[symbol]/[state]/page.jsx';
-const IMAGE = 'src/app/share/chart/[symbol]/[state]/opengraph-image.jsx';
-const LAND = 'src/app/share/chart/[symbol]/[state]/ChartShareLanding.jsx';
+const PAGE = 'src/app/share/chart/[symbol]/[id]/page.jsx';
+const LAND = 'src/app/share/chart/[symbol]/[id]/ChartShareLanding.jsx';
+const STORE = 'src/lib/chart/chart-share-store.server.mjs';
+const UPLOAD = 'src/app/api/share/chart/route.js';
 const CHART = 'src/components/chart/CPChart.jsx';
 const CARD = 'src/components/chart/ChartShareCard.jsx';
 const DATA = 'src/lib/chart/chart-share-data.server.mjs';
@@ -181,57 +191,70 @@ console.log('\n── the route ──');
   const p = load(PAGE);
   const s = strip(p);
   ok('it builds its own Open Graph block', /openGraph: \{/.test(s) && /generateMetadata/.test(s));
-  ok('og:url is the share url', /const url = `\$\{SITE_URL\}\$\{chartSharePath\(sym, token\)\}`;/.test(s));
-  ok('twitter gets a large card', /card: 'summary_large_image'/.test(s));
-  ok('twitter title and description are the chart’s', /twitter: \{ card: 'summary_large_image', title, description \}/.test(s));
-  // ⚠️ NO `images` KEY: Next attaches this segment's file-based image to og:image AND
-  // twitter:image at its own hashed URL; naming one here replaces it.
-  ok('the file-based image is not overridden',
-    mut('overrideimage') ? false : !/images:/.test(s.slice(s.indexOf('openGraph'), s.indexOf('twitter:'))));
+  ok('og:url is the share url', has(s, 'const url = `${SITE_URL}${chartSharePath(sym, share.id)}`;'));
+  ok('twitter gets a large card', has(s, "card: 'summary_large_image'"));
+  ok('twitter title and description are the chart’s',
+    has(s, "twitter: { card: 'summary_large_image', title, description, images: [image.url] }"));
+  // ⚠️ images IS SET EXPLICITLY HERE, AND THAT IS NOW THE POINT. Everywhere else on this site
+  // naming an image replaces Next's file-based one and is a mistake; here there is no file-based
+  // image to replace, because the picture is the reader's own export in blob storage.
+  ok('the image is named explicitly, because it is the stored export',
+    mut('overrideimage') ? false : has(s, 'images: [image]'));
   // ⚠️ THE noindex IS AIMED AT SEARCH ENGINES. A blanket one suppressed X's card entirely.
   ok('Google is told not to index the share page',
     mut('indexshares') ? false : /googleBot: \{ index: false, follow: true \}/.test(s));
   ok('Bing is told the same', /bingbot: 'noindex, follow'/.test(s));
   ok('the generic directive does not hide the page from social crawlers',
     mut('blanketnoindex') ? false : /robots: \{ index: true, follow: true/.test(s));
-  ok('a bad symbol or token is a 404 rather than a rendered page',
-    mut('rendergarbage') ? false : /notFound\(\)/.test(s) && /!isShareSymbol\(sym\) \|\| !state/.test(s));
-  ok('the bound is applied in the metadata too, not only in the page',
-    (s.match(/isShareSymbol\(sym\)/g) || []).length >= 2);
+  ok('a bad symbol, id or state is a 404 rather than a rendered page',
+    mut('rendergarbage') ? false
+      : has(s, 'notFound()') && has(s, '!isShareSymbol(sym) || !isShareId(id)'));
+  // ⚠️ THE SYMBOL IN THE PATH MUST MATCH THE ONE THE SHARE WAS RECORDED UNDER, or a link could
+  // advertise one company's chart under another company's name.
+  ok('the path symbol is checked against the stored record',
+    mut('anysymbolonshare') ? false : has(s, 'share.symbol !== sym'));
+  ok('one loader serves the metadata and the page',
+    (s.match(/await load\(symbol, id\)/g) || []).length >= 2);
   ok('the page is regenerated rather than rendered per request', /export const revalidate = 300/.test(s));
 
-  const img = load(IMAGE);
-  const is = strip(img);
-  ok('the image is 1200x630', /size = \{ width: 1200, height: 630 \}/.test(is));
-  ok('it is a PNG', /contentType = 'image\/png'/.test(is));
-  ok('it reads the same token the page does', /decodeChartState\(token/.test(is));
-  ok('it carries the brand wordmark', /Catalyst</.test(img) && /Pit</.test(img));
-  ok('it carries CatalystPit.com', mut('nodomainonog') ? false : /CatalystPit\.com/.test(img));
-  ok('it carries the symbol, the company and the interval',
-    /\{sym\}/.test(img) && /facts\?\.company/.test(img) && /tfLabel/.test(is));
-  ok('it carries the price and the change',
-    mut('nopriceonog') ? false : /priceText\(price\.last\)/.test(is) && /changeText\(\{ change: price\.change/.test(is));
-  ok('...with the close date beside them', /Last close \$\{facts\.asOf\}/.test(img));
-  ok('it draws a plot from our own closes', /sparkPath\(facts\?\.series/.test(is));
-  // ⚠️ A TWO-POINT "LINE" IS A DIAGONAL THAT IMPLIES A TREND NOBODY MEASURED.
-  ok('it refuses to plot a series too short to mean anything',
-    mut('plotanything') ? false : /series\.length < 20/.test(is));
-  ok('...and says so instead of drawing nothing', /Not enough licensed price history/.test(img));
-  // ⚠️ THE HEADER SAYS THE SHARED CHART'S INTERVAL AND THE PLOT IS DAILY CLOSES. Intraday bars are
-  // a Pro entitlement and an Open Graph image is public, so the server cannot draw a 1-hour series
-  // — and a line labelled only by the header would be claiming to be something it is not.
-  ok('the plot says what it actually is',
-    mut('unlabelledplot') ? false : /Plot: Catalyst Pit daily closes, last \$\{facts\.series\.length\} sessions/.test(img));
-  ok('all three configuration lines fit, so the marker state is not cut',
-    mut('cutmarkers') ? false : /cfg\.slice\(0, 3\)/.test(is));
-  ok('it carries the configuration', /Compared with \$\{state\.compare\.join/.test(img) && /Indicators: /.test(img));
-  ok('the advice disclaimer is on the image', /Not investment advice/.test(img));
-  ok('the image is regenerated on the same cadence as the page', /export const revalidate = 300/.test(is));
-  // ⚠️ SATORI REFUSES AN ELEMENT WITH TWO CHILDREN AND NO display:flex, at request time. The
-  // insider card's image answered 500 in production for exactly this.
-  ok('the Satori rule is recorded so the next addition does not break it',
-    /display:flex/.test(img) && /Satori refuses/.test(img));
+  // ── ⚠️ og:image IS THE READER'S OWN EXPORT, AND THERE IS NO SECOND RENDERING ────────────────
+  //
+  // This route used to generate a server-side approximation: a line of daily closes. Facebook duly
+  // showed a generic green line with no candlesticks, no volume and no insider markers, beside a
+  // modal showing the real export. An approximation of the chart is not the chart.
+  ok('no server-side chart approximation is generated any more',
+    mut('reapproximate') ? false : !existsSync('src/app/share/chart/[symbol]/[id]/opengraph-image.jsx'));
+  ok('og:image points at the stored export',
+    has(s, 'images: [image]') && has(s, 'url: share.imageUrl'));
+  ok('twitter:image points at the same file',
+    mut('twodifferentimages') ? false : has(s, 'images: [image.url]'));
+  ok('the image carries its real dimensions', has(s, 'width: share.width, height: share.height'));
+  ok('the landing page shows the same file the crawlers get',
+    mut('landingdiffers') ? false : has(strip(load(LAND)), 'src={imageUrl}'));
 
+  const ss = strip(load(STORE));
+  // ⚠️ THE ID IS THE IMAGE'S OWN CONTENT HASH, so the URL is immutable and one chart is one blob.
+  ok('the identifier is content-addressed',
+    mut('randomid') ? false : has(ss, "createHash('sha256').update(buf)"));
+  ok('only an id we could have issued reaches the database', has(ss, '[A-Za-z0-9_-]{22}'));
+  // ⚠️ THE UPLOAD IS REACHABLE WITHOUT AN ACCOUNT, so every limit below is load-bearing.
+  ok('the PNG header is parsed, not decoded',
+    mut('decodeupload') ? false : has(ss, 'IHDR') && !/sharp|createImageBitmap/.test(ss));
+  ok('only our two export sizes are accepted',
+    mut('anysize') ? false
+      : has(ss, 'w: 1200, h: 675') && has(ss, 'w: 1080, h: 1350') && has(ss, 'SHARE_IMAGE_SIZES.some'));
+  ok('the size cap is enforced', has(ss, 'MAX_SHARE_IMAGE_BYTES') && has(ss, '3 * 1024 * 1024'));
+  ok('the row is written idempotently', has(ss, 'on conflict (id) do nothing'));
+
+  const up = strip(load(UPLOAD));
+  ok('the upload refuses a cross-origin post', mut('anyorigin') ? false : has(up, 'bad_origin'));
+  ok('...a file that is not one of our cards', has(up, 'not_a_share_card'));
+  ok('...a symbol or state that does not validate', has(up, 'bad_symbol') && has(up, 'bad_state'));
+  ok('the blob path is the content hash, with no random suffix',
+    mut('randomblobpath') ? false : has(up, 'chart-share/${id}.png') && has(up, 'addRandomSuffix: false'));
+  ok('it reuses an existing upload rather than storing a duplicate', has(up, 'if (existing) return Response'));
+  ok('it uses the blob store this site already has',
+    has(up, '@vercel/blob') && has(up, 'BLOB_READ_WRITE_TOKEN'));
   const d = load(DATA);
   // ⚠️ AN OPEN GRAPH IMAGE IS FETCHED WITHOUT A SESSION AND THEN SHOWN TO EVERYONE.
   ok('the card is built from end-of-day data only',
@@ -250,15 +273,25 @@ console.log('\n── the buttons, and the ticker page ──');
 {
   const c = load(CHART);
   const cs = strip(c);
-  ok('the chart builds its own share url', /shareUrl: `\$\{typeof window === 'undefined'/.test(cs));
-  ok('...from the live state', /chartSharePath\(sym, encodeChartState\(\{/.test(cs));
+  // ⚠️ THE CHART HANDS OVER THE STATE, NOT A FINISHED URL. The share URL is only known once the
+  // composed PNG has been uploaded, because its id is that image's own content hash — the card a
+  // platform renders IS the reader's export, not a drawing of it.
+  ok('the chart hands over the state token', has(cs, 'shareState: encodeChartState({'));
+  ok('...and no longer builds a URL of its own',
+    mut('prebuilturl') ? false : !has(cs, 'chartSharePath('));
   ok('...including the comparisons, indicators and marker flags',
     mut('genericsharestate') ? false
       : /compare: compare \|\| \[\]/.test(cs) && /indicators: \(active \|\| \[\]\)/.test(cs)
         && /evidenceOn: hasEvidence/.test(cs) && /newsOn: newsOpen/.test(cs));
   const card = strip(load(CARD));
-  ok('the share card hands it to the platform buttons',
-    mut('cardignoresshareurl') ? false : /reportUrl=\{info\?\.shareUrl \|\| null\}/.test(card));
+  ok('the share card hands the uploaded URL to the platform buttons',
+    mut('cardignoresshareurl') ? false : has(card, 'reportUrl={shareUrl}'));
+  // ⚠️ ONLY WHEN SOMEBODY SHARES. The modal opening is the share action; nothing uploads while a
+  // chart is merely being read.
+  ok('the export is uploaded from the share modal', has(card, "fetch('/api/share/chart'"));
+  ok('...and a failed upload is disclosed rather than silently falling back',
+    mut('silentuploadfail') ? false
+      : has(card, 'setShareErr') && has(load(CARD), 'could not be stored for a link preview'));
 
   // ⚠️ THE TICKER PAGE MUST STAY STATIC. ~19,750 symbols are generated ahead of time.
   const t = load(TICKER);
@@ -268,8 +301,11 @@ console.log('\n── the buttons, and the ticker page ──');
 
   // ⚠️ AND THE LANDING PAGE DOES NOT CLAIM THE PICTURE IS THE SENDER'S SCREEN.
   const l = load(LAND);
-  ok('the landing page says the preview is our own rendering',
-    mut('claimsscreenshot') ? false : /not a screenshot of the sender/.test(l));
+  // ⚠️ IT IS THE SENDER'S EXPORT NOW, so the page says that and says what it is not: a live chart.
+  ok('the landing page says the picture is the sender’s own export',
+    mut('claimslive') ? false : has(l, 'the chart export the sender made'));
+  ok('...and that it is a still picture rather than a live chart',
+    has(l, 'prices have moved since'));
   ok('...and routes into the real interactive chart',
     /href=\{researchHref\}/.test(strip(l)) && /Open the interactive chart/.test(l));
   ok('...and states the prices are end-of-day closes', /end-of-day closes/.test(l));
@@ -283,9 +319,11 @@ if (MUT) {
     'anyshape', 'anytf', 'anyindicator', 'anysymbol', 'anytickersymbol',
     'generictitle', 'fragmenttitle', 'nodate', 'nomarkerstate',
     'overrideimage', 'indexshares', 'blanketnoindex', 'rendergarbage',
-    'nodomainonog', 'nopriceonog', 'plotanything', 'unlabelledplot', 'cutmarkers',
+    'reapproximate', 'twodifferentimages', 'landingdiffers', 'randomid', 'decodeupload',
+    'anysize', 'anyorigin', 'randomblobpath',
     'intradayonog', 'unlicensedcloses',
-    'genericsharestate', 'cardignoresshareurl', 'tickerdynamic', 'claimsscreenshot',
+    'genericsharestate', 'cardignoresshareurl', 'tickerdynamic', 'anysymbolonshare',
+    'prebuilturl', 'silentuploadfail', 'claimslive',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);

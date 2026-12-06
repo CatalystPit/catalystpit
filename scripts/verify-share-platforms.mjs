@@ -205,12 +205,22 @@ console.log('\n── nothing claims to have posted ──');
   // ⚠️ X NOW HAS BOTH, AND THE DIFFERENCE IS STATED. The link it is given is the REPORT url, so X
   // renders this day's card on its own; attaching the saved file instead posts the full graphic.
   // Claiming only one of those, or neither, is what this pair of assertions exists to prevent.
-  ok('X says the link will show the report’s own preview card',
-    mut('xsilentoncard') ? false : /preview card for that link/.test(xs), xs.slice(0, 160));
+  // ⚠️ THE IMAGE COMES FIRST, BECAUSE THE IMAGE IS WHAT THE READER WANTS POSTED. X's web
+  // intent cannot upload media — there is no parameter for it and there never has been — so the
+  // honest order is: here is the file, here is where to attach it, and separately, the link will
+  // also render a card. "Composer opened" first reads as though the picture went with it.
+  ok('X leads with the saved file rather than the opened composer',
+    mut('xcomposerfirst') ? false : /^Image saved to your downloads/.test(xs), xs.slice(0, 170));
+  ok('X says the link will show a preview card',
+    mut('xsilentoncard') ? false : /the link still previews as a card/.test(xs));
   ok('X still tells the reader the image must be attached by hand',
     mut('xsilentonimage') ? false : /cannot attach it from a website/.test(xs));
   ok('...and distinguishes the attachment from the card',
-    /full graphic instead of the preview card/.test(xs));
+    /Attach the saved PNG with the photo icon/.test(xs) && /Without attaching/.test(xs));
+  // ⚠️ AND IT SAYS WHICH CARD, so a chart does not advertise a day's insider totals. One
+  // wording for both surfaces was wrong on whichever one it was not written for.
+  ok('the chart wording names the chart', /card showing this chart/.test(shareSteps('x', { kind: 'chart' }).join(' | ')));
+  ok('the report wording names the day', /card showing this day’s figures/.test(xs));
   const fbs = shareSteps('facebookLink').join(' | ');
   ok('the Facebook link post says what Facebook will render',
     mut('fbsilentonimage') ? false : /renders the report.{0,3}s own preview card/.test(fbs), fbs.slice(0, 170));
@@ -279,7 +289,10 @@ console.log('\n── the component ──');
   ok('the native path is chosen by useNativeFor, not by canShare alone',
     mut('inlinecapability') ? false : /const native = useNativeFor\(id, env\);/.test(s));
   ok('a cancelled share sheet is not reported as a failure', /an abort is the reader closing the sheet/.test(u));
-  ok('the steps shown come from the shared rules', /shareSteps\(id, \{ native: true \}\)/.test(s));
+  ok('the steps shown come from the shared rules', /shareSteps\(id, \{ native: true, kind \}\)/.test(s));
+  // ⚠️ AND THEY KNOW WHICH CARD THEY ARE DESCRIBING. One wording for both surfaces was wrong on
+  // whichever surface it was not written for: a chart advertised a day's insider totals.
+  ok('the surface tells the rules which card it is', /kind = 'report',/.test(s));
   ok('the caption is shaped per platform',
     /captionFor\(id, caption, urlFor\(id, \{ url, reportUrl \}\)\)/.test(s));
   // ⚠️ ONLY THE LINK POST SWAPS THE URL, and a link post downloads nothing: saving a file the
@@ -314,9 +327,21 @@ console.log('\n── the component ──');
     ok(`${name} passes the same caption the card was drawn from`, /caption=\{caption\}/.test(s));
     ok(`${name} passes the research link`, /url=\{url\}/.test(s));
     ok(`${name} disables the buttons until the card is drawn`, /disabled=\{!ready\}/.test(s));
-    // ⚠️ PREPARED AT DRAW TIME. Without this the handlers would have to await and lose the gesture.
+    // ── ⚠️ PREPARED AT DRAW TIME, AND BEFORE ANY await ────────────────────
+    //
+    // window.open is only allowed while the click's user activation is live, and an await inside
+    // the handler spends it: the popup blocker then swallows the composer and iOS refuses the
+    // share sheet. So the encode happens when the card is drawn, not when a button is pressed.
+    //
+    // ⚠️ CHECKED AS AN ORDERING RATHER THAN AS A LITERAL. The chart card's callback now also
+    // uploads the export, so the two cards no longer share one exact line — but both must still
+    // publish the blob before they await anything, and that is the property that matters.
+    const cb = s.slice(s.indexOf('toBlob('), s.indexOf("'image/png')", s.indexOf('toBlob(')));
+    const beforeAwait = cb.includes('await') ? cb.slice(0, cb.indexOf('await')) : cb;
     ok(`${name} encodes the PNG as soon as the card is drawn`,
-      mut('lateblob') ? false : /toBlob\(\(b\) => \{ if \(alive\) \{ blobRef\.current = b; setReady\(true\); \} \}, 'image\/png'\)/.test(s));
+      mut('lateblob') ? false
+        : /toBlob\(/.test(s) && beforeAwait.includes('blobRef.current = b')
+          && beforeAwait.includes('setReady(true)'));
     ok(`${name} keeps download, copy caption and copy link as secondary actions`,
       /Download image<\/button>/.test(f) && /Copy caption<\/button>/.test(f) && /Copy link<\/button>/.test(f));
     // ⚠️ THE OS SHEET STAYS, LABELLED AS WHAT IT IS. It is genuinely the fastest route on a phone
@@ -354,7 +379,7 @@ if (MUT) {
     'wrongplatforms', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
     'photonevernative', 'alwaysreporturl', 'linkdownloads',
     'nolimit', 'truncatelink', 'fbquote', 'doublelink', 'striponlyone',
-    'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard',
+    'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard', 'xcomposerfirst',
     'fakesuccess', 'xsilentonimage', 'fbsilentonimage', 'igclaimsattached',
     'capabilitydecides', 'xgoesnative',
     'openafterawait', 'awaitblob', 'inlinecapability', 'addsuccess',

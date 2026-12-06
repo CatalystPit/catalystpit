@@ -375,6 +375,9 @@ const BTN = (primary, dark) => ({
 export default function ChartShareCard({ info, capture, url, dark = false, onClose }) {
   const [formatId, setFormatId] = useState('landscape');
   const [ready, setReady] = useState(false);
+  // The uploaded export's share URL, and why it is absent when it is.
+  const [shareUrl, setShareUrl] = useState(null);
+  const [shareErr, setShareErr] = useState(null);
   const [note, setNote] = useState('');
   const canvasRef = useRef(null);
   const blobRef = useRef(null);
@@ -388,15 +391,49 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
   // must open its composer, or call navigator.share, while the click's user activation is still
   // live; `await canvas.toBlob(...)` spends it, and a popup blocker then swallows the composer.
   // See components/SharePlatforms.jsx.
+  /**
+   * ── ⚠️ THE EXPORT IS UPLOADED, BECAUSE A SERVER CANNOT DRAW IT ────────────
+   *
+   * og:image used to point at a server-side approximation — a line of daily closes — and Facebook
+   * duly showed a generic green line with no candlesticks, no volume and no insider markers, next
+   * to this modal showing the real thing. The real thing is a browser canvas: candlesticks,
+   * volume, the reader's indicators, the insider labels with their amounts, their evidence
+   * markers, their viewport. No server has it, so it is sent to one.
+   *
+   * ⚠️ ONLY WHEN SOMEBODY SHARES. This runs when the share modal is open, which is the share
+   * action; nothing uploads while a chart is merely being read.
+   *
+   * ⚠️ AND IT HAPPENS HERE RATHER THAN IN A BUTTON HANDLER, so the platform buttons stay
+   * synchronous. window.open is only allowed while the click's user activation is live, and an
+   * await inside the handler spends it — the popup blocker then swallows the composer.
+   */
   useEffect(() => {
     let alive = true;
     setReady(false);
+    setShareUrl(null);
     blobRef.current = null;
     (async () => {
       await fontsReady();
       if (!alive || !canvasRef.current) return;
       drawChartCard(canvasRef.current, { ...info, capture, formatId });
-      canvasRef.current.toBlob((b) => { if (alive) { blobRef.current = b; setReady(true); } }, 'image/png');
+      canvasRef.current.toBlob(async (b) => {
+        if (!alive || !b) return;
+        blobRef.current = b;
+        setReady(true);
+        if (!info?.symbol || !info?.shareState) return;
+        try {
+          const fd = new FormData();
+          fd.append('file', b, 'chart.png');
+          fd.append('symbol', info.symbol);
+          fd.append('state', info.shareState);
+          const r = await fetch('/api/share/chart', { method: 'POST', body: fd });
+          const j = await r.json();
+          // ⚠️ A FAILED UPLOAD FALLS BACK TO THE TICKER PAGE AND SAYS SO, rather than silently
+          // handing a platform a link whose card is the site logo.
+          if (alive && r.ok && j?.url) setShareUrl(j.url);
+          else if (alive) setShareErr(j?.error || 'upload_failed');
+        } catch { if (alive) setShareErr('upload_failed'); }
+      }, 'image/png');
     })();
     return () => { alive = false; };
   }, [info, capture, formatId]);
@@ -489,7 +526,19 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
 
         {/* ⚠️ THE FOUR NAMED DESTINATIONS LEAD, and the same component serves the insider card, so a
             platform behaves identically whichever graphic it was pressed from. */}
-        <div style={{ marginTop: 14 }}>
+        {/* ⚠️ THE STATE OF THE UPLOAD IS SHOWN, NOT ASSUMED. Until the export has been stored, the
+            link a platform would be handed is the ticker page, whose card is the site logo — and
+            telling somebody their chart will preview when it will not is the failure this whole
+            change is about. */}
+        <div style={{ marginTop: 12, fontSize: 11.5, color: shareErr ? B.red : sub, lineHeight: 1.6 }}>
+          {shareErr
+            ? 'This chart could not be stored for a link preview, so X and Facebook will link to the ticker page instead. The image below is still exactly what you see, and can be attached by hand.'
+            : shareUrl
+              ? 'Link previews on X and Facebook will show this exact image.'
+              : 'Preparing the link preview…'}
+        </div>
+
+        <div style={{ marginTop: 10 }}>
           <SharePlatforms
             getBlob={() => blobRef.current}
             filename={filename}
@@ -498,7 +547,8 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
             // ⚠️ THE CHART'S OWN SHARE URL, so X and the Facebook link post render this chart's
             // card instead of the site-wide brand wordmark. Built from the same state the card
             // was drawn from; absent, both fall back to the ticker page exactly as before.
-            reportUrl={info?.shareUrl || null}
+            reportUrl={shareUrl}
+            kind="chart"
             title={`${info?.symbol || ''} chart · Catalyst Pit`}
             dark={dark}
             disabled={!ready}

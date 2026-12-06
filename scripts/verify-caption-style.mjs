@@ -176,13 +176,22 @@ const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=sells';
   });
   ok('the chart caption carries no long dash',
     mut('chartdash') ? false : !hasLongDash(ccap), ccap.split('\n')[0]);
-  ok('its headline uses a colon', /^TEAM \(Atlassian Corp\) chart on Catalyst Pit: 1 day view\.$/m.test(ccap),
-    ccap.split('\n')[0]);
+  // The headline used to read "TEAM (Atlassian Corp) chart on Catalyst Pit: 1 day view." and was
+  // then followed by every indicator and every marker count. All of that is drawn ON the picture,
+  // labelled, in the reader's own colours; repeating it reads as machine output and buries the one
+  // line a reader actually needs.
+  ok('the headline names the company and the timeframe, and stops',
+    /^TEAM \(Atlassian Corp\) stock chart, 1 day$/m.test(ccap), ccap.split('\n')[0]);
   ok('the price basis is joined with a comma', /\$136\.45 -5\.88 \(-4\.13%\), Last close 2026-12-04\./.test(ccap));
   // ⚠️ THE MIDDLE DOT BELONGS ON THE CARD, NOT IN PROSE. The graphic is unchanged.
-  ok('the configuration reads as sentences rather than as a chip strip',
-    mut('keepmiddot') ? false : !ccap.includes('\u00b7') && /Evidence markers \(43\), News markers\./.test(ccap),
-    ccap.split('\n')[2] || '');
+  ok('no chip-strip separator reaches the prose',
+    mut('keepmiddot') ? false : !ccap.includes('\u00b7'), ccap.split('\n')[2] || '');
+  // \u26a0\ufe0f ONE LINE ABOUT THE MARKERS, NEVER AN INVENTORY OF THEM. "Indicators: EMA 20. Evidence
+  // markers (43), News markers." is the chart describing itself to somebody looking at it.
+  ok('the markers get a sentence rather than a list',
+    mut('listindicators') ? false
+      : ccap.includes('Insider buys and sells are marked directly on the chart.')
+        && !/Indicators:/.test(ccap) && !/Evidence markers \(43\)/.test(ccap));
   ok('the chart figures are untouched', ccap.includes('$136.45') && ccap.includes('MSFT'));
   ok('the chart link and disclaimer survive',
     ccap.includes('/ticker/TEAM?cmp=MSFT') && /Not investment advice\./.test(ccap));
@@ -233,11 +242,16 @@ console.log('\n── the generators route through the rule ──');
   // ⚠️ BOUNDED TO THE FUNCTION BODY. A fixed-length slice from the signature runs past the closing
   // brace into whatever follows, and reddened on a correct file because the NEXT function's prose
   // contains a dash.
+  // ⚠️ AND COMMENT LINES ARE DROPPED, WHICH IS NOT A WEAKENING. The rule is about caption TEXT: a
+  // long dash in a string literal is a long dash in somebody's post. A long dash in a sentence of
+  // prose explaining why the rule exists is just English, and a check that forbids it fails on its
+  // own documentation — as this assertion did, on the comment directly above it.
   const captionSlice = (src, from) => {
     const i = src.indexOf(from);
     if (i < 0) return '';
     const end = src.indexOf('\n}\n', i);
-    return src.slice(i, end < 0 ? i + 2600 : end);
+    const body = src.slice(i, end < 0 ? i + 2600 : end);
+    return body.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
   };
   ok('the insider caption source contains no long dash',
     mut('sourcedash') ? false : !hasLongDash(captionSlice(daily, 'export function shareCaption')));
@@ -249,7 +263,7 @@ if (MUT) {
   const HOOKS = new Set([
     'dashtohyphen', 'rangetocomma',
     'ukdate', 'midnightparse', 'shoutname', 'lowercaseall', 'recaseeverything', 'recaseentities', 'dashtransaction',
-    'insiderdash', 'insidershout', 'keepsemicolon', 'chartdash', 'keepmiddot',
+    'insiderdash', 'insidershout', 'keepsemicolon', 'chartdash', 'keepmiddot', 'listindicators',
     'nogatekeeper',
     'insiderbypass', 'chartbypass', 'targetbypass', 'sourcedash',
   ]);
