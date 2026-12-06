@@ -92,6 +92,9 @@ import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch } from '../../
 // text — is evidence-markers.mjs's and is untouched; this adds words to the IMAGE, where there is
 // no hover to explain an arrow. See share-marker-labels.mjs.
 import { planShareLabels, shareLegend } from '../../lib/chart/share-marker-labels.mjs';
+// The chart's own shareable URL: state encoded into a path, so the file-based opengraph-image for
+// that route can read it. See chart-share-link.mjs for why a query string cannot work.
+import { chartSharePath, encodeChartState } from '../../lib/chart/chart-share-link.mjs';
 import {
   defaultVisibility, loadVisibility, saveVisibility, filterEvidence,
   allFamiliesOn, visibleFamilyCount,
@@ -2006,6 +2009,21 @@ export default function CPChart({
       chartTypeLabel: chartTypeOf(chartType).label,
       price,
       attribution: CHART_ATTRIBUTION,
+      // ⚠️ THE URL X AND FACEBOOK RENDER A CARD FOR. The ticker page's own metadata is, correctly,
+      // about the ticker — its og:image is the site-wide wordmark — so a shared chart previewed as
+      // the Catalyst Pit logo. The configuration goes in the PATH because a file-based
+      // opengraph-image receives `params` and not `searchParams`. See chart-share-link.mjs.
+      shareUrl: `${typeof window === 'undefined' ? 'https://www.catalystpit.com' : window.location.origin}${
+        chartSharePath(sym, encodeChartState({
+          tf,
+          chartType,
+          compare: compare || [],
+          indicators: (active || []).filter((a) => a.visible !== false).map((a) => a.id),
+          evidenceOn: hasEvidence ? evidenceVis?.enabled !== false : true,
+          newsOn: newsOpen,
+          defaultTf: initialTimeframe,
+          defaultChartType: DEFAULT_VIEW.chartType,
+        }))}`,
       stateLines: chartStateLines({
         tfLabel: tfMeta?.label ?? tf,
         chartTypeLabel: chartTypeOf(chartType).label,

@@ -495,6 +495,10 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
             filename={filename}
             caption={caption}
             url={url}
+            // ⚠️ THE CHART'S OWN SHARE URL, so X and the Facebook link post render this chart's
+            // card instead of the site-wide brand wordmark. Built from the same state the card
+            // was drawn from; absent, both fall back to the ticker page exactly as before.
+            reportUrl={info?.shareUrl || null}
             title={`${info?.symbol || ''} chart · Catalyst Pit`}
             dark={dark}
             disabled={!ready}
