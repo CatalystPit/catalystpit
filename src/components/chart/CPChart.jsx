@@ -69,7 +69,7 @@ import { composeExport, captionFor, exportFilename } from '../../lib/chart/chart
 // configuration. Both capture the SAME pixels — chart.takeScreenshot() plus our drawing overlay —
 // so the card can never show a chart the reader was not looking at.
 import {
-  priceSummary, chartStateLines, chartShareUrl, barDateIso,
+  priceSummary, chartStateLines, chartShareUrl, barDateIso, shareFrame,
 } from '../../lib/chart/chart-share.mjs';
 import ChartShareCard from './ChartShareCard';
 import {
@@ -1947,24 +1947,39 @@ export default function CPChart({
       // chart; the price scale does not scale with the plot, so a restored trendline would drift a
       // few per cent toward the right edge. A reader's own drawing landing in the wrong place is a
       // worse defect than a wide margin, so a chart with drawings keeps the narrower capture.
+      // ⚠️ ONCE PER FORMAT, BECAUSE ONE CAPTURE CANNOT SERVE TWO ASPECTS. Landscape's chart box is
+      // 804x409 and portrait's is 992x830: 1.97 against 1.20. A single capture sized for one
+      // letterboxes badly in the other — capturing everything at landscape's shape would have left
+      // the Instagram card 31% empty down its height, trading one blank margin for another.
       const hasDrawings = (drawingsRef.current?.length || 0) > 0;
       const w0 = host.clientWidth;
       const h0 = host.clientHeight;
-      const targetW = Math.round(h0 * 1.74);
-      let resized = false;
-      let range0 = null;
-      if (!hasDrawings && targetW > w0 + 24) {
+      const range0 = (() => {
+        try { return chart.timeScale().getVisibleLogicalRange(); } catch { return null; }
+      })();
+      const restore = () => {
         try {
-          range0 = chart.timeScale().getVisibleLogicalRange();
-          chart.resize(targetW, h0);
+          chart.resize(w0, h0);
           if (range0) chart.timeScale().setVisibleLogicalRange(range0);
-          resized = true;
-        } catch { resized = false; }
-      }
-      let shot = null;
-      try { shot = chart.takeScreenshot(); } catch { shot = null; }
-      const capW = resized ? targetW : w0;
-      if (shot) {
+        } catch { /* the next layout pass corrects it */ }
+      };
+
+      const captureAt = (aspect) => {
+        const targetW = Math.round(h0 * aspect);
+        let resized = false;
+        if (!hasDrawings && Math.abs(targetW - w0) > 24) {
+          try {
+            chart.resize(targetW, h0);
+            // ⚠️ THE READER'S OWN BARS, NOT MORE OF THEM. Widening without restoring the logical
+            // range reveals history they did not choose to look at, which the brief forbids.
+            if (range0) chart.timeScale().setVisibleLogicalRange(range0);
+            resized = true;
+          } catch { resized = false; }
+        }
+        let shot = null;
+        try { shot = chart.takeScreenshot(); } catch { shot = null; }
+        const capW = resized ? targetW : w0;
+        if (!shot) { if (resized) restore(); return null; }
         const overlay = host.parentElement?.querySelector('canvas[data-cp-drawings]') || null;
         const pal = palette(themeRef.current);
         const composed = composeExport({
@@ -1980,8 +1995,9 @@ export default function CPChart({
           subColor: pal.text,
           attribution: null,
         });
-        if (composed) {
-          capture = {
+        if (!composed) { if (resized) restore(); return null; }
+        {
+          const made = {
             canvas: composed,
             width: composed.width,
             height: composed.height,
@@ -2002,16 +2018,28 @@ export default function CPChart({
             // reading them after the restore below would place every chip at 0.68 of its bar.
             ...markerOverlay(),
           };
+          // ⚠️ PUT IT BACK BEFORE ANYTHING ELSE CAN PAINT, and before the next capture measures
+          // anything. Every resize and its restore bracket a single synchronous block, so the
+          // reader never sees the chart change width.
+          if (resized) restore();
+          return made;
         }
-      }
-      // ⚠️ PUT IT BACK BEFORE ANYTHING ELSE CAN PAINT. The resize and the restore bracket a single
-      // synchronous block, so the reader never sees the chart change width.
-      if (resized) {
-        try {
-          chart.resize(w0, h0);
-          if (range0) chart.timeScale().setVisibleLogicalRange(range0);
-        } catch { /* the next layout pass corrects it */ }
-      }
+      };
+
+      // ⚠️ THE ASPECTS COME FROM THE FRAME ITSELF, so a change to the card layout cannot leave the
+      // capture shaped for the old one. shareFrame is the single definition of both chart boxes.
+      const aspectOf = (id) => {
+        const box = shareFrame(id).chart;
+        return box.w / box.h;
+      };
+      const byFormat = {
+        landscape: captureAt(aspectOf('landscape')),
+        portrait: captureAt(aspectOf('portrait')),
+      };
+      restore();
+      capture = byFormat.landscape || byFormat.portrait
+        ? { ...(byFormat.landscape || byFormat.portrait), byFormat }
+        : null;
     }
     setShareCapture(capture);
     setShareOpen(true);

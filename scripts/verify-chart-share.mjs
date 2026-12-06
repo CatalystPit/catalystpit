@@ -538,12 +538,26 @@ console.log('\n── the arrows have to say what they are ──');
   // and it must be contained, because covering crops candles off both ends — a third of the
   // landscape card was blank. The chart is briefly resized, screenshotted and put back.
   ok('the chart is captured at the card’s aspect',
-    mut('narrowcapture') ? false : /const targetW = Math\.round\(h0 \* 1\.74\);/.test(cs) && /chart\.resize\(targetW, h0\)/.test(cs));
+    mut('narrowcapture') ? false
+      : /const targetW = Math\.round\(h0 \* aspect\);/.test(cs) && /chart\.resize\(targetW, h0\)/.test(cs));
+  // ⚠️ AND THE ASPECTS COME FROM THE FRAME, so a change to the card layout cannot leave the capture
+  // shaped for the old one. A hardcoded 1.74 here was wrong for portrait within one commit.
+  ok('the capture aspect is derived from the frame, not hardcoded',
+    mut('hardcodedaspect') ? false
+      : /const box = shareFrame\(id\)\.chart;/.test(cs) && /return box\.w \/ box\.h;/.test(cs));
+  // ⚠️ ONCE PER FORMAT. Landscape's chart box is 1.97 and portrait's is 1.20; one capture sized for
+  // either letterboxes badly in the other, trading one blank margin for another.
+  ok('a capture is taken for each format',
+    mut('onecapture') ? false
+      : /landscape: captureAt\(aspectOf\('landscape'\)\)/.test(cs)
+        && /portrait: captureAt\(aspectOf\('portrait'\)\)/.test(cs));
+  ok('...and the card draws the one matching the chosen format',
+    /const capture = captureIn\?\.byFormat\?\.\[formatId\] \|\| captureIn;/.test(load('src/components/chart/ChartShareCard.jsx')));
   // ⚠️ THE READER'S OWN BARS, NOT MORE OF THEM. Widening without restoring the logical range would
   // reveal history they had not chosen to look at — which the brief forbids in so many words.
   ok('the visible range is saved and restored around the resize',
     mut('rangedrift') ? false
-      : /range0 = chart\.timeScale\(\)\.getVisibleLogicalRange\(\);/.test(cs)
+      : /return chart\.timeScale\(\)\.getVisibleLogicalRange\(\);/.test(cs)
         && (cs.match(/setVisibleLogicalRange\(range0\)/g) || []).length >= 2);
   ok('...and the chart is put back to the size it was', /chart\.resize\(w0, h0\)/.test(cs));
   // ⚠️ AND A CHART WITH DRAWINGS KEEPS THE NARROWER CAPTURE. The drawing overlay is a separate
@@ -553,12 +567,12 @@ console.log('\n── the arrows have to say what they are ──');
   ok('a chart carrying drawings is not resized',
     mut('resizeoverdrawings') ? false
       : /const hasDrawings = \(drawingsRef\.current\?\.length \|\| 0\) > 0;/.test(cs)
-        && /if \(!hasDrawings && targetW > w0 \+ 24\)/.test(cs));
+        && /if \(!hasDrawings && Math\.abs\(targetW - w0\) > 24\)/.test(cs));
   // ⚠️ AND THE MARKER COORDINATES ARE READ WHILE IT IS STILL WIDE. timeToCoordinate answers for the
   // current width; reading it after the restore would place every chip at 0.68 of its bar.
   ok('the marker coordinates are read before the chart is restored',
     mut('markersafterrestore') ? false
-      : cs.indexOf('...markerOverlay()') < cs.indexOf('chart.resize(w0, h0)'));
+      : cs.indexOf('...markerOverlay()') < cs.indexOf('if (resized) restore();\n          return made;'));
   // ⚠️ THE LIVE MARKER POLICY IS UNTOUCHED. This is the regression the brief names: shapes, sides,
   // colours, sizes and the promoted text all still come from evidence-markers.mjs.
   ok('the live marker build is still the only thing setting markers on the series',
@@ -812,7 +826,7 @@ console.log('\n── and the existing export is untouched ──');
 if (MUT) {
   const HOOKS = new Set([
     'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart', 'regionsoverlap', 'emptyframe', 'smallchartoncard', 'chipoveraxis', 'narrowcapture',
-    'rangedrift', 'resizeoverdrawings', 'markersafterrestore',
+    'rangedrift', 'resizeoverdrawings', 'markersafterrestore', 'hardcodedaspect', 'onecapture',
     'coverfit', 'nolettermark',
     'priceguess', 'livewithoutright', 'hidedelay', 'zerochange',
     'msnotseconds',

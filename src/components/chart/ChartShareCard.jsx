@@ -210,9 +210,14 @@ function drawLegend(ctx, legend, box, f) {
  * implementation of the brand frame rather than one per format.
  */
 export function drawChartCard(canvas, {
-  capture, formatId = 'landscape', symbol, company, tfLabel, chartTypeLabel,
+  capture: captureIn, formatId = 'landscape', symbol, company, tfLabel, chartTypeLabel,
   price = null, stateLines = [], attribution = '', now = new Date(),
 }) {
+  // ⚠️ THE CAPTURE TAKEN FOR THIS FORMAT, NOT WHICHEVER ONE WAS TAKEN FIRST. Landscape's chart box
+  // is 804x409 and portrait's is 992x830 — 1.97 against 1.20 — so one capture letterboxes badly in
+  // the other. openShare takes both; this picks. The fallback keeps a capture without byFormat
+  // (an older caller, or a chart carrying drawings, which is captured once at screen size) working.
+  const capture = captureIn?.byFormat?.[formatId] || captureIn;
   const F = shareFrame(formatId);
   const f = F.format;
   const ctx = canvas.getContext('2d');

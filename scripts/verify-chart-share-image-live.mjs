@@ -43,7 +43,11 @@ const ok = (n, c, d = '') => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 
-const MODAL = '[aria-label="Share this chart"]';
+// ⚠️ role=dialog IS LOAD-BEARING. The toolbar button carries the same aria-label, and it comes
+// first in the DOM, so the bare attribute selector returns the BUTTON. Queries that append
+// ` canvas` never noticed — a button has no canvas — but reading innerText off it returned
+// "↗ Share" and made a working upload look like a silent failure.
+const MODAL = '[role="dialog"][aria-label="Share this chart"]';
 
 /**
  * Read the modal's canvas back as base64, and measure whether it was actually painted.
@@ -56,7 +60,7 @@ const PROBE = `(() => {
   if (!c) return null;
   const g = c.getContext('2d');
   const step = Math.max(1, Math.floor(c.width / 90));
-  let total = 0, opaque = 0, green = 0, dark = 0;
+  let total = 0, opaque = 0, green = 0, dark = 0, red = 0;
   for (let y = 0; y < c.height; y += step) {
     for (let x = 0; x < c.width; x += step) {
       const d = g.getImageData(x, y, 1, 1).data;
@@ -64,9 +68,10 @@ const PROBE = `(() => {
       if (d[3] > 8) opaque += 1;
       if (d[1] > 90 && d[1] > d[0] + 25 && d[1] > d[2] + 25) green += 1;
       if (d[0] < 70 && d[1] < 70 && d[2] < 70 && d[3] > 8) dark += 1;
+      if (d[0] > 120 && d[0] > d[1] + 30 && d[0] > d[2] + 30) red += 1;
     }
   }
-  return { w: c.width, h: c.height, total, opaque, green, dark,
+  return { w: c.width, h: c.height, total, opaque, green, dark, red,
            png: c.toDataURL('image/png').split(',')[1] };
 })()`;
 
@@ -105,8 +110,18 @@ const run = async () => {
       m ? `${m.w}x${m.h}` : 'no canvas');
     // ⚠️ NOT BLANK. The assertion no unit suite can make.
     ok('every sampled pixel was painted', !!m && m.opaque === m.total, m ? `${m.opaque}/${m.total}` : '');
-    ok('the chart body is actually dark, so candles were composited and not just a frame',
-      !!m && m.dark > m.total * 0.25, m ? `dark=${m.dark}/${m.total}` : '');
+    // ⚠️ THE CARD IS LIGHT, SO DARKNESS PROVES NOTHING — my first version of this assertion looked
+    // for a dark body and reddened on a correct card. What proves the chart was composited is the
+    // candles: a candlestick chart with insider markers carries both the brand green and the sell
+    // red, and a frame drawn around an empty box carries neither in quantity.
+    ok('both candle colours are present, so candles were composited and not just a frame',
+      !!m && m.green > 40 && m.red > 15, m ? `green=${m.green} red=${m.red} of ${m.total}` : '');
+    // ⚠️ AND THE CHART FILLS THE CARD. A third of the landscape card was blank down its right-hand
+    // side, which is the composition defect a reader actually complained about. Painted pixels
+    // outside the header and footer bands are the chart's own area.
+    ok('the chart is not squeezed into a corner',
+      !!m && (m.green + m.red + m.dark) > m.total * 0.08,
+      m ? `content=${m.green + m.red + m.dark}/${m.total}` : '');
     const canvasPng = m?.png ? Buffer.from(m.png, 'base64') : null;
     if (canvasPng) writeFileSync(join(OUT, `${SYMBOL}-modal-canvas.png`), canvasPng);
     ok('the export was written to disk', !!canvasPng && canvasPng.length > 20000,
@@ -127,6 +142,10 @@ const run = async () => {
         pending: /Preparing the link preview/.test(t),
       };
     })()`);
+    if (process.env.DUMP) {
+      const dump = await s.eval(`document.querySelector('${MODAL}')?.innerText || 'NO MODAL'`);
+      console.log('MODAL TEXT >>>', JSON.stringify(dump).slice(0, 1100));
+    }
     ok('the modal reports the preview is ready, rather than pending or failed',
       !!status?.ready, JSON.stringify(status));
 
