@@ -24,12 +24,17 @@ $pass = 0; $fail = 0
 function Check($n, $c, $d = '') {
   if ($c) { $script:pass++ } else { $script:fail++; "  FAIL $n$(if ($d) { " -- $d" })" }
 }
+# ⚠️ ENTITIES ARE DECODED. A content attribute is HTML, so "Insider Buy & Sell Activity" is written
+# "Insider Buy &amp; Sell Activity" — correctly — and a raw string comparison reddens on a correct
+# page. That cost one false failure the first time this ran.
 function Meta($html, $prop) {
   $m = [regex]::Match($html, '<meta[^>]*property="' + [regex]::Escape($prop) + '"[^>]*content="([^"]*)"')
   if (-not $m.Success) {
     $m = [regex]::Match($html, '<meta[^>]*content="([^"]*)"[^>]*property="' + [regex]::Escape($prop) + '"')
   }
-  if ($m.Success) { return $m.Groups[1].Value } else { return $null }
+  if (-not $m.Success) { return $null }
+  $v = $m.Groups[1].Value
+  return ($v -replace '&amp;', '&' -replace '&#x27;|&#39;', "'" -replace '&quot;', '"' -replace '&lt;', '<' -replace '&gt;', '>')
 }
 function PngSize($bytes) {
   if ($bytes.Length -lt 24) { return $null }

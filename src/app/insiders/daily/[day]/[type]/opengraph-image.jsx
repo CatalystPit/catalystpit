@@ -118,7 +118,12 @@ export default async function ReportOgImage({ params }) {
                 }}>
                   <div style={{ fontSize: 17, color: C.dim, letterSpacing: '0.06em', fontWeight: 600 }}>{t.k}</div>
                   <div style={{ fontSize: 42, fontWeight: 700, color: t.tone, marginTop: 2 }}>{t.v}</div>
-                  <div style={{ fontSize: 17, color: C.muted }}>{t.n} transaction lines</div>
+                  {/* ⚠️ ONE CHILD, NOT TWO. Satori refuses any element with more than one child
+                      that does not declare display:flex, and `{t.n} transaction lines` is two
+                      children — an expression and a text node. It threw, the route answered 500,
+                      and the page beside it rendered perfectly because this rule is Satori's
+                      alone. Every text node in this file is a single string for that reason. */}
+                  <div style={{ fontSize: 17, color: C.muted }}>{`${t.n} transaction lines`}</div>
                 </div>
               ))}
             </div>
@@ -137,11 +142,12 @@ export default async function ReportOgImage({ params }) {
                     {r.side === 'sell' ? 'SELL' : 'BUY'}
                   </div>
                   <div style={{ fontSize: 25, fontWeight: 700, color: C.ink }}>{r.ticker}</div>
+                  {/* Also one child — see the note on the tile above. */}
                   <div style={{
                     fontSize: 20, color: C.muted, overflow: 'hidden', whiteSpace: 'nowrap',
                     textOverflow: 'ellipsis', maxWidth: 520,
                   }}>
-                    {captionName(r.executive || '')}{r.role ? ` (${r.role})` : ''}
+                    {`${captionName(r.executive || '')}${r.role ? ` (${r.role})` : ''}`}
                   </div>
                   <div style={{
                     marginLeft: 'auto', fontSize: 25, fontWeight: 700,
