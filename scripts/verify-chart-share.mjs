@@ -41,6 +41,7 @@ import {
   chartStateLines, chartShareUrl, parseChartShareParams, chartShareCaption, chartShareFilename,
 } from '../src/lib/chart/chart-share.mjs';
 import { CHART_ATTRIBUTION } from '../src/lib/chart/chart-theme.mjs';
+import { CHART_TYPE_IDS } from '../src/lib/chart/chart-types.mjs';
 
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
 const mut = (h) => MUT === h;
@@ -250,6 +251,31 @@ console.log('\n── the link reopens the chart and indexes nothing ──');
     chartShareUrl('https://x', 'AAPL', { evidenceOn: true }) === 'https://x/ticker/AAPL');
   ok('compare entries may be objects or strings',
     /cmp=MSFT/.test(chartShareUrl('https://x', 'A', { compare: [{ symbol: 'MSFT' }], evidenceOn: true })));
+
+  // ── ⚠️ THE CHART TYPE NEVER SURVIVED THE ROUND TRIP, AND PRODUCTION SHOWED IT ─────────────────
+  //
+  // Measured in a real browser against the deployed page: every copied link read
+  // "…/ticker/AAPL?ct=Candles&cmp=MSFT" — including from a chart whose type nobody had touched.
+  // Two halves of one mistake, each of which guessed at a registry it could have asked:
+  // chartShareUrl compared the id against the literal 'candles' while CHART_TYPES declares
+  // 'Candles', so the parameter was always written; and parseChartShareParams validated the SHAPE
+  // (/^[a-z-]+$/) rather than the id list, so the value it wrote was then always refused.
+  ok('the real registry id of the default chart type is capitalised',
+    CHART_TYPE_IDS.includes('Candles') && !CHART_TYPE_IDS.includes('candles'), CHART_TYPE_IDS.join(','));
+  ok('an unchanged chart type adds no parameter',
+    mut('alwaysct') ? false : !/ct=/.test(chartShareUrl('https://x', 'A',
+      { chartType: 'Candles', defaultChartType: 'Candles', evidenceOn: true })));
+  ok('a changed chart type is carried as its registry id',
+    /ct=Line/.test(chartShareUrl('https://x', 'A', { chartType: 'Line', defaultChartType: 'Candles', evidenceOn: true })));
+  ok('...and comes back out again',
+    mut('ctshapecheck') ? false
+      : parseChartShareParams('?ct=Line', { allowedChartTypes: CHART_TYPE_IDS }).chartType === 'Line');
+  ok('an unknown chart type is dropped',
+    parseChartShareParams('?ct=Hollow', { allowedChartTypes: CHART_TYPE_IDS }).chartType === undefined);
+  ok('the host passes the registry list, not a shape',
+    mut('hostshapecheck') ? false : /allowedChartTypes: CHART_TYPE_IDS/.test(strip(load(HOST))));
+  ok('the chart passes the registry default',
+    /defaultChartType: DEFAULT_VIEW\.chartType/.test(strip(load(CHART))));
 
   // Round trip.
   const back = parseChartShareParams(new URL(u).search, {
@@ -479,7 +505,7 @@ if (MUT) {
     'priceguess', 'livewithoutright', 'hidedelay', 'zerochange',
     'msnotseconds',
     'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
-    'alwaysev', 'trustanytf', 'trustanysym',
+    'alwaysev', 'trustanytf', 'trustanysym', 'alwaysct', 'ctshapecheck', 'hostshapecheck',
     'captionnobasis', 'captionnoadvice', 'captionsignal',
     'drawstretched', 'whitemount', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
     'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',

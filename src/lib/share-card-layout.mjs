@@ -121,7 +121,9 @@ export function cardNotes(d, kind) {
     out.push(`${d.collapsedLines} duplicate line${d.collapsedLines === 1 ? '' : 's'} counted once.`);
   }
   if (d?.withheld > 0) {
-    out.push(`${d.withheld} further line${d.withheld === 1 ? '' : 's'} filed that day are available on CatalystPit Pro.`);
+    // The verb agrees with the count, like the sentences above it — the caption shipped
+    // "393 … lines filed that day is available" to production before this was noticed.
+    out.push(`${d.withheld} further line${d.withheld === 1 ? ' is' : 's are'} available on CatalystPit Pro.`);
   }
   return out;
 }

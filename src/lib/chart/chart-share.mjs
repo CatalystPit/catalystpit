@@ -265,12 +265,17 @@ export function chartStateLines({
  */
 export function chartShareUrl(origin, symbol, {
   tf, compare = [], indicators = [], evidenceOn = false, newsOn = false, chartType = null,
-  defaultTf = null,
+  defaultTf = null, defaultChartType = null,
 } = {}) {
   const base = `${String(origin || '').replace(/\/$/, '')}/ticker/${encodeURIComponent(String(symbol || '').toUpperCase())}`;
   const q = new URLSearchParams();
   if (tf && tf !== defaultTf) q.set('tf', String(tf));
-  if (chartType && chartType !== 'candles') q.set('ct', String(chartType));
+  // ⚠️ THE DEFAULT IS PASSED IN, NOT GUESSED, AND GUESSING IT BROKE THE ROUND TRIP. This line read
+  // `chartType !== 'candles'`, and the registry's id is 'Candles' with a capital C — so every link
+  // ever copied carried `ct=Candles` even from a chart nobody had changed, and the parser's own
+  // shape check (lower-case only) then refused it on the way back in. Measured on production:
+  // "…/ticker/AAPL?ct=Candles&cmp=MSFT". The id and its default both come from the registry now.
+  if (chartType && chartType !== defaultChartType) q.set('ct', String(chartType));
   const cmp = compare.map((c) => (typeof c === 'string' ? c : c?.symbol)).filter(Boolean);
   if (cmp.length) q.set('cmp', cmp.join(','));
   if (indicators.length) q.set('ind', indicators.join(','));
@@ -283,7 +288,9 @@ export function chartShareUrl(origin, symbol, {
 }
 
 /** Parse what chartShareUrl wrote. Unknown values are dropped rather than guessed at. */
-export function parseChartShareParams(search, { allowedTf = [], allowedIndicators = [] } = {}) {
+export function parseChartShareParams(search, {
+  allowedTf = [], allowedIndicators = [], allowedChartTypes = [],
+} = {}) {
   const p = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   const sym = (v) => /^[A-Za-z][A-Za-z0-9.\-]{0,9}$/.test(v);
   const tf = p.get('tf');
@@ -296,8 +303,12 @@ export function parseChartShareParams(search, { allowedTf = [], allowedIndicator
   if (keep.length) out.indicators = keep.slice(0, 12);
   if (p.get('ev') === '0') out.evidenceOn = false;
   if (p.get('news') === '1') out.newsOn = true;
+  // ⚠️ WHITELISTED AGAINST THE REGISTRY, NOT AGAINST A SHAPE. The shape check here was
+  // /^[a-z-]{3,16}$/ and every real id starts with a capital ('Candles', 'Bars', 'Line'), so a
+  // chart type never once survived the round trip. A list of the ids that exist cannot be wrong
+  // about their spelling.
   const ct = p.get('ct');
-  if (ct && /^[a-z-]{3,16}$/.test(ct)) out.chartType = ct;
+  if (ct && allowedChartTypes.includes(ct)) out.chartType = ct;
   return out;
 }
 

@@ -222,6 +222,18 @@ const UNPRICEABLE = { ...PAYLOAD,
   ok('a withheld remainder is disclosed in the caption',
     mut('hidewithheld') ? !/393/.test(freeCap) : /393 further transaction lines/.test(freeCap));
   ok('...and names Pro as where the rest is', /CatalystPit Pro/.test(freeCap));
+  // ⚠️ THE VERB AGREES WITH THE COUNT, and it did not: production posted "393 further transaction
+  // lines filed that day is available on CatalystPit Pro" in a real caption. plural() was getting
+  // the noun right and nothing was looking at the verb.
+  ok('the withheld sentence agrees in number',
+    mut('badverb') ? false : /lines filed that day are available/.test(freeCap),
+    freeCap.split('\n').find((l) => /further transaction/.test(l)) || '');
+  ok('...and is singular for one line',
+    /1 further transaction line filed that day is available/.test(
+      shareCaption({ ...PAYLOAD, withheld: 1 }, 'both', 'u')));
+  ok('the card note agrees in number too',
+    /393 further lines are available/.test(cardNotes({ ...PAYLOAD, withheld: 393 }, 'both').join(' '))
+    && /1 further line is available/.test(cardNotes({ ...PAYLOAD, withheld: 1 }, 'both').join(' ')));
   ok('the summary of a both-sides day covers both',
     /93 purchases/.test(shareSummary(PAYLOAD, 'both')) && /377 sales/.test(shareSummary(PAYLOAD, 'both')));
   ok('the headline is the kind, in caps, with no "today"',
@@ -652,7 +664,7 @@ if (MUT) {
     // a missing figure is not a zero
     'nullaszero', 'zeroasdash', 'roundfractions',
     // the caption
-    'nobasisword', 'nopricenote', 'noadvice', 'addsignal', 'emptyclaims', 'hidewithheld',
+    'nobasisword', 'nopricenote', 'noadvice', 'addsignal', 'emptyclaims', 'hidewithheld', 'badverb',
     'shareslatest',
     // the card layout
     'squarecard', 'cssvarpalette', 'rowsoverrun', 'droptile', 'nopricedisclosure',

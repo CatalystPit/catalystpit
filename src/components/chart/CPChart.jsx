@@ -1951,6 +1951,9 @@ export default function CPChart({
       evidenceOn: hasEvidence ? evidenceVis?.enabled !== false : true,
       newsOn: newsOpen,
       defaultTf: initialTimeframe,
+      // The registry's own default, so an unchanged chart type adds no parameter — and so the id
+      // written here is the id the parser accepts back. See chartShareUrl.
+      defaultChartType: DEFAULT_VIEW.chartType,
     },
   ), [sym, tf, chartType, compare, active, evidenceVis, hasEvidence, newsOpen, initialTimeframe]);
 

@@ -11,6 +11,7 @@ import { parseChartShareParams } from '../../lib/chart/chart-share.mjs';
 // reachable through an old URL.
 import { TIMEFRAMES } from '../../lib/chart/chart-source.mjs';
 import { INDICATORS } from '../../lib/chart/chart-indicators.mjs';
+import { CHART_TYPE_IDS } from '../../lib/chart/chart-types.mjs';
 
 const TIMEFRAME_IDS = TIMEFRAMES.map((t) => t.id);
 
@@ -59,6 +60,7 @@ export default function TickerPriceChart({ symbol, company = null }) {
     const parsed = parseChartShareParams(window.location.search, {
       allowedTf: TIMEFRAME_IDS,
       allowedIndicators: Object.keys(INDICATORS),
+      allowedChartTypes: CHART_TYPE_IDS,
     });
     if (Object.keys(parsed).length) setShared(parsed);
   }, []);
