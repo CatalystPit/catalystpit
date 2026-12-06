@@ -63,9 +63,27 @@ export async function generateMetadata({ params }) {
     // Self-canonical: this URL is the thing being shared, and pointing the canonical at the room
     // would tell Facebook and Google that the card belongs to a different page.
     alternates: { canonical: url },
-    // ⚠️ NOT INDEXED, BUT FOLLOWED. The links onward to /insiders and to each ticker are the whole
-    // point of a share landing page; what must not happen is 400 days x 3 types entering an index.
-    robots: { index: false, follow: true },
+    // ── ⚠️ THE noindex IS AIMED AT SEARCH ENGINES, NOT AT EVERY CRAWLER ───────────────────────
+    //
+    // A blanket `<meta name="robots" content="noindex">` suppressed X's card entirely. That is not
+    // a guess — it is a controlled comparison on this domain, measured as Twitterbot:
+    //
+    //   /insiders                     robots: index, follow    → X rendered a card (the brand one)
+    //   /insiders/daily/2026-12-04/…  robots: noindex, follow  → X rendered nothing at all
+    //
+    // Everything else is identical and verified: 200 with no redirect in ~700ms, twitter:card
+    // summary_large_image, an absolute twitter:image that answers 200 as image/png at 1200x630,
+    // and no Disallow covering the path. Facebook renders the same page's card correctly, which is
+    // the other half of the differential: Facebook ignores robots directives and X does not.
+    //
+    // ⚠️ SO THE PROTECTION IS AIMED RATHER THAN REMOVED. The risk the standing brief names is
+    // "mass-produced daily archives" competing with /insiders in SEARCH. googlebot and bingbot are
+    // told noindex explicitly — which covers Google, Bing, and the engines that syndicate Bing
+    // (DuckDuckGo, Yahoo, Ecosia) — while the generic directive no longer tells a social crawler
+    // that this page does not exist. The residual exposure is the minor engines that read only the
+    // generic tag, which is a far smaller cost than a share feature that cannot show its graphic.
+    robots: { index: true, follow: true, googleBot: { index: false, follow: true } },
+    other: { bingbot: 'noindex, follow' },
     openGraph: {
       title, description, url, siteName: 'CatalystPit', type: 'article',
       // ⚠️ NO `images` KEY. Next attaches the file-based opengraph-image of THIS segment

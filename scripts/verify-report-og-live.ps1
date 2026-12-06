@@ -102,9 +102,12 @@ foreach ($r in $reports) {
     Check 'the image carries real content, not an empty frame' ($ir.RawContentLength -gt 12000) "bytes=$($ir.RawContentLength)"
   }
 
-  # ⚠️ noindex, follow. One URL per day per type must not enter an index.
-  Check 'the report is noindex' ($h -match '(?i)name="robots"[^>]*content="[^"]*noindex')
-  Check '...but followed, so the links onward still count' ($h -match '(?i)name="robots"[^>]*content="[^"]*follow')
+  # ⚠️ THE noindex IS AIMED AT SEARCH ENGINES, NOT AT EVERY CRAWLER. A blanket robots noindex
+  # suppressed X's card entirely; Google and Bing are told explicitly instead.
+  Check 'Google is told not to index the report' ($h -match '(?i)name="googlebot"[^>]*content="[^"]*noindex')
+  Check 'Bing is told the same' ($h -match '(?i)name="bingbot"[^>]*content="[^"]*noindex')
+  Check 'the generic directive no longer hides the page from social crawlers' (-not ($h -match '(?i)name="robots"[^>]*content="[^"]*noindex'))
+  Check 'links onward are still followed' ($h -match '(?i)name="robots"[^>]*content="[^"]*follow')
   # ⚠️ THE SHARED URL MUST LEAD TO THE RESEARCH.
   Check 'it links into the live room on the same day' ($h -match 'href="/insiders\?day=2026-12-04')
   Check 'it carries SEC filing links' ((([regex]::Matches($h, 'https://www\.sec\.gov/')).Count) -ge 1) "sec=$(([regex]::Matches($h, 'https://www\.sec\.gov/')).Count)"

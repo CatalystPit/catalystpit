@@ -157,9 +157,24 @@ console.log('\n── the route ──');
     mut('overrideimage') ? false : !/images:/.test(s.slice(s.indexOf('openGraph'), s.indexOf('twitter:'))));
   ok('twitter gets a large card too', /card: 'summary_large_image'/.test(s));
 
-  // ⚠️ noindex, follow.
-  ok('the report is not indexed',
-    mut('indexreports') ? false : /robots: \{ index: false, follow: true \}/.test(s));
+  // ── ⚠️ THE noindex IS AIMED AT SEARCH ENGINES, NOT AT EVERY CRAWLER ─────────────────────────
+  //
+  // A blanket noindex suppressed X's card. Measured as Twitterbot on this domain: /insiders
+  // (index, follow) rendered a card, /insiders/daily/… (noindex, follow) rendered nothing, with
+  // everything else identical — 200, no redirect, summary_large_image, an absolute image URL that
+  // answers 200 as a 1200x630 PNG, no Disallow. Facebook renders the same page, because Facebook
+  // ignores robots directives and X does not.
+  //
+  // The risk the standing brief names is daily archives competing in SEARCH, so the directive is
+  // aimed at the engines rather than removed.
+  ok('Google is told not to index the report',
+    mut('indexreports') ? false : /googleBot: \{ index: false, follow: true \}/.test(s));
+  ok('Bing is told the same, which covers the engines that syndicate it',
+    mut('bingindexes') ? false : /bingbot: 'noindex, follow'/.test(s));
+  ok('...and the generic directive no longer hides the page from social crawlers',
+    mut('blanketnoindex') ? false : /robots: \{ index: true, follow: true/.test(s));
+  ok('the reason is recorded, with the measurement behind it',
+    /rendered nothing at all/.test(p));
   ok('a bad day or type is a 404 rather than a rendered page',
     mut('renderanything') ? false : /notFound\(\)/.test(s) && /reportDayInRange\(day, asOfToday\(\)\)/.test(s));
   ok('the day bound is applied in the metadata too, not only in the page',
@@ -246,6 +261,7 @@ if (MUT) {
     'overrideimage', 'indexreports', 'renderanything', 'proreport',
     'nodomainonog', 'nopriceruleimage', 'deadend',
     'roomdynamic', 'sitemapreports', 'passfunctions', 'toomanyrows',
+    'bingindexes', 'blanketnoindex',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
