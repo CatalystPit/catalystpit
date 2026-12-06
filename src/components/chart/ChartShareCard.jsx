@@ -14,6 +14,7 @@
 // image…": the capture is the library's own canvas, so a Terminal panel's chrome, another panel, a
 // watchlist or anything else on the page cannot leak into an image somebody posts.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import SharePlatforms from '../SharePlatforms';
 import {
   SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND as B, SHARE_FOOTER_NOTE,
   shareFrame, fitChart, priceText, changeText, chartShareCaption, chartShareFilename,
@@ -336,6 +337,10 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
     price: info?.price, stateLines: info?.stateLines || [], url,
   }), [info, url]);
 
+  // ⚠️ THE PNG IS ENCODED AS SOON AS THE CARD IS DRAWN, NOT ON THE FIRST PRESS. A platform button
+  // must open its composer, or call navigator.share, while the click's user activation is still
+  // live; `await canvas.toBlob(...)` spends it, and a popup blocker then swallows the composer.
+  // See components/SharePlatforms.jsx.
   useEffect(() => {
     let alive = true;
     setReady(false);
@@ -344,7 +349,7 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
       await fontsReady();
       if (!alive || !canvasRef.current) return;
       drawChartCard(canvasRef.current, { ...info, capture, formatId });
-      setReady(true);
+      canvasRef.current.toBlob((b) => { if (alive) { blobRef.current = b; setReady(true); } }, 'image/png');
     })();
     return () => { alive = false; };
   }, [info, capture, formatId]);
@@ -435,11 +440,27 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
           <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', display: 'block' }} />
         </div>
 
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
-          <button onClick={nativeShare} disabled={!ready} style={BTN(true, dark)}>Share</button>
+        {/* ⚠️ THE FOUR NAMED DESTINATIONS LEAD, and the same component serves the insider card, so a
+            platform behaves identically whichever graphic it was pressed from. */}
+        <div style={{ marginTop: 14 }}>
+          <SharePlatforms
+            getBlob={() => blobRef.current}
+            filename={filename}
+            caption={caption}
+            url={url}
+            title={`${info?.symbol || ''} chart · Catalyst Pit`}
+            dark={dark}
+            disabled={!ready}
+            C={{ border: dark ? 'rgba(255,255,255,0.14)' : B.border, text: textCol, muted: sub, surface: B.bg }}
+          />
+        </div>
+        <div style={{ fontSize: 10, letterSpacing: '0.5px', color: sub, fontWeight: 700, margin: '14px 0 7px' }}>OR</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button onClick={download} disabled={!ready} style={BTN(false, dark)}>Download image</button>
           <button onClick={copyCaption} style={BTN(false, dark)}>Copy caption</button>
           <button onClick={copyLink} style={BTN(false, dark)}>Copy link</button>
+          {/* The OS sheet, labelled as what it is rather than as "Share". */}
+          <button onClick={nativeShare} disabled={!ready} style={BTN(false, dark)}>More apps&hellip;</button>
         </div>
         {note && <div style={{ marginTop: 10, fontSize: 12, color: dark ? B.greenOnDark : B.green, fontWeight: 600 }}>{note}</div>}
 

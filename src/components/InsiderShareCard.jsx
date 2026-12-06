@@ -22,6 +22,7 @@
 // outlive its context is a claim about the market.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { C } from '../lib/cp-shared';
+import SharePlatforms from './SharePlatforms';
 import { CARD, Y, statTiles, listPlan, cardNotes, shortName, shortRole } from '../lib/share-card-layout.mjs';
 import {
   SHARE_KINDS, SHARE_KIND_LABEL, shareHeadline, shareSummary, shareCaption, shareUrl,
@@ -306,6 +307,12 @@ export default function InsiderShareCard({ data, kind: kind0 = 'both', onClose }
 
   // Redraw on every kind change, after the fonts are in. ⚠️ THE BLOB IS INVALIDATED WITH IT, or
   // Download would hand over the previous card.
+  //
+  // ⚠️ AND THE NEW BLOB IS PREPARED IMMEDIATELY, NOT ON THE FIRST PRESS. A platform button has to
+  // open a window or call navigator.share while the click's user activation is still live, and
+  // `await canvas.toBlob(...)` spends it — a popup blocker then swallows the composer and iOS
+  // refuses the share sheet. Encoding one PNG a moment after drawing costs nothing and makes every
+  // handler synchronous.
   useEffect(() => {
     let alive = true;
     setReady(false);
@@ -314,7 +321,7 @@ export default function InsiderShareCard({ data, kind: kind0 = 'both', onClose }
       await fontsReady();
       if (!alive || !canvasRef.current) return;
       drawInsiderCard(canvasRef.current, { data, kind });
-      setReady(true);
+      canvasRef.current.toBlob((b) => { if (alive) { blobRef.current = b; setReady(true); } }, 'image/png');
     })();
     return () => { alive = false; };
   }, [data, kind, origin]);
@@ -418,11 +425,28 @@ export default function InsiderShareCard({ data, kind: kind0 = 'both', onClose }
                 report. Pick a day with activity before sharing.
               </div>
             )}
+            {/* ⚠️ THE FOUR NAMED DESTINATIONS LEAD. Pressing one must never open the operating
+                system's share dialog on a desktop — see SharePlatforms. */}
+            <SharePlatforms
+              getBlob={() => blobRef.current}
+              filename={shareFilename(data, kind)}
+              caption={caption}
+              url={url}
+              title={`${SHARE_KIND_LABEL[kind]} · ${dayLabel(data?.day)}`}
+              disabled={!ready}
+              C={C}
+            />
+            <div style={{ fontSize: 10, letterSpacing: '0.5px', color: C.dim, fontWeight: 700, margin: '14px 0 7px' }}>
+              OR
+            </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button onClick={nativeShare} disabled={!ready} style={BTN(true)}>Share</button>
               <button onClick={download} disabled={!ready} style={BTN(false)}>Download image</button>
               <button onClick={copyCaption} style={BTN(false)}>Copy caption</button>
               <button onClick={copyLink} style={BTN(false)}>Copy link</button>
+              {/* The OS sheet is still here, and now it says what it is. On a phone it is the
+                  fastest route to an app we have not named; on a desktop it is the Windows dialog,
+                  which is why it is no longer what a platform button does. */}
+              <button onClick={nativeShare} disabled={!ready} style={BTN(false)}>More apps&hellip;</button>
             </div>
             {note && <div style={{ marginTop: 10, fontSize: 12, color: C.green, fontWeight: 600 }}>{note}</div>}
             <div style={{ marginTop: 14, fontSize: 10, letterSpacing: '0.5px', color: C.dim, fontWeight: 700 }}>
