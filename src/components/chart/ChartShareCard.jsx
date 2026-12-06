@@ -387,7 +387,7 @@ const BTN = (primary, dark) => ({
   border: `1px solid ${primary ? B.green : (dark ? 'rgba(255,255,255,0.25)' : B.border)}`,
 });
 
-export default function ChartShareCard({ info, capture, url, dark = false, onClose }) {
+export default function ChartShareCard({ info, capture, url: researchUrl, dark = false, onClose }) {
   const [formatId, setFormatId] = useState('landscape');
   const [ready, setReady] = useState(false);
   // The uploaded export's share URL, and why it is absent when it is.
@@ -397,13 +397,22 @@ export default function ChartShareCard({ info, capture, url, dark = false, onClo
   const canvasRef = useRef(null);
   const blobRef = useRef(null);
 
-  // ⚠️ THE CAPTION CARRIES THE SHARE LINK ONCE THERE IS ONE, so the sentence that offers the chart
-  // is followed by the chart's own address rather than by the ticker page. Until the upload
-  // finishes it falls back to the research URL, which is a real page either way.
+  // ── ⚠️ ONE ADDRESS FOR THIS CHART, USED EVERYWHERE ────────────────────────
+  //
+  // Once the export is stored, the share URL is THE link for this chart on every surface: it is
+  // the page whose card is that export. The research URL is the fallback until the upload
+  // finishes, and a real page either way.
+  //
+  // ⚠️ AND IT IS ONE VARIABLE RATHER THAN TWO. When the caption carried the share URL while the
+  // platform buttons were still handed the research URL, the two disagreed and fitToLimit appended
+  // the research link beneath a caption that already carried the share link — two destinations in
+  // the Instagram, TikTok and Facebook-photo captions. A caption and its platform link have to be
+  // the same address or something will carry both.
+  const url = shareUrl || researchUrl;
   const caption = useMemo(() => chartShareCaption({
     symbol: info?.symbol, company: info?.company, tfLabel: info?.tfLabel,
-    price: info?.price, stateLines: info?.stateLines || [], url: shareUrl || url,
-  }), [info, url, shareUrl]);
+    price: info?.price, stateLines: info?.stateLines || [], url,
+  }), [info, url]);
 
   // ⚠️ THE PNG IS ENCODED AS SOON AS THE CARD IS DRAWN, NOT ON THE FIRST PRESS. A platform button
   // must open its composer, or call navigator.share, while the click's user activation is still

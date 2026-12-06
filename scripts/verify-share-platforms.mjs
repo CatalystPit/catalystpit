@@ -30,6 +30,7 @@
 // Mutate:   node scripts/verify-share-platforms.mjs --mutate=<hook>
 
 import { readFileSync } from 'node:fs';
+import { clickableDestinations, cardDestination } from '../src/lib/clickable-links.mjs';
 import {
   SHARE_TARGET_IDS, SHARE_TARGETS, SHARE_DESTINATION,
   fitToLimit, captionFor, composerUrl, shareSteps, targetHint, useNativeFor, urlFor,
@@ -106,6 +107,36 @@ console.log('\n── the four destinations ──');
     ok('...and the link is not duplicated',
       (text.match(new RegExp(link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length === 1);
     ok('...while the hashtags still follow it', text.trimEnd().endsWith('#stocks'));
+
+    // ── ⚠️ ONE CLICKABLE DESTINATION PER POST, ON EVERY SURFACE ─────────────
+    //
+    // X builds its card from the FIRST link in the post, and it autolinks a bare domain exactly as
+    // it autolinks a full URL. A caption reading "Explore the research at CatalystPit.com:" above
+    // the chart's own address therefore carded the HOMEPAGE, whose Open Graph image is the brand
+    // wordmark — the generic logo that survived a correct og:image and a byte-verified upload.
+    //
+    // ⚠️ AND THE SECOND WAY TO GET TWO IS A CAPTION AND A PLATFORM LINK THAT DISAGREE. When the
+    // chart caption carried the share URL while the buttons were handed the research URL,
+    // fitToLimit appended the second one underneath — two destinations in the Instagram, TikTok
+    // and Facebook-photo captions. Both failure modes are counted here, for every target.
+    for (const id of SHARE_TARGET_IDS) {
+      const one = `Chart of CRESY.\n\nView the full chart and research:\n${link}\n\n#stocks`;
+      const out = captionFor(id, one, urlFor(id, { url: link, reportUrl: link }));
+      const d = clickableDestinations(out);
+      ok(`${id}: the post offers exactly one clickable destination`,
+        mut('twodestinations') ? false : d.length === 1, d.map((x) => x.text).join(' | '));
+      ok(`${id}: ...and none of them is a bare domain`,
+        !d.some((x) => x.bare), d.filter((x) => x.bare).map((x) => x.text).join(' | '));
+    }
+    // ⚠️ AND THE COUNTER ITSELF HAS TO SEE A BARE DOMAIN, or every assertion above is decoration.
+    ok('a bare domain is counted as a destination',
+      clickableDestinations('Read more at CatalystPit.com today').length === 1);
+    ok('...and X would card it first, ahead of a real URL',
+      cardDestination(`Visit CatalystPit.com:\n${link}`) === 'http://CatalystPit.com');
+    ok('...while a host inside a URL is not a second destination',
+      clickableDestinations(link).length === 1);
+    ok('...and an email address is not a link',
+      clickableDestinations('write to us at hello@catalystpit.com').length === 0);
 
     // ⚠️ AND THE DECISION IS MADE IN fitToLimit, WHERE THE STRIPPING HAPPENS. captionFor runs
     // before composerUrl ever sees the text, so a rule applied only in composerUrl was given a
@@ -431,7 +462,7 @@ console.log('\n── the publishing integrations are deliberately not wired in 
 
 if (MUT) {
   const HOOKS = new Set([
-    'wrongplatforms', 'xlabelimpliespost', 'relocateinlinelink', 'nofallbackoverlimit', 'striptheninline', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
+    'wrongplatforms', 'xlabelimpliespost', 'relocateinlinelink', 'nofallbackoverlimit', 'striptheninline', 'twodestinations', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
     'photonevernative', 'alwaysreporturl', 'linkdownloads',
     'nolimit', 'truncatelink', 'fbquote', 'doublelink', 'striponlyone',
     'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard', 'xcomposerfirst',

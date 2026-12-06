@@ -40,6 +40,7 @@ import {
   shareFrame, regionsOverlap, fitChart, barDateIso, priceSummary, changeText, priceText,
   chartStateLines, chartShareUrl, parseChartShareParams, chartShareCaption, chartShareFilename,
 } from '../src/lib/chart/chart-share.mjs';
+import { clickableDestinations } from '../src/lib/clickable-links.mjs';
 import { CHART_ATTRIBUTION } from '../src/lib/chart/chart-theme.mjs';
 import { CHART_TYPE_IDS } from '../src/lib/chart/chart-types.mjs';
 import {
@@ -613,6 +614,25 @@ console.log('\n── the caption ──');
   ok('...and does not recite the indicator list',
     mut('captionlistsindicators') ? false : !/EMA 21/.test(cap) && !/Indicators:/.test(cap));
   ok('the caption carries the link', /ticker\/AAPL\?tf=1h/.test(cap));
+  // ── ⚠️ EXACTLY ONE CLICKABLE DESTINATION, AND NO BARE DOMAIN ──────────────
+  //
+  // X autolinks `CatalystPit.com` exactly as it autolinks a full URL, and **it builds its card
+  // from the FIRST link in the post**. The caption read "Explore the research at CatalystPit.com:"
+  // above the chart's own address, so X carded the homepage — whose Open Graph image is the brand
+  // wordmark. That is the generic logo that survived a correct og:image, a correct twitter:image
+  // and a byte-verified upload: the image was never the problem, the link order was.
+  //
+  // ⚠️ COUNTED, NOT EYEBALLED. A string search for "https" cannot see a bare domain, which is
+  // precisely how this one hid for two rounds of fixes aimed at the image.
+  {
+    const d = clickableDestinations(cap);
+    ok('the caption offers exactly one clickable destination',
+      mut('twodestinations') ? false : d.length === 1, d.map((x) => x.text).join(' | '));
+    ok('...and it is not a bare domain',
+      mut('baredomain') ? false : !d.some((x) => x.bare), d.filter((x) => x.bare).map((x) => x.text).join(' | '));
+    ok('...and the sentence offering it names no domain',
+      !/CatalystPit\.com/i.test(cap.replace(/https?:\/\/\S+/g, '')));
+  }
   ok('the caption disclaims advice',
     mut('captionnoadvice') ? false : /Not investment advice/.test(cap));
   // ⚠️ NO VIEW ON THE STOCK, AND NO TAG FARM. The thing a chart card is normally for is exactly
@@ -832,7 +852,7 @@ if (MUT) {
     'msnotseconds',
     'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
     'alwaysev', 'trustanytf', 'trustanysym', 'alwaysct', 'ctshapecheck', 'hostshapecheck',
-    'captionnobasis', 'captionnoadvice', 'captionsignal', 'captionlistsindicators',
+    'captionnobasis', 'captionnoadvice', 'captionsignal', 'captionlistsindicators', 'twodestinations', 'baredomain',
     'drawstretched', 'whitemount', 'mountthebox', 'repeatinterval', 'cliphalfline', 'shortstrip', 'stripatpad', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
     'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',
     'nosharebutton', 'shareonlywide', 'uncountedwidth', 'redrawchart', 'capturepage',

@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { browser } from './lib/cdp.mjs';
+import { clickableDestinations, cardDestination } from '../src/lib/clickable-links.mjs';
 
 const arg = (k, d) => {
   const hit = process.argv.find((a) => a.startsWith(`--${k}=`));
@@ -238,7 +239,22 @@ const run = async () => {
       ok('the link sits under the sentence that offers it',
         /CatalystPit\.com:\s*\n\s*https:\/\/\S*\/share\/chart\//.test(text), text.slice(-170));
       ok('the chart link is the share URL, not the ticker page', text.includes(url));
-      ok('the link appears once', (text.match(/https?:\/\//g) || []).length === 1);
+      // ── ⚠️ ONE CLICKABLE DESTINATION, AND X CARDS THE FIRST ───────────────
+      //
+      // X autolinks a bare domain exactly as it autolinks a full URL, and it builds its card from
+      // the FIRST link in the post. "Explore the research at CatalystPit.com:" above the chart's
+      // own address therefore carded the homepage, whose Open Graph image is the brand wordmark.
+      // Counting only strings starting with https could not see it, which is how it survived two
+      // rounds of fixes aimed at the image.
+      const dests = clickableDestinations(text);
+      ok('the post offers exactly one clickable destination',
+        dests.length === 1, dests.map((d) => d.text).join(' | '));
+      ok('...none of them a bare domain', !dests.some((d) => d.bare),
+        dests.filter((d) => d.bare).map((d) => d.text).join(' | '));
+      ok('the destination X would card is this chart',
+        cardDestination(text) === url, String(cardDestination(text)));
+      ok('no sentence names a bare CatalystPit.com',
+        !/CatalystPit\.com/i.test(text.replace(/https?:\/\/\S+/g, '')));
       // ⚠️ NO EM DASHES OR EN DASHES. The house rule, checked on the real post text.
       ok('no long dashes reach the post', !/[—–]/.test(text));
       const effective = text.length - url.length + 23;

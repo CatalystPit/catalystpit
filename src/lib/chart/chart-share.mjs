@@ -401,12 +401,21 @@ export function chartShareCaption({
     lines.push('');
     lines.push(`${compare.label}.`);
   }
-  // ⚠️ THE LINK SITS UNDER THE SENTENCE THAT OFFERS IT, not at the bottom of the post. X's web
-  // intent appends its `url` parameter after everything else, which left "Explore the research at
-  // CatalystPit.com:" dangling above a disclaimer and two hashtags with the address nowhere near
-  // it. The caption carries its own link and composerUrl leaves it alone.
+  // ── ⚠️ NO BARE DOMAIN ANYWHERE IN THIS CAPTION ────────────────────────────
+  //
+  // This line read "Explore the research at CatalystPit.com:" and that sentence was the bug. X
+  // autolinks a bare domain exactly as it autolinks a full URL, and **it builds its card from the
+  // FIRST link in the post** — so the post offered two destinations and X carded CatalystPit.com,
+  // the homepage, whose Open Graph image is the brand wordmark.
+  //
+  // That is the "generic logo" that survived a correct og:image, a correct twitter:image and a
+  // byte-verified upload. The image was never the problem; the link order was. Facebook is handed
+  // its URL as a parameter rather than parsed out of prose, which is why it was always right.
+  //
+  // ⚠️ SO THE SENTENCE NAMES NO DOMAIN. Anything of the form foo.com in this caption is a second
+  // destination; see lib/clickable-links.mjs, which the suites use to count them.
   lines.push('');
-  lines.push('Explore the research at CatalystPit.com:');
+  lines.push('View the full chart and research:');
   lines.push(url);
   lines.push('');
   lines.push('Not investment advice.');
