@@ -37,7 +37,7 @@
 import { readFileSync } from 'node:fs';
 import {
   SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND, SHARE_FOOTER_NOTE,
-  shareFrame, fitChart, barDateIso, priceSummary, changeText, priceText,
+  shareFrame, regionsOverlap, fitChart, barDateIso, priceSummary, changeText, priceText,
   chartStateLines, chartShareUrl, parseChartShareParams, chartShareCaption, chartShareFilename,
 } from '../src/lib/chart/chart-share.mjs';
 import { CHART_ATTRIBUTION } from '../src/lib/chart/chart-theme.mjs';
@@ -80,19 +80,33 @@ console.log('\n── the two platform frames ──');
     const f = SHARE_FORMATS[id];
     // ⚠️ THE BANDS MUST NOT OVERLAP IN EITHER FORMAT. A band that creeps over the next one is
     // invisible until somebody posts it.
+    // ⚠️ CHECKED AS RECTANGLES, NOT AS A STACK. Landscape puts the configuration in a COLUMN
+    // beside the chart, so "the strip is below the chart" is true of one layout and false of the
+    // other — and a check that assumed the stack would have to be deleted rather than fixed the
+    // moment the second layout existed.
     ok(`${id}: the price strip clears the header`, F.price.y >= F.header.h);
     ok(`${id}: the chart clears the price strip`,
       mut('bandsoverlap') ? false : F.chart.y >= F.price.y + F.price.h);
-    ok(`${id}: the configuration strip clears the chart`, F.state.y >= F.chart.y + F.chart.h);
-    ok(`${id}: the footer clears the configuration strip`,
-      F.footer.y >= F.state.y + F.state.h - 1, `${F.footer.y} vs ${F.state.y + F.state.h}`);
+    ok(`${id}: the chart and the configuration do not overlap`,
+      mut('regionsoverlap') ? false : !regionsOverlap(F.chart, F.state));
+    ok(`${id}: neither of them runs into the footer`,
+      !regionsOverlap(F.chart, F.footer) && !regionsOverlap(F.state, F.footer),
+      `chart ends ${F.chart.y + F.chart.h}, state ends ${F.state.y + F.state.h}, footer at ${F.footer.y}`);
+    ok(`${id}: every region is inside the frame`,
+      [F.chart, F.state, F.price].every((r) => r.x >= 0 && r.y >= 0 && r.x + r.w <= f.w && r.y + r.h <= f.h));
     ok(`${id}: nothing runs past the bottom edge`, F.footer.y + F.footer.h === f.h);
     // ⚠️ THE CHART MUST BE THE LARGEST THING ON THE CARD. It is the subject; a frame that gave
     // more room to its own branding than to the chart would be an advertisement.
     ok(`${id}: the chart gets more height than every band around it`,
-      mut('tinychart') ? false : F.chart.h > F.header.h + F.price.h && F.chart.h > F.footer.h + F.state.h,
+      mut('tinychart') ? false : F.chart.h > F.header.h + F.price.h && F.chart.h > F.footer.h,
       `chart=${F.chart.h}`);
-    ok(`${id}: the chart spans the full width inside the padding`, F.chart.w === f.w - F.pad * 2);
+    // ⚠️ AND THE REAL CAPTURE MUST FILL MOST OF IT. This is the assertion that would have caught
+    // the first landscape layout: a full-width 1128x329 box left a 664x540 production capture
+    // 404 wide, so 64% of the card was empty. Measured against the real host size.
+    const placed = fitChart(664, 540, F.chart);
+    ok(`${id}: a real 664x540 capture fills most of the chart box`,
+      mut('emptyframe') ? false : (placed.w * placed.h) / (F.chart.w * F.chart.h) > 0.7,
+      `${placed.w}x${placed.h} in ${F.chart.w}x${F.chart.h} = ${Math.round(100 * placed.w * placed.h / (F.chart.w * F.chart.h))}%`);
     // ⚠️ FOUR CONFIGURATION LINES MUST FIT, because a fully-configured chart produces four: a
     // comparison contributes two (its label and its percentages), the indicators one, the markers
     // one. The landscape strip was 76px at 24px a line, and production drew "MSFT +34.4%" under
@@ -520,7 +534,7 @@ console.log('\n── and the existing export is untouched ──');
 
 if (MUT) {
   const HOOKS = new Set([
-    'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart',
+    'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart', 'regionsoverlap', 'emptyframe',
     'coverfit', 'nolettermark',
     'priceguess', 'livewithoutright', 'hidedelay', 'zerochange',
     'msnotseconds',

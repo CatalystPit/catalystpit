@@ -80,23 +80,57 @@ export function shareFrame(formatId = 'landscape') {
   const headerH = f.id === 'portrait' ? 118 : 92;
   const priceH = f.id === 'portrait' ? 86 : 64;
   const footerH = f.id === 'portrait' ? 118 : 86;
-  // ⚠️ SIZED FOR FOUR LINES, BECAUSE A FULLY-CONFIGURED CHART HAS FOUR. A comparison contributes
-  // two (its label and its per-symbol percentages), the indicators one and the markers one — and
-  // the landscape strip was 76px, which fits three at 24px. Measured on production: "MSFT +34.4%"
-  // was drawn under the footer band. The interval line is not among them; it is in the header.
-  const stateH = f.id === 'portrait' ? 170 : 112;
   const gap = 14;
-  const chartY = headerH + priceH + gap;
-  const chartH = f.h - footerH - stateH - chartY - gap;
+  const top = headerH + priceH + gap;
+  const bottom = f.h - footerH;
+  const inner = f.w - pad * 2;
+  const header = { x: 0, y: 0, w: f.w, h: headerH };
+  const price = { x: pad, y: headerH + 8, w: inner, h: priceH };
+  const footer = { x: 0, y: bottom, w: f.w, h: footerH };
+
+  // ── ⚠️ TWO LAYOUTS, BECAUSE THE CHART IS NEARLY SQUARE AND ONE FRAME IS NOT ────────────────
+  //
+  // Measured on production: the ticker page's chart host is 664x540 at a 1440px viewport, and
+  // narrower still with the News drawer open — the drawer takes its width FROM the chart rather
+  // than covering it, which is deliberate. Contained inside a full-width landscape box of
+  // 1128x329 that capture came out 404 wide, so 64% of a 1200x675 social card was empty.
+  //
+  // So landscape puts the configuration in a COLUMN beside the chart and gives the chart the whole
+  // height between the price line and the footer: a 660x411 box, which the same capture fills to
+  // 505x411. Portrait stays stacked, because there the full-width box is 992x830 and a 664x540
+  // capture already fills it to 992x807.
+  if (f.id === 'portrait') {
+    // Sized for the four lines a fully-configured chart produces: a comparison contributes two
+    // (its label and its per-symbol percentages), the indicators one, the markers one.
+    const stateH = 170;
+    const chartH = bottom - top - gap - stateH;
+    return {
+      format: f,
+      pad,
+      header,
+      price,
+      chart: { x: pad, y: top, w: inner, h: chartH },
+      state: { x: pad, y: top + chartH + gap, w: inner, h: stateH },
+      footer,
+    };
+  }
+  const colGap = 28;
+  const chartW = 660;
+  const chartH = bottom - top - 10;
   return {
     format: f,
     pad,
-    header: { x: 0, y: 0, w: f.w, h: headerH },
-    price: { x: pad, y: headerH + 8, w: f.w - pad * 2, h: priceH },
-    chart: { x: pad, y: chartY, w: f.w - pad * 2, h: chartH },
-    state: { x: pad, y: chartY + chartH + gap, w: f.w - pad * 2, h: stateH },
-    footer: { x: 0, y: f.h - footerH, w: f.w, h: footerH },
+    header,
+    price,
+    chart: { x: pad, y: top, w: chartW, h: chartH },
+    state: { x: pad + chartW + colGap, y: top + 10, w: f.w - pad - (pad + chartW + colGap), h: chartH - 10 },
+    footer,
   };
+}
+
+/** Do two of the frame's regions overlap? Used by the suite; the two layouts differ in shape. */
+export function regionsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
 /**
