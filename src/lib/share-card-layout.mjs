@@ -46,28 +46,55 @@ export const CARD = Object.freeze({
   footerH: 150,
 });
 
-/** Vertical anchors, so the drawing code never adds up magic numbers inline. */
+/**
+ * Vertical anchors, so the drawing code never adds up magic numbers inline.
+ *
+ * ⚠️ THESE NUMBERS WERE WRONG AND ONLY THE IMAGE SHOWED IT. The first version gave each row 96px
+ * and started the lists at 744, which fits five rows on a one-sided card and 636px of content into
+ * 428px on the two-sided one. Rendered against production, the combined card drew its last two
+ * sales THROUGH the disclosure note and then through the footer band. Every unit assertion passed:
+ * the arithmetic was self-consistent and the geometry was never compared with the frame. The
+ * section-fitting rule below is derived from these anchors for that reason, and the suite now
+ * asserts that what listPlan asks for actually fits.
+ */
 export const Y = Object.freeze({
-  wordmark: 118,
-  kicker: 150,
-  headline: 300,
-  dateLine: 352,
-  summary: 404,
-  stats: 470,
-  statsH: 170,
-  listHead: 700,
-  listTop: 744,
-  rowH: 96,
-  note: 1172,
+  wordmark: 112,
+  kicker: 144,
+  headline: 268,
+  dateLine: 314,
+  summary: 358,
+  summaryLine: 34,
+  stats: 432,
+  statsH: 150,
+  listHead: 616,
+  listTop: 656,
+  // A two-line row: identity and value on the first, person and dates on the second. The first
+  // version gave each row three lines and 96px, which is what put the content over the edge.
+  rowH: 64,
+  sectionHead: 44,
+  sectionGap: 16,
+  note: 1090,
+  noteLine: 25,
 });
 
+/** The vertical space the top lists may occupy, between the list head and the disclosure note. */
+export const listSpace = () => Y.note - 24 - Y.listTop;
+
 /**
- * How many top rows fit between the list head and the disclosure note.
+ * How many rows fit, given how many SECTIONS share the space.
  *
- * ⚠️ COMPUTED, NOT TYPED. The row height and the note's position both moved twice while this was
- * being built, and a hardcoded 5 would have silently drawn the fifth row through the disclaimer.
+ * ⚠️ COMPUTED FROM THE FRAME, NEVER TYPED. Each section costs a heading and a gap before its first
+ * row, so two sections do not get half of what one gets — they get half of what is left after
+ * twice the chrome. A hardcoded 3-per-side is exactly the number that overflowed.
  */
-export const maxRows = (rowH = Y.rowH) => Math.max(1, Math.floor((Y.note - 24 - Y.listTop) / rowH));
+export function rowsPerSection(sections = 1, rowH = Y.rowH) {
+  const chrome = sections * (Y.sectionHead + Y.sectionGap);
+  const per = (listSpace() - chrome) / Math.max(1, sections);
+  return Math.max(1, Math.floor(per / rowH));
+}
+
+/** How many rows a single-sided card shows. */
+export const maxRows = (rowH = Y.rowH) => rowsPerSection(1, rowH);
 
 /**
  * Split a day's figures into the stat tiles a given card kind shows.
@@ -88,16 +115,31 @@ export function statTiles(d, kind) {
   return [buy, sell];
 }
 
-/** Which top list a kind leads with, and whether it shows both. */
-export function listPlan(kind) {
-  if (kind === 'buys') return [{ side: 'buys', title: 'LARGEST REPORTED PURCHASES', rows: maxRows() }];
-  if (kind === 'sells') return [{ side: 'sells', title: 'LARGEST REPORTED SALES', rows: maxRows() }];
-  // Both: three of each, so neither side is represented by a single line.
+/**
+ * Which top list a kind leads with, and how many rows each gets.
+ *
+ * ⚠️ THE TWO-SIDED CARD GETS FEWER ROWS PER SIDE, AND THE NUMBER IS DERIVED. A combined card has
+ * to pay for two headings and show two subjects in the space one subject had; asking for the same
+ * three each is what drew the last sales through the footer. Fewer rows, both sides present, and
+ * the totals above them are the whole day either way.
+ */
+export function listPlan(kind, max = DAILY_TOP_N) {
+  if (kind === 'buys') return [{ side: 'buys', title: 'LARGEST REPORTED PURCHASES', rows: Math.min(max, rowsPerSection(1)) }];
+  if (kind === 'sells') return [{ side: 'sells', title: 'LARGEST REPORTED SALES', rows: Math.min(max, rowsPerSection(1)) }];
+  const n = Math.min(max, rowsPerSection(2));
   return [
-    { side: 'buys', title: 'LARGEST REPORTED PURCHASES', rows: 3 },
-    { side: 'sells', title: 'LARGEST REPORTED SALES', rows: 3 },
+    { side: 'buys', title: 'LARGEST REPORTED PURCHASES', rows: n },
+    { side: 'sells', title: 'LARGEST REPORTED SALES', rows: n },
   ];
 }
+
+/** The top-list length the server query produces; a card can show this many at most. */
+export const DAILY_TOP_N = 5;
+
+/** The height a plan actually occupies, so the suite can prove it clears the notes. */
+export const planHeight = (plan) => plan.reduce(
+  (h, s) => h + Y.sectionHead + Y.sectionGap + s.rows * Y.rowH, 0,
+);
 
 /**
  * The disclosure line a card must carry, built from the payload.

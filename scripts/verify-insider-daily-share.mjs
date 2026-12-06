@@ -45,7 +45,8 @@ import {
   shareHeadline, shareSummary, shareCaption, shareUrl, shareFilename,
 } from '../src/lib/insider-daily.mjs';
 import {
-  CARD, Y, maxRows, statTiles, listPlan, cardNotes, shortName, shortRole,
+  CARD, Y, maxRows, rowsPerSection, planHeight, listSpace, statTiles, listPlan, cardNotes,
+  shortName, shortRole,
 } from '../src/lib/share-card-layout.mjs';
 
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
@@ -275,11 +276,33 @@ console.log('\n── the card layout ──');
   ok('the brand green matches cp-tokens', CARD.green === '#1E5C38' && CARD.navBg === '#1E5C38');
   ok('the wordmark green on dark matches the Logo component', CARD.greenOnDark === '#5AB87A');
   ok('the two brand faces are named', /Cormorant Garamond/.test(CARD.serif) && /DM Sans/.test(CARD.sans));
-  // ⚠️ COMPUTED, because the row height and the note position both moved while this was built.
+  // ── ⚠️ THE GEOMETRY IS PROVED AGAINST THE FRAME, BECAUSE IT WAS WRONG AND ONLY THE IMAGE SAID SO
+  //
+  // The first version gave each row 96px and three text lines and asked for three per side on the
+  // combined card: 636px of content into 428px of space. Rendered against production, the last two
+  // sales were drawn THROUGH the disclosure note and then through the footer band — and every
+  // assertion here passed, because the arithmetic was self-consistent and nothing compared it with
+  // the frame it had to fit inside. These four do.
   ok('the row count is derived from the geometry, not typed',
-    maxRows() === Math.floor((Y.note - 24 - Y.listTop) / Y.rowH) && maxRows() >= 4, String(maxRows()));
-  ok('rows cannot overrun the disclosure notes',
-    mut('rowsoverrun') ? false : Y.listTop + maxRows() * Y.rowH <= Y.note - 24);
+    maxRows() === rowsPerSection(1) && maxRows() >= 4, String(maxRows()));
+  ok('a one-sided card fits between the list head and the notes',
+    mut('rowsoverrun') ? false : Y.listTop + planHeight(listPlan('buys')) <= Y.note - 24,
+    `${Y.listTop + planHeight(listPlan('buys'))} vs ${Y.note - 24}`);
+  // ⚠️ THE TWO-SIDED CARD IS THE ONE THAT BROKE. It pays for two headings and shows two subjects
+  // in the space one had, so it cannot be given the same rows per side.
+  ok('a two-sided card fits too',
+    mut('bothoverflow') ? false : Y.listTop + planHeight(listPlan('both')) <= Y.note - 24,
+    `${Y.listTop + planHeight(listPlan('both'))} vs ${Y.note - 24}`);
+  ok('...and gets fewer rows per side than a one-sided card does',
+    listPlan('both')[0].rows < listPlan('buys')[0].rows);
+  ok('the disclosure notes clear the footer band',
+    mut('notesunderfooter') ? false : Y.note + 4 * Y.noteLine <= CARD.H - CARD.footerH,
+    `${Y.note + 4 * Y.noteLine} vs ${CARD.H - CARD.footerH}`);
+  ok('every band of the card is above the one after it',
+    Y.headline < Y.dateLine && Y.dateLine < Y.summary
+    && Y.summary + 2 * Y.summaryLine <= Y.stats
+    && Y.stats + Y.statsH <= Y.listHead
+    && Y.listHead < Y.listTop);
 
   ok('a buys card shows one tile, both shows two',
     statTiles(PAYLOAD, 'buys').length === 1 && statTiles(PAYLOAD, 'both').length === 2);
@@ -290,8 +313,9 @@ console.log('\n── the card layout ──');
     mut('droptile') ? t.length === 1 : t.length === 2 && t[0].value === null && t[0].lines === 93);
   ok('the tiles carry both the line count and the priced count',
     t.every((x) => typeof x.lines === 'number' && typeof x.priced === 'number'));
-  ok('both-sides cards show three of each, never one',
-    listPlan('both').every((s) => s.rows === 3) && listPlan('both').length === 2);
+  ok('a two-sided card shows BOTH sides, never one',
+    mut('onesidedboth') ? false : listPlan('both').length === 2
+      && listPlan('both').every((s) => s.rows >= 2));
   ok('a single-sided card fills the list', listPlan('buys')[0].rows === maxRows());
 
   const notes = cardNotes(PAYLOAD, 'both');
@@ -668,7 +692,7 @@ if (MUT) {
     'shareslatest',
     // the card layout
     'squarecard', 'cssvarpalette', 'rowsoverrun', 'droptile', 'nopricedisclosure',
-    'alwayswithheld', 'norolereason',
+    'alwayswithheld', 'norolereason', 'bothoverflow', 'notesunderfooter', 'onesidedboth',
     // the aggregate
     'allcodes', 'keepderivatives', 'keepamendments', 'nofuturebound', 'utcdayboundary',
     'noutcreason', 'limitthecounts', 'sumzero', 'hiderefused', 'nodedupe', 'nocollapsecount',

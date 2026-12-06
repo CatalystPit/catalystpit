@@ -138,7 +138,7 @@ export function drawInsiderCard(canvas, { data, kind, now = new Date() }) {
   ctx.font = `300 25px ${CARD.sans}`;
   ctx.fillStyle = CARD.text;
   wrap(ctx, shareSummary(data, kind), inner, 2)
-    .forEach((ln, i) => ctx.fillText(ln, pad, Y.summary + i * 34));
+    .forEach((ln, i) => ctx.fillText(ln, pad, Y.summary + i * Y.summaryLine));
 
   // ── stat tiles ──────────────────────────────────────────────────────────
   const tiles = statTiles(data, kind);
@@ -192,46 +192,51 @@ export function drawInsiderCard(canvas, { data, kind, now = new Date() }) {
       continue;
     }
     for (const r of rows) {
-      // Value right-aligned first, so the left block knows how much room it has.
+      // ── A TWO-LINE ROW ──────────────────────────────────────────────────
+      // Identity and value on the first line, person and dates on the second. The three-line row
+      // this replaces was 96px tall, which fitted a one-sided card and drew the combined card's
+      // last two sales through the disclosure note and the footer band on production.
+      //
+      // The value is measured first, so the left-hand block knows how much room it actually has
+      // rather than assuming a width and overlapping when a figure is long.
       ctx.textAlign = 'right';
-      ctx.font = `700 34px ${CARD.sans}`;
+      ctx.font = `700 32px ${CARD.sans}`;
       ctx.fillStyle = sec.side === 'sells' ? CARD.red : CARD.green;
-      ctx.fillText(fmtUsd(r.value), W - pad, y + 24);
+      ctx.fillText(fmtUsd(r.value), W - pad, y + 22);
       const valW = ctx.measureText(fmtUsd(r.value)).width;
-      ctx.font = `400 19px ${CARD.sans}`;
+      ctx.font = `400 18px ${CARD.sans}`;
       ctx.fillStyle = CARD.dim;
-      ctx.fillText(`${fmtShares(r.shares)} sh`, W - pad, y + 52);
+      ctx.fillText(`${fmtShares(r.shares)} sh`, W - pad, y + 48);
+      const shW = ctx.measureText(`${fmtShares(r.shares)} sh`).width;
       ctx.textAlign = 'left';
 
-      const leftW = inner - Math.max(valW, 160) - 40;
-      ctx.font = `700 32px ${CARD.sans}`;
+      const topW = inner - valW - 28;
+      ctx.font = `700 30px ${CARD.sans}`;
       ctx.fillStyle = CARD.ink;
-      ctx.fillText(r.ticker || '', pad, y + 24);
+      ctx.fillText(r.ticker || '', pad, y + 22);
       const tkW = ctx.measureText(r.ticker || '').width;
-      ctx.font = `400 23px ${CARD.sans}`;
+      ctx.font = `400 22px ${CARD.sans}`;
       ctx.fillStyle = CARD.muted;
-      ctx.fillText(fit(ctx, shortName(r.company, 46), leftW - tkW - 16), pad + tkW + 16, y + 24);
+      ctx.fillText(fit(ctx, shortName(r.company, 46), topW - tkW - 14), pad + tkW + 14, y + 22);
 
-      ctx.font = `500 22px ${CARD.sans}`;
-      ctx.fillStyle = CARD.text;
-      const who = shortName(r.executive, 30);
-      ctx.fillText(fit(ctx, who, leftW), pad, y + 54);
-      const whoW = ctx.measureText(fit(ctx, who, leftW)).width;
+      // ⚠️ THE ROLE IS BESIDE THE NAME, AND TRADED AND FILED ARE BOTH ON THE ROW. The largest
+      // lines on a normal day belong to sponsors rather than officers, and the transaction date is
+      // two to three days before the filing date for most of this data; conflating either is the
+      // error this product refuses to make.
       const role = shortRole(r.role);
-      if (role) {
-        ctx.font = `400 20px ${CARD.sans}`;
-        ctx.fillStyle = CARD.dim;
-        ctx.fillText(fit(ctx, `· ${role}`, leftW - whoW - 10), pad + whoW + 10, y + 54);
-      }
-      // ⚠️ TRADED AND FILED, SEPARATELY, ON EVERY ROW. They are two to three days apart for most
-      // of this data and conflating them is the error this product refuses to make.
-      ctx.font = `400 19px ${CARD.sans}`;
-      ctx.fillStyle = CARD.dim;
       const traded = r.tradedFirst === r.tradedLast
         ? dayLabelShort(r.tradedFirst)
         : `${dayLabelShort(r.tradedFirst)}–${dayLabelShort(r.tradedLast)}`;
       const extra = r.filings > 1 ? ` · ${plural(r.filings, 'filing')}` : '';
-      ctx.fillText(fit(ctx, `traded ${traded} · filed ${dayLabelShort(r.filed)}${extra}`, leftW), pad, y + 80);
+      const second = [
+        shortName(r.executive, 30),
+        role || null,
+        `traded ${traded}`,
+        `filed ${dayLabelShort(r.filed)}${extra}`,
+      ].filter(Boolean).join(' · ');
+      ctx.font = `400 20px ${CARD.sans}`;
+      ctx.fillStyle = CARD.text;
+      ctx.fillText(fit(ctx, second, inner - shW - 24), pad, y + 48);
       y += Y.rowH;
     }
     y += 16;
@@ -241,8 +246,16 @@ export function drawInsiderCard(canvas, { data, kind, now = new Date() }) {
   ctx.font = `300 19px ${CARD.sans}`;
   ctx.fillStyle = CARD.muted;
   let ny = Y.note;
+  // ⚠️ CLIPPED AT THE FOOTER BAND, as a floor under the geometry rather than in place of it. The
+  // frame is sized so all four disclosures fit, but a longer figure could wrap one of them onto a
+  // second line, and a disclosure drawn half-under the footer is worse than one that stops.
+  const noteFloor = H - CARD.footerH - 12;
   for (const note of cardNotes(data, kind)) {
-    for (const ln of wrap(ctx, note, inner, 2)) { ctx.fillText(ln, pad, ny); ny += 25; }
+    for (const ln of wrap(ctx, note, inner, 2)) {
+      if (ny > noteFloor) break;
+      ctx.fillText(ln, pad, ny);
+      ny += Y.noteLine;
+    }
   }
 
   // ── footer band ─────────────────────────────────────────────────────────
@@ -256,10 +269,14 @@ export function drawInsiderCard(canvas, { data, kind, now = new Date() }) {
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillText('Open-market insider transactions from SEC Form 4 filings · Not investment advice',
     pad, fy + 100);
+  // ⚠️ THE STAMP SITS BESIDE THE WORDMARK, NOT BESIDE THE SUBTITLE. On the same baseline as the
+  // subtitle it ran straight into it: production drew "…Not investment advice" and
+  // "as of 08:43 ET · 6 Dec 2026" over each other in the footer band. The top line has room; the
+  // bottom line is a full-width sentence.
   ctx.textAlign = 'right';
   ctx.font = `400 19px ${CARD.sans}`;
   ctx.fillStyle = 'rgba(255,255,255,0.6)';
-  ctx.fillText(`as of ${etClock(now)} ET · ${dayLabelShort(data?.etToday)}`, W - pad, fy + 100);
+  ctx.fillText(`as of ${etClock(now)} ET · ${dayLabelShort(data?.etToday)}`, W - pad, fy + 58);
   ctx.textAlign = 'left';
   return canvas;
 }
