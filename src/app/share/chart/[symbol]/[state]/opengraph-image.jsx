@@ -126,10 +126,22 @@ export default async function ChartShareOgImage({ params }) {
           )}
         </div>
 
+        {/* ── what the plot actually is ──────────────────────────────── */}
+        {/* ⚠️ THE HEADER SAYS "1 hour" AND THE PLOT IS DAILY CLOSES, so the plot says so. Intraday
+            bars are a Pro entitlement and an Open Graph image is public, so the server cannot draw
+            the reader's interval — and a line labelled only by the header would be claiming to be
+            something it is not. The interval in the header is true about the CHART that was
+            shared; this is true about the PICTURE. */}
+        {path ? (
+          <div style={{ display: 'flex', padding: '2px 44px 0', fontSize: 16, color: C.dim }}>
+            {`Plot: Catalyst Pit daily closes, last ${facts.series.length} sessions`}
+          </div>
+        ) : null}
+
         {/* ── the configuration ──────────────────────────────────────── */}
         <div style={{ display: 'flex', flexDirection: 'column', padding: '4px 44px 0' }}>
-          {cfg.slice(0, 2).map((line) => (
-            <div key={line} style={{ fontSize: 20, color: C.text, marginTop: 2 }}>{line}</div>
+          {cfg.slice(0, 3).map((line) => (
+            <div key={line} style={{ fontSize: 19, color: C.text, marginTop: 2 }}>{line}</div>
           ))}
         </div>
 

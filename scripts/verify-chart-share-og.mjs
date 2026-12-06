@@ -217,6 +217,13 @@ console.log('\n── the route ──');
   ok('it refuses to plot a series too short to mean anything',
     mut('plotanything') ? false : /series\.length < 20/.test(is));
   ok('...and says so instead of drawing nothing', /Not enough licensed price history/.test(img));
+  // ⚠️ THE HEADER SAYS THE SHARED CHART'S INTERVAL AND THE PLOT IS DAILY CLOSES. Intraday bars are
+  // a Pro entitlement and an Open Graph image is public, so the server cannot draw a 1-hour series
+  // — and a line labelled only by the header would be claiming to be something it is not.
+  ok('the plot says what it actually is',
+    mut('unlabelledplot') ? false : /Plot: Catalyst Pit daily closes, last \$\{facts\.series\.length\} sessions/.test(img));
+  ok('all three configuration lines fit, so the marker state is not cut',
+    mut('cutmarkers') ? false : /cfg\.slice\(0, 3\)/.test(is));
   ok('it carries the configuration', /Compared with \$\{state\.compare\.join/.test(img) && /Indicators: /.test(img));
   ok('the advice disclaimer is on the image', /Not investment advice/.test(img));
   ok('the image is regenerated on the same cadence as the page', /export const revalidate = 300/.test(is));
@@ -276,7 +283,7 @@ if (MUT) {
     'anyshape', 'anytf', 'anyindicator', 'anysymbol', 'anytickersymbol',
     'generictitle', 'fragmenttitle', 'nodate', 'nomarkerstate',
     'overrideimage', 'indexshares', 'blanketnoindex', 'rendergarbage',
-    'nodomainonog', 'nopriceonog', 'plotanything',
+    'nodomainonog', 'nopriceonog', 'plotanything', 'unlabelledplot', 'cutmarkers',
     'intradayonog', 'unlicensedcloses',
     'genericsharestate', 'cardignoresshareurl', 'tickerdynamic', 'claimsscreenshot',
   ]);
