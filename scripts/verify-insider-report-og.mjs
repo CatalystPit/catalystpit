@@ -182,7 +182,11 @@ console.log('\n── the route ──');
   ok('it carries CatalystPit.com', mut('nodomainonog') ? false : /CatalystPit\.com/.test(img));
   ok('it names the filing date in words', /Filed with the SEC on \$\{captionDate\(d\.day\)\}/.test(img));
   ok('it carries the report type as its headline', /\{label\}/.test(img));
-  ok('it lists the largest transactions', /reportRows\(d, kind, 5\)/.test(is));
+  // ⚠️ FOUR ROWS IS A HEIGHT BUDGET, NOT A PREFERENCE. 630px holds a 104px brand band, the
+  // headline, the figures and an 86px footer; five at the original type sizes drew the third row
+  // THROUGH the footer on production. The brief asks for three to five, and four is what fits.
+  ok('it lists the largest transactions, bounded to what the frame holds',
+    mut('toomanyrows') ? false : /reportRows\(d, kind, 4\)/.test(is));
   ok('each row carries its ticker and value', /\{r\.ticker\}/.test(img) && /fmtUsd\(r\.value\)/.test(img));
   ok('each row says which side it is', /r\.side === 'sell' \? 'SELL' : 'BUY'/.test(is));
   ok('the price rule is stated on the image',
@@ -241,7 +245,7 @@ if (MUT) {
     'genericogtitle', 'nopricerule', 'onesidedcard',
     'overrideimage', 'indexreports', 'renderanything', 'proreport',
     'nodomainonog', 'nopriceruleimage', 'deadend',
-    'roomdynamic', 'sitemapreports', 'passfunctions',
+    'roomdynamic', 'sitemapreports', 'passfunctions', 'toomanyrows',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);

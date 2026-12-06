@@ -61,7 +61,11 @@ export default async function ReportOgImage({ params }) {
 
   const b = d?.buys || {};
   const s = d?.sells || {};
-  const rows = reportRows(d, kind, 5);
+  // ⚠️ FOUR, AND THE NUMBER IS A HEIGHT BUDGET RATHER THAN A PREFERENCE. 630px holds a 104px brand
+  // band, the headline block, the figures and an 86px footer; five rows at the original type sizes
+  // ran past the bottom and production drew the third row THROUGH the footer band. The sizes below
+  // were tightened in the same pass so four fit with room to spare.
+  const rows = reportRows(d, kind, 4);
   const label = (REPORT_LABEL[kind] || REPORT_LABEL.both).toUpperCase();
   const empty = !d?.day || ((b.lines || 0) + (s.lines || 0)) === 0;
 
@@ -93,11 +97,11 @@ export default async function ReportOgImage({ params }) {
         </div>
 
         {/* ── headline and date ─────────────────────────────────────────── */}
-        <div style={{ display: 'flex', flexDirection: 'column', padding: '26px 44px 0' }}>
-          <div style={{ fontSize: 50, fontWeight: 700, color: C.ink, letterSpacing: '-0.01em' }}>{label}</div>
+        <div style={{ display: 'flex', flexDirection: 'column', padding: '20px 44px 0' }}>
+          <div style={{ fontSize: 44, fontWeight: 700, color: C.ink, letterSpacing: '-0.01em' }}>{label}</div>
           {/* ⚠️ THE FILING DATE, IN WORDS, ON THE CARD. A graphic outlives the moment it is posted;
               without the date it reads as "today" forever. */}
-          <div style={{ fontSize: 25, color: C.muted, marginTop: 6 }}>
+          <div style={{ fontSize: 23, color: C.muted, marginTop: 5 }}>
             {d?.day ? `Filed with the SEC on ${captionDate(d.day)}` : 'No report available for this date'}
           </div>
         </div>
@@ -107,33 +111,33 @@ export default async function ReportOgImage({ params }) {
             No open-market insider transactions were filed with the SEC on this date.
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', padding: '20px 44px 0' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', padding: '14px 44px 0' }}>
             {/* ── the figures ───────────────────────────────────────────── */}
             <div style={{ display: 'flex', gap: 18 }}>
               {tiles.map((t) => (
                 <div key={t.k} style={{
                   display: 'flex', flexDirection: 'column', background: C.white,
                   border: `2px solid ${C.border}`, borderLeft: `8px solid ${t.tone}`,
-                  borderRadius: 10, padding: '12px 18px', minWidth: 236,
+                  borderRadius: 10, padding: '10px 16px', minWidth: 230,
                 }}>
-                  <div style={{ fontSize: 17, color: C.dim, letterSpacing: '0.06em', fontWeight: 600 }}>{t.k}</div>
-                  <div style={{ fontSize: 42, fontWeight: 700, color: t.tone, marginTop: 2 }}>{t.v}</div>
+                  <div style={{ fontSize: 16, color: C.dim, letterSpacing: '0.06em', fontWeight: 600 }}>{t.k}</div>
+                  <div style={{ fontSize: 38, fontWeight: 700, color: t.tone, marginTop: 2 }}>{t.v}</div>
                   {/* ⚠️ ONE CHILD, NOT TWO. Satori refuses any element with more than one child
                       that does not declare display:flex, and `{t.n} transaction lines` is two
                       children — an expression and a text node. It threw, the route answered 500,
                       and the page beside it rendered perfectly because this rule is Satori's
                       alone. Every text node in this file is a single string for that reason. */}
-                  <div style={{ fontSize: 17, color: C.muted }}>{`${t.n} transaction lines`}</div>
+                  <div style={{ fontSize: 16, color: C.muted }}>{`${t.n} transaction lines`}</div>
                 </div>
               ))}
             </div>
 
             {/* ── the transactions ──────────────────────────────────────── */}
-            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', marginTop: 12 }}>
               {rows.map((r) => (
                 <div key={`${r.side}-${r.ticker}-${r.value}`} style={{
                   display: 'flex', alignItems: 'center', gap: 12,
-                  borderTop: `1px solid ${C.border}`, padding: '7px 0',
+                  borderTop: `1px solid ${C.border}`, padding: '6px 0',
                 }}>
                   <div style={{
                     fontSize: 15, fontWeight: 700, color: '#FFFFFF', borderRadius: 5,
@@ -141,16 +145,16 @@ export default async function ReportOgImage({ params }) {
                   }}>
                     {r.side === 'sell' ? 'SELL' : 'BUY'}
                   </div>
-                  <div style={{ fontSize: 25, fontWeight: 700, color: C.ink }}>{r.ticker}</div>
+                  <div style={{ fontSize: 23, fontWeight: 700, color: C.ink }}>{r.ticker}</div>
                   {/* Also one child — see the note on the tile above. */}
                   <div style={{
-                    fontSize: 20, color: C.muted, overflow: 'hidden', whiteSpace: 'nowrap',
+                    fontSize: 19, color: C.muted, overflow: 'hidden', whiteSpace: 'nowrap',
                     textOverflow: 'ellipsis', maxWidth: 520,
                   }}>
                     {`${captionName(r.executive || '')}${r.role ? ` (${r.role})` : ''}`}
                   </div>
                   <div style={{
-                    marginLeft: 'auto', fontSize: 25, fontWeight: 700,
+                    marginLeft: 'auto', fontSize: 23, fontWeight: 700,
                     color: r.side === 'sell' ? C.red : C.green,
                   }}>
                     {fmtUsd(r.value)}
