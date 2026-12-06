@@ -236,8 +236,11 @@ const run = async () => {
         !/Indicators:/.test(text) && !/SMA 200/.test(text) && !/Evidence markers \(/.test(text), text.slice(0, 120));
       ok('it says what the markers are, in one sentence',
         text.includes('Insider buys and sells are marked directly on the chart.'));
+      // ⚠️ AND THE SENTENCE NAMES NO DOMAIN, which is why this no longer looks for one. "Explore
+      // the research at CatalystPit.com:" was itself a second clickable destination, and X cards
+      // the first link in a post.
       ok('the link sits under the sentence that offers it',
-        /CatalystPit\.com:\s*\n\s*https:\/\/\S*\/share\/chart\//.test(text), text.slice(-170));
+        /View the full chart and research:\s*\n\s*https:\/\/\S*\/share\/chart\//.test(text), text.slice(-170));
       ok('the chart link is the share URL, not the ticker page', text.includes(url));
       // ── ⚠️ ONE CLICKABLE DESTINATION, AND X CARDS THE FIRST ───────────────
       //
