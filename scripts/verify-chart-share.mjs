@@ -103,13 +103,29 @@ console.log('\n── the two platform frames ──');
     ok(`${id}: the chart gets more height than every band around it`,
       mut('tinychart') ? false : F.chart.h > F.header.h + F.price.h && F.chart.h > F.footer.h,
       `chart=${F.chart.h}`);
-    // ⚠️ AND THE REAL CAPTURE MUST FILL MOST OF IT. This is the assertion that would have caught
-    // the first landscape layout: a full-width 1128x329 box left a 664x540 production capture
-    // 404 wide, so 64% of the card was empty. Measured against the real host size.
-    const placed = fitChart(664, 540, F.chart);
-    ok(`${id}: a real 664x540 capture fills most of the chart box`,
-      mut('emptyframe') ? false : (placed.w * placed.h) / (F.chart.w * F.chart.h) > 0.7,
-      `${placed.w}x${placed.h} in ${F.chart.w}x${F.chart.h} = ${Math.round(100 * placed.w * placed.h / (F.chart.w * F.chart.h))}%`);
+    // ── ⚠️ AND THE REAL CAPTURE MUST FILL MOST OF IT ────────────────────────
+    //
+    // This assertion has now caught the same class of defect twice. First: a full-width 1128x329
+    // box left a 664x540 production capture 404 wide, so 64% of the card was empty. Then, with the
+    // column layout, a 660-wide box left that capture 503 wide and the card was still a third
+    // blank down its right-hand side — which is what a reader actually complained about.
+    //
+    // ⚠️ SO IT IS MEASURED AGAINST THE SHAPE THE CAPTURE IS NOW TAKEN AT, not the shape the chart
+    // happens to be on screen. openShare resizes the chart to the card's aspect for the
+    // screenshot and restores it, so landscape captures ~940x540 and portrait still captures the
+    // on-screen 664x540. An assertion that kept modelling 664x540 for both would have gone on
+    // passing while the landscape card stayed empty.
+    const [capW, capH] = id === 'portrait' ? [664, 540] : [Math.round(540 * 1.74), 540];
+    const placed = fitChart(capW, capH, F.chart);
+    const fillPct = (placed.w * placed.h) / (F.chart.w * F.chart.h);
+    ok(`${id}: a real ${capW}x${capH} capture fills most of the chart box`,
+      mut('emptyframe') ? false : fillPct > 0.82,
+      `${placed.w}x${placed.h} in ${F.chart.w}x${F.chart.h} = ${Math.round(100 * fillPct)}%`);
+    // ⚠️ AND THE CHART IS MOST OF THE CARD, which is the reader-facing version of the same rule:
+    // the picture they shared should be the picture, not a caption with a thumbnail.
+    ok(`${id}: the drawn chart covers a third of the whole card`,
+      mut('smallchartoncard') ? false : (placed.w * placed.h) / (f.w * f.h) > 0.33,
+      `${Math.round(100 * placed.w * placed.h / (f.w * f.h))}% of ${f.w}x${f.h}`);
     // ⚠️ FOUR CONFIGURATION LINES MUST FIT, because a fully-configured chart produces four: a
     // comparison contributes two (its label and its percentages), the indicators one, the markers
     // one. The landscape strip was 76px at 24px a line, and production drew "MSFT +34.4%" under
@@ -477,7 +493,18 @@ console.log('\n── the arrows have to say what they are ──');
       : /const clamp = \(cx, cy, text\)/.test(s)
         && s.indexOf('const clamp = (cx, cy, text)') < s.indexOf('const labels = planShareLabels('));
   ok('...and the clamp bounds the centre on both axes',
-    /x: Math\.max\(place\.x \+ 4 \+ halfW/.test(s) && /y: Math\.max\(place\.y \+ 4 \+ halfH/.test(s));
+    /const right = place\.x \+ place\.w - axisW - 4 - halfW;/.test(s)
+      && /const left = place\.x \+ 4 \+ halfW;/.test(s)
+      && /y: Math\.max\(place\.y \+ 4 \+ halfH/.test(s));
+  // ⚠️ THE RIGHT EDGE IS THE PLOT, NOT THE CANVAS. The capture carries the price scale down its
+  // right-hand side; clamping to the canvas painted a chip across it. Measured on CRESY: "Insider
+  // Sell $123K" sat over the 16.00, 15.00 and 14.00 labels.
+  ok('the price scale is reserved so a chip cannot cover it',
+    mut('chipoveraxis') ? false : /const axisW = Math\.max\(0, Number\(capture\?\.axisRight\) \|\| 0\) \* sx;/.test(s));
+  // ⚠️ AND A PLOT NARROWER THAN THE CHIP MUST NOT INVERT THE BOUNDS. Math.min against a right edge
+  // that has fallen left of the left edge would pin every chip off the card.
+  ok('...without inverting when the plot is narrower than a chip',
+    /Math\.max\(left, Math\.min\(cx, Math\.max\(left, right\)\)\)/.test(s));
   // ⚠️ THE DRAWING LOOP PAINTS THE PLANNED CENTRE AND NOTHING ELSE. A position computed in the
   // loop is one the collision rule never saw, which is how this bug survived three fixes.
   ok('the drawing loop paints the planned centre and computes no position of its own',
@@ -504,7 +531,34 @@ console.log('\n── the arrows have to say what they are ──');
     mut('newsignificance') ? false : /prominent: Number\(m\.size\) > TIER_SIZE\.routine/.test(cs));
   ok('a mixed group is detected before the label is written',
     /items\.some\(\(e\) => e\.direction !== items\[0\]\.direction\)/.test(cs));
-  ok('the capture carries its CSS size for the mapping', /cssWidth: host\.clientWidth/.test(cs));
+  ok('the capture carries its CSS size for the mapping', /cssWidth: capW/.test(cs) && /cssHeight: h0/.test(cs));
+  // ── ⚠️ THE CAPTURE IS TAKEN AT THE CARD'S SHAPE, NOT THE SCREEN'S ─────────
+  //
+  // The chart host is 664x540 on a 1440px viewport: aspect 1.23 against a 1.78 card. Contained —
+  // and it must be contained, because covering crops candles off both ends — a third of the
+  // landscape card was blank. The chart is briefly resized, screenshotted and put back.
+  ok('the chart is captured at the card’s aspect',
+    mut('narrowcapture') ? false : /const targetW = Math\.round\(h0 \* 1\.74\);/.test(cs) && /chart\.resize\(targetW, h0\)/.test(cs));
+  // ⚠️ THE READER'S OWN BARS, NOT MORE OF THEM. Widening without restoring the logical range would
+  // reveal history they had not chosen to look at — which the brief forbids in so many words.
+  ok('the visible range is saved and restored around the resize',
+    mut('rangedrift') ? false
+      : /range0 = chart\.timeScale\(\)\.getVisibleLogicalRange\(\);/.test(cs)
+        && (cs.match(/setVisibleLogicalRange\(range0\)/g) || []).length >= 2);
+  ok('...and the chart is put back to the size it was', /chart\.resize\(w0, h0\)/.test(cs));
+  // ⚠️ AND A CHART WITH DRAWINGS KEEPS THE NARROWER CAPTURE. The drawing overlay is a separate
+  // canvas that does not re-render inside this synchronous block, and the price scale does not
+  // scale with the plot, so a restored trendline would drift toward the right edge. A reader's own
+  // drawing in the wrong place is a worse defect than a wide margin.
+  ok('a chart carrying drawings is not resized',
+    mut('resizeoverdrawings') ? false
+      : /const hasDrawings = \(drawingsRef\.current\?\.length \|\| 0\) > 0;/.test(cs)
+        && /if \(!hasDrawings && targetW > w0 \+ 24\)/.test(cs));
+  // ⚠️ AND THE MARKER COORDINATES ARE READ WHILE IT IS STILL WIDE. timeToCoordinate answers for the
+  // current width; reading it after the restore would place every chip at 0.68 of its bar.
+  ok('the marker coordinates are read before the chart is restored',
+    mut('markersafterrestore') ? false
+      : cs.indexOf('...markerOverlay()') < cs.indexOf('chart.resize(w0, h0)'));
   // ⚠️ THE LIVE MARKER POLICY IS UNTOUCHED. This is the regression the brief names: shapes, sides,
   // colours, sizes and the promoted text all still come from evidence-markers.mjs.
   ok('the live marker build is still the only thing setting markers on the series',
@@ -757,7 +811,8 @@ console.log('\n── and the existing export is untouched ──');
 
 if (MUT) {
   const HOOKS = new Set([
-    'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart', 'regionsoverlap', 'emptyframe',
+    'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart', 'regionsoverlap', 'emptyframe', 'smallchartoncard', 'chipoveraxis', 'narrowcapture',
+    'rangedrift', 'resizeoverdrawings', 'markersafterrestore',
     'coverfit', 'nolettermark',
     'priceguess', 'livewithoutright', 'hidedelay', 'zerochange',
     'msnotseconds',

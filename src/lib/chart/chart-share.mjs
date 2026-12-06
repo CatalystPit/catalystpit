@@ -117,8 +117,16 @@ export function shareFrame(formatId = 'landscape') {
       footer,
     };
   }
-  const colGap = 28;
-  const chartW = 660;
+  // ── ⚠️ THE CHART TAKES THE WIDTH; THE COLUMN TAKES WHAT IS LEFT ───────────
+  //
+  // This was 660, sized for a capture that was 664x540 on screen and therefore filled only 505 of
+  // it: the card was a third blank down its right-hand side, which is exactly what a reader
+  // complained about. The capture is now taken at the card's own shape (see CPChart.openShare), so
+  // the chart box is widened to match and the configuration column keeps only the 300px its four
+  // possible lines actually need.
+  const colGap = 24;
+  const stateW = 300;
+  const chartW = inner - stateW - colGap;
   const chartH = bottom - top - 10;
   return {
     format: f,
@@ -126,7 +134,7 @@ export function shareFrame(formatId = 'landscape') {
     header,
     price,
     chart: { x: pad, y: top, w: chartW, h: chartH },
-    state: { x: pad + chartW + colGap, y: top + 10, w: f.w - pad - (pad + chartW + colGap), h: chartH - 10 },
+    state: { x: pad + chartW + colGap, y: top + 10, w: stateW, h: chartH - 10 },
     footer,
   };
 }

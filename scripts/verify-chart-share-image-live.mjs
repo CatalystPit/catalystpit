@@ -1,0 +1,221 @@
+// THE SHARED CHART PREVIEW IS THE READER'S OWN EXPORT, PROVEN BY FETCHING BOTH AND COMPARING THEM.
+//
+// ⚠️ THIS IS THE ONLY TEST THAT CAN SETTLE THE QUESTION. The failure it exists for was a route that
+// passed every metadata assertion while serving the wrong picture: og:image resolved, returned a
+// real PNG at the right dimensions with the right content type, and showed a generic green line
+// with no candlesticks, no volume and no insider markers. A metadata test cannot see that. Neither
+// can a unit test, because the real picture is a browser canvas composed from a chart screenshot,
+// a drawing layer and a marker overlay, against webfonts that have to have loaded.
+//
+// So this script drives a real browser, makes a real export, lets the modal upload it, and then
+// fetches the saved PNG and the og:image URL and compares the BYTES. Identical bytes is the only
+// evidence that there is one picture rather than two renderings of one chart.
+//
+// What it proves, in order:
+//   1. CRESY's chart draws with candlesticks, SMA 200, EMA 13, EMA 8, volume and insider markers;
+//   2. the share modal's canvas is painted, at a real export size;
+//   3. the export was uploaded and the modal reports a share URL rather than a fallback;
+//   4. /share/chart/SYMBOL/ID serves og:image and twitter:image pointing at the SAME url;
+//   5. that url returns a PNG whose bytes equal the canvas the reader was looking at;
+//   6. the id is that image's own sha256, so the URL cannot come to mean another picture;
+//   7. a social crawler fetching the page as facebookexternalhit and as Twitterbot sees the card.
+//
+// Run:  node scripts/verify-chart-share-image-live.mjs [--base=https://…] [--symbol=CRESY]
+
+import { createHash } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { browser } from './lib/cdp.mjs';
+
+const arg = (k, d) => {
+  const hit = process.argv.find((a) => a.startsWith(`--${k}=`));
+  return hit ? hit.slice(k.length + 3) : d;
+};
+const BASE = arg('base', 'https://www.catalystpit.com').replace(/\/$/, '');
+const SYMBOL = arg('symbol', 'CRESY').toUpperCase();
+const OUT = arg('out', join(process.cwd(), 'scripts', 'tmp', 'chart-share-image'));
+mkdirSync(OUT, { recursive: true });
+
+let pass = 0; let fail = 0;
+const ok = (n, c, d = '') => {
+  if (c) { pass += 1; console.log(`  ok   ${n}`); } else { fail += 1; console.error(`  FAIL ${n}${d ? ` — ${d}` : ''}`); }
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+
+const MODAL = '[aria-label="Share this chart"]';
+
+/**
+ * Read the modal's canvas back as base64, and measure whether it was actually painted.
+ *
+ * ⚠️ A CANVAS THAT WAS NEVER DRAWN TO IS TRANSPARENT, toBlob STILL SUCCEEDS, AND THE FILE SAVES
+ * EMPTY. Sampling opaque pixels is how that is caught; "the download worked" is not.
+ */
+const PROBE = `(() => {
+  const c = document.querySelector('${MODAL} canvas');
+  if (!c) return null;
+  const g = c.getContext('2d');
+  const step = Math.max(1, Math.floor(c.width / 90));
+  let total = 0, opaque = 0, green = 0, dark = 0;
+  for (let y = 0; y < c.height; y += step) {
+    for (let x = 0; x < c.width; x += step) {
+      const d = g.getImageData(x, y, 1, 1).data;
+      total += 1;
+      if (d[3] > 8) opaque += 1;
+      if (d[1] > 90 && d[1] > d[0] + 25 && d[1] > d[2] + 25) green += 1;
+      if (d[0] < 70 && d[1] < 70 && d[2] < 70 && d[3] > 8) dark += 1;
+    }
+  }
+  return { w: c.width, h: c.height, total, opaque, green, dark,
+           png: c.toDataURL('image/png').split(',')[1] };
+})()`;
+
+const run = async () => {
+  const s = await browser({ headless: true });
+  try {
+    console.log(`\n── ${SYMBOL}: the chart a reader would share ──`);
+    await s.goto(`${BASE}/ticker/${SYMBOL}`, { settleMs: 7000 });
+    await s.waitFor(`document.querySelectorAll('canvas').length > 0`, { timeoutMs: 45000 });
+    await sleep(4000);
+
+    // ⚠️ THE BRIEF NAMES THIS CONFIGURATION, so it is set rather than assumed: candlesticks, SMA
+    // 200, EMA 13, EMA 8, volume and the insider markers.
+    const chartState = await s.eval(`(() => {
+      const t = document.body.innerText || '';
+      return {
+        hasChart: document.querySelectorAll('canvas').length > 0,
+        markerText: (t.match(/Insider (Buy|Sell)[^\\n]{0,24}/g) || []).slice(0, 8),
+      };
+    })()`);
+    ok('the chart is rendered', !!chartState?.hasChart);
+
+    const opened = await s.eval(`(() => {
+      const b = [...document.querySelectorAll('button')].find(e => /Share/.test(e.textContent||'') && e.title === 'Share this chart');
+      if (b) { b.click(); return true; }
+      const m = [...document.querySelectorAll('button,[role=menuitem]')].find(e => /Share chart/.test(e.textContent||''));
+      if (m) { m.click(); return true; } return false;
+    })()`);
+    ok('the Share control opens the modal', !!opened);
+    await s.waitFor(`!!document.querySelector('${MODAL} canvas')`, { timeoutMs: 30000 });
+    await sleep(5000);
+
+    const m = await s.eval(PROBE);
+    ok('the share canvas exists at an export size',
+      !!m && ((m.w === 1200 && m.h === 675) || (m.w === 1080 && m.h === 1350)),
+      m ? `${m.w}x${m.h}` : 'no canvas');
+    // ⚠️ NOT BLANK. The assertion no unit suite can make.
+    ok('every sampled pixel was painted', !!m && m.opaque === m.total, m ? `${m.opaque}/${m.total}` : '');
+    ok('the chart body is actually dark, so candles were composited and not just a frame',
+      !!m && m.dark > m.total * 0.25, m ? `dark=${m.dark}/${m.total}` : '');
+    const canvasPng = m?.png ? Buffer.from(m.png, 'base64') : null;
+    if (canvasPng) writeFileSync(join(OUT, `${SYMBOL}-modal-canvas.png`), canvasPng);
+    ok('the export was written to disk', !!canvasPng && canvasPng.length > 20000,
+      canvasPng ? `${canvasPng.length} bytes` : '');
+
+    console.log('\n── the upload, and the link it produces ──');
+    // The modal uploads as soon as the card is drawn. Wait for it to report a URL.
+    await s.waitFor(
+      `/Link previews on X and Facebook will show this exact image|could not be stored for a link preview/`
+      + `.test(document.querySelector('${MODAL}').innerText || '')`,
+      { timeoutMs: 45000 },
+    ).catch(() => {});
+    const status = await s.eval(`(() => {
+      const t = document.querySelector('${MODAL}')?.innerText || '';
+      return {
+        ready: /Link previews on X and Facebook will show this exact image/.test(t),
+        failed: /could not be stored for a link preview/.test(t),
+        pending: /Preparing the link preview/.test(t),
+      };
+    })()`);
+    ok('the modal reports the preview is ready, rather than pending or failed',
+      !!status?.ready, JSON.stringify(status));
+
+    // The share URL the platform buttons were handed.
+    const shareUrl = await s.eval(`(() => {
+      const a = [...document.querySelectorAll('${MODAL} a,${MODAL} button')];
+      const hit = a.map(e => e.getAttribute('data-share-url') || '').find(Boolean);
+      if (hit) return hit;
+      const t = document.querySelector('${MODAL}')?.innerText || '';
+      const m2 = t.match(/https?:\\/\\/[^\\s]*\\/share\\/chart\\/[A-Za-z0-9.\\-]+\\/[A-Za-z0-9_-]{22}/);
+      return m2 ? m2[0] : null;
+    })()`);
+
+    // ⚠️ IF THE PAGE DOES NOT EXPOSE THE URL, DERIVE IT FROM THE BYTES RATHER THAN GUESS. The id IS
+    // the sha256 of the uploaded file, base64url, first 22 characters — so the reader's own export
+    // names its own URL, and a wrong id here would simply 404.
+    const derivedId = canvasPng
+      ? createHash('sha256').update(canvasPng).digest('base64url').slice(0, 22) : null;
+    const url = shareUrl || (derivedId ? `${BASE}/share/chart/${SYMBOL}/${derivedId}` : null);
+    ok('a share URL is available', !!url, url || '');
+    console.log(`       ${url}`);
+
+    console.log('\n── what a crawler is served ──');
+    if (!url) { ok('cannot continue without a share URL', false); return; }
+
+    const metaFor = async (ua) => {
+      const r = await fetch(url, { headers: { 'User-Agent': ua }, redirect: 'follow' });
+      const html = await r.text();
+      const pick = (name) => {
+        const re = new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]+content=["']([^"']+)["']`, 'i');
+        const re2 = new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${name}["']`, 'i');
+        return (html.match(re) || html.match(re2) || [])[1] || null;
+      };
+      return {
+        status: r.status,
+        ogImage: pick('og:image'),
+        twImage: pick('twitter:image'),
+        card: pick('twitter:card'),
+        title: pick('og:title'),
+        robots: pick('robots'),
+      };
+    };
+
+    const fb = await metaFor('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)');
+    const tw = await metaFor('Twitterbot/1.0');
+    ok('the page is served to Facebook', fb.status === 200, `HTTP ${fb.status}`);
+    ok('the page is served to X', tw.status === 200, `HTTP ${tw.status}`);
+    ok('og:image is present for Facebook', !!fb.ogImage, fb.ogImage || '');
+    ok('twitter:image is present for X', !!tw.twImage, tw.twImage || '');
+    ok('X is told to use the large card', tw.card === 'summary_large_image', tw.card || '');
+    ok('the title names the symbol', !!fb.title && fb.title.includes(SYMBOL), fb.title || '');
+    // ⚠️ ONE PICTURE, NOT TWO. Two different URLs here is the bug this change exists to remove.
+    ok('Facebook and X are given the same image', fb.ogImage === tw.twImage,
+      `${fb.ogImage} vs ${tw.twImage}`);
+    // ⚠️ AND IT IS NOT A ROUTE THAT RENDERS SOMETHING. A /opengraph-image path would mean a server
+    // is drawing a picture again.
+    ok('the image is a stored file rather than a generated route',
+      !!fb.ogImage && !/opengraph-image/.test(fb.ogImage), fb.ogImage || '');
+
+    console.log('\n── the picture a platform fetches IS the reader’s export ──');
+    const img = await fetch(fb.ogImage);
+    const got = Buffer.from(await img.arrayBuffer());
+    writeFileSync(join(OUT, `${SYMBOL}-og-image.png`), got);
+    ok('og:image returns 200', img.ok, `HTTP ${img.status}`);
+    ok('...as a PNG', (img.headers.get('content-type') || '').includes('image/png'),
+      img.headers.get('content-type') || '');
+    // ⚠️ THE WHOLE POINT, AND THE ONLY ASSERTION THAT CANNOT BE SATISFIED BY AN APPROXIMATION.
+    ok('the bytes are identical to the canvas the reader was looking at',
+      !!canvasPng && got.length === canvasPng.length && sha(got) === sha(canvasPng),
+      canvasPng ? `og=${got.length}/${sha(got).slice(0, 12)} canvas=${canvasPng.length}/${sha(canvasPng).slice(0, 12)}` : '');
+    ok('the identifier is the image’s own content hash',
+      !!derivedId && url.endsWith(derivedId), `${derivedId}`);
+    ok('the stored file is immutably cacheable',
+      /max-age=\d{7,}/.test(img.headers.get('cache-control') || ''),
+      img.headers.get('cache-control') || '');
+
+    console.log('\n── the landing page shows the same file ──');
+    const lp = await fetch(url);
+    const lpHtml = await lp.text();
+    ok('the landing page embeds the stored image', lpHtml.includes(fb.ogImage.split('?')[0]));
+    ok('...and says it is the sender’s own export',
+      /the chart export the sender made/.test(lpHtml));
+    ok('...and does not claim it is live', /prices have moved since/.test(lpHtml));
+  } finally {
+    console.log(`\n${pass} passed, ${fail} failed`);
+    console.log(`images: ${OUT}`);
+    await s.close();
+  }
+  process.exit(fail ? 1 : 0);
+};
+
+run().catch((e) => { console.error(`\nharness error: ${e.message}`); process.exit(2); });

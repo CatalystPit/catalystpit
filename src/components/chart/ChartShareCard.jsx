@@ -112,11 +112,21 @@ function drawMarkerLabels(ctx, capture, place, f) {
    * scaling, the direction offset and both clamps. The plan then compares the rectangles that
    * will actually be painted, and the drawing loop simply paints them.
    */
+  /**
+   * ⚠️ AND THE RIGHT EDGE IS THE PLOT, NOT THE CANVAS. The capture includes the price scale down
+   * its right-hand side. Clamping to the canvas pushed a chip onto that scale, so on CRESY
+   * "Insider Sell $123K" was painted across the 16.00/15.00/14.00 labels: the chip was readable
+   * and the axis under it was not. The scale's measured width is reserved.
+   */
+  const axisW = Math.max(0, Number(capture?.axisRight) || 0) * sx;
   const clamp = (cx, cy, text) => {
     const halfW = widthOf(text) / 2;
     const halfH = h / 2;
+    const right = place.x + place.w - axisW - 4 - halfW;
+    const left = place.x + 4 + halfW;
     return {
-      x: Math.max(place.x + 4 + halfW, Math.min(cx, place.x + place.w - 4 - halfW)),
+      // When the plot is narrower than the chip, the left bound wins rather than inverting.
+      x: Math.max(left, Math.min(cx, Math.max(left, right))),
       y: Math.max(place.y + 4 + halfH, Math.min(cy, place.y + place.h - 4 - halfH)),
     };
   };

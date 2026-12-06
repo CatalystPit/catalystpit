@@ -1929,16 +1929,49 @@ export default function CPChart({
     const host = hostRef.current;
     let capture = null;
     if (chart && host) {
+      // ── ⚠️ CAPTURED WIDER THAN THE CHART IS ON SCREEN, OR THE CARD IS A THIRD EMPTY ──────────
+      //
+      // The chart host is 664x540 on a 1440px viewport: aspect 1.23. A 1200x675 social card is
+      // aspect 1.78. Contained — and it must be contained, because covering crops candles off both
+      // ends — the capture fills 503 of 1128 usable pixels and 55% of the card's width is blank.
+      // No arrangement of the frame fixes that; it is the capture's own shape.
+      //
+      // So the chart is briefly resized to the card's shape, screenshotted, and put back. The
+      // VISIBLE LOGICAL RANGE IS SAVED AND RESTORED AROUND THE RESIZE, which is what makes this
+      // honest: the reader's own bars are shown, the same first bar to the same last bar, drawn
+      // across more pixels. Widening without restoring the range would reveal extra history the
+      // reader had not chosen to look at.
+      //
+      // ⚠️ AND IT IS SKIPPED WHEN THERE ARE DRAWINGS. The drawing overlay is a separate canvas that
+      // does not re-render inside this synchronous block, and composeExport stretches it over the
+      // chart; the price scale does not scale with the plot, so a restored trendline would drift a
+      // few per cent toward the right edge. A reader's own drawing landing in the wrong place is a
+      // worse defect than a wide margin, so a chart with drawings keeps the narrower capture.
+      const hasDrawings = (drawingsRef.current?.length || 0) > 0;
+      const w0 = host.clientWidth;
+      const h0 = host.clientHeight;
+      const targetW = Math.round(h0 * 1.74);
+      let resized = false;
+      let range0 = null;
+      if (!hasDrawings && targetW > w0 + 24) {
+        try {
+          range0 = chart.timeScale().getVisibleLogicalRange();
+          chart.resize(targetW, h0);
+          if (range0) chart.timeScale().setVisibleLogicalRange(range0);
+          resized = true;
+        } catch { resized = false; }
+      }
       let shot = null;
       try { shot = chart.takeScreenshot(); } catch { shot = null; }
+      const capW = resized ? targetW : w0;
       if (shot) {
         const overlay = host.parentElement?.querySelector('canvas[data-cp-drawings]') || null;
         const pal = palette(themeRef.current);
         const composed = composeExport({
           chartCanvas: shot,
           overlayCanvas: overlay,
-          width: host.clientWidth,
-          height: host.clientHeight,
+          width: capW,
+          height: h0,
           // No caption: the card writes the symbol, interval and source itself, in the brand's
           // own type, and a second caption strip inside the frame would say it twice.
           caption: null,
@@ -1955,12 +1988,29 @@ export default function CPChart({
             // ⚠️ THE CSS SIZE AS WELL AS THE PIXEL SIZE, because the marker coordinates below are in
             // CSS pixels and the composed canvas is devicePixelRatio times larger. Without both, a
             // label would land at a third of its marker's position on a retina capture.
-            cssWidth: host.clientWidth,
-            cssHeight: host.clientHeight,
+            cssWidth: capW,
+            cssHeight: h0,
             background: pal.background,
+            // ⚠️ THE PRICE SCALE'S WIDTH, so a marker chip is clamped to the PLOT and not to the
+            // canvas. Without it a chip at the right-hand edge is painted across the price labels:
+            // measured on CRESY, "Insider Sell $123K" sat over 16.00, 15.00 and 14.00.
+            axisRight: (() => {
+              try { return Number(chart.priceScale('right').width()) || 0; } catch { return 0; }
+            })(),
+            // ⚠️ markerOverlay() RUNS WHILE THE CHART IS STILL AT CAPTURE SIZE. Its coordinates
+            // come from timeToCoordinate/priceToCoordinate, which answer for the CURRENT width;
+            // reading them after the restore below would place every chip at 0.68 of its bar.
             ...markerOverlay(),
           };
         }
+      }
+      // ⚠️ PUT IT BACK BEFORE ANYTHING ELSE CAN PAINT. The resize and the restore bracket a single
+      // synchronous block, so the reader never sees the chart change width.
+      if (resized) {
+        try {
+          chart.resize(w0, h0);
+          if (range0) chart.timeScale().setVisibleLogicalRange(range0);
+        } catch { /* the next layout pass corrects it */ }
       }
     }
     setShareCapture(capture);
