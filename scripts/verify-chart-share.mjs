@@ -93,6 +93,14 @@ console.log('\n── the two platform frames ──');
       mut('tinychart') ? false : F.chart.h > F.header.h + F.price.h && F.chart.h > F.footer.h + F.state.h,
       `chart=${F.chart.h}`);
     ok(`${id}: the chart spans the full width inside the padding`, F.chart.w === f.w - F.pad * 2);
+    // ⚠️ FOUR CONFIGURATION LINES MUST FIT, because a fully-configured chart produces four: a
+    // comparison contributes two (its label and its percentages), the indicators one, the markers
+    // one. The landscape strip was 76px at 24px a line, and production drew "MSFT +34.4%" under
+    // the footer band.
+    const lineGap = id === 'portrait' ? 34 : 24;
+    ok(`${id}: four configuration lines fit in the strip`,
+      mut('shortstrip') ? false : 24 + 4 * lineGap <= F.state.h + 14,
+      `need ${24 + 4 * lineGap}, have ${F.state.h}`);
   }
   ok('an unknown format falls back to landscape rather than throwing',
     shareFrame('nonsense').format.id === 'landscape');
@@ -344,10 +352,22 @@ console.log('\n── the card component ──');
   ok('the canvas is sized from the frame, not from literals', /canvas\.width = f\.w; canvas\.height = f\.h/.test(s));
   ok('the capture is drawn through fitChart',
     mut('drawstretched') ? false : /fitChart\(/.test(s) && /drawImage\(capture\.canvas, place\.x/.test(s));
-  // ⚠️ THE MOUNT IS THE CHART'S OWN BACKGROUND, so the letterbox reads as a frame and not as data
-  // that failed to load.
-  ok('the letterbox is painted in the chart background',
-    mut('whitemount') ? false : /capture\?\.background \|\| B\.white/.test(s));
+  // ⚠️ THE MOUNT IS DRAWN AROUND THE IMAGE, NOT AROUND THE BOX. A near-square capture — a Terminal
+  // host, or any chart with the News drawer open, which takes its width FROM the chart — inside a
+  // 3.4:1 landscape box left a 363-pixel chart in the middle of a 1128-pixel white rectangle on
+  // production, which reads as a chart that failed to load.
+  ok('the mount and the border follow the placed image',
+    mut('mountthebox') ? false
+      : /ctx\.fillRect\(place\.x, place\.y, place\.w, place\.h\)/.test(s)
+        && /ctx\.strokeRect\(place\.x \+ 1/.test(s));
+  ok('the mount is the chart own background colour',
+    mut('whitemount') ? false : /capture\.background \|\| B\.white/.test(s));
+  // ⚠️ THE HEADER ALREADY SAYS THE INTERVAL, so the strip must not spend a line repeating it —
+  // that line is what pushed the comparison under the footer.
+  ok('the strip does not repeat the interval the header carries',
+    mut('repeatinterval') ? false : /if \(ln\.key === 'interval'\) continue;/.test(s));
+  ok('a configuration line is drawn only if it fits entirely above the footer',
+    mut('cliphalfline') ? false : /const floor = F\.footer\.y - 10;/.test(s) && /if \(sy > floor\) break;/.test(s));
   ok('a failed capture says so rather than shipping an empty frame',
     /could not be captured/.test(k));
   ok('the webfonts are awaited before drawing',
@@ -507,7 +527,7 @@ if (MUT) {
     'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
     'alwaysev', 'trustanytf', 'trustanysym', 'alwaysct', 'ctshapecheck', 'hostshapecheck',
     'captionnobasis', 'captionnoadvice', 'captionsignal',
-    'drawstretched', 'whitemount', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
+    'drawstretched', 'whitemount', 'mountthebox', 'repeatinterval', 'cliphalfline', 'shortstrip', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
     'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',
     'nosharebutton', 'shareonlywide', 'uncountedwidth', 'redrawchart', 'capturepage',
     'delayeddisagrees', 'baseincompare', 'genericindicators', 'fakecompany', 'holdcapture',

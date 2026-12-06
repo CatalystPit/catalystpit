@@ -80,8 +80,11 @@ export function shareFrame(formatId = 'landscape') {
   const headerH = f.id === 'portrait' ? 118 : 92;
   const priceH = f.id === 'portrait' ? 86 : 64;
   const footerH = f.id === 'portrait' ? 118 : 86;
-  // The configuration strip grows with the room available: portrait can wrap onto three lines.
-  const stateH = f.id === 'portrait' ? 150 : 76;
+  // ⚠️ SIZED FOR FOUR LINES, BECAUSE A FULLY-CONFIGURED CHART HAS FOUR. A comparison contributes
+  // two (its label and its per-symbol percentages), the indicators one and the markers one — and
+  // the landscape strip was 76px, which fits three at 24px. Measured on production: "MSFT +34.4%"
+  // was drawn under the footer band. The interval line is not among them; it is in the header.
+  const stateH = f.id === 'portrait' ? 170 : 112;
   const gap = 14;
   const chartY = headerH + priceH + gap;
   const chartH = f.h - footerH - stateH - chartY - gap;

@@ -131,32 +131,51 @@ export function drawChartCard(canvas, {
   }
 
   // ── the chart ───────────────────────────────────────────────────────────
-  // The mount is painted in the CHART'S OWN background, so the letterbox a different aspect ratio
-  // forces reads as a frame rather than as data that is missing.
-  const mount = capture?.background || B.white;
-  ctx.fillStyle = mount;
-  ctx.fillRect(F.chart.x, F.chart.y, F.chart.w, F.chart.h);
-  ctx.strokeStyle = B.border; ctx.lineWidth = 2;
-  ctx.strokeRect(F.chart.x + 1, F.chart.y + 1, F.chart.w - 2, F.chart.h - 2);
+  //
+  // ⚠️ THE MOUNT IS DRAWN AROUND THE IMAGE, NOT AROUND THE BOX, AND THE FIRST VERSION DID THE
+  // OPPOSITE. A chart in a Terminal-width host, or one with the News drawer open — which takes its
+  // width from the chart rather than covering it — is close to square, and the landscape frame is
+  // 3.4:1. Filling and bordering the whole BOX put a 664-pixel chart in the middle of a 1128-pixel
+  // white rectangle, which reads as a chart that failed to load rather than as a chart that is
+  // narrow. Measured against production with ?news=1: the capture was 363 wide inside a 1128-wide
+  // box. Bordering the image instead gives a correctly proportioned chart centred on the card.
   if (capture?.canvas) {
     const place = fitChart(capture.width || capture.canvas.width, capture.height || capture.canvas.height, F.chart);
+    ctx.fillStyle = capture.background || B.white;
+    ctx.fillRect(place.x, place.y, place.w, place.h);
     ctx.drawImage(capture.canvas, place.x, place.y, place.w, place.h);
+    ctx.strokeStyle = B.border; ctx.lineWidth = 2;
+    ctx.strokeRect(place.x + 1, place.y + 1, place.w - 2, place.h - 2);
   } else {
+    ctx.fillStyle = B.white;
+    ctx.fillRect(F.chart.x, F.chart.y, F.chart.w, F.chart.h);
+    ctx.strokeStyle = B.border; ctx.lineWidth = 2;
+    ctx.strokeRect(F.chart.x + 1, F.chart.y + 1, F.chart.w - 2, F.chart.h - 2);
     ctx.font = `400 20px ${B.sans}`;
     ctx.fillStyle = B.muted;
     ctx.fillText('The chart could not be captured in this browser.', F.chart.x + 20, F.chart.y + 40);
   }
 
   // ── the configuration strip ─────────────────────────────────────────────
+  //
+  // ⚠️ THE INTERVAL LINE IS DROPPED HERE, BECAUSE THE HEADER ALREADY CARRIES IT. The strip printed
+  // "1 day · Candlestick" directly under a header reading "1 day · Candlestick", and the line it
+  // wasted was the one that pushed "MSFT +34.4%" under the footer band on production.
+  //
+  // ⚠️ AND THE FLOOR IS THE BAND, NOT THE INTENTION. Each line is drawn only if it fits ENTIRELY
+  // above the footer; a comparison clipped in half is worse than one that is absent, because a
+  // reader cannot tell which it was.
   let sy = F.state.y + 24;
-  const lineGap = f.id === 'portrait' ? 34 : 26;
+  const lineGap = f.id === 'portrait' ? 34 : 24;
+  const floor = F.footer.y - 10;
   for (const ln of stateLines) {
-    if (sy > F.state.y + F.state.h) break;
+    if (ln.key === 'interval') continue;
+    if (sy > floor) break;
     ctx.font = `600 ${f.id === 'portrait' ? 21 : 17}px ${B.sans}`;
-    ctx.fillStyle = ln.key === 'interval' ? B.ink : B.text;
+    ctx.fillStyle = B.text;
     ctx.fillText(fit(ctx, ln.label, F.state.w), F.pad, sy);
     sy += lineGap;
-    if (ln.detail && sy <= F.state.y + F.state.h) {
+    if (ln.detail && sy <= floor) {
       ctx.font = `400 ${f.id === 'portrait' ? 19 : 15}px ${B.sans}`;
       ctx.fillStyle = B.muted;
       ctx.fillText(fit(ctx, ln.detail, F.state.w), F.pad, sy);
