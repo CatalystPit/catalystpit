@@ -96,22 +96,41 @@ function drawMarkerLabels(ctx, capture, place, f) {
   // about chip width and the guess was wrong by 50px.
   ctx.font = `600 ${size}px ${B.sans}`;
   const widthOf = (t) => ctx.measureText(String(t || '')).width + padX * 2;
-  // ⚠️ THE EDGE CLAMP IS APPLIED BEFORE THE PLAN, NOT AFTER IT. A chip near the right-hand edge is
-  // pulled left so it stays inside the image — and two chips pulled to the same edge end up on top
-  // of each other however carefully the plan separated them where they started. Clamping the
-  // CENTRE here means the plan sees the position the chip will actually occupy, and the clamp in
-  // the drawing loop below becomes the no-op it should be.
-  const clampX = (cx, text) => {
-    const half = widthOf(text) / 2;
-    return Math.max(place.x + 4 + half, Math.min(cx, place.x + place.w - 4 - half));
+  /**
+   * ⚠️ THE PLAN IS GIVEN THE CHIP'S FINAL RECTANGLE, NOT THE MARKER'S POSITION. This is the third
+   * form of one overlap, and each earlier fix solved a real part of it and left this one standing:
+   *
+   *   the plan ran in CHART pixels and the chips were drawn SCALED       (fixed: map first)
+   *   the gap was a fixed 104px against a 155px chip                     (fixed: measure the text)
+   *   the edge clamp pulled two separated chips onto the same boundary   (fixed: clamp first)
+   *   and still the plan compared MARKER centres while the draw offset
+   *   each chip by its direction — a buy goes below its bar and a sell
+   *   above, so two markers 60px apart vertically become two chips 18px
+   *   apart, which is what production drew on TEAM.
+   *
+   * So everything the draw does to a position now happens HERE, before the plan sees it: the
+   * scaling, the direction offset and both clamps. The plan then compares the rectangles that
+   * will actually be painted, and the drawing loop simply paints them.
+   */
+  const clamp = (cx, cy, text) => {
+    const halfW = widthOf(text) / 2;
+    const halfH = h / 2;
+    return {
+      x: Math.max(place.x + 4 + halfW, Math.min(cx, place.x + place.w - 4 - halfW)),
+      y: Math.max(place.y + 4 + halfH, Math.min(cy, place.y + place.h - 4 - halfH)),
+    };
   };
   const labels = planShareLabels(
     candidates.map((c) => {
-      const mapped = { ...c, x: place.x + c.x * sx, y: place.y + c.y * sy };
-      return { ...mapped, x: clampX(mapped.x, shareMarkerLabel(mapped)) };
+      const mx = place.x + c.x * sx;
+      const my = place.y + c.y * sy;
+      // A buy sits below its bar (the arrow points up from underneath), a sell above.
+      const below = c.position === 'belowBar';
+      const cy = below ? my + 16 * sy + 6 + h / 2 : my - 16 * sy - 6 - h / 2;
+      return { ...c, ...clamp(mx, cy, shareMarkerLabel(c)) };
     }),
     {
-      bounds: { x: place.x, y: place.y, w: place.w, h: place.h },
+      bounds: { x: place.x, y: place.y - 60, w: place.w, h: place.h + 120 },
       widthOf,
       labelHeight: h,
     },
@@ -122,13 +141,11 @@ function drawMarkerLabels(ctx, capture, place, f) {
     const text = String(l.text || '');
     if (!text) continue;
     const w = Math.ceil(ctx.measureText(text).width) + padX * 2;
-    const mx = l.x;
-    const my = l.y;
-    // Below the bar for a buy (the arrow points up from underneath), above it for a sell.
-    let x = Math.round(mx - w / 2);
-    let y = Math.round(l.below ? my + 16 * sy + 6 : my - 16 * sy - 6 - h);
-    x = Math.max(place.x + 4, Math.min(x, place.x + place.w - w - 4));
-    y = Math.max(place.y + 4, Math.min(y, place.y + place.h - h - 4));
+    // ⚠️ THE PLANNED CENTRE, PAINTED. Every adjustment — the scaling, the direction offset and
+    // both clamps — happened before the plan, precisely so this loop has nothing left to decide.
+    // A position computed here would be one the collision rule never saw.
+    const x = Math.round(l.x - w / 2);
+    const y = Math.round(l.y - h / 2);
     ctx.fillStyle = l.color || B.green;
     roundRect(ctx, x, y, w, h, Math.round(h / 2));
     ctx.fill();

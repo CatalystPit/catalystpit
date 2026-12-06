@@ -444,11 +444,11 @@ console.log('\n── the arrows have to say what they are ──');
   // its scale, and the two formats do not share one.
   ok('the candidates are mapped into card space before they are planned',
     mut('planbeforescale') ? false
-      : /candidates\.map\(\(c\) => \{\s*\n\s*const mapped = \{ \.\.\.c, x: place\.x \+ c\.x \* sx, y: place\.y \+ c\.y \* sy \};/.test(s));
+      : /const mx = place\.x \+ c\.x \* sx;\s*\n\s*const my = place\.y \+ c\.y \* sy;/.test(s));
   ok('...and the chart hands over candidates rather than a finished plan',
     /markerCandidates: groups\.slice\(0, 200\)/.test(strip(load(CHART))));
   ok('...so the chip is drawn at the planned coordinate, not re-scaled a second time',
-    mut('doublescale') ? false : /const mx = l\.x;/.test(s) && /const my = l\.y;/.test(s));
+    mut('doublescale') ? false : /const x = Math\.round\(l\.x - w \/ 2\);/.test(s) && !/l\.x \* sx/.test(s));
   // ⚠️ MAPPED THROUGH THE SAME SCALE THE CAPTURE WAS DRAWN AT, and in CSS pixels — the composed
   // canvas is devicePixelRatio times larger, so a raw pixel coordinate would land a label at a
   // third of its marker's position on a retina capture.
@@ -458,19 +458,32 @@ console.log('\n── the arrows have to say what they are ──');
     /if \(!\(cssW > 0 && cssH > 0\)\) return;/.test(s));
   ok('the chip keeps the marker own colour, so buy and sell still read as buy and sell',
     mut('onecolourchip') ? false : /ctx\.fillStyle = l\.color \|\| B\.green;/.test(s));
-  ok('a buy chip sits below the bar and a sell chip above', /l\.below \? my \+/.test(s));
-  ok('a chip is clamped inside the chart image',
-    mut('unclamped') ? false : /Math\.max\(place\.x \+ 4, Math\.min\(x, place\.x \+ place\.w - w - 4\)\)/.test(s));
-  // ⚠️ AND THE CLAMP HAPPENS BEFORE THE PLAN, OR IT UNDOES IT. Two chips near the right-hand edge
-  // are both pulled to the same boundary and land on top of each other however carefully the plan
-  // separated them where they started — the plan would have been reasoning about positions the
-  // chips never occupy.
-  ok('the edge clamp is applied before the collision plan, not after',
+  // ── ⚠️ THE PLAN MUST SEE THE RECTANGLE THAT WILL BE PAINTED ─────────────────────────────────
+  //
+  // One overlap took four attempts, and each earlier fix was real and left the next one standing:
+  // the plan ran in CHART pixels while the chips were drawn SCALED; the gap was a fixed 104px
+  // against a 155px chip; the edge clamp pulled two separated chips onto the same boundary; and
+  // finally the plan compared MARKER centres while the draw offset each chip by its direction — a
+  // buy below its bar and a sell above — so two markers 60px apart vertically became two chips
+  // 18px apart. Production drew that on TEAM.
+  //
+  // The invariant these four assertions hold: everything that moves a chip happens BEFORE the
+  // plan, and the drawing loop decides nothing.
+  ok('the direction offset is applied before the plan',
+    mut('offsetafterplan') ? false
+      : /const cy = below \? my \+ 16 \* sy \+ 6 \+ h \/ 2 : my - 16 \* sy - 6 - h \/ 2;/.test(s));
+  ok('both clamps are applied before the plan',
     mut('clampafterplan') ? false
-      : /const clampX = \(cx, text\)/.test(s)
-        && s.indexOf('const clampX') < s.indexOf('const labels = planShareLabels('));
-  ok('...and it clamps the centre, which is what the plan compares',
-    /x: clampX\(mapped\.x, shareMarkerLabel\(mapped\)\)/.test(s));
+      : /const clamp = \(cx, cy, text\)/.test(s)
+        && s.indexOf('const clamp = (cx, cy, text)') < s.indexOf('const labels = planShareLabels('));
+  ok('...and the clamp bounds the centre on both axes',
+    /x: Math\.max\(place\.x \+ 4 \+ halfW/.test(s) && /y: Math\.max\(place\.y \+ 4 \+ halfH/.test(s));
+  // ⚠️ THE DRAWING LOOP PAINTS THE PLANNED CENTRE AND NOTHING ELSE. A position computed in the
+  // loop is one the collision rule never saw, which is how this bug survived three fixes.
+  ok('the drawing loop paints the planned centre and computes no position of its own',
+    mut('unclamped') ? false
+      : /const x = Math\.round\(l\.x - w \/ 2\);/.test(s) && /const y = Math\.round\(l\.y - h \/ 2\);/.test(s)
+        && !/l\.below \? my/.test(s));
   ok('the legend is drawn above the configuration lines',
     mut('nolegenddraw') ? false : /sy \+= drawLegend\(ctx, capture\?\.markerLegend/.test(s));
   ok('the legend draws a coloured dot per kind', /ctx\.arc\(x \+ dot \/ 2, y, dot \/ 2/.test(s));
@@ -741,7 +754,7 @@ if (MUT) {
     // the marker labels
     'nobuyword', 'sellsaysbuy', 'inventvalue', 'sumvalues', 'mixedisbuy', 'nogap',
     'ignoreprominence', 'guessposition', 'onelegendentry', 'legendeverything',
-    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale', 'ignorewidth', 'constantwidth', 'clampafterplan',
+    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale', 'ignorewidth', 'constantwidth', 'clampafterplan', 'offsetafterplan',
     'computecoords', 'rebuildmarkers', 'newsignificance', 'touchlivemarkers',
   ]);
   if (!HOOKS.has(MUT)) {
