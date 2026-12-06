@@ -2080,6 +2080,45 @@ export function LockedCta({ compact = false }) {
   );
 }
 
+/**
+ * ── ⚠️ SIX RESEARCH ROOMS WITH NO SERVER-RENDERED INBOUND LINK ANYWHERE ────
+ *
+ * Measured as Googlebot against production on 2026-12-06, counting `href="…"` occurrences in the
+ * SERVER-RENDERED HTML of /ticker/AAPL, /, /insiders, /scan, /news, /dividends, /politicians,
+ * /institutions, /screener and /markets:
+ *
+ *   /dividends               0 inbound links, on every page measured
+ *   /heatmap                 0
+ *   /fear-greed              0
+ *   /filings/material-8k     1   (from /scan only)
+ *   /insiders/ceo-cfo-buying 2   (from /insiders and /filings/material-8k)
+ *   /insiders/cluster-buys   3   (siblings only)
+ *
+ * ⚠️ AND THE NAV IS WHY, NOT AN OVERSIGHT IN THE PAGES. TopNav's MENU_ONLY list — Dividends,
+ * Fear & Greed, Heatmap — renders ONLY inside the More panel, and that panel is behind `moreOpen`
+ * client state, so it is not in the HTML a crawler is served. The links exist for a reader with
+ * JavaScript and for nobody else. /dividends is 4,948 words of server-rendered research, the
+ * largest such body on this site, and nothing anywhere linked to it.
+ *
+ * So this is the footer's job, and the footer was already the only sitewide server-rendered link
+ * surface we have: /privacy, /terms, /disclaimer, /affiliates and /contact each appear exactly
+ * once on /ticker/AAPL — the legal pages were better connected than the research.
+ *
+ * ⚠️ SIX LINKS, AND EVERY ONE OF THEM IS A PAGE THAT ALREADY HOLDS RESEARCH. This is not a
+ * keyword footer: nothing here is created for the link, the destinations are the rooms listed
+ * above with their measured deficit, and the rooms that ARE in the nav (/insiders, /consensus,
+ * /screener, /politicians, /institutions, /news, /scan) are deliberately NOT repeated here.
+ * Adding a nav-linked room would be padding; adding an unlinked one is fixing a hole.
+ */
+const FOOTER_RESEARCH = [
+  { label: 'Insider cluster buys', href: '/insiders/cluster-buys' },
+  { label: 'CEO & CFO purchases', href: '/insiders/ceo-cfo-buying' },
+  { label: 'Material 8-K filings', href: '/filings/material-8k' },
+  { label: 'Dividend calendar', href: '/dividends' },
+  { label: 'Market heatmap', href: '/heatmap' },
+  { label: 'Fear & Greed Index', href: '/fear-greed' },
+];
+
 export function Footer() {
   // Features and Pricing have NO destination — there is no /features or /pricing route and no
   // anchor on the homepage to point at. They were still rendered with cursor:pointer and a hover
@@ -2112,8 +2151,28 @@ export function Footer() {
   }
   return (
     <div style={{background:C.navBg, marginTop:20, padding:"24px",
-      display:"flex", justifyContent:"space-between", alignItems:"center",
-      flexWrap:"wrap", gap:12}}>
+      display:"flex", flexDirection:"column", gap:18}}>
+      {/* ⚠️ A <nav> WITH ITS OWN LABEL, SO IT IS NOT READ AS MORE LEGAL BOILERPLATE. These are
+          destinations; the row below is site administration. See FOOTER_RESEARCH for the measured
+          reason each one is here. */}
+      <nav aria-label="Research" style={{display:"flex", alignItems:"baseline", gap:14, flexWrap:"wrap",
+        paddingBottom:16, borderBottom:"1px solid rgba(255,255,255,0.12)"}}>
+        <span style={{fontFamily:"'DM Sans',sans-serif", fontSize:10, fontWeight:700,
+          letterSpacing:"0.7px", color:"rgba(255,255,255,0.4)", textTransform:"uppercase"}}>
+          Research
+        </span>
+        {FOOTER_RESEARCH.map(l => (
+          <a key={l.href} href={l.href}
+            style={{fontFamily:"'DM Sans',sans-serif", fontSize:12.5, fontWeight:300,
+              color:"rgba(255,255,255,0.72)", textDecoration:"none", whiteSpace:"nowrap"}}
+            onMouseEnter={e => e.currentTarget.style.color = "#FFFFFF"}
+            onMouseLeave={e => e.currentTarget.style.color = "rgba(255,255,255,0.72)"}>
+            {l.label}
+          </a>
+        ))}
+      </nav>
+      <div style={{display:"flex", justifyContent:"space-between", alignItems:"center",
+        flexWrap:"wrap", gap:12}}>
       <Logo dark size={0.9}/>
       <div style={{display:"flex", gap:24, flexWrap:"wrap"}}>
         {links.map(l => l.href ? (
@@ -2144,6 +2203,7 @@ export function Footer() {
             statement in the footer of every page, and the wrong one to leave behind while removing a
             provider. If logo.dev is ever licensed, the credit comes back with it. */}
         2026 CATALYSTPIT · NOT FINANCIAL ADVICE · DELAYED FILINGS
+      </div>
       </div>
     </div>
   );

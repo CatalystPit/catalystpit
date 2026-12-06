@@ -276,6 +276,18 @@ export default function ClusterBuysView({ data }) {
         <div style={card}>
           <h2 style={H2}>RELATED RESEARCH</h2>
           <ul style={{ margin: 0, paddingLeft: 20, fontSize: 13, lineHeight: 1.8 }}>
+            {/* ⚠️ THE TWO SIBLINGS FIRST, AND NEITHER WAS HERE. This page shipped before both of
+                them and never gained a link to either, while both link to it — /filings/material-8k
+                held one inbound link on the entire site as a result. */}
+            <li>
+              <a href="/insiders/ceo-cfo-buying" style={{ color: C.green }}>CEO and CFO purchases</a>
+              &mdash; open-market buys by the sitting chief executive or chief financial officer.
+            </li>
+            <li>
+              <a href="/filings/material-8k" style={{ color: C.green }}>Material 8-K filings</a>
+              &mdash; what companies disclosed to the SEC, by category, with the event date and the
+              filing date shown separately.
+            </li>
             <li>
               <a href="/insiders" style={{ color: C.green }}>Insider trading tracker</a> &mdash;
               every open-market buy and sell from Form 4, filing by filing.

@@ -424,6 +424,15 @@ export default function CeoCfoBuyingView({ data }) {
               <a href="/insiders/cluster-buys" style={{ color: C.green }}>Insider cluster buys</a>
               &mdash; companies where three or more insiders bought inside thirty days.
             </li>
+            {/* ⚠️ RECIPROCAL, AND IT WAS NOT. /filings/material-8k links here; this page did not
+                link back, so the 8-K room had exactly ONE inbound server-rendered link on the
+                whole site (from /scan). A link a crawler can only traverse in one direction does
+                half the work. */}
+            <li>
+              <a href="/filings/material-8k" style={{ color: C.green }}>Material 8-K filings</a>
+              &mdash; what companies disclosed to the SEC, by category, with the event date and the
+              filing date shown separately.
+            </li>
             <li>
               <a href="/insiders" style={{ color: C.green }}>Insider trading tracker</a> &mdash;
               every open-market buy and sell from Form 4, filing by filing.
