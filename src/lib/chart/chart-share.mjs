@@ -31,7 +31,10 @@
 // 5. DROP THE LIBRARY'S ATTRIBUTION. Lightweight Charts' licence requires visible credit wherever
 //    the chart is published, and a social image travels considerably further than the page does.
 //
-// Pure: no imports, no DOM. The drawing lives in components/chart/ChartShareCard.jsx.
+// No DOM. The drawing lives in components/chart/ChartShareCard.jsx, and the one import is the
+// caption house style — itself pure and import-free — so the dash rule lives in a single place
+// rather than in every sentence that could reintroduce it.
+import { cleanCaption } from '../caption-style.mjs';
 
 /**
  * The two platform frames.
@@ -365,18 +368,23 @@ export function chartShareCaption({
 }) {
   const lines = [];
   const who = company ? `${symbol} (${company})` : symbol;
-  lines.push(`${who} chart on Catalyst Pit — ${tfLabel || 'daily'} view.`);
+  // ⚠️ A COLON, NOT A LONG DASH, AND COMMAS BETWEEN THE CLAUSES. See lib/caption-style.mjs.
+  lines.push(`${who} chart on Catalyst Pit: ${tfLabel || 'daily'} view.`);
   if (price) {
-    lines.push(`${priceText(price.value)}${changeText(price) ? ` ${changeText(price)}` : ''} · ${price.basis}.`);
+    lines.push(`${priceText(price.value)}${changeText(price) ? ` ${changeText(price)}` : ''}, ${price.basis}.`);
   }
-  const detail = stateLines.filter((l) => l.key !== 'interval').map((l) => l.label);
-  if (detail.length) lines.push(detail.join('. ') + '.');
+  // ⚠️ THE STRIP'S OWN SEPARATOR IS A MIDDLE DOT, WHICH BELONGS ON THE CARD AND NOT IN PROSE. The
+  // graphic is unchanged; the caption reads its content as sentences.
+  const detail = stateLines
+    .filter((l) => l.key !== 'interval')
+    .map((l) => String(l.label).replace(/\s*·\s*/g, ', '));
+  if (detail.length) lines.push(`${detail.join('. ')}.`);
   lines.push('');
   lines.push(`See the chart and research: ${url}`);
   lines.push('');
   lines.push('Not investment advice.');
   lines.push('#stocks #stockmarket #investing');
-  return lines.join('\n');
+  return cleanCaption(lines.join('\n'));
 }
 
 /** SYMBOL_timeframe_format_YYYY-MM-DD.png — findable in a Downloads folder a week later. */

@@ -1,4 +1,4 @@
-// ── DAILY INSIDER ACTIVITY: THE RULES, WITH NO IMPORTS ─────────────────────
+// ── DAILY INSIDER ACTIVITY: THE RULES ─────────────────────
 //
 // Pure, so the day arithmetic, the dollar formatting and the caption text can be tested without a
 // database, a browser or a React tree. The SQL half lives in insider-queries.mjs
@@ -50,6 +50,11 @@
 // insiders whose filings are the real record. Dropping them would be a silent editorial filter on
 // a page that claims to show the day. Each line carries its ROLE instead, so a reader can tell a
 // sponsor unwinding from a chief executive buying.
+
+// ⚠️ THE ONE IMPORT, AND IT IS THE HOUSE STYLE. caption-style.mjs is itself pure and
+// import-free, so this module stays testable without a database, a browser or a React tree —
+// and the dash rule lives in one place rather than in every sentence that could reintroduce it.
+import { captionDate, captionTransaction, cleanCaption } from './caption-style.mjs';
 
 /** The three daily modes, in the order they appear in the UI. */
 export const DAY_MODES = Object.freeze(['today', 'yesterday', 'latest']);
@@ -215,9 +220,11 @@ export function shareSummary(d, kind) {
  */
 export function shareCaption(d, kind, url) {
   if (!d || !d.day) return '';
-  const basis = d.dateField === 'filing' ? 'filed with the SEC on' : 'transacted on';
+  const basis = d.dateField === 'filing' ? 'Filed with the SEC on' : 'Transacted on';
   const lines = [];
-  lines.push(`${shareHeadline(kind)} — ${basis} ${dayLabel(d.day)}`);
+  // ⚠️ A COLON, NOT A LONG DASH. See lib/caption-style.mjs: the em dash is the tell that a machine
+  // wrote the sentence, and a reader who notices it stops trusting the figures beside it.
+  lines.push(`${shareHeadline(kind)}: ${basis} ${captionDate(d.day)}`);
   lines.push('');
   lines.push(shareSummary(d, kind));
   const top = kind === 'sells' ? (d.top?.sells || []) : (d.top?.buys || []);
@@ -225,11 +232,12 @@ export function shareCaption(d, kind, url) {
     lines.push('');
     lines.push(kind === 'sells' ? 'Largest reported sales:' : 'Largest reported purchases:');
     for (const t of top.slice(0, 5)) {
-      const who = t.executive ? ` — ${t.executive}${t.role ? ` (${t.role})` : ''}` : '';
-      // ⚠️ fmtUsd, NOT A HAND-ROLLED '$' + number. An unstatable value renders as an em dash here
-      // exactly as it does on the card, so a caption can never put a figure beside a ticker that
-      // the graphic shows as unknown.
-      lines.push(`• ${fmtUsd(t.value)} ${t.ticker}${who}`);
+      // ⚠️ fmtUsd, NOT A HAND-ROLLED '$' + number, so a caption can never put a figure beside a
+      // ticker that the graphic shows as unknown. captionTransaction does the punctuation and the
+      // casing: SEC filings carry the reporting person in capitals, which reads as shouting.
+      lines.push(`• ${captionTransaction({
+        value: fmtUsd(t.value), ticker: t.ticker, name: t.executive, role: t.role,
+      })}`);
     }
   }
   if (d.withheld > 0) {
@@ -237,12 +245,12 @@ export function shareCaption(d, kind, url) {
     // ⚠️ THE VERB AGREES WITH THE COUNT. This read "…lines filed that day is available", which
     // production duly posted in a caption: "393 further transaction lines filed that day is
     // available on CatalystPit Pro". plural() gets the noun right and nothing was getting the verb.
-    lines.push(`${plural(d.withheld, 'further transaction line')} filed that day ${d.withheld === 1 ? 'is' : 'are'} available on CatalystPit Pro; free access ends at the previous session close.`);
+    lines.push(`${plural(d.withheld, 'further transaction line')} filed that day ${d.withheld === 1 ? 'is' : 'are'} available on CatalystPit Pro. Free access ends at the previous session close.`);
   }
   lines.push('');
   lines.push('Source: SEC Form 4 filings. Dollar figures cover only lines whose price could be corroborated against the session close. Not investment advice.');
   if (url) { lines.push(''); lines.push(url); }
-  return lines.join('\n');
+  return cleanCaption(lines.join('\n'));
 }
 
 /** The research URL a share should point at — the filtered view, reproducible by anyone. */

@@ -193,7 +193,12 @@ const UNPRICEABLE = { ...PAYLOAD,
 
 {
   const cap = shareCaption(PAYLOAD, 'buys', 'https://www.catalystpit.com/insiders?day=2026-12-04&type=buys');
-  ok('the caption names the day, with its weekday', /Friday, 4 December 2026/.test(cap));
+  // ⚠️ THE CAPTION USES THE US DATE ORDER AND THE CARD DOES NOT. A post about SEC filings reads
+  // to its audience in the order that audience writes dates; the graphic keeps "4 December 2026"
+  // because it is a graphic and was not changed. See lib/caption-style.mjs.
+  ok('the caption names the day, with its weekday, in US order',
+    /Friday, December 4, 2026/.test(cap), cap.split('\n')[0]);
+  ok('the card still renders the day in its own order', /Friday, 4 December 2026/.test(dayLabel(MEASURED.day)));
   // ⚠️ "FILED WITH THE SEC ON", NOT "ON". A caption that says only "on 4 December" is read as the
   // transaction date, and for most of this data that is a different day.
   ok('the caption names the date BASIS',

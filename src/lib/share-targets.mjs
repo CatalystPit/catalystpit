@@ -39,7 +39,9 @@
 //              flow is save-the-image, copy-the-caption, open Instagram.
 //   TikTok     same shape as Instagram, with its upload page as the destination.
 //
-// Pure: no DOM, no network, no imports.
+// No DOM and no network. The one import is the caption house style, which is itself pure: every
+// caption for every platform leaves through captionFor, so the dash rule is enforced in one place.
+import { cleanCaption } from './caption-style.mjs';
 
 /**
  * ⚠️ THE OS SHARE SHEET IS A SEPARATE, SECONDARY ACTION — never what a NAMED platform button does.
@@ -146,8 +148,12 @@ export function fitToLimit(text, url, { charLimit, linkCost = 0, strip = null } 
  */
 export function captionFor(targetId, caption, url) {
   const t = SHARE_TARGETS[targetId];
-  if (!t) return caption;
-  return fitToLimit(caption, url, t);
+  // ⚠️ THE HOUSE STYLE IS APPLIED HERE, ON THE WAY OUT, AND THAT IS WHY IT CANNOT COME BACK.
+  // Every caption for every platform leaves through this function, so a long dash reintroduced in
+  // any generator is removed before it is posted. Fixing only the generators would have lasted
+  // until the next sentence somebody added. See lib/caption-style.mjs.
+  if (!t) return cleanCaption(caption);
+  return cleanCaption(fitToLimit(caption, url, t));
 }
 
 /**
