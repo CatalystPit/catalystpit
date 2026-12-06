@@ -1,13 +1,13 @@
 // THE CAPTION HOUSE STYLE.
 //
-// â ï¸ THE TELL IS THE LONG DASH. "INSIDER SELLS â filed with the SEC on Friday, 4 December 2026"
+// ⚠️ THE TELL IS THE LONG DASH. "INSIDER SELLS — filed with the SEC on Friday, 4 December 2026"
 // reads as generated text, and a reader who notices that stops trusting the figures beside it.
 // Every caption this product posts is about money and is meant to be checked, so it has to read
 // like a financial desk wrote it.
 //
-// â ï¸ AND IT IS A RULE, NOT AN EDIT. Fixing the sentences that happened to contain a dash would
+// ⚠️ AND IT IS A RULE, NOT AN EDIT. Fixing the sentences that happened to contain a dash would
 // last until the next sentence somebody added. captionFor is the single exit every platform
-// caption passes through, and it runs cleanCaption â so a dash reintroduced in any generator is
+// caption passes through, and it runs cleanCaption — so a dash reintroduced in any generator is
 // removed before it is posted. The last section asserts exactly that, by feeding a generator's
 // output through the platform shaping with a dash deliberately planted in it.
 //
@@ -30,19 +30,19 @@ const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9)
 const mut = (h) => MUT === h;
 let pass = 0; let fail = 0;
 const ok = (n, c, d = '') => {
-  if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ` â ${d}` : ''}`); }
+  if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ` — ${d}` : ''}`); }
 };
 const load = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 
 const EM = '\u2014';
 const EN = '\u2013';
 
-// âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-console.log('\nââ the rule ââ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the rule ──');
 
 {
   ok('both long dashes are named', LONG_DASHES.includes(EM) && LONG_DASHES.includes(EN));
-  // â ï¸ SPACED AND UNSPACED ARE DIFFERENT PUNCTUATION. " â " joins two clauses; an unspaced one is
+  // ⚠️ SPACED AND UNSPACED ARE DIFFERENT PUNCTUATION. " — " joins two clauses; an unspaced one is
   // a range or a compound. Collapsing both to one replacement produced "3 Dec, 4 Dec".
   ok('a spaced em dash becomes a comma',
     stripLongDashes(`A ${EM} B`) === (mut('dashtohyphen') ? 'A - B' : 'A, B'), stripLongDashes(`A ${EM} B`));
@@ -61,27 +61,27 @@ console.log('\nââ the rule ââ');
   ok('...and more than one blank line', cleanCaption('A\n\n\n\nB') === 'A\n\nB');
 }
 
-// âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-console.log('\nââ dates and names ââ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── dates and names ──');
 
 {
-  // â ï¸ THE AMERICAN ORDER, IN A CAPTION ABOUT SEC FILINGS. The cards keep "4 December 2026"; they
+  // ⚠️ THE AMERICAN ORDER, IN A CAPTION ABOUT SEC FILINGS. The cards keep "4 December 2026"; they
   // are graphics and are not being changed.
   ok('a caption date reads in US order',
     captionDate('2026-12-04') === (mut('ukdate') ? 'Friday, 4 December 2026' : 'Friday, December 4, 2026'),
     captionDate('2026-12-04'));
   ok('the weekday can be dropped', captionDate('2026-12-04', { weekday: false }) === 'December 4, 2026');
-  // â ï¸ PARSED AT UTC NOON. new Date('2026-12-04') is the evening of the 3rd in New York.
+  // ⚠️ PARSED AT UTC NOON. new Date('2026-12-04') is the evening of the 3rd in New York.
   ok('the date is not one day early',
     mut('midnightparse') ? false : captionDate('2026-12-04').includes('December 4'));
   ok('a malformed date yields nothing rather than "Invalid Date"', captionDate('nope') === '' && captionDate(null) === '');
 
-  // â ï¸ SEC FILINGS CARRY THE REPORTING PERSON IN CAPITALS, which in a caption reads as shouting.
+  // ⚠️ SEC FILINGS CARRY THE REPORTING PERSON IN CAPITALS, which in a caption reads as shouting.
   ok('a filed name is cased for reading',
     captionName('SMITH MICHAEL T') === (mut('shoutname') ? 'SMITH MICHAEL T' : 'Smith Michael T'),
     captionName('SMITH MICHAEL T'));
   ok('a middle initial stays an initial', captionName('CAMPANELLI JOSEPH P') === 'Campanelli Joseph P');
-  // â ï¸ THE FIVE-CHARACTER THRESHOLD IS THE WHOLE RULE. A short run of capitals is far more often
+  // ⚠️ THE FIVE-CHARACTER THRESHOLD IS THE WHOLE RULE. A short run of capitals is far more often
   // an acronym than a name, and mangling an institution's name every day is the worse error.
   ok('a short acronym is not turned into a word',
     mut('lowercaseall') ? false : captionName('TPG GP A, LLC') === 'TPG GP A, LLC', captionName('TPG GP A, LLC'));
@@ -103,7 +103,7 @@ console.log('\nââ dates and names ââ');
   ok('an apostrophe name is cased in both halves', captionName("O'CONNELL BRIAN") === "O'Connell Brian");
   ok('an empty name yields an empty string', captionName(null) === '' && captionName('  ') === '');
 
-  // â ï¸ THE SHAPE THE BRIEF ASKED FOR: figure, ticker, who, what they are.
+  // ⚠️ THE SHAPE THE BRIEF ASKED FOR: figure, ticker, who, what they are.
   ok('a transaction line reads as a market report',
     captionTransaction({ value: '$2.02M', ticker: 'TDY', name: 'SMITH MICHAEL T', role: 'Director' })
       === (mut('dashtransaction') ? `$2.02M TDY ${EM} Smith Michael T (Director)` : '$2.02M TDY: Smith Michael T (Director)'),
@@ -114,8 +114,8 @@ console.log('\nââ dates and names ââ');
     captionTransaction({ value: '$1M', ticker: 'X' }) === '$1M X');
 }
 
-// âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-console.log('\nââ the two generators ââ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the two generators ──');
 
 const DAY = {
   mode: 'latest', dateField: 'filing', day: '2026-12-04', etToday: '2026-12-06',
@@ -154,7 +154,7 @@ const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=sells';
     mut('insidershout') ? false : cap.includes('$2.02M TDY: Smith Michael T (Director)'),
     cap.split('\n').find((l) => l.includes('TDY')) || '');
   ok('an institution keeps its filed casing', cap.includes('AFL: Japan Post Holdings Co., Ltd. (10% Owner)'));
-  // â ï¸ THE FACTS ARE UNCHANGED. The brief asked for punctuation, not for different figures.
+  // ⚠️ THE FACTS ARE UNCHANGED. The brief asked for punctuation, not for different figures.
   ok('the figures are untouched', cap.includes('$12.0M') && cap.includes('46 sales by 30 insiders at 24 companies'));
   ok('the withheld disclosure survives', /393 further transaction lines filed that day are available/.test(cap));
   ok('the source line survives', /Source: SEC Form 4 filings\./.test(cap));
@@ -179,7 +179,7 @@ const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=sells';
   ok('its headline uses a colon', /^TEAM \(Atlassian Corp\) chart on Catalyst Pit: 1 day view\.$/m.test(ccap),
     ccap.split('\n')[0]);
   ok('the price basis is joined with a comma', /\$136\.45 -5\.88 \(-4\.13%\), Last close 2026-12-04\./.test(ccap));
-  // â ï¸ THE MIDDLE DOT BELONGS ON THE CARD, NOT IN PROSE. The graphic is unchanged.
+  // ⚠️ THE MIDDLE DOT BELONGS ON THE CARD, NOT IN PROSE. The graphic is unchanged.
   ok('the configuration reads as sentences rather than as a chip strip',
     mut('keepmiddot') ? false : !ccap.includes('\u00b7') && /Evidence markers \(43\), News markers\./.test(ccap),
     ccap.split('\n')[2] || '');
@@ -188,11 +188,11 @@ const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=sells';
     ccap.includes('/ticker/TEAM?cmp=MSFT') && /Not investment advice\./.test(ccap));
 }
 
-// âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-console.log('\nââ the guard: a dash cannot reach a platform ââ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the guard: a dash cannot reach a platform ──');
 
 {
-  // â ï¸ THIS IS THE ASSERTION THAT MAKES IT A RULE. A dash planted in a caption, as a future edit
+  // ⚠️ THIS IS THE ASSERTION THAT MAKES IT A RULE. A dash planted in a caption, as a future edit
   // might reintroduce one, must not survive the platform shaping for ANY of the four.
   const planted = `INSIDER BUYS ${EM} filed Friday\n\n$1M AAA ${EM} SOMEBODY NAMED (Director)\n\n${URL_}`;
   for (const id of SHARE_TARGET_IDS) {
@@ -214,8 +214,8 @@ console.log('\nââ the guard: a dash cannot reach a platform ââ
     String(captionFor('x', shareCaption(DAY, 'sells', URL_), URL_).length));
 }
 
-// âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-console.log('\nââ the generators route through the rule ââ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the generators route through the rule ──');
 
 {
   const daily = load('src/lib/insider-daily.mjs');
@@ -228,7 +228,7 @@ console.log('\nââ the generators route through the rule ââ')
   ok('every platform caption goes through cleanCaption',
     mut('targetbypass') ? false : /return cleanCaption\(fitToLimit\(caption, url, t\)\);/.test(targets));
   ok('an unknown target is cleaned too', /if \(!t\) return cleanCaption\(caption\);/.test(targets));
-  // â ï¸ AND NO GENERATOR CONTAINS A LITERAL LONG DASH ANY MORE. The net catches a dash that arrives
+  // ⚠️ AND NO GENERATOR CONTAINS A LITERAL LONG DASH ANY MORE. The net catches a dash that arrives
   // from the data; this catches one typed into the source, which is where the last four came from.
   // ⚠️ BOUNDED TO THE FUNCTION BODY. A fixed-length slice from the signature runs past the closing
   // brace into whatever follows, and reddened on a correct file because the NEXT function's prose
@@ -254,14 +254,14 @@ if (MUT) {
     'insiderbypass', 'chartbypass', 'targetbypass', 'sourcedash',
   ]);
   if (!HOOKS.has(MUT)) {
-    console.error(`\nUNKNOWN HOOK "${MUT}" â a stale hook is a false pass, not a skip.`);
+    console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
     process.exit(2);
   }
 }
 
 console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);
 if (MUT && fail === 0) {
-  console.error(`\nâ ï¸ MUTATION "${MUT}" CHANGED NOTHING â the assertion it targets cannot fail.`);
+  console.error(`\n⚠️ MUTATION "${MUT}" CHANGED NOTHING — the assertion it targets cannot fail.`);
   process.exit(3);
 }
 process.exitCode = fail === 0 ? 0 : 1;

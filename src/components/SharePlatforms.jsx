@@ -127,10 +127,13 @@ export default function SharePlatforms({
     // it takes for a popup blocker to swallow the composer.
     const href = composerUrl(id, { url: urlFor(id, { url, reportUrl }), caption: text });
     if (href) window.open(href, '_blank', 'noopener,noreferrer');
-    // ⚠️ A LINK POST GETS NO DOWNLOAD. Facebook renders the preview card for the link; saving a
-    // file the reader was not asked to attach, and then listing it as something that happened,
-    // would be noise at best and a misleading instruction at worst.
-    if (!t.prefersReportUrl) saveImage();
+    // ⚠️ THE DOWNLOAD IS ITS OWN FLAG, NOT A CONSEQUENCE OF WHICH URL THE TARGET USES. This read
+    // `if (!t.prefersReportUrl)`, which was right while the Facebook LINK post was the only target
+    // preferring the report url — and silently wrong the moment X started preferring it too,
+    // because X genuinely needs the file: its card is the default, and attaching the graphic is
+    // the alternative. Facebook's link post still saves nothing, because there the card IS the
+    // post and a file nobody asked for is a misleading instruction.
+    if (t.savesImage !== false) saveImage();
     copy(text);
     setDone({ target: id, steps: shareSteps(id, { native: false }) });
   }, [copy, filename, getBlob, platformCaptions, reportUrl, saveImage, title, url]);

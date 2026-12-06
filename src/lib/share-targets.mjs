@@ -67,6 +67,23 @@ export const SHARE_TARGETS = Object.freeze({
     // X counts a link as 23 characters whatever its length, and the post limit is 280.
     charLimit: 280,
     linkCost: 23,
+    // ⚠️ X RENDERS A CARD FOR THE LINK IT IS GIVEN, EXACTLY AS FACEBOOK DOES, and it was being
+    // given the room. A post about one day's insider activity showed the brand wordmark and
+    // "Insider Trading Tracker" because urlFor() handed reportUrl to the Facebook link post and
+    // to nothing else. The report page already serves the right card — summary_large_image, a
+    // report-specific title and description, and its own 1200x630 image — so this is the whole
+    // fix. Measured on production: /insiders/daily/2026-12-04/sells carries
+    // twitter:title "Insider Sells: $12.0M across 46 filings".
+    prefersReportUrl: true,
+    // ⚠️ AND THE IMAGE IS STILL SAVED, because a link CARD and an attached IMAGE are two different
+    // posts. X's web intent cannot attach media; the card is what a reader sees by default, and
+    // the saved file is there for anyone who would rather post the full graphic. The steps say
+    // which is which rather than leaving it to be discovered.
+    savesImage: true,
+    // ⚠️ EVERY URL LEAVES THE TEXT. The caption already ends with the research link, and X takes
+    // its link as a separate parameter — so without this the composer opened with two different
+    // Catalyst Pit URLs in one post and spent 23 of 280 characters on the duplicate.
+    stripUrls: true,
   }),
   // ── THE PHOTO POST ────────────────────────────────────────────────────
   // The graphic itself, which is what "people should see the insider report, not our logo" means
@@ -104,6 +121,9 @@ export const SHARE_TARGETS = Object.freeze({
     linkCost: 0,
     // Prefers the report URL when the caller has one, so the preview is the report.
     prefersReportUrl: true,
+    // ⚠️ AND SAVES NOTHING, which is what separates it from X. Here the card IS the post; a file
+    // the reader was not asked to attach, listed as something that happened, is a misleading step.
+    savesImage: false,
   }),
   instagram: Object.freeze({
     id: 'instagram',
@@ -149,14 +169,24 @@ export const SHARE_DESTINATION = Object.freeze({
  * is worse than a post with less prose: it is a broken citation, and the whole point of the card is
  * that the figures on it can be checked.
  */
-export function fitToLimit(text, url, { charLimit, linkCost = 0, strip = null } = {}) {
+export function fitToLimit(text, url, { charLimit, linkCost = 0, strip = null, stripUrls = false } = {}) {
   // ⚠️ `strip` IS THE LINK TO REMOVE FROM THE PROSE WHEN IT IS NOT BEING APPENDED. The caption
   // already ends with the research URL, and X takes the link as its own parameter — so without
   // this the composer opened with the URL in the text AND again in `url=`, and the reader posted
   // it twice. An empty `url` cannot stand in for it: ''.includes('') is true and
   // body.replace('', '') is a no-op, so the link silently stayed in.
-  const drop = String(strip || url || '').trim();
-  const body = (drop ? String(text || '').split(drop).join('') : String(text || '')).trim();
+  //
+  // ⚠️ AND `stripUrls` REMOVES EVERY URL, NOT JUST THE ONE BEING APPENDED. Once X was given the
+  // REPORT url while the caption still ended with the RESEARCH url, removing only the appended
+  // one left both in the post — the same duplicate in a new costume, because the two strings are
+  // different. For a platform that carries its link separately, no URL belongs in the prose.
+  const body = (stripUrls
+    ? String(text || '').replace(/https?:\/\/\S+/g, '')
+    : (() => {
+      const drop = String(strip || url || '').trim();
+      return drop ? String(text || '').split(drop).join('') : String(text || '');
+    })()
+  ).replace(/\n{3,}/g, '\n\n').trim();
   const link = String(url || '').trim();
   if (!charLimit) return link && !body.includes(link) ? `${body}\n\n${link}` : body;
   const reserve = link ? (linkCost || link.length) + 2 : 0;   // +2 for the separating newlines
@@ -198,12 +228,12 @@ export function composerUrl(targetId, { url, caption }) {
   if (!t) return null;
   if (targetId === 'x') {
     const q = new URLSearchParams();
-    // ⚠️ THE LINK IS PASSED SEPARATELY AND REMOVED FROM THE TEXT. X renders its own card for the
-    // `url` parameter; leaving the same URL in the prose posts it twice and spends 23 of the 280
-    // characters on a duplicate.
+    // ⚠️ THE LINK IS PASSED SEPARATELY AND EVERY URL IS REMOVED FROM THE TEXT. X renders its own
+    // card for the `url` parameter — now the REPORT url, which is what carries this day's
+    // preview — and any URL left in the prose is posted twice.
     const text = fitToLimit(caption, '', {
       charLimit: t.charLimit - t.linkCost - 2,
-      strip: url,
+      stripUrls: true,
     });
     q.set('text', text);
     if (url) q.set('url', url);
@@ -231,10 +261,15 @@ export function composerUrl(targetId, { url, caption }) {
 export function shareSteps(targetId, { native = false } = {}) {
   const steps = [];
   if (targetId === 'x') {
-    steps.push('Image saved to your downloads');
+    steps.push('X composer opened with the caption and the report link');
     steps.push('Caption and link copied');
-    steps.push('X composer opened with the caption and link');
-    steps.push('X cannot take an image from a website — attach the saved file in the composer');
+    // ⚠️ THE CARD AND THE ATTACHMENT ARE TWO DIFFERENT POSTS, AND THE BRIEF ASKS FOR THE
+    // DISTINCTION IN SO MANY WORDS. X renders a preview card for the link on its own; attaching
+    // the file instead posts the full graphic. Both are offered, and neither is claimed to have
+    // happened.
+    steps.push('X will show this day’s preview card for that link: the date, the totals and the largest transactions');
+    steps.push('Image saved to your downloads');
+    steps.push('Attach it in the composer to post the full graphic instead of the preview card. X cannot attach it from a website');
     return steps;
   }
   if (targetId === 'facebookLink') {

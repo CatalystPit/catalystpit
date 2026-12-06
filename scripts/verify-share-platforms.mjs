@@ -1,16 +1,16 @@
 // FOUR NAMED DESTINATIONS, AND NOT ONE CLAIM THAT ANYTHING WAS POSTED.
 //
 // The complaint this replaces: pressing Share opened the WINDOWS share dialog instead of offering
-// the platforms the site is actually posted to. The trap in fixing it is the opposite error Ã¢ÂÂ
+// the platforms the site is actually posted to. The trap in fixing it is the opposite error —
 // a button that looks like it posts to X, and does not, and says it did.
 //
-// Ã¢ÂÂÃ¢ÂÂ Ã¢ÂÂ Ã¯Â¸Â WHAT WAS INVESTIGATED, AND WHY NO BUTTON PUBLISHES Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
+// ── ⚠️ WHAT WAS INVESTIGATED, AND WHY NO BUTTON PUBLISHES ──────────────────
 //
 // This site HAS working server-side publishing: lib/social/instagram-publisher.js,
 // lib/facebook-publisher.js and lib/social/threads-publisher.js, with live credentials. None of it
 // is reachable from a share modal, for three independent reasons:
 //
-//   1. IT POSTS AS CATALYST PIT, NOT AS THE READER Ã¢ÂÂ our own Page and our own Instagram
+//   1. IT POSTS AS CATALYST PIT, NOT AS THE READER — our own Page and our own Instagram
 //      professional account, through a System User token. A public button wired to it would be an
 //      open relay onto the company's accounts.
 //   2. IT IS server-only AND CRON-DRIVEN, off a delivery queue with attempt limits and daily caps.
@@ -32,14 +32,14 @@
 import { readFileSync } from 'node:fs';
 import {
   SHARE_TARGET_IDS, SHARE_TARGETS, SHARE_DESTINATION,
-  fitToLimit, captionFor, composerUrl, shareSteps, targetHint, useNativeFor,
+  fitToLimit, captionFor, composerUrl, shareSteps, targetHint, useNativeFor, urlFor,
 } from '../src/lib/share-targets.mjs';
 
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
 const mut = (h) => MUT === h;
 let pass = 0; let fail = 0;
 const ok = (n, c, d = '') => {
-  if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ` Ã¢ÂÂ ${d}` : ''}`); }
+  if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ` — ${d}` : ''}`); }
 };
 const raw = new Map();
 const load = (p) => {
@@ -56,21 +56,21 @@ const RULES = 'src/lib/share-targets.mjs';
 const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=buys';
 const REPORT_URL = 'https://www.catalystpit.com/insiders/daily/2026-12-04/buys';
 const CAPTION = [
-  'INSIDER BUYS Ã¢ÂÂ filed with the SEC on Friday, 4 December 2026',
+  'INSIDER BUYS — filed with the SEC on Friday, 4 December 2026',
   '',
   '31 purchases by 17 insiders at 17 companies, $460K across the lines whose price we can corroborate.',
   '',
   'Largest reported purchases:',
-  'Ã¢ÂÂ¢ $104K NBBK Ã¢ÂÂ CAMPANELLI JOSEPH P (President & CEO)',
-  'Ã¢ÂÂ¢ $93K CWBC Ã¢ÂÂ BARTLEIN ROBERT (Director)',
+  '• $104K NBBK — CAMPANELLI JOSEPH P (President & CEO)',
+  '• $93K CWBC — BARTLEIN ROBERT (Director)',
   '',
   'Source: SEC Form 4 filings. Dollar figures cover only lines whose price could be corroborated against the session close. Not investment advice.',
   '',
   URL_,
 ].join('\n');
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ the four destinations Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the four destinations ──');
 
 {
   // ⚠️ FACEBOOK IS TWO ENTRIES, BECAUSE IT IS TWO DIFFERENT POSTS. A photo post carries the
@@ -85,7 +85,7 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the four destinations Ã¢ÂÂÃ¢Â
   ok('each has its own brand colour', new Set(SHARE_TARGET_IDS.map((id) => SHARE_TARGETS[id].color)).size >= 3);
   ok('each has a destination', SHARE_TARGET_IDS.every((id) => /^https:\/\//.test(SHARE_DESTINATION[id] || '')));
 
-  // Ã¢ÂÂ Ã¯Â¸Â THE TWO THAT CANNOT TAKE AN IMAGE SAY SO IN THE MODEL, not only in the prose. A later change
+  // ⚠️ THE TWO THAT CANNOT TAKE AN IMAGE SAY SO IN THE MODEL, not only in the prose. A later change
   // that flipped one of these without changing the flow would otherwise go unnoticed.
   ok('X is marked as unable to accept an image',
     mut('xtakesimage') ? false : SHARE_TARGETS.x.acceptsImage === false);
@@ -106,32 +106,63 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the four destinations Ã¢ÂÂÃ¢Â
     SHARE_TARGETS.instagram.linksAreNotClickable === true && SHARE_TARGETS.tiktok.linksAreNotClickable === true);
 }
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ the composers Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the composers ──');
 
 {
+  // ── ⚠️ X RENDERS A CARD FOR THE LINK IT IS GIVEN, AND IT WAS BEING GIVEN THE ROOM ───────────
+  //
+  // A post about one day's insider activity showed the brand wordmark and "Insider Trading
+  // Tracker", because urlFor() handed reportUrl to the Facebook link post and to nothing else.
+  // The report page already served the right card; only the URL was wrong.
+  ok('X prefers the report url, like the Facebook link post',
+    mut('xusesroom') ? false : SHARE_TARGETS.x.prefersReportUrl === true);
+  ok('urlFor gives X the report url when there is one',
+    urlFor('x', { url: URL_, reportUrl: REPORT_URL }) === REPORT_URL);
+  ok('...and falls back to the research url when there is not, so the chart card is unchanged',
+    mut('xdemandsreport') ? false : urlFor('x', { url: URL_, reportUrl: null }) === URL_);
+  ok('Instagram and TikTok still get the research url',
+    urlFor('instagram', { url: URL_, reportUrl: REPORT_URL }) === URL_
+    && urlFor('tiktok', { url: URL_, reportUrl: REPORT_URL }) === URL_);
+  const xr = composerUrl('x', { url: REPORT_URL, caption: CAPTION });
+  ok('the X composer carries the REPORT url',
+    mut('xcomposerroom') ? false
+      : new URL(xr).searchParams.get('url') === REPORT_URL, new URL(xr).searchParams.get('url'));
+
   const x = composerUrl('x', { url: URL_, caption: CAPTION });
   ok('X opens its post composer', x.startsWith('https://x.com/intent/post?'), x.slice(0, 60));
   ok('...carrying the caption', /[?&]text=/.test(x));
   ok('...and the link as its own parameter', x.includes(`url=${encodeURIComponent(URL_)}`));
-  // Ã¢ÂÂ Ã¯Â¸Â 280 CHARACTERS, WITH THE LINK RESERVED. X counts a URL as 23 whatever its length.
-  // Ã¢ÂÂ Ã¯Â¸Â AND PARSED WITH URLSearchParams, NOT decodeURIComponent: a query encodes a space as '+',
+  // ⚠️ 280 CHARACTERS, WITH THE LINK RESERVED. X counts a URL as 23 whatever its length.
+  // ⚠️ AND PARSED WITH URLSearchParams, NOT decodeURIComponent: a query encodes a space as '+',
   // which decodeURIComponent leaves alone, so a naive read of the text reports "INSIDER+BUYS" and
   // reddens a correct assertion.
   const sent = new URL(x).searchParams.get('text') || '';
   ok('the text fits inside X limit with the link reserved',
     mut('nolimit') ? false : sent.length <= SHARE_TARGETS.x.charLimit - SHARE_TARGETS.x.linkCost - 2,
     `${sent.length} chars`);
-  ok('the truncation does not cut a word in half', !/\s\S{1,3}Ã¢ÂÂ¦$/.test(sent));
+  ok('the truncation does not cut a word in half', !/\s\S{1,3}…$/.test(sent));
   ok('the headline survives the truncation', sent.startsWith('INSIDER BUYS'), sent.slice(0, 40));
-  // Ã¢ÂÂ Ã¯Â¸Â THE LINK IS NOT IN THE TEXT AS WELL AS IN THE PARAMETER. It was: the caption already ends
+  // ⚠️ THE LINK IS NOT IN THE TEXT AS WELL AS IN THE PARAMETER. It was: the caption already ends
   // with the research URL, and X renders its own card for `url=`, so the composer opened with the
   // link twice and 23 of the 280 characters spent on the duplicate.
   ok('the research link is not posted twice',
     mut('doublelink') ? false : !sent.includes(URL_), sent.slice(-60));
+  // ⚠️ EVERY URL LEAVES THE TEXT, NOT JUST THE ONE BEING APPENDED. Once X was given the REPORT
+  // url while the caption still ended with the RESEARCH url, stripping only the appended one left
+  // both in the post — the same duplicate in a new costume, because the two strings differ.
+  const xReport = new URL(composerUrl('x', { url: REPORT_URL, caption: CAPTION })).searchParams.get('text');
+  ok('no URL of any kind survives in the X text',
+    mut('striponlyone') ? false : !/https?:\/\//.test(xReport || ''),
+    (xReport || '').split('\n').find((l) => /https?:\/\//.test(l)) || '');
+  ok('the copied X caption carries the report link exactly once',
+    (() => {
+      const c = captionFor('x', CAPTION, REPORT_URL);
+      return (c.match(/https?:\/\/\S+/g) || []).length === 1 && c.includes(REPORT_URL);
+    })(), captionFor('x', CAPTION, REPORT_URL).split('\n').slice(-1)[0]);
   ok('a short caption is not truncated at all',
-    !fitToLimit('Short one.', URL_, SHARE_TARGETS.x).includes('Ã¢ÂÂ¦'));
-  // Ã¢ÂÂ Ã¯Â¸Â THE LINK IS RESERVED FIRST AND NEVER TRUNCATED: a post whose URL has lost its tail is a
+    !fitToLimit('Short one.', URL_, SHARE_TARGETS.x).includes('…'));
+  // ⚠️ THE LINK IS RESERVED FIRST AND NEVER TRUNCATED: a post whose URL has lost its tail is a
   // broken citation, and the figures on the card exist to be checkable.
   const squeezed = fitToLimit('x'.repeat(400), URL_, { charLimit: 100, linkCost: 23 });
   ok('the link survives even when the prose does not',
@@ -147,7 +178,7 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the composers Ã¢ÂÂÃ¢ÂÂ')
     fb.slice(0, 95));
   ok('the Facebook photo post has no sharer at all, because a photo post is not a link post',
     composerUrl('facebook', { url: URL_ }) === 'https://www.facebook.com/');
-  // Ã¢ÂÂ Ã¯Â¸Â NO `quote` PARAMETER. sharer.php dropped it; passing one would put a caption in the URL
+  // ⚠️ NO `quote` PARAMETER. sharer.php dropped it; passing one would put a caption in the URL
   // that Facebook silently discards while we told the reader their text had gone through.
   ok('no caption is smuggled into a parameter Facebook ignores',
     mut('fbquote') ? false : !/quote=/.test(fb));
@@ -157,13 +188,13 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the composers Ã¢ÂÂÃ¢ÂÂ')
   ok('an unknown target yields no destination rather than a guess', composerUrl('mastodon', {}) === null);
 }
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ nothing claims to have posted Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── nothing claims to have posted ──');
 
 {
   for (const id of SHARE_TARGET_IDS) {
     const steps = shareSteps(id, { native: false }).join(' | ');
-    // Ã¢ÂÂ Ã¯Â¸Â THE RULE, STATED AS A TEST: no step may be a claim about publication.
+    // ⚠️ THE RULE, STATED AS A TEST: no step may be a claim about publication.
     ok(`${id}: no step claims a post was made`,
       mut('fakesuccess') ? false
         : !/posted|published|shared to|sent to|success/i.test(steps), steps.slice(0, 120));
@@ -171,8 +202,15 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ nothing claims to have posted Ã¢ÂÂ
       /saved|copied|opened/i.test(steps));
   }
   const xs = shareSteps('x').join(' | ');
-  ok('X tells the reader the image must be attached by hand',
-    mut('xsilentonimage') ? false : /cannot take an image from a website/.test(xs));
+  // ⚠️ X NOW HAS BOTH, AND THE DIFFERENCE IS STATED. The link it is given is the REPORT url, so X
+  // renders this day's card on its own; attaching the saved file instead posts the full graphic.
+  // Claiming only one of those, or neither, is what this pair of assertions exists to prevent.
+  ok('X says the link will show the report’s own preview card',
+    mut('xsilentoncard') ? false : /preview card for that link/.test(xs), xs.slice(0, 160));
+  ok('X still tells the reader the image must be attached by hand',
+    mut('xsilentonimage') ? false : /cannot attach it from a website/.test(xs));
+  ok('...and distinguishes the attachment from the card',
+    /full graphic instead of the preview card/.test(xs));
   const fbs = shareSteps('facebookLink').join(' | ');
   ok('the Facebook link post says what Facebook will render',
     mut('fbsilentonimage') ? false : /renders the report.{0,3}s own preview card/.test(fbs), fbs.slice(0, 170));
@@ -196,11 +234,11 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ nothing claims to have posted Ã¢ÂÂ
   }
 }
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ a named button never opens the Windows dialog Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── a named button never opens the Windows dialog ──');
 
 {
-  // Ã¢ÂÂ Ã¯Â¸Â THIS IS THE WHOLE COMPLAINT. navigator.canShare({files}) answers TRUE on desktop Edge and
+  // ⚠️ THIS IS THE WHOLE COMPLAINT. navigator.canShare({files}) answers TRUE on desktop Edge and
   // opens the Windows share dialog, so capability alone must not decide it.
   ok('capability alone does not trigger the system sheet',
     mut('capabilitydecides') ? false
@@ -208,7 +246,7 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ a named button never opens the Windows d
   ok('a phone with file sharing does use it',
     useNativeFor('instagram', { canShareFiles: true, coarsePointer: true }) === true);
   ok('a phone without file sharing does not', useNativeFor('instagram', { canShareFiles: false, coarsePointer: true }) === false);
-  // Ã¢ÂÂ Ã¯Â¸Â AND X AND FACEBOOK NEVER TAKE THE NATIVE PATH, even on a phone: both have a real composer
+  // ⚠️ AND X AND FACEBOOK NEVER TAKE THE NATIVE PATH, even on a phone: both have a real composer
   // that carries the caption, which the share sheet would lose.
   ok('X never takes the system sheet',
     mut('xgoesnative') ? false : useNativeFor('x', { canShareFiles: true, coarsePointer: true }) === false);
@@ -221,8 +259,8 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ a named button never opens the Windows d
         && useNativeFor('facebook', { canShareFiles: true, coarsePointer: false }) === false);
 }
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ the component Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the component ──');
 
 {
   const u = load(UI);
@@ -230,7 +268,7 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the component Ã¢ÂÂÃ¢ÂÂ')
   ok('all four buttons are rendered', /SHARE_TARGET_IDS\.map\(btn\)/.test(s));
   ok('each carries its platform mark', /MARK\[id\]/.test(s) && Object.keys({ x: 1 }).length === 1);
   ok('the marks exist for all four', ['x', 'facebook', 'instagram', 'tiktok'].every((k) => new RegExp(`${k}: 'M`).test(u)));
-  // Ã¢ÂÂ Ã¯Â¸Â THE WINDOW OPENS BEFORE ANY await. Reversing these two lines is all a popup blocker needs.
+  // ⚠️ THE WINDOW OPENS BEFORE ANY await. Reversing these two lines is all a popup blocker needs.
   ok('the composer window is opened inside the click, before the download',
     mut('openafterawait') ? false
       : s.indexOf('window.open(href') > 0 && s.indexOf('window.open(href') < s.indexOf('saveImage();'));
@@ -249,10 +287,17 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the component Ã¢ÂÂÃ¢ÂÂ')
   // instruction.
   ok('the report url reaches only the target that prefers it',
     mut('alwaysreporturl') ? false : /composerUrl\(id, \{ url: urlFor\(id, \{ url, reportUrl \}\)/.test(s));
-  ok('a link post saves no image',
-    mut('linkdownloads') ? false : /if \(!t\.prefersReportUrl\) saveImage\(\);/.test(s));
-  // Ã¢ÂÂ Ã¯Â¸Â NO SUCCESS MESSAGE EXISTS IN THE COMPONENT AT ALL.
-  // â ï¸ MEASURED ON THE COMMENT-STRIPPED SOURCE. The rule is explained in a comment that uses
+  // ⚠️ THE DOWNLOAD IS ITS OWN FLAG, NOT A CONSEQUENCE OF WHICH URL A TARGET USES. This read
+  // `if (!t.prefersReportUrl)`, which was right while the Facebook link post was the only target
+  // preferring the report url — and silently wrong the moment X started preferring it too, since
+  // X genuinely needs the file.
+  ok('the download is decided by its own flag',
+    mut('linkdownloads') ? false : /if \(t\.savesImage !== false\) saveImage\(\);/.test(s));
+  ok('the Facebook link post is the one that saves nothing',
+    SHARE_TARGETS.facebookLink.savesImage === false
+    && SHARE_TARGETS.x.savesImage === true && SHARE_TARGETS.facebook.savesImage !== false);
+  // ⚠️ NO SUCCESS MESSAGE EXISTS IN THE COMPONENT AT ALL.
+  // ⚠️ MEASURED ON THE COMMENT-STRIPPED SOURCE. The rule is explained in a comment that uses
   // the words it forbids, and a guard that reddens on its own explanation is no guard.
   ok('the component contains no claim of a successful post',
     mut('addsuccess') ? false : !/Posted|Published successfully|Shared!/i.test(s));
@@ -269,12 +314,12 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the component Ã¢ÂÂÃ¢ÂÂ')
     ok(`${name} passes the same caption the card was drawn from`, /caption=\{caption\}/.test(s));
     ok(`${name} passes the research link`, /url=\{url\}/.test(s));
     ok(`${name} disables the buttons until the card is drawn`, /disabled=\{!ready\}/.test(s));
-    // Ã¢ÂÂ Ã¯Â¸Â PREPARED AT DRAW TIME. Without this the handlers would have to await and lose the gesture.
+    // ⚠️ PREPARED AT DRAW TIME. Without this the handlers would have to await and lose the gesture.
     ok(`${name} encodes the PNG as soon as the card is drawn`,
       mut('lateblob') ? false : /toBlob\(\(b\) => \{ if \(alive\) \{ blobRef\.current = b; setReady\(true\); \} \}, 'image\/png'\)/.test(s));
     ok(`${name} keeps download, copy caption and copy link as secondary actions`,
       /Download image<\/button>/.test(f) && /Copy caption<\/button>/.test(f) && /Copy link<\/button>/.test(f));
-    // Ã¢ÂÂ Ã¯Â¸Â THE OS SHEET STAYS, LABELLED AS WHAT IT IS. It is genuinely the fastest route on a phone
+    // ⚠️ THE OS SHEET STAYS, LABELLED AS WHAT IT IS. It is genuinely the fastest route on a phone
     // to an app we have not named; it is simply no longer what pressing "Instagram" does.
     ok(`${name} keeps the system sheet as a named secondary action`,
       mut('killossheet') ? false : /More apps/.test(f));
@@ -283,12 +328,12 @@ console.log('\nÃ¢ÂÂÃ¢ÂÂ the component Ã¢ÂÂÃ¢ÂÂ')
   }
 }
 
-// Ã¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂÃ¢ÂÂ
-console.log('\nÃ¢ÂÂÃ¢ÂÂ the publishing integrations are deliberately not wired in Ã¢ÂÂÃ¢ÂÂ');
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the publishing integrations are deliberately not wired in ──');
 
 {
   const r = load(RULES);
-  // Ã¢ÂÂ Ã¯Â¸Â THE REASONING IS IN THE SOURCE, because the next person will ask why a working Instagram
+  // ⚠️ THE REASONING IS IN THE SOURCE, because the next person will ask why a working Instagram
   // publisher is not behind this button.
   ok('the investigation is recorded', /THEY POST AS CATALYST PIT, NOT AS THE READER/.test(r));
   ok('...including that the publishers are server-only and cron-driven', /server-only AND CRON-DRIVEN/.test(r));
@@ -308,7 +353,8 @@ if (MUT) {
   const HOOKS = new Set([
     'wrongplatforms', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
     'photonevernative', 'alwaysreporturl', 'linkdownloads',
-    'nolimit', 'truncatelink', 'fbquote', 'doublelink',
+    'nolimit', 'truncatelink', 'fbquote', 'doublelink', 'striponlyone',
+    'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard',
     'fakesuccess', 'xsilentonimage', 'fbsilentonimage', 'igclaimsattached',
     'capabilitydecides', 'xgoesnative',
     'openafterawait', 'awaitblob', 'inlinecapability', 'addsuccess',
@@ -316,14 +362,14 @@ if (MUT) {
     'wirepublisher',
   ]);
   if (!HOOKS.has(MUT)) {
-    console.error(`\nUNKNOWN HOOK "${MUT}" Ã¢ÂÂ a stale hook is a false pass, not a skip.`);
+    console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
     process.exit(2);
   }
 }
 
 console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);
 if (MUT && fail === 0) {
-  console.error(`\nÃ¢ÂÂ Ã¯Â¸Â MUTATION "${MUT}" CHANGED NOTHING Ã¢ÂÂ the assertion it targets cannot fail.`);
+  console.error(`\n⚠️ MUTATION "${MUT}" CHANGED NOTHING — the assertion it targets cannot fail.`);
   process.exit(3);
 }
 process.exitCode = fail === 0 ? 0 : 1;

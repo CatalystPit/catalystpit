@@ -1,9 +1,9 @@
 // THE TWO SHARE CARDS, DRAWN BY A REAL BROWSER, AGAINST PRODUCTION.
 //
-// â ï¸ NOTHING ELSE CAN VERIFY THESE. Both cards are produced by canvas 2D calls against webfonts
+// ⚠️ NOTHING ELSE CAN VERIFY THESE. Both cards are produced by canvas 2D calls against webfonts
 // that have to have loaded, inside a React modal, from a payload fetched over the network. A unit
-// test can assert the layout arithmetic and the text â verify-insider-daily-share and
-// verify-chart-share do, 369 assertions between them â and it cannot tell you whether a single
+// test can assert the layout arithmetic and the text — verify-insider-daily-share and
+// verify-chart-share do, 369 assertions between them — and it cannot tell you whether a single
 // pixel was ever painted. A canvas that was never drawn to is transparent, toBlob still succeeds,
 // the download still saves a file, and the file is empty. That is the failure this script exists
 // for, and it is the one a reader would discover by posting it.
@@ -11,16 +11,16 @@
 // What it proves, for each card:
 //   1. the modal opens from the control a reader would press;
 //   2. the canvas is the exact platform size;
-//   3. it is NOT BLANK â measured by sampling the pixels, not by eye;
+//   3. it is NOT BLANK — measured by sampling the pixels, not by eye;
 //   4. the brand green is actually present, so the frame was drawn and not just the capture;
 //   5. the caption carries the figures and the disclosures;
 //   6. a PNG is written to disk, which is the artefact a person would post.
 //
-// â ï¸ IT RUNS AGAINST PRODUCTION, SIGNED OUT. That is the harder case for the insider card: an
+// ⚠️ IT RUNS AGAINST PRODUCTION, SIGNED OUT. That is the harder case for the insider card: an
 // anonymous caller is bound by eodCutoffIso, so the day is partial and the card must say so. A
 // signed-in Pro session would hide that.
 //
-// Run:  node scripts/verify-share-cards-browser.mjs [--base=https://â¦] [--out=DIR]
+// Run:  node scripts/verify-share-cards-browser.mjs [--base=https://…] [--out=DIR]
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,13 +36,13 @@ mkdirSync(OUT, { recursive: true });
 
 let pass = 0; let fail = 0;
 const ok = (n, c, d = '') => {
-  if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.error(`  FAIL ${n}${d ? ` â ${d}` : ''}`); }
+  if (c) { pass++; console.log(`  ok   ${n}`); } else { fail++; console.error(`  FAIL ${n}${d ? ` — ${d}` : ''}`); }
 };
 
 /**
  * Read a canvas back as a PNG and measure it.
  *
- * â ï¸ THE OPAQUE-PIXEL SHARE IS THE REAL TEST. A canvas that was created and never painted reports
+ * ⚠️ THE OPAQUE-PIXEL SHARE IS THE REAL TEST. A canvas that was created and never painted reports
  * its width and height correctly and encodes to a valid PNG of nothing. Sampling a grid of pixels
  * and counting the ones with alpha and with the brand's green is what separates "the element
  * exists" from "the card was drawn".
@@ -59,7 +59,7 @@ const PROBE = (sel, i) => `(() => {
       const o = (y * c.width + x) * 4;
       total++;
       if (data[o + 3] > 10) opaque++;
-      // #1E5C38 â the brand green of the header and footer bands.
+      // #1E5C38 — the brand green of the header and footer bands.
       if (Math.abs(data[o] - 30) < 14 && Math.abs(data[o + 1] - 92) < 14 && Math.abs(data[o + 2] - 56) < 14) green++;
       if (data[o] > 240 && data[o + 1] > 240 && data[o + 2] > 240) white++;
     }
@@ -82,8 +82,8 @@ const s = await browser({ headless: true });
 try {
   await s.viewport(1440, 1000);
 
-  // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-  console.log('\n=== /insiders â the daily insider card ===');
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n=== /insiders — the daily insider card ===');
   await s.goto(`${BASE}/insiders?day=latest`, { settleMs: 4500 });
 
   const day = await s.eval(`(() => {
@@ -98,7 +98,7 @@ try {
     return el ? el.textContent.replace(/\\s+/g, ' ').slice(0, 1400) : null;
   })()`);
   ok('the day\u2019s totals are on the page', /open-market transaction line/.test(disclosure || ''));
-  // â ï¸ SIGNED OUT, SO THE FREE CUTOFF APPLIES AND MUST BE DISCLOSED.
+  // ⚠️ SIGNED OUT, SO THE FREE CUTOFF APPLIES AND MUST BE DISCLOSED.
   ok('the withheld remainder is stated to an anonymous reader',
     /not included: free access ends at the previous session close/.test(disclosure || ''),
     (disclosure || '').slice(0, 240));
@@ -125,7 +125,7 @@ try {
     const m = await s.eval(PROBE('[aria-label="Share insider activity"] canvas'));
     const slug = kind.toLowerCase().replace(/[^a-z]+/g, '-').replace(/^-|-$/g, '');
     ok(`${kind}: the canvas is Instagram portrait`, m && m.w === 1080 && m.h === 1350, m ? `${m.w}x${m.h}` : 'no canvas');
-    // â ï¸ NOT BLANK. This is the assertion the unit suites cannot make.
+    // ⚠️ NOT BLANK. This is the assertion the unit suites cannot make.
     ok(`${kind}: every sampled pixel was painted`, m && m.opaque === m.total, m ? `${m.opaque}/${m.total}` : '');
     ok(`${kind}: the brand bands are present`, m && m.green > 200, m ? `green=${m.green}` : '');
     ok(`${kind}: the card body is light, so the frame is the brand and not a dark blob`,
@@ -156,8 +156,8 @@ try {
   ok('the caption contains no $0', !/\$0\b/.test(cap || ''));
   console.log(`\n  --- caption ---\n${(cap || '').split('\n').map((l) => `  | ${l}`).join('\n')}\n`);
 
-  // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-  console.log('\n=== /ticker/AAPL â the chart card ===');
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n=== /ticker/AAPL — the chart card ===');
   // A link carrying a non-default interval, a comparison, an indicator and the news drawer, so the
   // configuration strip has something to be wrong about.
   await s.goto(`${BASE}/ticker/AAPL?cmp=MSFT&ind=ema&news=1`, { settleMs: 7000 });
@@ -197,7 +197,7 @@ try {
     })()`);
     ok('the chart caption names the ticker', /AAPL/.test(ccap || ''));
     ok('the chart caption names the company', /Apple/i.test(ccap || ''), (ccap || '').split('\n')[0]);
-    // â ï¸ THE LIVE STATE, NOT A DEFAULT. The compare symbol and the indicator came from the URL and
+    // ⚠️ THE LIVE STATE, NOT A DEFAULT. The compare symbol and the indicator came from the URL and
     // must appear in what the card says about itself.
     ok('the chart caption reflects the shared comparison', /Compared with .*MSFT/.test(ccap || ''));
     ok('the chart caption reflects the enabled indicator', /EMA/i.test(ccap || ''), (ccap || ''));
@@ -209,21 +209,21 @@ try {
     console.log(`\n  --- caption ---\n${(ccap || '').split('\n').map((l) => `  | ${l}`).join('\n')}\n`);
   }
 
-  // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-  // â ï¸ THE ARROWS MUST SAY WHAT THEY ARE, AND ONLY PIXELS CAN PROVE IT.
+  // ───────────────────────────────────────────────────────────────────────────
+  // ⚠️ THE ARROWS MUST SAY WHAT THEY ARE, AND ONLY PIXELS CAN PROVE IT.
   //
   // A shared image has no hover, so an insider marker on it is unexplained decoration. The unit
   // suite proves the label TEXT and the placement arithmetic; it cannot prove anything was
   // painted. So this measures the exported canvas for the two things that must be there:
   //
-  //   a CHIP â a horizontal run of 60+ pixels of exactly the insider buy green or sell red. A
+  //   a CHIP — a horizontal run of 60+ pixels of exactly the insider buy green or sell red. A
   //            marker arrow is about 10px wide and a candle body a few, so a run that long inside
   //            the chart area is a filled label and nothing else.
-  //   a KEY  â the same two colours appearing as short runs (the legend's dots).
+  //   a KEY  — the same two colours appearing as short runs (the legend's dots).
   //
-  // â ï¸ AND IT IS RUN ON A TICKER WITH BOTH SIDES, which the brief asks for explicitly. TEAM carries
+  // ⚠️ AND IT IS RUN ON A TICKER WITH BOTH SIDES, which the brief asks for explicitly. TEAM carries
   // 86 open-market purchases and 958 sales over the last 400 days.
-  console.log('\n=== /ticker/TEAM â insider marker labels on the exported image ===');
+  console.log('\n=== /ticker/TEAM — insider marker labels on the exported image ===');
   await s.goto(`${BASE}/ticker/TEAM`, { settleMs: 8000 });
   const openedT = await s.eval(`(() => {
     const b = [...document.querySelectorAll('button')].find(e => e.title === 'Share this chart');
@@ -275,7 +275,7 @@ try {
       const m = await s.eval(PROBE('[aria-label="Share this chart"] canvas'));
       ok(`TEAM ${label}: the canvas is ${w}x${h}`, m && m.w === w && m.h === h, m ? `${m.w}x${m.h}` : 'none');
       const runs = await s.eval(RUNS);
-      // â ï¸ A FILLED LABEL, NOT AN ARROW. 60 pixels is six times the width of a marker glyph.
+      // ⚠️ A FILLED LABEL, NOT AN ARROW. 60 pixels is six times the width of a marker glyph.
       ok(`TEAM ${label}: a filled insider label is painted on the image`,
         runs && Math.max(runs.buy.max, runs.sell.max) >= 60,
         runs ? `buy max run ${runs.buy.max}px, sell max run ${runs.sell.max}px` : 'no canvas');
@@ -293,8 +293,8 @@ try {
       /Evidence markers/.test(tcap || ''), (tcap || '').split('\n')[2] || '');
   }
 
-  // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-  // â ï¸ A NAMED PLATFORM BUTTON MUST NOT OPEN THE OPERATING SYSTEM'S SHARE SHEET.
+  // ───────────────────────────────────────────────────────────────────────────
+  // ⚠️ A NAMED PLATFORM BUTTON MUST NOT OPEN THE OPERATING SYSTEM'S SHARE SHEET.
   //
   // This runs on a DESKTOP viewport, which is where the complaint came from: Edge on Windows
   // answers navigator.canShare({files}) with true and then opens the Windows dialog. So the test
@@ -352,19 +352,26 @@ try {
   const xr = await press('X');
   ok('X opens the X post composer',
     (xr.opened || []).some((u) => u.startsWith('https://x.com/intent/post?')), (xr.opened || []).join(' | '));
-  // â ï¸ THE WHOLE POINT. On a desktop, pressing a named platform must not reach navigator.share.
+  // ⚠️ THE WHOLE POINT. On a desktop, pressing a named platform must not reach navigator.share.
   ok('X does not touch the system share sheet', (xr.shared || []).length === 0);
   ok('X saves the image for manual attachment', (xr.opened || []).some((u) => u.startsWith('download:')));
   ok('X copies the caption', (xr.copied || []).length > 0);
-  ok('X says the image must be attached by hand',
-    (xr.steps || []).some((t) => /cannot take an image from a website/.test(t)), (xr.steps || []).join(' | '));
+  // The card and the attachment are two different posts, and both are named.
+  ok('X says the link will show the report’s own preview card',
+    (xr.steps || []).some((t) => /preview card for that link/.test(t)), (xr.steps || []).join(' | '));
+  ok('X says the image must be attached by hand for the full graphic',
+    (xr.steps || []).some((t) => /cannot attach it from a website/.test(t)), (xr.steps || []).join(' | '));
   ok('no step claims anything was posted',
     !(xr.steps || []).some((t) => /posted|published|success/i.test(t)));
   const xUrl = (xr.opened || []).find((u) => u.startsWith('https://x.com/')) || '';
   const xText = xUrl ? new URL(xUrl).searchParams.get('text') : '';
   ok('the X composer carries the real caption', /INSIDER/.test(xText || ''), (xText || '').slice(0, 60));
-  ok('the X composer carries the dated research link',
-    /\/insiders\?day=\d{4}-\d{2}-\d{2}/.test(new URL(xUrl).searchParams.get('url') || ''));
+  // ⚠️ THE REPORT URL, NOT THE ROOM. X renders a card for the link it is given, and it was being
+  // given /insiders — whose card is the brand wordmark and "Insider Trading Tracker". That is
+  // exactly what a post about one day's insider activity was showing.
+  ok('the X composer carries the REPORT link, not the room',
+    /\/insiders\/daily\/\d{4}-\d{2}-\d{2}\/(buys|sells|both)$/.test(new URL(xUrl).searchParams.get('url') || ''),
+    new URL(xUrl).searchParams.get('url'));
   ok('the link is not in the text as well as the parameter', !(xText || '').includes('catalystpit.com'));
 
   // ── ⚠️ THE LINK POST MUST POINT AT THE REPORT, NOT AT THE ROOM ────────────────────────────
@@ -391,7 +398,7 @@ try {
   ok('...and does not touch the system share sheet on a desktop', (fp.shared || []).length === 0);
 
   const ir = await press('Instagram');
-  // â ï¸ canShare WAS FORCED TO TRUE ABOVE. A desktop must still take the save-and-open path.
+  // ⚠️ canShare WAS FORCED TO TRUE ABOVE. A desktop must still take the save-and-open path.
   ok('Instagram does NOT open the system sheet on a desktop, even with file support reported',
     mutFree(ir.shared), `shared=${(ir.shared || []).join(',')}`);
   ok('Instagram opens Instagram', (ir.opened || []).some((u) => u.startsWith('https://www.instagram.com/')));
@@ -404,11 +411,11 @@ try {
   ok('TikTok does not touch the system share sheet', (tr.shared || []).length === 0);
   ok('TikTok saves the image for upload', (tr.opened || []).some((u) => u.startsWith('download:')));
 
-  // âââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââââ
-  // â ï¸ AND ON A PHONE, INSTAGRAM MUST TAKE THE IMAGE ITSELF.
+  // ───────────────────────────────────────────────────────────────────────────
+  // ⚠️ AND ON A PHONE, INSTAGRAM MUST TAKE THE IMAGE ITSELF.
   //
   // The desktop assertions above prove a named button does not fall into the Windows dialog. This
-  // proves the other half â that the native path is still reached where it is the right answer â
+  // proves the other half — that the native path is still reached where it is the right answer —
   // and it needs REAL emulation, not a narrow window: setDeviceMetricsOverride alone leaves
   // `(pointer: coarse)` false, which is exactly the signal the code decides on. Touch emulation
   // plus an emulated media feature set is what a phone actually reports.
@@ -466,7 +473,7 @@ try {
     ok('...and it does not also open instagram.com', !(ig.opened || []).some((u) => u.includes('instagram.com')));
     const tk = await tap('TikTok');
     ok('on a phone, TikTok gets the image too', (tk.shared || []).some((t) => /1 file/.test(t)));
-    // â ï¸ X AND FACEBOOK STILL USE THEIR COMPOSERS ON A PHONE, because the share sheet would lose
+    // ⚠️ X AND FACEBOOK STILL USE THEIR COMPOSERS ON A PHONE, because the share sheet would lose
     // the caption they can carry.
     const xm = await tap('X');
     ok('X still opens its composer on a phone',
@@ -478,7 +485,7 @@ try {
       (fm.opened || []).join(' | '));
   }
 
-  // â ï¸ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT â a card that draws while the
+  // ⚠️ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT — a card that draws while the
   // page logs a hydration mismatch is not a working page.
   // ⚠️ fundingchoicesmessages.google.com IS GOOGLE'S OWN CONSENT ENDPOINT, part of the AdSense
   // stack, and it answers some requests without CORS headers. It is not ours and nothing in the
