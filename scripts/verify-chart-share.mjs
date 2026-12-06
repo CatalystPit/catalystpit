@@ -390,7 +390,7 @@ console.log('\n── the arrows have to say what they are ──');
     ).length === 2);
   ok('the card measures the real text rather than passing a constant',
     mut('constantwidth') ? false
-      : /widthOf: \(t\) => ctx\.measureText\(String\(t \|\| ''\)\)\.width \+ padX \* 2/.test(strip(load(CARD))));
+      : /const widthOf = \(t\) => ctx\.measureText\(String\(t \|\| ''\)\)\.width \+ padX \* 2;/.test(strip(load(CARD))));
   ok('...with the font already set, since the measurement depends on it',
     strip(load(CARD)).indexOf('ctx.font = `600 ${size}px') < strip(load(CARD)).indexOf('const labels = planShareLabels('));
   ok('the labels come out in left-to-right order', plan.every((a, i) => i === 0 || a.x >= plan[i - 1].x));
@@ -444,7 +444,7 @@ console.log('\n── the arrows have to say what they are ──');
   // its scale, and the two formats do not share one.
   ok('the candidates are mapped into card space before they are planned',
     mut('planbeforescale') ? false
-      : /planShareLabels\(\s*\n?\s*candidates\.map\(\(c\) => \(\{ \.\.\.c, x: place\.x \+ c\.x \* sx, y: place\.y \+ c\.y \* sy \}\)\)/.test(s));
+      : /candidates\.map\(\(c\) => \{\s*\n\s*const mapped = \{ \.\.\.c, x: place\.x \+ c\.x \* sx, y: place\.y \+ c\.y \* sy \};/.test(s));
   ok('...and the chart hands over candidates rather than a finished plan',
     /markerCandidates: groups\.slice\(0, 200\)/.test(strip(load(CHART))));
   ok('...so the chip is drawn at the planned coordinate, not re-scaled a second time',
@@ -461,6 +461,16 @@ console.log('\n── the arrows have to say what they are ──');
   ok('a buy chip sits below the bar and a sell chip above', /l\.below \? my \+/.test(s));
   ok('a chip is clamped inside the chart image',
     mut('unclamped') ? false : /Math\.max\(place\.x \+ 4, Math\.min\(x, place\.x \+ place\.w - w - 4\)\)/.test(s));
+  // ⚠️ AND THE CLAMP HAPPENS BEFORE THE PLAN, OR IT UNDOES IT. Two chips near the right-hand edge
+  // are both pulled to the same boundary and land on top of each other however carefully the plan
+  // separated them where they started — the plan would have been reasoning about positions the
+  // chips never occupy.
+  ok('the edge clamp is applied before the collision plan, not after',
+    mut('clampafterplan') ? false
+      : /const clampX = \(cx, text\)/.test(s)
+        && s.indexOf('const clampX') < s.indexOf('const labels = planShareLabels('));
+  ok('...and it clamps the centre, which is what the plan compares',
+    /x: clampX\(mapped\.x, shareMarkerLabel\(mapped\)\)/.test(s));
   ok('the legend is drawn above the configuration lines',
     mut('nolegenddraw') ? false : /sy \+= drawLegend\(ctx, capture\?\.markerLegend/.test(s));
   ok('the legend draws a coloured dot per kind', /ctx\.arc\(x \+ dot \/ 2, y, dot \/ 2/.test(s));
@@ -731,7 +741,7 @@ if (MUT) {
     // the marker labels
     'nobuyword', 'sellsaysbuy', 'inventvalue', 'sumvalues', 'mixedisbuy', 'nogap',
     'ignoreprominence', 'guessposition', 'onelegendentry', 'legendeverything',
-    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale', 'ignorewidth', 'constantwidth',
+    'nolabeldraw', 'rawcoords', 'onecolourchip', 'unclamped', 'nolegenddraw', 'planbeforescale', 'doublescale', 'ignorewidth', 'constantwidth', 'clampafterplan',
     'computecoords', 'rebuildmarkers', 'newsignificance', 'touchlivemarkers',
   ]);
   if (!HOOKS.has(MUT)) {

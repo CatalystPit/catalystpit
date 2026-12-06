@@ -19,7 +19,7 @@ import {
   SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND as B, SHARE_FOOTER_NOTE,
   shareFrame, fitChart, priceText, changeText, chartShareCaption, chartShareFilename,
 } from '../../lib/chart/chart-share.mjs';
-import { planShareLabels } from '../../lib/chart/share-marker-labels.mjs';
+import { planShareLabels, shareMarkerLabel } from '../../lib/chart/share-marker-labels.mjs';
 
 const FONT_SPECS = [
   `500 64px ${B.serif}`, `700 italic 64px ${B.serif}`,
@@ -95,11 +95,24 @@ function drawMarkerLabels(ctx, capture, place, f) {
   // ⚠️ THE FONT IS SET BEFORE THE PLAN, because the plan measures with it. A fixed gap was a guess
   // about chip width and the guess was wrong by 50px.
   ctx.font = `600 ${size}px ${B.sans}`;
+  const widthOf = (t) => ctx.measureText(String(t || '')).width + padX * 2;
+  // ⚠️ THE EDGE CLAMP IS APPLIED BEFORE THE PLAN, NOT AFTER IT. A chip near the right-hand edge is
+  // pulled left so it stays inside the image — and two chips pulled to the same edge end up on top
+  // of each other however carefully the plan separated them where they started. Clamping the
+  // CENTRE here means the plan sees the position the chip will actually occupy, and the clamp in
+  // the drawing loop below becomes the no-op it should be.
+  const clampX = (cx, text) => {
+    const half = widthOf(text) / 2;
+    return Math.max(place.x + 4 + half, Math.min(cx, place.x + place.w - 4 - half));
+  };
   const labels = planShareLabels(
-    candidates.map((c) => ({ ...c, x: place.x + c.x * sx, y: place.y + c.y * sy })),
+    candidates.map((c) => {
+      const mapped = { ...c, x: place.x + c.x * sx, y: place.y + c.y * sy };
+      return { ...mapped, x: clampX(mapped.x, shareMarkerLabel(mapped)) };
+    }),
     {
       bounds: { x: place.x, y: place.y, w: place.w, h: place.h },
-      widthOf: (t) => ctx.measureText(String(t || '')).width + padX * 2,
+      widthOf,
       labelHeight: h,
     },
   );
