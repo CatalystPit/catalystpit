@@ -15,6 +15,13 @@ import { useRouter } from 'next/navigation';
 // component that renders one, and only BETWEEN complete sections. See lib/adsense.mjs.
 import { NO_ADS } from '../../lib/adsense.mjs';
 import AdSlot from '../../components/ads/AdSlot';
+import InsiderShareCard from '../../components/InsiderShareCard';
+// The daily rules — what "today" means, which date basis a daily view defaults to, and how a
+// figure is written — live in one pure module shared with the server query and the share card.
+import {
+  DAY_MODES, DAY_MODE_LABEL, DAILY_DEFAULT_BASIS, SHARE_KINDS, SHARE_KIND_LABEL,
+  dayLabel, etClock, fmtUsd as fmtUsdD, fmtShares as fmtSharesD, plural, shareUrl,
+} from '../../lib/insider-daily.mjs';
 
 // Does this scroll box currently overflow horizontally? Recomputed by ResizeObserver, so opening or
 // collapsing a dock re-answers it on the frame the layout changes — no measuring code, no listeners
@@ -690,6 +697,138 @@ function Filed({ d }) {
   return iso ? <time dateTime={iso}>{d}</time> : <>{d}</>;
 }
 
+// ── THE DAY'S TOTALS, ON THE PAGE ──────────────────────────────────────────
+//
+// Rendered only when a day is selected, between the filters and the table. Every figure comes from
+// the daily aggregate — one statement over the whole day — and never from the paginated rows below
+// it, which is why this block and the table can both be read without reconciling them by hand.
+//
+// ⚠️ IT SAYS WHAT IT CANNOT SAY. Four disclosures appear here and only when they are true of this
+// day: the dollars excluded by the price rule, the duplicate lines collapsed, the lines withheld
+// by the free end-of-day cutoff, and the fact that a transaction date and a filing date are
+// different things. Each one is a measured number, not a disclaimer.
+function DailyPanel({ d, err, mode, basis, onPickDay, onShare, onBasis }) {
+  if (err) {
+    return (
+      <div style={{background:C.redLight,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px",fontSize:12.5,color:C.redInk}}>
+        The day&rsquo;s totals could not be loaded ({err}). The table below is unaffected.
+      </div>
+    );
+  }
+  if (!d) {
+    return (
+      <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px",fontSize:12.5,color:C.muted}}>
+        Counting the day&hellip;
+      </div>
+    );
+  }
+  const b = d.buys || {}, s = d.sells || {};
+  const lines = (b.lines || 0) + (s.lines || 0);
+  const refused = (b.irreconcilableLines || 0) + (b.unpricedLines || 0)
+                + (s.irreconcilableLines || 0) + (s.unpricedLines || 0);
+  const refusedUsd = (b.valueWithheld || 0) + (s.valueWithheld || 0);
+  const basisWord = basis === 'filing' ? 'filed with the SEC on' : 'transacted on';
+  const LBL = {fontFamily:"'DM Sans',sans-serif",fontSize:10,fontWeight:700,letterSpacing:"0.6px",color:C.dim};
+  const tile = (label, side, tone) => (
+    <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:8,padding:"12px 14px",
+      borderLeft:`4px solid ${tone}`,minWidth:170,flex:"1 1 180px"}}>
+      <div style={LBL}>{label}</div>
+      <div className="cp-num" style={{fontFamily:"'DM Sans',sans-serif",fontSize:24,fontWeight:700,color:tone,marginTop:4}}>
+        {fmtUsdD(side.reconciledValue)}
+      </div>
+      <div style={{fontSize:11.5,color:C.muted,marginTop:3}}>
+        {plural(side.lines || 0, 'line')}
+        {(side.lines || 0) !== (side.reconciledLines || 0) && <> &middot; {side.reconciledLines || 0} priced</>}
+        {' '}&middot; {plural(side.companies || 0, 'company', 'companies')} &middot; {plural(side.insiders || 0, 'insider')}
+      </div>
+      <div style={{fontSize:11,color:C.dim,marginTop:2}}>{fmtSharesD(side.reconciledShares)} shares</div>
+    </div>
+  );
+  return (
+    <div data-cp-daily style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px",display:"flex",flexDirection:"column",gap:12}}>
+      <div style={{display:"flex",alignItems:"baseline",gap:10,flexWrap:"wrap"}}>
+        <h2 style={{fontFamily:"'DM Sans',sans-serif",fontSize:14,fontWeight:700,color:C.ink,margin:0,letterSpacing:"0.3px"}}>
+          {d.day ? `INSIDER ACTIVITY ${basisWord.toUpperCase()} ${dayLabel(d.day).toUpperCase()}` : 'NO DAY RESOLVED'}
+        </h2>
+        <span style={{fontSize:11,color:C.dim}}>
+          {/* ⚠️ THE EASTERN CLOCK, SPELLED OUT. A reader in London choosing "today" needs to know
+              which today, and so does anyone reading a screenshot of this. */}
+          {DAY_MODE_LABEL[mode] || 'Selected date'} &middot; now {etClock()} ET on {dayLabel(d.etToday, {weekday:false})}
+        </span>
+        <button onClick={onShare} style={{marginLeft:"auto",background:C.green,color:"#fff",border:`1px solid ${C.green}`,
+          borderRadius:6,padding:"8px 14px",fontSize:12.5,fontWeight:700,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>
+          Share this day ↗
+        </button>
+      </div>
+
+      {/* ── ⚠️ AN EMPTY DAY IS AN ANSWER, AND IT IS GIVEN AS ONE ─────────────────
+          Measured on 2026-12-06, a Sunday: the Eastern date is 2026-12-06 and the newest filing
+          day in the table is 2026-12-04, because EDGAR does not accept filings at the weekend.
+          Relabelling Friday's filings as today's is the easy lie here, so the day the reader asked
+          for keeps its own name and the latest day with activity is offered as a separate choice. */}
+      {lines === 0 ? (
+        <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:6,padding:"12px 14px",fontSize:12.5,color:C.text,lineHeight:1.65}}>
+          <strong>No open-market insider transactions were {basisWord} {d.day ? dayLabel(d.day) : 'this date'}.</strong>{' '}
+          {d.latestDayVisible && d.latestDayVisible !== d.day ? (
+            <>The most recent day with activity is {dayLabel(d.latestDayVisible)}
+              {' '}&mdash;{' '}
+              <button onClick={() => onPickDay(d.latestDayVisible)}
+                style={{background:"transparent",border:"none",color:C.green,textDecoration:"underline",cursor:"pointer",fontSize:12.5,fontFamily:"'DM Sans',sans-serif",padding:0}}>
+                show that day instead
+              </button>.
+            </>
+          ) : <>No later filing day is available.</>}
+          {' '}SEC filing days are business days: a Saturday, a Sunday or a market holiday carries
+          no Form 4 filings at all.
+        </div>
+      ) : (
+        <>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap"}}>
+            {tile('PURCHASES', b, C.green)}
+            {tile('SALES', s, C.red)}
+          </div>
+
+          {/* The three one-click cuts, which are also the three share cards. */}
+          <div style={{fontSize:12.5,color:C.text,lineHeight:1.7}}>
+            {plural(lines, 'open-market transaction line')} from {plural((b.filings||0)+(s.filings||0), 'Form 4 filing')}.
+            {' '}Dollar totals cover only the {(b.reconciledLines||0)+(s.reconciledLines||0)} lines whose
+            price reconciles against the licensed session close.
+            {refused > 0 && (
+              <> {plural(refused, 'line')} {refused === 1 ? 'does' : 'do'} not, and {refused === 1 ? 'is' : 'are'} excluded
+                from the totals &mdash; together {refused === 1 ? 'it claims' : 'they claim'} {fmtUsdD(refusedUsd)}, which is
+                why the figure above is not a sum of the column.</>
+            )}
+            {d.collapsedLines > 0 && (
+              <> {plural(d.collapsedLines, 'further line')} {d.collapsedLines === 1 ? 'is' : 'are'} an exact duplicate
+                of another &mdash; the same insider, company, date, share count and value arriving under a second
+                accession, which affiliated entities file routinely &mdash; and {d.collapsedLines === 1 ? 'is' : 'are'} counted
+                once here while still appearing in the table below.</>
+            )}
+            {d.withheld > 0 && (
+              <> {plural(d.withheld, 'transaction line')} filed that day {d.withheld === 1 ? 'is' : 'are'} not included:
+                free access ends at the previous session close and most Form 4s are filed after the bell.</>
+            )}
+          </div>
+
+          {/* ⚠️ TRADED AND FILED, AS TWO RANGES, BECAUSE THEY ARE TWO FACTS. */}
+          <div style={{fontSize:11.5,color:C.muted}}>
+            {basis === 'filing'
+              ? <>All of these were filed on {dayLabel(d.day, {weekday:false})}; the transactions themselves
+                  took place between {dayLabel(d.tradedRange?.first, {weekday:false}) || '—'} and {dayLabel(d.tradedRange?.last, {weekday:false}) || '—'}.</>
+              : <>All of these were transacted on {dayLabel(d.day, {weekday:false})}; they were filed between
+                  {' '}{dayLabel(d.filedRange?.first, {weekday:false}) || '—'} and {dayLabel(d.filedRange?.last, {weekday:false}) || '—'}.</>}
+            {' '}
+            <button onClick={() => onBasis(basis === 'filing' ? 'trade' : 'filing')}
+              style={{background:"transparent",border:"none",color:C.green,textDecoration:"underline",cursor:"pointer",fontSize:11.5,fontFamily:"'DM Sans',sans-serif",padding:0}}>
+              Switch to {basis === 'filing' ? 'transaction' : 'filing'} dates
+            </button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function InsidersClient({ initialData = null }) {
   const [data, setData] = useState(initialData);   // raw API payload (view-shaped)
   // ⚠️ NOT `useState(true)` WHEN THE SERVER ALREADY ANSWERED — a full table in hand, replaced by a
@@ -726,6 +865,14 @@ export default function InsidersClient({ initialData = null }) {
   const [maxPrice, setMaxPrice] = useState(0);  // share-price ceiling (penny = 5)
   const [dateBasis, setDateBasis] = useState('trade'); // window applies to trade or filing date
   const [maxDelay, setMaxDelay] = useState(0);  // filing-delay ceiling (days)
+  // ── DAILY ACTIVITY ───────────────────────────────────────────────────────
+  // null = the room's normal rolling-window behaviour, untouched. A string selects ONE day:
+  // 'today' | 'yesterday' | 'latest' | an explicit yyyy-mm-dd from a shared link.
+  const [dayMode, setDayMode] = useState(null);
+  const [daily, setDaily] = useState(null);         // insiderDailyActivity payload
+  const [dailyErr, setDailyErr] = useState(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareKind, setShareKind] = useState('both');
   const router = useRouter();
   /**
    * Open a row's ticker page — but only when the filer's symbol IS one.
@@ -766,6 +913,10 @@ export default function InsidersClient({ initialData = null }) {
         if (name) q.set('name', name);
         if (name && insiderCo) q.set('co', insiderCo);   // pin to the exact person's company
         if (days > 0) q.set('days', String(days));
+        // ⚠️ THE DAY GOES TO THE SERVER, NOT TO A .filter() ON WHAT CAME BACK. The route applies
+        // it before LIMIT and recomputes the total, so the pagination and the count under a daily
+        // heading describe the day rather than the fifty rows we happened to be holding.
+        if (dayMode) q.set('day', dayMode);
         if (minValue > 0) q.set('minValue', String(minValue));
         if (maxPrice > 0) q.set('maxPrice', String(maxPrice));
         if (maxDelay > 0) q.set('maxDelay', String(maxDelay));
@@ -790,10 +941,108 @@ export default function InsidersClient({ initialData = null }) {
     } finally {
       setLoading(false);
     }
-  }, [days, minValue, maxPrice, maxDelay, role, txn, sector, dateBasis, insiderCo, intel, page, pageSize, convSort]);
+  }, [days, minValue, maxPrice, maxDelay, role, txn, sector, dateBasis, insiderCo, intel, page, pageSize, convSort, dayMode]);
 
   // Reset to page 0 whenever the filter set / view / search changes (so we never land on a stale page).
-  useEffect(() => { setPage(0); }, [activeView, days, minValue, maxPrice, maxDelay, role, txn, sector, dateBasis, debouncedSearch, intel, pageSize, convSort]);
+  useEffect(() => { setPage(0); }, [activeView, days, minValue, maxPrice, maxDelay, role, txn, sector, dateBasis, debouncedSearch, intel, pageSize, convSort, dayMode]);
+
+  /**
+   * SELECTING A DAY.
+   *
+   * ⚠️ IT SWITCHES THE BASIS TO FILED, AND THE ROOM'S DEFAULT IS TRADED. A Form 4 is due two
+   * business days after the transaction, so "today" by TRANSACTION date is a set that mostly has
+   * not been filed yet and keeps growing for two more days — measured on 2026-12-04, 473 lines
+   * were filed and 45 were traded that day. A reader asking what happened today is asking what
+   * was disclosed today, and a daily post that moves after publication is worse than no post.
+   * Flipping back to Traded is one click and is a legitimately different question.
+   *
+   * ⚠️ AND IT CLEARS THE ROLLING WINDOW. "Last 7 days" and "on this one day" are contradictory
+   * instructions; leaving both set would silently intersect them.
+   */
+  const pickDay = useCallback((mode) => {
+    setDayMode(mode);
+    if (mode) { setDateBasis(DAILY_DEFAULT_BASIS); setDays(0); }
+    setSearch(''); setDebouncedSearch(''); setInsiderCo('');
+  }, []);
+
+  /** A day + a transaction type in one click — the three views the daily workflow is built on. */
+  const pickDailyView = useCallback((mode, view) => {
+    pickDay(mode);
+    setActiveView(view);
+  }, [pickDay]);
+
+  // ── THE DAY'S TOTALS ─────────────────────────────────────────────────────
+  // Fetched separately from the rows, because it is a different question: the rows are a page of
+  // a day and this is the whole of it. Refetched when the day or the date basis changes, and NOT
+  // when the page turns — turning a page does not change what the day held.
+  useEffect(() => {
+    if (!dayMode) { setDaily(null); setDailyErr(null); return undefined; }
+    let alive = true;
+    (async () => {
+      try {
+        const q = new URLSearchParams({ view: 'daily', day: dayMode });
+        if (dateBasis === 'filing') q.set('dateField', 'filing');
+        const r = await fetch(`/api/insiders?${q.toString()}`);
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = await r.json();
+        if (j.error) throw new Error(j.error);
+        if (alive) { setDaily(j); setDailyErr(null); }
+      } catch (e) { if (alive) { setDaily(null); setDailyErr(e.message); } }
+    })();
+    return () => { alive = false; };
+  }, [dayMode, dateBasis]);
+
+  /**
+   * ── THE URL CARRIES THE DAY, SO A LINK REPRODUCES THE RESEARCH ───────────
+   *
+   * ⚠️ replace, NOT push: the chips are filters, not pages, and pushing would bury the back button
+   * under one entry per click.
+   *
+   * ⚠️ AND NO INDEXABLE PAGE IS CREATED BY ANY OF THIS. /insiders declares a self-canonical to the
+   * bare path in its server metadata, so every one of these query strings resolves to the one
+   * canonical URL — which is the documented way to have shareable state without minting a thin
+   * indexable page per date. The server component never reads searchParams, so the HTML a crawler
+   * is served is identical whatever is in the query string, and the route stays statically
+   * regenerated rather than becoming dynamic.
+   */
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const q = new URLSearchParams();
+    if (dayMode) q.set('day', dayMode);
+    if (dayMode && (activeView === 'buying' || activeView === 'selling')) {
+      q.set('type', activeView === 'buying' ? 'buys' : 'sells');
+    }
+    if (dayMode && dateBasis === 'trade') q.set('basis', 'trade');
+    const next = q.toString() ? `/insiders?${q.toString()}` : '/insiders';
+    if (`${window.location.pathname}${window.location.search}` !== next) {
+      router.replace(next, { scroll: false });
+    }
+  }, [dayMode, activeView, dateBasis, router]);
+
+  /**
+   * ⚠️ READ ONCE, FROM window.location, AND DELIBERATELY NOT FROM useSearchParams. That hook
+   * requires a Suspense boundary at build time and opts the route out of the static shell this
+   * page was explicitly converted TO — /insiders is regenerated every 300s and serves its first
+   * screen from the edge. A one-shot read in a mount effect is client-only and costs the static
+   * render nothing.
+   */
+  const bootedUrl = useRef(false);
+  useEffect(() => {
+    if (bootedUrl.current || typeof window === 'undefined') return;
+    bootedUrl.current = true;
+    const p = new URLSearchParams(window.location.search);
+    const d = (p.get('day') || '').trim();
+    if (!d) return;
+    const ok = DAY_MODES.includes(d) || /^\d{4}-\d{2}-\d{2}$/.test(d);
+    if (!ok) return;
+    setDayMode(d);
+    setDays(0);
+    setDateBasis(p.get('basis') === 'trade' ? 'trade' : DAILY_DEFAULT_BASIS);
+    const t = p.get('type');
+    if (t === 'buys') { setActiveView('buying'); setShareKind('buys'); }
+    else if (t === 'sells') { setActiveView('selling'); setShareKind('sells'); }
+    else setActiveView('latest');
+  }, []);
 
   // Debounce raw search → debouncedSearch
   useEffect(() => {
@@ -944,6 +1193,66 @@ export default function InsidersClient({ initialData = null }) {
 
       {/* CONTROLS: search + category grid */}
       <div style={{maxWidth:1380,margin:"0 auto",padding:"16px 24px 0",display:"flex",flexDirection:"column",gap:14}}>
+        {/* ── ⚠️ DAILY ACTIVITY: A DAY IS NOT A WINDOW, SO IT IS NOT A FOURTH WINDOW CHIP ──────
+            The WINDOW row below is a rolling look-back — "the last 7 days" — and this is a single
+            calendar day with its own totals, its own share card and its own URL. Putting "Today"
+            in that row would have read as 1d and silently intersected with it. Selecting a day
+            here clears the window, for the same reason.
+
+            The three buttons on the right are the whole daily workflow in one click each: open the
+            page, pick buys or sells, press Share. */}
+        <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",background:C.white,
+          border:`1px solid ${C.border}`,borderRadius:8,padding:"10px 12px"}}>
+          <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:10,fontWeight:700,color:C.dim,letterSpacing:"0.6px"}}>DAY</span>
+          {DAY_MODES.map(k=>{
+            const active = dayMode === k;
+            return (
+              <button key={k} onClick={()=>pickDay(active ? null : k)}
+                style={{background:active?C.green:C.white,color:active?'#fff':C.muted,
+                  border:`1px solid ${active?C.green:C.border}`,borderRadius:5,padding:"6px 11px",
+                  fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>
+                {DAY_MODE_LABEL[k]}
+              </button>
+            );
+          })}
+          {/* An explicit date arrives from a shared link and is not one of the three modes; it gets
+              its own chip rather than leaving the row looking as though nothing were selected. */}
+          {dayMode && !DAY_MODES.includes(dayMode) && (
+            <span style={{background:C.green,color:"#fff",borderRadius:5,padding:"6px 11px",fontSize:11.5,fontWeight:600}}>
+              {dayLabel(dayMode, {weekday:false})}
+            </span>
+          )}
+          {dayMode && (
+            <button onClick={()=>pickDay(null)}
+              style={{background:"transparent",border:"none",color:C.muted,fontSize:11.5,cursor:"pointer",fontFamily:"'DM Sans',sans-serif",textDecoration:"underline"}}>
+              clear
+            </button>
+          )}
+          <span style={{fontFamily:"'DM Sans',sans-serif",fontSize:10,fontWeight:700,color:C.dim,letterSpacing:"0.6px",marginLeft:10}}>DAILY VIEW</span>
+          {[
+            {k:'buying', l:"Today's buys",    kind:'buys'},
+            {k:'selling',l:"Today's sells",   kind:'sells'},
+            {k:'latest', l:"Today's activity",kind:'both'},
+          ].map(o=>{
+            const active = dayMode === 'today' && activeView === o.k;
+            return (
+              <button key={o.k} onClick={()=>{ pickDailyView('today', o.k); setShareKind(o.kind); }}
+                style={{background:active?C.selBg:C.white,color:active?C.selFg:C.text,
+                  border:`1px solid ${active?C.selBg:C.border}`,borderRadius:5,padding:"6px 11px",
+                  fontSize:11.5,fontWeight:600,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>
+                {o.l}
+              </button>
+            );
+          })}
+          {/* ⚠️ ALWAYS VISIBLE, EVEN WITH NO DAY SELECTED, and it selects one rather than being
+              disabled. A disabled Share button teaches a reader nothing; this one opens the card
+              for the latest filing day, which is what somebody pressing it wants. */}
+          <button onClick={()=>{ if (!dayMode) pickDay('latest'); setShareOpen(true); }}
+            style={{marginLeft:"auto",background:C.green,color:"#fff",border:`1px solid ${C.green}`,
+              borderRadius:6,padding:"7px 14px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"'DM Sans',sans-serif"}}>
+            Share ↗
+          </button>
+        </div>
         <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap"}}>
           {/* Ticker vs Insider-name search mode */}
           <div style={{display:"inline-flex",border:`1px solid ${C.border}`,borderRadius:5,overflow:"hidden"}}>
@@ -1051,7 +1360,18 @@ export default function InsidersClient({ initialData = null }) {
             );
           })}
         </div>
+
+        {/* The day's totals sit between the filters that chose the day and the rows that sample it,
+            which is the only place a reader can compare them without scrolling. */}
+        {dayMode && (
+          <DailyPanel d={daily} err={dailyErr} mode={dayMode} basis={dateBasis}
+            onPickDay={pickDay} onBasis={setDateBasis} onShare={()=>setShareOpen(true)} />
+        )}
       </div>
+
+      {shareOpen && (
+        <InsiderShareCard data={daily} kind={shareKind} onClose={()=>setShareOpen(false)} />
+      )}
 
       {/* MAIN PANEL */}
       <div style={{maxWidth:1380,margin:"16px auto",padding:"0 24px 40px"}}>

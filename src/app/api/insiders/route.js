@@ -11,7 +11,7 @@ import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
 // NOT_SUPERSEDED is how a retracted filing comes back on one surface after being fixed on the
 // other — this route was itself the eighth consumer that got missed. What stays here is its own
 // filter layer: fifteen optional query parameters that belong to a request, not to a page.
-import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags, insiderClusterBuys, insiderCeoCfoBuying }
+import { TICKER_IS_A_SYMBOL, NOT_SUPERSEDED, WINDOW_DAYS, ROW_VIEWS, enrichRows, parseTags, insiderClusterBuys, insiderCeoCfoBuying, insiderDailyActivity }
   from '../../../lib/insider-queries.mjs';
 
 export const runtime = 'nodejs';
@@ -308,6 +308,29 @@ export async function GET(request) {
       console.log(`[insiders_api] view=ceo_cfo_buying companies=${payload.companies.length} qualifying=${payload.qualifying} loggedIn=${loggedIn}`);
       return Response.json({ ...payload, loggedIn }, { headers: NO_STORE });
     }
+    // ── ⚠️ THE DAY'S TOTALS, COMPUTED OVER THE DAY AND NOT OVER A PAGE ────────────────────────
+    //
+    // This is what makes a shared graphic honest. The row list below is paginated — 50 at a time —
+    // and a card built from it would say "insiders bought $21M today" while describing the first
+    // fifty lines of several hundred. insiderDailyActivity runs one statement with no LIMIT: every
+    // count is a COUNT(*) over the whole eligible set and the top lists are selected from the same
+    // CTE those counts come from.
+    //
+    // ⚠️ AND IT TAKES THE CALLER'S OWN CUTOFF. Measured: on filing_date 2026-12-04 there are 473
+    // open-market lines and only 79 were ingested before that session's close, because Form 4s are
+    // filed after the bell. So a Free caller's day is genuinely a seventh of a Pro caller's, and
+    // the payload returns `withheld` so the UI can say which it is rather than publish a seventh
+    // of a day as the day.
+    if (view === 'daily') {
+      const dailyTier = await resolveUserTier();
+      const payload = await insiderDailyActivity({
+        mode: searchParams.get('day') || 'latest',
+        dateField: searchParams.get('dateField') === 'trade' ? 'trade' : 'filing',
+        cutoff: eodCutoffIso(dailyTier),
+      });
+      console.log(`[insiders_api] view=daily mode=${payload.mode} day=${payload.day} buys=${payload.buys.lines} sells=${payload.sells.lines} withheld=${payload.withheld} loggedIn=${loggedIn}`);
+      return Response.json({ ...payload, tier: dailyTier, loggedIn }, { headers: NO_STORE });
+    }
     if (view === 'trends') {
       const payload = await trends();
       console.log(`[insiders_api] view=trends sentiment=${payload.sentiment.length} trending=${payload.trending.length} loggedIn=${loggedIn}`);
@@ -368,6 +391,7 @@ export async function GET(request) {
     // apply their open-market WHERE. So skip the view filter only when searching a specific insider.
     if (cfg.where && !name) conds.push(cfg.where);
     if (days && days > 0) conds.push(sql`${dateField} >= current_date - make_interval(days => ${days})`);
+    const dayParam = (searchParams.get('day') || '').trim();
     if (minValue && minValue > 0) conds.push(gte(insiderTrades.totalValue, minValue));
     if (maxValue && maxValue > 0) conds.push(sql`${insiderTrades.totalValue} <= ${maxValue}`);
     if (minPrice && minPrice > 0) conds.push(gte(insiderTrades.pricePerShare, minPrice));
@@ -410,6 +434,58 @@ export async function GET(request) {
     // minutes ago). Historical source dates are untouched — this is an access rule, not a mutation.
     const cutoff = eodCutoffIso(tier);
     if (cutoff) conds.push(sql`${insiderTrades.insertedAt} <= ${cutoff}::timestamptz`);
+
+    // ── ⚠️ A SINGLE DAY, APPLIED IN THE DATABASE, BEFORE THE LIMIT ────────────────────────────
+    //
+    // The day filter has to be here and not in the client, and that is the whole point of the
+    // feature: a reader who picks "today's buys" and shares the result is making a claim about the
+    // day. A client-side filter would narrow the FIFTY ROWS this route had already chosen and
+    // leave the count, the pagination and every total describing something else.
+    //
+    // ⚠️ AND THE BOUNDARY IS EASTERN, NOT UTC. The database runs UTC, so between 19:00 and 23:59
+    // ET current_date is already tomorrow: "today" computed from it is empty every evening, at
+    // exactly the hours Form 4s arrive. today and yesterday resolve from America/New_York; an
+    // explicit yyyy-mm-dd is bound as a date and needs no clock at all.
+    //
+    // ⚠️ AND IT SITS AFTER THE CUTOFF, WHICH IS NOT COSMETIC. `latest` means "the newest day this
+    // caller can actually see": measured on 2026-12-04, 473 open-market lines were filed and only
+    // 79 had been ingested by that session's close, because Form 4s are filed after the bell. The
+    // subquery therefore repeats the SAME cutoff — resolving it without one would point a Free
+    // reader at a day they are served nothing from, which looks exactly like a broken page.
+    const DAY_COL = sql.raw(searchParams.get('dateField') === 'filing' ? 'filing_date' : 'transaction_date');
+    if (dayParam === 'today') {
+      conds.push(sql`${dateField} = (now() at time zone 'America/New_York')::date`);
+    } else if (dayParam === 'yesterday') {
+      conds.push(sql`${dateField} = (now() at time zone 'America/New_York')::date - 1`);
+    } else if (dayParam === 'latest') {
+      conds.push(sql`${dateField} = (
+        select max(d.${DAY_COL}) from insider_trades d
+         where d.superseded_by is null and d.action in ('BUY','SELL')
+           and d.is_derivative is not true and d.is_amendment is not true
+           and d.transaction_date <= (now() at time zone 'America/New_York')::date
+           ${cutoff ? sql`and d.inserted_at <= ${cutoff}::timestamptz` : sql``}
+      )`);
+    } else if (/^\d{4}-\d{2}-\d{2}$/.test(dayParam)) {
+      conds.push(sql`${dateField} = ${dayParam}::date`);
+    }
+    // ⚠️ WHEN A DAY IS SELECTED, THE ROWS OBEY THE SAME EXCLUSIONS AS THE DAY'S TOTALS.
+    //
+    // insiderDailyActivity drops derivative lines (a written option premium is not a share price:
+    // 1,154 BUY and 1,329 SELL rows in this table carry is_derivative) and amendment lines (an
+    // unlinked 4/A counts its filer twice). The browse views do not, because they are the general
+    // feed with other callers. Under a daily heading that divergence would put a line in the table
+    // that the total above it does not count — the one inconsistency a reader finds and nobody can
+    // explain.
+    //
+    // ⚠️ THE DEDUPLICATION IS NOT REPRODUCED HERE, AND THE PAGE SAYS SO. The aggregate collapses
+    // an identical (action, ticker, insider, date, shares, value) quintuple to one line — 82 groups
+    // and 92 surplus lines over 30 days, 3 on 2026-12-04 — so the table can show more lines than
+    // the total counts. Both are true: the table shows every filing with its SEC link, the total
+    // counts every transaction once, and the daily panel publishes the number collapsed.
+    if (dayParam) {
+      conds.push(sql`${insiderTrades.isDerivative} is not true`);
+      conds.push(sql`${insiderTrades.isAmendment} is not true`);
+    }
 
     const whereClause = conds.length === 1 ? conds[0] : and(...conds);
 

@@ -693,3 +693,294 @@ export async function insiderCeoCfoBuying() {
     })),
   };
 }
+
+// ── DAILY INSIDER ACTIVITY ─────────────────────────────────────────────────
+//
+// One day of open-market insider transactions, aggregated server-side over the WHOLE eligible
+// dataset and then shaped for a page, a share card and a caption. The rules, the measurements
+// behind them and the day arithmetic are documented in lib/insider-daily.mjs; this is the SQL.
+//
+// ⚠️ ONE STATEMENT, AND THE FIGURES COME FROM IT RATHER THAN FROM A PAGE OF ROWS. The brief's
+// sharpest requirement is "do not accidentally share only the first page of results while claiming
+// totals for the whole day", and the shape of this function is the answer to it: nothing here
+// paginates, the counts are COUNT(*) over every qualifying line, and the top lists are selected
+// from the same CTE the counts are taken from.
+//
+// ⚠️ SCAN WINDOW ON THE CHOSEN DATE FIELD ONLY. The day modes never reach further back than
+// "the latest day with anything in it", so a 45-day scan is generous; bounding both dates with an
+// OR would defeat the index on each.
+const DAILY_SCAN_DAYS = 45;
+/** How many recent days the UI may offer as alternatives when the chosen one is empty. */
+const DAILY_DAY_OPTIONS = 10;
+/** Top-list length. Five fit a 1080x1350 card; the page shows the same five. */
+export const DAILY_TOP_N = 5;
+
+/**
+ * @param {object}  o
+ * @param {'today'|'yesterday'|'latest'} [o.mode='latest']
+ * @param {'filing'|'trade'} [o.dateField='filing']
+ * @param {?string} [o.cutoff]  eodCutoffIso(tier) — ISO instant, or null for Pro/Elite
+ */
+export async function insiderDailyActivity({ mode = 'latest', dateField = 'filing', cutoff = null } = {}) {
+  // ⚠️ AN EXPLICIT DATE IS A FOURTH MODE, because a SHARED LINK has to reproduce the day it was
+  // shared about. "?day=latest" means something different tomorrow; "?day=2026-12-04" does not,
+  // and a post that still resolves to the day it quotes a week later is the difference between a
+  // citation and a moving target. Validated against the shape here, so nothing from the query
+  // string reaches the statement except as a bound date.
+  const explicit = /^\d{4}-\d{2}-\d{2}$/.test(String(mode)) ? String(mode) : null;
+  const m = ['today', 'yesterday', 'latest'].includes(mode) ? mode : 'latest';
+  const basis = dateField === 'trade' ? 'trade' : 'filing';
+  // ⚠️ A WHITELISTED COLUMN NAME, RAW. It is chosen from a two-element set three lines above and
+  // never touches the request string; binding it as a parameter would compare the column to a
+  // literal instead of selecting it.
+  const DF = sql.raw(basis === 'trade' ? 'transaction_date' : 'filing_date');
+  // Built here rather than inline: a conditional sql`` inside a template reads as if the branch
+  // were part of the statement, and this one decides whether a column exists at all.
+  const VISIBLE = cutoff
+    ? sql`(insider_trades.inserted_at <= ${cutoff}::timestamptz)`
+    : sql`true`;
+  // ⚠️ THE DAY IS CHOSEN IN JAVASCRIPT AND BOUND, NOT DECIDED BY A SQL `case` OVER A PARAMETER.
+  // A case had to compare an untyped bound parameter against string literals, which is where
+  // "could not determine data type of parameter" comes from, and it put a date-shape regex --
+  // backslashes and all -- inside a JS template literal, where \d does not survive.
+  const DAY_EXPR = explicit ? sql`${explicit}::date`
+    : m === 'today' ? sql`(select et_today from bounds)`
+      : m === 'yesterday' ? sql`(select et_today from bounds) - 1`
+        // ⚠️ RESOLVED OVER VISIBLE ROWS ONLY. Pointing a Free caller at a day whose rows are all
+        // beyond their cutoff would be an empty page with a confident date on it.
+        : sql`(select max(${DF}) from deduped where visible)`;
+
+  const res = await db.execute(sql`
+    with bounds as (
+      -- ⚠️ NOT current_date. The database runs UTC, so from 19:00 ET onwards current_date is
+      -- already tomorrow and "today's filings" would be empty every evening.
+      select (now() at time zone 'America/New_York')::date as et_today
+    ),
+    eligible as (
+      -- ⚠️ NOT ALIASED: the two imported predicates name the table.
+      select insider_trades.action, insider_trades.ticker, insider_trades.company,
+             insider_trades.executive, insider_trades.title, insider_trades.shares,
+             insider_trades.total_value, insider_trades.price_per_share,
+             insider_trades.transaction_date, insider_trades.filing_date,
+             insider_trades.filing_url, insider_trades.accession, insider_trades.id,
+             upper(btrim(insider_trades.executive)) as exec_key,
+             -- ⚠️ THE CUTOFF IS A COLUMN, NOT A WHERE. Carried as a flag so the rows beyond it can
+             -- be COUNTED without being read: the withheld count below is the only thing computed from
+             -- them, and no column of theirs is selected, aggregated or returned anywhere.
+             ${VISIBLE} as visible,
+             ref.close as ref_close
+        from insider_trades
+        -- left join: no licensed close must not delete the filing, only its contribution.
+        left join lateral (
+          select c.close from ticker_daily_candles c
+           where c.ticker = insider_trades.ticker
+             and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+             and c.date <= insider_trades.transaction_date and c.close > 0
+           order by c.date desc limit 1
+        ) ref on true
+       where insider_trades.action in ('BUY', 'SELL')
+         -- ⚠️ action IS AN EXACT PROXY FOR THE SEC CODE AND NOTHING MORE. Measured over the whole
+         -- table: BUY <-> 'P' and SELL <-> 'S' with no exceptions, every other code is 'OTHER'. So
+         -- grants (A, 40,013 rows), tax withholding (F, 30,532), option exercises (M, 27,212),
+         -- gifts (G) and conversions (C) are already out. What action does NOT exclude is a
+         -- DERIVATIVE purchase or sale -- 1,154 BUY and 1,329 SELL rows carry is_derivative --
+         -- because a written option is still coded P or S. A premium is not a share price, so:
+         and insider_trades.is_derivative is not true
+         -- Both halves, as in the cluster and officer aggregates: an unlinked 4/A would otherwise
+         -- count its filer twice.
+         and insider_trades.is_amendment is not true
+         and ${NOT_SUPERSEDED}
+         and ${TICKER_IS_A_SYMBOL}
+         -- Three rows in this table are dated in the future, the furthest 2028-03-19.
+         and insider_trades.transaction_date <= (select et_today from bounds)
+         and insider_trades.${DF} >= (select et_today from bounds) - ${sql.raw(String(DAILY_SCAN_DAYS))}
+    ),
+    priced as (
+      select e.*,
+             case
+               when e.price_per_share > 0 and e.ref_close > 0
+                 and (e.price_per_share / e.ref_close
+                        > ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))}
+                      or e.price_per_share / e.ref_close
+                        < 1.0 / ${sql.raw(String(MAX_RECONCILABLE_PRICE_RATIO))})
+                 then 'irreconcilable'
+               when e.price_per_share > 0 and e.ref_close > 0 then 'reconciled'
+               else 'unpriced'
+             end as price_state
+        from eligible e
+    ),
+    -- ⚠️ ONE TRANSACTION, ONE LINE. Claritev on 2026-12-04 arrived as two Form 4s from ARES
+    -- MANAGEMENT LLC, 61 seconds apart, each reporting the same 200,000 shares at $4,100,000 on
+    -- the same date, under two accessions and with owner_cik NULL on both. 82 such groups and 92
+    -- surplus lines in the last 30 days. Collapsing the quintuple is what stops the dollar total
+    -- counting one sponsor's transaction twice and stops the top list rendering what looks like a
+    -- duplicate-row bug. The earliest accession is the one kept, so the result is stable.
+    deduped as (
+      select distinct on (action, ticker, exec_key, transaction_date, shares, total_value) *
+        from priced
+       order by action, ticker, exec_key, transaction_date, shares, total_value, accession, id
+    ),
+    target as (select ${DAY_EXPR} as day),
+    day_rows as (
+      select d.* from deduped d where d.${DF} = (select day from target)
+    ),
+    shown as (select * from day_rows where visible),
+    -- Day-scoped, so the figure published beside the day's totals is the number of surplus lines
+    -- collapsed OUT OF THOSE TOTALS -- not a 45-day count that cannot be checked against anything
+    -- on the page.
+    dupes as (
+      select (select count(*) from priced
+               where ${DF} = (select day from target) and visible)
+           - (select count(*) from deduped
+               where ${DF} = (select day from target) and visible) as collapsed
+    ),
+    agg as (
+      select
+        count(*) filter (where action = 'BUY')::int                              as buy_lines,
+        count(distinct ticker)    filter (where action = 'BUY')::int             as buy_companies,
+        count(distinct exec_key)  filter (where action = 'BUY')::int             as buy_insiders,
+        count(distinct accession) filter (where action = 'BUY')::int             as buy_filings,
+        count(*) filter (where action = 'BUY' and price_state = 'reconciled')::int    as buy_reconciled,
+        count(*) filter (where action = 'BUY' and price_state = 'irreconcilable')::int as buy_irreconcilable,
+        count(*) filter (where action = 'BUY' and price_state = 'unpriced')::int      as buy_unpriced,
+        -- ⚠️ AN EMPTY SUM IS NULL, NOT ZERO, AND THE CASE IS WHAT MAKES IT SO. sum() over no rows
+        -- already returns NULL, but sum(case ... else 0 end) over rows that all fail the price
+        -- rule returns 0 -- a figure, where there is none. The counts decide; the sum follows.
+        case when count(*) filter (where action = 'BUY' and price_state = 'reconciled') = 0 then null
+             else sum(case when action = 'BUY' and price_state = 'reconciled' then total_value else 0 end)
+        end                                                                      as buy_value,
+        case when count(*) filter (where action = 'BUY' and price_state = 'reconciled') = 0 then null
+             else sum(case when action = 'BUY' and price_state = 'reconciled' then shares else 0 end)
+        end                                                                      as buy_shares,
+        -- The dollars we refused to publish, published. On 2026-12-04 this was larger than the
+        -- total we did publish, which is the whole argument for the price rule.
+        sum(case when action = 'BUY' and price_state <> 'reconciled' then total_value else 0 end)
+                                                                                 as buy_value_withheld,
+        count(*) filter (where action = 'SELL')::int                             as sell_lines,
+        count(distinct ticker)    filter (where action = 'SELL')::int            as sell_companies,
+        count(distinct exec_key)  filter (where action = 'SELL')::int            as sell_insiders,
+        count(distinct accession) filter (where action = 'SELL')::int            as sell_filings,
+        count(*) filter (where action = 'SELL' and price_state = 'reconciled')::int    as sell_reconciled,
+        count(*) filter (where action = 'SELL' and price_state = 'irreconcilable')::int as sell_irreconcilable,
+        count(*) filter (where action = 'SELL' and price_state = 'unpriced')::int      as sell_unpriced,
+        case when count(*) filter (where action = 'SELL' and price_state = 'reconciled') = 0 then null
+             else sum(case when action = 'SELL' and price_state = 'reconciled' then total_value else 0 end)
+        end                                                                      as sell_value,
+        case when count(*) filter (where action = 'SELL' and price_state = 'reconciled') = 0 then null
+             else sum(case when action = 'SELL' and price_state = 'reconciled' then shares else 0 end)
+        end                                                                      as sell_shares,
+        sum(case when action = 'SELL' and price_state <> 'reconciled' then total_value else 0 end)
+                                                                                 as sell_value_withheld,
+        min(transaction_date)                                                    as first_traded,
+        max(transaction_date)                                                    as last_traded,
+        min(filing_date)                                                         as first_filed,
+        max(filing_date)                                                         as last_filed
+      from shown
+    ),
+    -- ⚠️ GROUPED BY (TICKER, INSIDER), NOT BY ROW. A 10b5-1 programme reaches this table as one
+    -- line per price tranche -- Atlassian's chief executive was 84 lines inside 15 filings over
+    -- one 30-day window -- so a top list of ROWS shows one person eleven times and understates
+    -- their size in every entry. Ranked on corroborated value only: a line with no usable price
+    -- cannot be ordered against one that has, and the counts above say how many there were.
+    top_buys as (
+      select coalesce(json_agg(t order by t.value desc), '[]'::json) as j from (
+        select ticker, max(company) as company, max(executive) as executive, max(title) as role,
+               count(*)::int as lines, count(distinct accession)::int as filings,
+               sum(shares) as shares, sum(total_value) as value,
+               min(transaction_date) as traded_first, max(transaction_date) as traded_last,
+               max(filing_date) as filed,
+               (array_agg(filing_url order by filing_date desc, id desc))[1] as filing_url
+          from shown
+         where action = 'BUY' and price_state = 'reconciled'
+         group by ticker, exec_key
+         order by sum(total_value) desc
+         limit ${sql.raw(String(DAILY_TOP_N))}
+      ) t
+    ),
+    top_sells as (
+      select coalesce(json_agg(t order by t.value desc), '[]'::json) as j from (
+        select ticker, max(company) as company, max(executive) as executive, max(title) as role,
+               count(*)::int as lines, count(distinct accession)::int as filings,
+               sum(shares) as shares, sum(total_value) as value,
+               min(transaction_date) as traded_first, max(transaction_date) as traded_last,
+               max(filing_date) as filed,
+               (array_agg(filing_url order by filing_date desc, id desc))[1] as filing_url
+          from shown
+         where action = 'SELL' and price_state = 'reconciled'
+         group by ticker, exec_key
+         order by sum(total_value) desc
+         limit ${sql.raw(String(DAILY_TOP_N))}
+      ) t
+    ),
+    -- Days a reader can be offered instead, when the one they picked is empty. Visible rows only,
+    -- for the same reason target resolves over visible rows.
+    day_options as (
+      select coalesce(json_agg(o order by o.day desc), '[]'::json) as j from (
+        select ${DF} as day,
+               count(*) filter (where action = 'BUY')::int  as buys,
+               count(*) filter (where action = 'SELL')::int as sells
+          from deduped where visible
+         group by ${DF} order by ${DF} desc limit ${sql.raw(String(DAILY_DAY_OPTIONS))}
+      ) o
+    )
+    select (select day from target)                                     as day,
+           (select et_today from bounds)                                as et_today,
+           -- Metadata about EXISTENCE, not content: a Free caller is told a newer filing day is
+           -- there rather than left to conclude the market stopped filing.
+           (select max(${DF}) from deduped)                             as latest_day_any,
+           (select max(${DF}) from deduped where visible)               as latest_day_visible,
+           (select count(*) from day_rows where not visible)::int        as withheld,
+           (select collapsed from dupes)::int                           as collapsed_lines,
+           (select j from top_buys)                                     as top_buys,
+           (select j from top_sells)                                    as top_sells,
+           (select j from day_options)                                  as day_options,
+           a.*
+      from agg a
+  `);
+
+  const r = (res.rows ?? res)[0] ?? {};
+  const day = (v) => (v ? String(v).slice(0, 10) : null);
+  const n = (v) => (v == null ? null : Number(v));
+  const i = (v) => Number(v) || 0;
+  const list = (v) => {
+    const a = typeof v === 'string' ? JSON.parse(v || '[]') : (v ?? []);
+    return (Array.isArray(a) ? a : []).map((t) => ({
+      ticker: t.ticker, company: t.company ?? null, executive: t.executive ?? null,
+      role: t.role ?? null, lines: i(t.lines), filings: i(t.filings),
+      shares: n(t.shares), value: n(t.value),
+      tradedFirst: day(t.traded_first), tradedLast: day(t.traded_last), filed: day(t.filed),
+      filingUrl: t.filing_url ?? null,
+    }));
+  };
+  const side = (p) => ({
+    lines: i(r[`${p}_lines`]), companies: i(r[`${p}_companies`]),
+    insiders: i(r[`${p}_insiders`]), filings: i(r[`${p}_filings`]),
+    reconciledLines: i(r[`${p}_reconciled`]),
+    irreconcilableLines: i(r[`${p}_irreconcilable`]),
+    unpricedLines: i(r[`${p}_unpriced`]),
+    // ⚠️ null, NOT 0, when nothing passes the price rule.
+    reconciledValue: n(r[`${p}_value`]), reconciledShares: n(r[`${p}_shares`]),
+    valueWithheld: i(r[`${p}_value_withheld`]),
+  });
+
+  return {
+    mode: explicit ? 'date' : m,
+    requestedDay: explicit,
+    dateField: basis,
+    day: day(r.day),
+    etToday: day(r.et_today),
+    latestDayAny: day(r.latest_day_any),
+    latestDayVisible: day(r.latest_day_visible),
+    cutoff: cutoff ?? null,
+    withheld: i(r.withheld),
+    collapsedLines: i(r.collapsed_lines),
+    buys: side('buy'),
+    sells: side('sell'),
+    tradedRange: { first: day(r.first_traded), last: day(r.last_traded) },
+    filedRange: { first: day(r.first_filed), last: day(r.last_filed) },
+    top: { buys: list(r.top_buys), sells: list(r.top_sells) },
+    dayOptions: (typeof r.day_options === 'string' ? JSON.parse(r.day_options || '[]') : (r.day_options ?? []))
+      .map((o) => ({ day: day(o.day), buys: i(o.buys), sells: i(o.sells) })),
+    scanDays: DAILY_SCAN_DAYS,
+  };
+}
