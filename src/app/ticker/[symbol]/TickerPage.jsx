@@ -375,7 +375,11 @@ function Hero({ data, earnings, consensus }) {
       {/* Price chart — Lightweight Charts on our own licensed data (Tiingo daily and intraday).
           The futures blocks further down still use the TradingView widget on purpose: they address
           TradingView symbols and our data covers neither futures nor their symbology. */}
-      <TickerPriceChart symbol={data.symbol} />
+      {/* The company name travels to the chart for the share card's header only. It is the MERGED
+          name — the identity hierarchy's answer, not the price provider's — which is the same one
+          rendered above, so a shared graphic and the page it came from cannot name the company
+          differently. */}
+      <TickerPriceChart symbol={data.symbol} company={data.name || null} />
 
       {/* ⚠️ THE HIGHEST-INTENT PLACEMENT IN THE PRODUCT, AND ONE PROMPT ONLY.
           A reader on a ticker page has already chosen a company and is looking at its chart, which

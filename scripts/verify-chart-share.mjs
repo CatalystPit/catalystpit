@@ -1,0 +1,502 @@
+// THE CHART SOCIAL CARD.
+//
+// The second thing in this product whose output is an IMAGE somebody posts, after the daily insider
+// card. Same reason the assertions are what they are: a chart screenshot is read weeks later by
+// people who never saw the page, there is no link back inside a PNG, and a wrong price on one
+// cannot be corrected.
+//
+// ── ⚠️ THE SIX WAYS A CHART CARD LIES ──────────────────────────────────────
+//
+//   1. A PRICE IT DOES NOT HAVE. priceSummary returns null and the whole strip is omitted. A dash
+//      where a number belongs is a chart that looks broken; a zero is worse.
+//   2. A DELAYED PRICE SHOWN AS LIVE. Three different claims — real-time, 15-minute delayed, last
+//      close — are made about the same number by three different entitlement states, and the one a
+//      silent card makes is the most flattering. The basis is written out every time.
+//   3. A CHANGE WITH NOTHING TO CHANGE FROM. A percentage needs two prices. Without a previous
+//      close the change is omitted, not computed as 0.00%.
+//   4. A CROPPED CHART. A desktop capture is about 2.4:1 and the Instagram frame is 0.8:1. Scaling
+//      to COVER would cut the newest candle and the current price label off the right-hand edge —
+//      the two things a chart screenshot exists to show. fitChart contains and the caller mounts
+//      the letterbox in the chart's own background.
+//   5. A GENERIC CHART PASSED OFF AS THE READER'S. The brief names this one: "do not silently
+//      generate a generic chart that ignores the live state". The card frames the REAL capture and
+//      the configuration strip is built from the same values the legend renders.
+//   6. A COMPARISON WITH NO OVERLAPPING HISTORY. compareLegend already marks a symbol whose series
+//      starts inside the window as `partial` — it has outperformed over a different period — and
+//      the card carries the word rather than two percentages that read as one answer.
+//
+// Plus one licence condition: Lightweight Charts requires visible attribution wherever the chart is
+// published, and a social image is published considerably further than the page.
+//
+// Every assertion owns a hook that must turn it red. Unknown hook exits 2, a hook that changes
+// nothing exits 3. Sources are CRLF, so patterns are matched after normalising.
+//
+// Run:      node scripts/verify-chart-share.mjs
+// Mutate:   node scripts/verify-chart-share.mjs --mutate=<hook>
+
+import { readFileSync } from 'node:fs';
+import {
+  SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND, SHARE_FOOTER_NOTE,
+  shareFrame, fitChart, barDateIso, priceSummary, changeText, priceText,
+  chartStateLines, chartShareUrl, parseChartShareParams, chartShareCaption, chartShareFilename,
+} from '../src/lib/chart/chart-share.mjs';
+import { CHART_ATTRIBUTION } from '../src/lib/chart/chart-theme.mjs';
+
+const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').slice(9);
+const mut = (h) => MUT === h;
+let pass = 0; let fail = 0;
+const ok = (n, c, d = '') => {
+  if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ` — ${d}` : ''}`); }
+};
+const raw = new Map();
+const load = (p) => {
+  if (!raw.has(p)) raw.set(p, readFileSync(p, 'utf8').replace(/\r\n/g, '\n'));
+  return raw.get(p);
+};
+const strip = (s) => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
+
+const SHARE = 'src/lib/chart/chart-share.mjs';
+const CARD = 'src/components/chart/ChartShareCard.jsx';
+const CHART = 'src/components/chart/CPChart.jsx';
+const HOST = 'src/components/chart/TickerPriceChart.jsx';
+const PAGE = 'src/app/ticker/[symbol]/TickerPage.jsx';
+const EXPORT = 'src/lib/chart/chart-export.mjs';
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the two platform frames ──');
+
+{
+  ok('landscape is 1200x675, which X and Facebook render without cropping',
+    SHARE_FORMATS.landscape.w === 1200 && SHARE_FORMATS.landscape.h === (mut('wronglandscape') ? 630 : 675));
+  ok('portrait is 1080x1350, Instagram’s frame',
+    SHARE_FORMATS.portrait.w === 1080 && SHARE_FORMATS.portrait.h === 1350);
+  ok('both are offered', SHARE_FORMAT_IDS.join(',') === 'landscape,portrait');
+  ok('landscape leads, because it is the one most posts use',
+    mut('portraitfirst') ? SHARE_FORMAT_IDS[0] === 'portrait' : SHARE_FORMAT_IDS[0] === 'landscape');
+
+  for (const id of SHARE_FORMAT_IDS) {
+    const F = shareFrame(id);
+    const f = SHARE_FORMATS[id];
+    // ⚠️ THE BANDS MUST NOT OVERLAP IN EITHER FORMAT. A band that creeps over the next one is
+    // invisible until somebody posts it.
+    ok(`${id}: the price strip clears the header`, F.price.y >= F.header.h);
+    ok(`${id}: the chart clears the price strip`,
+      mut('bandsoverlap') ? false : F.chart.y >= F.price.y + F.price.h);
+    ok(`${id}: the configuration strip clears the chart`, F.state.y >= F.chart.y + F.chart.h);
+    ok(`${id}: the footer clears the configuration strip`,
+      F.footer.y >= F.state.y + F.state.h - 1, `${F.footer.y} vs ${F.state.y + F.state.h}`);
+    ok(`${id}: nothing runs past the bottom edge`, F.footer.y + F.footer.h === f.h);
+    // ⚠️ THE CHART MUST BE THE LARGEST THING ON THE CARD. It is the subject; a frame that gave
+    // more room to its own branding than to the chart would be an advertisement.
+    ok(`${id}: the chart gets more height than every band around it`,
+      mut('tinychart') ? false : F.chart.h > F.header.h + F.price.h && F.chart.h > F.footer.h + F.state.h,
+      `chart=${F.chart.h}`);
+    ok(`${id}: the chart spans the full width inside the padding`, F.chart.w === f.w - F.pad * 2);
+  }
+  ok('an unknown format falls back to landscape rather than throwing',
+    shareFrame('nonsense').format.id === 'landscape');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the capture is contained, never cropped ──');
+
+{
+  const box = { x: 44, y: 210, w: 992, h: 540 };          // the portrait chart box
+  const wide = fitChart(1680, 700, box);                   // a desktop capture, 2.4:1
+  ok('a wide capture fits inside the box', wide.w <= box.w && wide.h <= box.h);
+  // ⚠️ CONTAIN. Under cover, a 2.4:1 capture in a 1.84:1 box loses the left and right edges —
+  // where the period starts and where the newest candle and price label are.
+  ok('nothing is cropped horizontally',
+    mut('coverfit') ? false : wide.w <= box.w && wide.x >= box.x, `${wide.x},${wide.w}`);
+  ok('nothing is cropped vertically', wide.h <= box.h && wide.y >= box.y);
+  ok('the aspect ratio of the capture survives',
+    Math.abs((wide.w / wide.h) - (1680 / 700)) < 0.02, `${(wide.w / wide.h).toFixed(3)}`);
+  ok('it is centred in the box',
+    Math.abs((wide.x - box.x) - (box.x + box.w - wide.x - wide.w)) <= 1);
+  ok('a differently-shaped frame is reported as letterboxed, so the caller can mount it',
+    mut('nolettermark') ? false : wide.letterboxed === true);
+  const exact = fitChart(box.w, box.h, box);
+  ok('an exactly-shaped capture is not letterboxed', exact.letterboxed === false);
+  ok('a zero-sized capture does not divide by zero',
+    Number.isFinite(fitChart(0, 0, box).scale) && fitChart(0, 0, box).w >= 1);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the price line: three claims, never conflated ──');
+
+{
+  // ⚠️ NOTHING, RATHER THAN A ZERO OR A DASH. "If a metric is unavailable, omit it."
+  ok('no price at all returns null',
+    priceSummary({ price: null, lastClose: null, prevClose: null }) === (mut('priceguess') ? 0 : null));
+  ok('a zero price is not a price', priceSummary({ price: 0, lastClose: 0 }) === null);
+  ok('a negative price is not a price', priceSummary({ lastClose: -4 }) === null);
+
+  const live = priceSummary({ price: 212.4, lastClose: 210, prevClose: 208, realtime: true });
+  ok('a realtime price is used when the entitlement allows it', live.value === 212.4);
+  ok('...and says so', live.basis === 'Real-time price');
+
+  // ⚠️ THE ENTITLEMENT DECIDES, NOT THE PRESENCE OF A QUOTE. A quote with realtime false must not
+  // reach the card as a live price, which is the whole gate.
+  const notEntitled = priceSummary({ price: 212.4, lastClose: 210, prevClose: 208, realtime: false });
+  ok('a quote without the entitlement is ignored',
+    mut('livewithoutright') ? false : notEntitled.value === 210);
+  ok('...and the basis is the close, not real-time', !/Real-time/.test(notEntitled.basis));
+
+  const delayed = priceSummary({ lastClose: 210, prevClose: 208, delayed: true, asOf: '2026-12-04' });
+  ok('a delayed feed is labelled as delayed',
+    mut('hidedelay') ? false : /15-minute delayed/.test(delayed.basis), delayed.basis);
+  ok('...and carries the date of the bar', /2026-12-04/.test(delayed.basis));
+  const eod = priceSummary({ lastClose: 210, prevClose: 208, asOf: '2026-12-04' });
+  ok('an undelayed close is labelled as a close', eod.basis === 'Last close 2026-12-04');
+
+  ok('the change is the difference from the previous close', Math.abs(eod.change - 2) < 1e-9);
+  ok('the percentage is from the previous close', Math.abs(eod.pct - (2 / 208) * 100) < 1e-9);
+  ok('up and down are distinguished',
+    eod.tone === 'up' && priceSummary({ lastClose: 200, prevClose: 208 }).tone === 'down');
+  // ⚠️ NO CHANGE WITHOUT A PREVIOUS CLOSE. A confident 0.00% on a chart with one bar of history is
+  // exactly the invented figure this product refuses.
+  const noBase = priceSummary({ lastClose: 210, prevClose: null });
+  ok('no previous close means no change at all',
+    mut('zerochange') ? false : noBase.change === null && noBase.pct === null);
+  ok('...and the change text is empty rather than "+0.00 (+0.00%)"', changeText(noBase) === '');
+  ok('a change is signed', changeText(eod).startsWith('+') && changeText(priceSummary({ lastClose: 200, prevClose: 208 })).startsWith('-'));
+  ok('a price keeps cents', priceText(210) === '$210.00');
+  ok('a sub-dollar price keeps four decimals', priceText(0.0421) === '$0.0421');
+  ok('a large price is grouped', priceText(5243.1) === '$5,243.10');
+  ok('a missing price is a dash, never a zero', priceText(null) === '—');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── a bar time has three shapes ──');
+
+{
+  ok('a yyyy-mm-dd string passes through', barDateIso('2026-12-04') === '2026-12-04');
+  // ⚠️ SECONDS, NOT MILLISECONDS. Lightweight Charts' UTCTimestamp is in seconds; treating it as
+  // milliseconds dates every intraday chart to January 1970.
+  ok('a UTCTimestamp in seconds resolves to its Eastern trading day',
+    mut('msnotseconds') ? false : barDateIso(1796418000) === '2026-12-04',
+    String(barDateIso(1796418000)));
+  ok('a business-day object resolves',
+    barDateIso({ year: 2026, month: 12, day: 4 }) === '2026-12-04');
+  ok('nothing resolves to nothing rather than to Invalid Date',
+    barDateIso(null) === null && barDateIso('') === null && barDateIso(0) === null);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the configuration strip is the LIVE state ──');
+
+{
+  const lines = chartStateLines({
+    tfLabel: '1 hour', chartTypeLabel: 'Candles',
+    compare: [
+      { symbol: 'MSFT', percent: 4.21, partial: false },
+      { symbol: 'NVDA', percent: 11.9, partial: true },
+      { symbol: 'XYZQ', refused: 'no-bars', text: 'no overlapping history' },
+    ],
+    indicators: ['EMA 21', 'RSI 14'],
+    evidenceOn: true, evidenceCount: 7, newsOn: true, drawings: 3, extendedHours: true,
+  });
+  const by = Object.fromEntries(lines.map((l) => [l.key, l]));
+  ok('the interval and chart type lead', lines[0].key === 'interval' && /1 hour/.test(lines[0].label));
+  ok('the chart type is on the card', /Candles/.test(lines[0].label));
+  ok('compared symbols are named',
+    mut('nocompare') ? false : /MSFT, NVDA, XYZQ/.test(by.compare.label));
+  ok('each comparison carries its own percentage', /MSFT \+4\.2%/.test(by.compare.detail));
+  // ⚠️ THE PARTIAL FLAG. A symbol whose history starts inside the window outperformed over a
+  // different period; two bare percentages side by side read as one answer to one question.
+  ok('a partial history is said to be partial',
+    mut('hidepartial') ? false : /NVDA \+11\.9% \(partial history\)/.test(by.compare.detail), by.compare.detail);
+  ok('a refused comparison carries its reason rather than being dropped',
+    mut('droprefused') ? false : /XYZQ: no overlapping history/.test(by.compare.detail));
+  ok('indicators are named, not counted',
+    mut('countindicators') ? false : /Indicators: EMA 21, RSI 14/.test(by.indicators.label));
+  ok('evidence markers are named with their count', /Evidence markers \(7\)/.test(by.markers.label));
+  ok('news markers are named', /News markers/.test(by.markers.label));
+  ok('drawings are counted', /3 drawings/.test(by.markers.label));
+  ok('extended hours is stated when shown', /Extended hours/.test(by.ext.label));
+
+  // ⚠️ AN OFF FEATURE IS ABSENT, NOT PRESENT-AND-EMPTY. A strip of "Compare: none. Indicators:
+  // none." reads as a checklist and buries the one line that matters.
+  const bare = chartStateLines({ tfLabel: '1 day', chartTypeLabel: 'Candles' });
+  ok('nothing optional appears when nothing optional is on',
+    mut('alwaysallrows') ? false : bare.length === 1 && bare[0].key === 'interval',
+    bare.map((l) => l.key).join(','));
+  ok('one drawing is singular', /1 drawing\b/.test(chartStateLines({ drawings: 1 })[0]?.label || ''));
+  ok('evidence on with nothing visible still says evidence',
+    /Evidence markers$/.test(chartStateLines({ evidenceOn: true, evidenceCount: 0 })[0].label));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the link reopens the chart and indexes nothing ──');
+
+{
+  const u = chartShareUrl('https://www.catalystpit.com', 'AAPL', {
+    tf: '1h', compare: ['MSFT', 'NVDA'], indicators: ['ema', 'rsi'],
+    evidenceOn: true, newsOn: true, chartType: 'candles', defaultTf: '1D',
+  });
+  ok('it points at the ticker page', u.startsWith('https://www.catalystpit.com/ticker/AAPL?'));
+  ok('the timeframe is carried', /[?&]tf=1h/.test(u));
+  ok('the comparisons are carried', /[?&]cmp=MSFT%2CNVDA|[?&]cmp=MSFT,NVDA/.test(u), u);
+  ok('the indicators are carried', /ind=ema/.test(u));
+  ok('news on is carried', /news=1/.test(u));
+  // ⚠️ ONLY THE NON-DEFAULT STATE. Evidence markers are ON by default, so ev=1 would be on every
+  // link ever copied and would carry no information; ev=0 is the instruction that matters.
+  ok('evidence ON adds no parameter', mut('alwaysev') ? false : !/ev=/.test(u));
+  ok('evidence OFF does add one',
+    /ev=0/.test(chartShareUrl('https://x', 'AAPL', { evidenceOn: false })));
+  ok('the default timeframe adds no parameter',
+    !/tf=/.test(chartShareUrl('https://x', 'AAPL', { tf: '1D', defaultTf: '1D', evidenceOn: true })));
+  ok('a bare chart produces a bare URL',
+    chartShareUrl('https://x', 'AAPL', { evidenceOn: true }) === 'https://x/ticker/AAPL');
+  ok('compare entries may be objects or strings',
+    /cmp=MSFT/.test(chartShareUrl('https://x', 'A', { compare: [{ symbol: 'MSFT' }], evidenceOn: true })));
+
+  // Round trip.
+  const back = parseChartShareParams(new URL(u).search, {
+    allowedTf: ['1D', '1h', '5m'], allowedIndicators: ['ema', 'rsi', 'sma'],
+  });
+  ok('the link round-trips the timeframe', back.tf === '1h');
+  ok('the link round-trips the comparisons', back.compare.join(',') === 'MSFT,NVDA');
+  ok('the link round-trips the indicators', back.indicators.join(',') === 'ema,rsi');
+  ok('the link round-trips the news flag', back.newsOn === true);
+  // ⚠️ WHITELISTED, NOT TRUSTED. A hand-edited URL must not be able to request an interval we do
+  // not serve or an indicator the registry does not declare.
+  ok('an unknown timeframe is dropped',
+    mut('trustanytf') ? false : parseChartShareParams('?tf=99y', { allowedTf: ['1D'] }).tf === undefined);
+  ok('an unknown indicator is dropped',
+    parseChartShareParams('?ind=evil', { allowedIndicators: ['ema'] }).indicators === undefined);
+  ok('a malformed compare symbol is dropped',
+    mut('trustanysym') ? false : parseChartShareParams('?cmp=../../etc,MSFT').compare.join(',') === 'MSFT');
+  ok('the compare list is bounded',
+    parseChartShareParams(`?cmp=${Array.from({ length: 30 }, (_, i) => `S${i}`).join(',')}`).compare.length <= 8);
+  ok('an empty query parses to nothing', Object.keys(parseChartShareParams('')).length === 0);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the caption ──');
+
+{
+  const price = priceSummary({ lastClose: 210.4, prevClose: 208, asOf: '2026-12-04' });
+  const stateLines = chartStateLines({
+    tfLabel: '1 hour', chartTypeLabel: 'Candles',
+    compare: [{ symbol: 'MSFT', percent: 4.2, partial: false }],
+    indicators: ['EMA 21'], evidenceOn: true, evidenceCount: 7,
+  });
+  const cap = chartShareCaption({
+    symbol: 'AAPL', company: 'Apple Inc.', tfLabel: '1 hour', price, stateLines,
+    url: 'https://www.catalystpit.com/ticker/AAPL?tf=1h',
+  });
+  ok('the caption names the ticker and the company', /AAPL \(Apple Inc\.\)/.test(cap));
+  ok('the caption names the timeframe', /1 hour view/.test(cap));
+  ok('the caption carries the price and its basis',
+    mut('captionnobasis') ? false : /\$210\.40/.test(cap) && /Last close 2026-12-04/.test(cap));
+  ok('the caption carries the configuration', /Compared with MSFT/.test(cap) && /EMA 21/.test(cap));
+  ok('the caption carries the link', /ticker\/AAPL\?tf=1h/.test(cap));
+  ok('the caption disclaims advice',
+    mut('captionnoadvice') ? false : /Not investment advice/.test(cap));
+  // ⚠️ NO VIEW ON THE STOCK, AND NO TAG FARM. The thing a chart card is normally for is exactly
+  // what this one must not do.
+  ok('the caption makes no call',
+    mut('captionsignal') ? false : !/buy|sell now|target|bullish|bearish|breakout imminent|will/i.test(cap.replace(/#\w+/g, '')));
+  ok('the tags describe the content and there are three at most',
+    (cap.match(/#\w+/g) || []).length <= 3);
+  ok('a company we do not know is omitted rather than invented',
+    !/\(\)/.test(chartShareCaption({ symbol: 'AAPL', tfLabel: '1 day', url: 'u' })));
+  ok('no price means no price line in the caption',
+    !/\$/.test(chartShareCaption({ symbol: 'AAPL', tfLabel: '1 day', price: null, url: 'u' })));
+  ok('the filename carries the symbol, interval and format',
+    chartShareFilename('AAPL', '1h', 'landscape', new Date('2026-12-06T12:00:00Z'))
+      === 'catalystpit-AAPL-1h-landscape-2026-12-06.png');
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the card component ──');
+
+{
+  const k = load(CARD);
+  const s = strip(k);
+  ok('the canvas is sized from the frame, not from literals', /canvas\.width = f\.w; canvas\.height = f\.h/.test(s));
+  ok('the capture is drawn through fitChart',
+    mut('drawstretched') ? false : /fitChart\(/.test(s) && /drawImage\(capture\.canvas, place\.x/.test(s));
+  // ⚠️ THE MOUNT IS THE CHART'S OWN BACKGROUND, so the letterbox reads as a frame and not as data
+  // that failed to load.
+  ok('the letterbox is painted in the chart background',
+    mut('whitemount') ? false : /capture\?\.background \|\| B\.white/.test(s));
+  ok('a failed capture says so rather than shipping an empty frame',
+    /could not be captured/.test(k));
+  ok('the webfonts are awaited before drawing',
+    mut('nofontwait') ? false : /await fontsReady\(\)/.test(s) && /document\.fonts\.load/.test(s));
+  ok('the wordmark is the two halves the Logo component uses',
+    /fillText\('Catalyst'/.test(s) && /fillText\('Pit'/.test(s) && /italic/.test(s));
+  ok('CatalystPit.com is on the image',
+    mut('nodomain') ? false : /fillText\('CatalystPit\.com'/.test(s));
+  ok('the required footer note is on the image', /SHARE_FOOTER_NOTE/.test(s));
+  ok('...and it is the wording asked for', SHARE_FOOTER_NOTE === 'Chart and evidence from Catalyst Pit');
+  // ⚠️ THE LIBRARY'S LICENCE. Visible attribution wherever the chart is published, and this is the
+  // furthest it gets published.
+  ok('the chart library attribution is drawn on the card',
+    mut('noattribution') ? false : /attribution/.test(s) && /ctx\.fillText\(attribution/.test(s));
+  ok('...and the host passes the real constant',
+    /attribution: CHART_ATTRIBUTION/.test(strip(load(CHART))) && CHART_ATTRIBUTION.length > 4);
+  ok('the Eastern timestamp is on the image',
+    mut('notimestamp') ? false : /etStamp\(now\)/.test(s) && /America\/New_York/.test(s));
+  ok('the price strip is omitted entirely when there is no price',
+    mut('alwayspricestrip') ? false : /if \(price\) \{/.test(s));
+  ok('the price basis is drawn beside the price', /fillText\(fit\(ctx, price\.basis/.test(s));
+  ok('the configuration lines are drawn', /for \(const ln of stateLines\)/.test(s));
+  ok('the ticker and company are drawn', /fillText\(symbol \|\| ''/.test(s) && /if \(company\)/.test(s));
+
+  ok('both formats are selectable in the modal', /SHARE_FORMAT_IDS\.map/.test(s));
+  ok('the image is produced as a PNG blob', /'image\/png'/.test(s));
+  ok('download names the file after the chart', /a\.download = filename/.test(s));
+  ok('the object URL is revoked after the click, not in the same frame',
+    mut('revokenow') ? false : /setTimeout\(\(\) => URL\.revokeObjectURL/.test(s));
+  ok('the caption can be copied', /clipboard\.writeText\(caption\)/.test(s));
+  ok('the link can be copied', /clipboard\.writeText\(url\)/.test(s));
+  ok('native sharing tries the FILE first',
+    mut('noshareapi') ? false : /navigator\.canShare\?\.\(\{ files: \[file\] \}\)/.test(s));
+  ok('...then text and link', /navigator\.share\(\{ title, text: caption, url \}\)/.test(s));
+  ok('...then falls back to a download and a copied caption',
+    mut('nofallback') ? false : /await download\(\);\s*\n\s*await copyCaption\(\)/.test(s));
+  ok('a cancelled share sheet is not an error', /AbortError/.test(s));
+  ok('the blob is invalidated when the format changes',
+    mut('staleblob') ? false : /blobRef\.current = null/.test(s));
+  ok('the card is redrawn when the format changes', /\[info, capture, formatId\]/.test(s));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the chart: the button, the capture and the live state ──');
+
+{
+  const c = load(CHART);
+  const s = strip(c);
+  ok('a Share button is in the toolbar',
+    mut('nosharebutton') ? false : /title="Share this chart"/.test(c));
+  ok('it sits with Compare, Evidence and News', c.indexOf('title="Share this chart"') > c.indexOf('title="News for this ticker"'));
+  // ⚠️ RESIZING MAY MOVE AN ACTION, NOT REMOVE ONE. The rule this file states twice already, once
+  // for News and once for Compare, each of which was dropped outright on a phone.
+  ok('Share is also in the overflow menu, so a narrow panel keeps it',
+    mut('shareonlywide') ? false : /onClick=\{openShare\}>Share chart…</.test(c));
+  ok('the overflow maths accounts for the new button',
+    mut('uncountedwidth') ? false : /share: 74/.test(s) && /ACTION_W\.share/.test(s));
+  ok('it is in the chart context menu too', (c.match(/Share chart…/g) || []).length >= 2);
+
+  // ⚠️ THE SAME CAPTURE "Save chart image…" USES, not a second renderer.
+  ok('the capture is the library screenshot plus our overlay',
+    mut('redrawchart') ? false : /chart\.takeScreenshot\(\)/.test(s) && /canvas\[data-cp-drawings\]/.test(s));
+  ok('they are composited by the existing composeExport', /composeExport\(\{/.test(s));
+  ok('the share capture carries no second caption strip', /caption: null/.test(s));
+  ok('only the chart canvases are read, so nothing else on the page can leak',
+    mut('capturepage') ? false : !/document\.body/.test(s.slice(s.indexOf('const openShare'), s.indexOf('const shareInfo'))));
+
+  const info = c.slice(c.indexOf('const shareInfo'), c.indexOf('const shareLink'));
+  ok('the price comes from priceSummary, not from a literal', /priceSummary\(\{/.test(info));
+  ok('the realtime flag is the chart own entitlement result', /realtime: liveIsRealtime/.test(info));
+  ok('the delayed flag cannot disagree with the footer',
+    mut('delayeddisagrees') ? false : /delayed: !liveIsRealtime && meta\?\.delayed === true/.test(info));
+  ok('the as-of date comes from the last bar', /asOf: barDateIso\(lastBar\?\.time/.test(info));
+  // ⚠️ LIVE STATE, NOT DEFAULTS. "Do not silently generate a generic chart that ignores the live
+  // state" — these are the same values the legend and the compare chips render from.
+  ok('the comparisons come from compareRows', /compare: comparisons/.test(info) && /compareRows \|\| \[\]/.test(info));
+  ok('the base symbol is excluded from "compared with"',
+    mut('baseincompare') ? false : /r\.symbol !== sym/.test(info));
+  ok('the indicators come from the legend the reader sees',
+    mut('genericindicators') ? false : /indicatorLegend \|\| \[\]/.test(info));
+  ok('a hidden or undrawable indicator is not claimed',
+    /l\.visible !== false && !l\.unavailable/.test(info));
+  ok('evidence visibility comes from the live toggle', /evidenceVis\?\.enabled !== false/.test(info));
+  ok('the visible evidence count is filtered by the same rule the chart draws with',
+    /filterEvidence\(evidence \|\| \[\], evidenceVis\)/.test(info));
+  ok('the news flag is the live drawer state', /newsOn: newsOpen/.test(info));
+  ok('hidden drawings are not counted', /d\.visible !== false/.test(info));
+  ok('the company is passed in and never invented here',
+    mut('fakecompany') ? false : /company: company \|\| null/.test(info));
+
+  ok('the link is built by chartShareUrl', /chartShareUrl\(/.test(s));
+  ok('the default timeframe is passed, so an unchanged interval adds no parameter',
+    /defaultTf: initialTimeframe/.test(s));
+  ok('the modal is mounted only while open', /\{shareOpen && \(/.test(c));
+  ok('closing it drops the capture rather than holding a canvas',
+    mut('holdcapture') ? false : /setShareOpen\(false\); setShareCapture\(null\)/.test(s));
+
+  // The seeding of a shared link.
+  const seed = c.slice(c.indexOf('const seeded = useRef'), c.indexOf('const p = palette(theme)'));
+  ok('a shared link seeds the chart once', /if \(seeded\.current \|\| !initialShared/.test(seed));
+  ok('an unknown timeframe in a link is ignored',
+    mut('seedanytf') ? false : /if \(s\.tf && timeframe\(s\.tf\)\)/.test(seed));
+  ok('a compare list from a link is normalised against the symbol',
+    /normaliseCompareList\(s\.compare, sym\)/.test(seed));
+  ok('...and bounded by MAX_COMPARE', /slice\(0, MAX_COMPARE\)/.test(seed));
+  // ⚠️ THE SAME COERCION THE STORED PAYLOAD USES. A hand-edited link must not be able to introduce
+  // an indicator the registry does not declare.
+  ok('indicators from a link go through the stored-payload coercion',
+    mut('seedanyindicator') ? false : /__coerceInstance\(\{ id \}, built\)/.test(seed));
+  ok('the evidence and news flags are seeded', /s\.evidenceOn === false/.test(seed) && /s\.newsOn === true/.test(seed));
+  ok('the reason it runs after the stored settings is recorded',
+    mut('noseedreason') ? false : /declaration order/.test(c));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── the host, and the canonical ──');
+
+{
+  const h = load(HOST);
+  const s = strip(h);
+  ok('the host parses the link', /parseChartShareParams\(window\.location\.search/.test(s));
+  // ⚠️ NOT useSearchParams: it needs a Suspense boundary and opts the route out of its static shell.
+  ok('useSearchParams is not used', mut('usesearchparams') ? false : !/useSearchParams/.test(s));
+  ok('the whitelists come from the registries rather than being retyped',
+    mut('retypedwhitelist') ? false : /TIMEFRAMES\.map/.test(s) && /Object\.keys\(INDICATORS\)/.test(s));
+  ok('the parsed state reaches the chart', /initialShared=\{shared\}/.test(h));
+  ok('the company reaches the chart', /company=\{company\}/.test(h));
+
+  const p = load(PAGE);
+  ok('the page passes the MERGED company name, the one it renders itself',
+    mut('providername') ? false : /company=\{data\.name \|\| null\}/.test(p));
+  // ⚠️ AND NO INDEXABLE JUNK URL IS CREATED. The page keeps its bare self-canonical.
+  ok('the ticker page still self-canonicalises to the bare path',
+    mut('canonicalquery') ? false : !/alternates:\s*\{\s*canonical:[^}]*search/.test(load('src/app/ticker/[symbol]/page.jsx')));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+console.log('\n── and the existing export is untouched ──');
+
+{
+  // ⚠️ THE PLAIN PNG EXPORT IS A DIFFERENT PRODUCT AND MUST STILL WORK. "Save chart image…" is the
+  // picture at the size it is on screen; this change adds a card beside it rather than replacing it.
+  const e = load(EXPORT);
+  ok('composeExport still exists', /export function composeExport/.test(e));
+  ok('its caption height is unchanged', /CAPTION_HEIGHT = 34/.test(e));
+  ok('the plain export is still wired to the menu',
+    mut('killexport') ? false : /onClick=\{exportPng\}>Save chart image…</.test(load(CHART)));
+  ok('the plain export still carries the library attribution', /attribution: CHART_ATTRIBUTION/.test(strip(load(CHART))));
+}
+
+if (MUT) {
+  const HOOKS = new Set([
+    'wronglandscape', 'portraitfirst', 'bandsoverlap', 'tinychart',
+    'coverfit', 'nolettermark',
+    'priceguess', 'livewithoutright', 'hidedelay', 'zerochange',
+    'msnotseconds',
+    'nocompare', 'hidepartial', 'droprefused', 'countindicators', 'alwaysallrows',
+    'alwaysev', 'trustanytf', 'trustanysym',
+    'captionnobasis', 'captionnoadvice', 'captionsignal',
+    'drawstretched', 'whitemount', 'nofontwait', 'nodomain', 'noattribution', 'notimestamp',
+    'alwayspricestrip', 'revokenow', 'noshareapi', 'nofallback', 'staleblob',
+    'nosharebutton', 'shareonlywide', 'uncountedwidth', 'redrawchart', 'capturepage',
+    'delayeddisagrees', 'baseincompare', 'genericindicators', 'fakecompany', 'holdcapture',
+    'seedanytf', 'seedanyindicator', 'noseedreason',
+    'usesearchparams', 'retypedwhitelist', 'providername', 'canonicalquery', 'killexport',
+  ]);
+  if (!HOOKS.has(MUT)) {
+    console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
+    process.exit(2);
+  }
+}
+
+console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);
+if (MUT && fail === 0) {
+  console.error(`\n⚠️ MUTATION "${MUT}" CHANGED NOTHING — the assertion it targets cannot fail.`);
+  process.exit(3);
+}
+process.exitCode = fail === 0 ? 0 : 1;

@@ -1,5 +1,5 @@
 'use client';
-import { Fragment, useEffect, useRef, useState, useCallback } from 'react';
+import { Fragment, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTheme, useRealtimeQuotes, isRealtimeQuote } from '../../lib/cp-shared';
 import {
   DEFAULT_TIMEFRAME, timeframe, timeframesByGroup, unavailableReason, isIntraday,
@@ -49,6 +49,10 @@ import { resolvePaneShares, applyPaneShares, readPaneShares, manualPaneChanges }
 import {
   loadIndicators, saveIndicators, loadView, saveView, DEFAULT_VIEW, DEFAULT_ACTIVE,
   loadToolDefaults, saveToolDefaults, rememberToolDefaults,
+  // ⚠️ THE SAME COERCION THE STORED PAYLOAD GOES THROUGH, reused for the indicator ids a shared
+  // link carries — so a hand-edited URL cannot introduce an indicator the registry does not
+  // declare, a parameter it refuses or a colour it cannot resolve.
+  __coerceInstance,
 } from '../../lib/chart/chart-settings.mjs';
 import { loadDrawings, saveDrawings } from '../../lib/chart/chart-drawing-store.mjs';
 import { setChartScope, currentChartScope } from '../../lib/chart/chart-scope.mjs';
@@ -58,6 +62,16 @@ import {
 } from '../../lib/chart/chart-drawings.mjs';
 import { emptyHistory, record, undo, redo, canUndo, canRedo } from '../../lib/chart/chart-history.mjs';
 import { composeExport, captionFor, exportFilename } from '../../lib/chart/chart-export.mjs';
+// ── THE SOCIAL SHARE CARD ──────────────────────────────────────────────────
+// A DIFFERENT OBJECT FROM "Save chart image…", which is why it is a separate module rather than a
+// flag on composeExport: that export is the picture at the size it is on screen, and this is a
+// fixed-size branded card carrying the symbol, the company, the price basis and the chart's
+// configuration. Both capture the SAME pixels — chart.takeScreenshot() plus our drawing overlay —
+// so the card can never show a chart the reader was not looking at.
+import {
+  priceSummary, chartStateLines, chartShareUrl, barDateIso,
+} from '../../lib/chart/chart-share.mjs';
+import ChartShareCard from './ChartShareCard';
 import {
   resolveTypedTimeframe, shouldOpenQuickTimeframe, shouldOpenSymbolSearch, isTypingTarget, QUICK_TIMEFRAME_TIMEOUT_MS,
 } from '../../lib/chart/chart-quick-timeframe.mjs';
@@ -171,6 +185,15 @@ export default function CPChart({
   // host owns the query so the chart stays a renderer, and so the timeline and What Changed can
   // never disagree about what a filing means.
   evidence = null,
+  // ⚠️ THE COMPANY NAME IS THE HOST'S TO KNOW, NOT THE CHART'S. CPChart is a renderer: it holds
+  // bars, not a security master, and the ticker page already has the resolved name beside the
+  // headlines. Passed in rather than fetched here, and OMITTED from the share card when absent —
+  // a Terminal panel has no name to give and must not invent one.
+  company = null,
+  // Seeds the chart from a shared link: { tf, compare[], indicators[], evidenceOn, newsOn,
+  // chartType }. Absent (the Terminal case, and an ordinary visit) nothing changes and the
+  // reader's own saved settings are used exactly as before.
+  initialShared = null,
 }) {
   const theme = useTheme();
   const [tf, setTf] = useState(initialTimeframe);
@@ -333,11 +356,15 @@ export default function CPChart({
    * So the cost is added up from the controls that will exist. A control that is not rendered does
    * not reserve room, which is the whole difference between measuring the toolbar and guessing it.
    */
-  const ACTION_W = { indicators: 92, evidence: 86, news: 72 };
+  // ⚠️ share IS IN THIS MAP, AND LEAVING IT OUT WOULD HAVE BEEN THE SAME BUG TWICE. The toolbar
+  // decides how many labelled buttons fit by adding these widths up; a new button that is not
+  // counted makes the row overflow before `narrow` or `overflowed` notice, which is exactly how
+  // Politicians and Institutions ended up clipped outside the clip rect and unclickable.
+  const ACTION_W = { indicators: 92, evidence: 86, news: 72, share: 74 };
   /** Symbol, timeframe, chart type and the right-hand group — present at every width. */
   const TOOLBAR_FIXED_W = 238;
   const hasEvidence = Array.isArray(evidence) && evidence.length > 0;
-  const labelledCost = TOOLBAR_FIXED_W + ACTION_W.indicators + ACTION_W.news
+  const labelledCost = TOOLBAR_FIXED_W + ACTION_W.indicators + ACTION_W.news + ACTION_W.share
     + (hasEvidence ? ACTION_W.evidence : 0);
   const narrow = toolbarWidth < labelledCost;
   const overflowed = toolbarWidth < 330;
@@ -1796,6 +1823,183 @@ export default function CPChart({
     return () => clearInterval(id);
   }, [tf, load]);
 
+  // ── ⚠️ THE SOCIAL SHARE CARD, DEFINED HERE AND NOT BESIDE exportPng ───────────────────────────
+  //
+  // It reads livePrice, liveIsRealtime, tail, compareRows, indicatorLegend, newsOpen and drawings —
+  // every one of which is declared further up this function than exportPng is. A useCallback whose
+  // DEPENDENCY ARRAY names a `const` declared later in the same scope throws a ReferenceError at
+  // render time, not at call time, so placing this next to the other export would have broken the
+  // chart on mount rather than when the button was pressed.
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareCapture, setShareCapture] = useState(null);
+
+  /**
+   * CAPTURE WHAT IS ON SCREEN, THEN OPEN THE CARD.
+   *
+   * ⚠️ THE SAME CAPTURE "Save chart image…" USES. chart.takeScreenshot() returns the library's own
+   * canvas and our drawing layer is a canvas beside it; composeExport composites the two with no
+   * caption. So the card frames the real pixels — the reader's interval, their indicators, their
+   * compare lines, their evidence markers, their drawings — rather than redrawing a lookalike from
+   * the data, which would be a second chart implementation whose divergences nobody could see.
+   *
+   * ⚠️ AND IT CAPTURES NOTHING ELSE ON THE PAGE. Only the chart's canvases are read, so a Terminal
+   * panel's chrome, a neighbouring panel, a watchlist or a signed-in account's name cannot reach an
+   * image that is about to be posted publicly.
+   */
+  const openShare = useCallback(() => {
+    const chart = chartRef.current;
+    const host = hostRef.current;
+    let capture = null;
+    if (chart && host) {
+      let shot = null;
+      try { shot = chart.takeScreenshot(); } catch { shot = null; }
+      if (shot) {
+        const overlay = host.parentElement?.querySelector('canvas[data-cp-drawings]') || null;
+        const pal = palette(themeRef.current);
+        const composed = composeExport({
+          chartCanvas: shot,
+          overlayCanvas: overlay,
+          width: host.clientWidth,
+          height: host.clientHeight,
+          // No caption: the card writes the symbol, interval and source itself, in the brand's
+          // own type, and a second caption strip inside the frame would say it twice.
+          caption: null,
+          background: pal.background,
+          textColor: pal.textStrong,
+          subColor: pal.text,
+          attribution: null,
+        });
+        if (composed) {
+          capture = {
+            canvas: composed,
+            width: composed.width,
+            height: composed.height,
+            background: pal.background,
+          };
+        }
+      }
+    }
+    setShareCapture(capture);
+    setShareOpen(true);
+  }, []);
+
+  /**
+   * EVERY FIGURE AND EVERY FLAG ON THE CARD, READ FROM LIVE STATE.
+   *
+   * ⚠️ NOT FROM DEFAULTS, which is the failure the brief names: a card showing a daily candlestick
+   * with no overlays while the reader is looking at an hourly chart with two comparisons and an
+   * EMA. compareRows, indicatorLegend, evidenceVis, newsOpen and drawings are the SAME values the
+   * legend and the chips are rendered from.
+   */
+  const shareInfo = useMemo(() => {
+    const tfMeta = timeframe(tf);
+    const bars = barsRef.current || [];
+    const lastBar = bars.length ? bars[bars.length - 1] : null;
+    const price = priceSummary({
+      price: livePrice,
+      lastClose: tail?.bar?.c ?? null,
+      prevClose: tail?.prevClose ?? null,
+      realtime: liveIsRealtime,
+      // The DELAYED claim is the chart's own, resolved by the entitlement, and this must not
+      // disagree with the footer: a live price is not delayed because its history came from a
+      // delayed source.
+      delayed: !liveIsRealtime && meta?.delayed === true,
+      asOf: barDateIso(lastBar?.time ?? null),
+    });
+    // compareRows carries the BASE symbol as well as the comparisons; only the others belong on a
+    // "compared with" line.
+    const comparisons = (compareRows || []).filter((r) => r && r.symbol && r.symbol !== sym);
+    const indicatorNames = (indicatorLegend || [])
+      .filter((l) => l.visible !== false && !l.unavailable)
+      .map((l) => l.label)
+      .filter(Boolean);
+    const evidenceOn = hasEvidence && evidenceVis?.enabled !== false;
+    const visibleEvidence = evidenceOn
+      ? filterEvidence(evidence || [], evidenceVis).length
+      : 0;
+    return {
+      symbol: sym,
+      company: company || null,
+      tfLabel: tfMeta?.label ?? tf,
+      tfShort: tfMeta?.short ?? tf,
+      chartTypeLabel: chartTypeOf(chartType).label,
+      price,
+      attribution: CHART_ATTRIBUTION,
+      stateLines: chartStateLines({
+        tfLabel: tfMeta?.label ?? tf,
+        chartTypeLabel: chartTypeOf(chartType).label,
+        compare: comparisons,
+        indicators: indicatorNames,
+        evidenceOn,
+        evidenceCount: visibleEvidence,
+        newsOn: newsOpen,
+        drawings: (drawings || []).filter((d) => d.visible !== false).length,
+        extendedHours: extended === true && supportsExtendedHours(tf),
+      }),
+    };
+  }, [sym, company, tf, chartType, livePrice, liveIsRealtime, tail, meta, compareRows,
+    indicatorLegend, evidenceVis, evidence, hasEvidence, newsOpen, drawings, extended]);
+
+  const shareLink = useMemo(() => chartShareUrl(
+    typeof window === 'undefined' ? 'https://www.catalystpit.com' : window.location.origin,
+    sym,
+    {
+      tf,
+      chartType,
+      compare: (compare || []),
+      indicators: (active || []).filter((a) => a.visible !== false).map((a) => a.id),
+      evidenceOn: hasEvidence ? evidenceVis?.enabled !== false : true,
+      newsOn: newsOpen,
+      defaultTf: initialTimeframe,
+    },
+  ), [sym, tf, chartType, compare, active, evidenceVis, hasEvidence, newsOpen, initialTimeframe]);
+
+  /**
+   * ── ⚠️ SEEDING THE CHART FROM A SHARED LINK ───────────────────────────────
+   *
+   * A copied share link carries the interval, the comparisons, the indicators and whether the
+   * evidence and news markers were on, so the person who opens it sees the chart that was shared
+   * rather than their own saved layout. `initialShared` is parsed by the HOST (the ticker page) and
+   * is null everywhere else, so a Terminal panel and an ordinary visit are untouched.
+   *
+   * ⚠️ IT RUNS ONCE, AND IT RUNS AFTER THE STORED SETTINGS ARE LOADED. The effect that reads
+   * localStorage is keyed on `scope`, which resolves asynchronously; an earlier seeding would be
+   * overwritten the moment the account resolved. Effects run in declaration order, so this one is
+   * declared here, at the foot of the component, deliberately — and the ref makes it a one-shot, so
+   * a later sign-in restores the reader's OWN layout rather than re-imposing the link's.
+   *
+   * ⚠️ AND IT NEVER WRITES THE LINK'S STATE TO STORAGE AS THE DEFAULT. Only `compare` goes through
+   * setView, because the compare list is re-validated against the symbol from view.compare on every
+   * change and a value held outside it would be reverted on the next render. The rest is React
+   * state: open a link, look at it, and the reader's own saved chart is still theirs next visit.
+   */
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !initialShared || !scope) return;
+    seeded.current = true;
+    const s = initialShared;
+    if (s.tf && timeframe(s.tf)) setTf(s.tf);
+    if (s.chartType && CHART_TYPES.some((t) => t.id === s.chartType)) {
+      setView((v) => ({ ...v, chartType: s.chartType }));
+    }
+    if (Array.isArray(s.compare) && s.compare.length) {
+      const next = normaliseCompareList(s.compare, sym).slice(0, MAX_COMPARE);
+      if (next.length) { viewDirty.current = true; setView((v) => ({ ...v, compare: next })); }
+    }
+    if (Array.isArray(s.indicators) && s.indicators.length) {
+      // Built through the SAME coercion the stored payload goes through, so a hand-edited link
+      // cannot smuggle in an indicator the registry does not declare or a parameter it refuses.
+      const built = [];
+      for (const id of s.indicators) {
+        const inst = __coerceInstance({ id }, built);
+        if (inst && !built.some((e) => e.id === inst.id)) built.push(inst);
+      }
+      if (built.length) setActive(built);
+    }
+    if (s.evidenceOn === false) setEvidenceVis((v) => ({ ...(v || {}), enabled: false }));
+    if (s.newsOn === true) setNewsOpen(true);
+  }, [initialShared, scope, sym]);
+
   const p = palette(theme);
   const canExtend = supportsExtendedHours(tf);
   // The control appears only where evidence is actually supplied — a Terminal chart with no host
@@ -1962,6 +2166,21 @@ export default function CPChart({
             </ToolButton>
           )}
 
+          {/* SHARE — beside Compare, Evidence and News, because it is a question about THIS chart
+              in the state it is in, which is what those three also are. It captures first and
+              opens the card second, so what is framed is what was on screen when it was pressed.
+
+              ⚠️ IT IS ALSO IN THE OVERFLOW MENU BELOW. The rule this file already states twice:
+              resizing a panel may MOVE an action, it may not REMOVE one — News and then Compare
+              were each dropped outright below the threshold, which took a capability away from
+              every phone. The same openShare, not a second implementation. */}
+          {!overflowed && (
+            <ToolButton theme={theme} width={narrow ? 30 : 74} title="Share this chart"
+              active={shareOpen} onClick={openShare}>
+              {narrow ? '↗' : (<><span>↗</span><span>Share</span></>)}
+            </ToolButton>
+          )}
+
           {/* Everything from here is pushed to the right-hand end of the same toolbar. */}
           <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
             {overflowed
@@ -1998,6 +2217,9 @@ export default function CPChart({
                     active={compareOpen || compare.length > 0} closeOnPick={false}
                     onClick={() => setCompareOpen((v) => !v)}
                     right={compare.length ? String(compare.length) : undefined}>Compare</MenuItem>
+                  {/* The same openShare the wide toolbar calls — see the note on the Share button:
+                      a narrow panel may relocate this action but may not remove it. */}
+                  <MenuItem theme={theme} role="menuitem" left="↗" onClick={openShare}>Share chart…</MenuItem>
                   {/* The SAME rows the wide toolbar renders, so the two cannot drift apart — the
                       established pattern here for the view rows below. */}
                   {hasEvidence && evidenceMenuItems({ theme, vis: evidenceVis, onChange: setEvidenceVis })}
@@ -2408,6 +2630,9 @@ export default function CPChart({
           right={drawings.length ? String(drawings.length) : undefined}>Manage drawings…</MenuItem>
         <MenuLabel theme={theme}>View</MenuLabel>
         <MenuItem theme={theme} role="menuitem" onClick={exportPng}>Save chart image…</MenuItem>
+        {/* Two different things, deliberately both here: the plain PNG at the size it is on screen,
+            and the branded social card at platform sizes with the caption and the link. */}
+        <MenuItem theme={theme} role="menuitem" onClick={openShare}>Share chart…</MenuItem>
         <MenuItem theme={theme} role="menuitemcheckbox" active={fullscreen} closeOnPick={false}
           onClick={() => setFullscreen((v) => !v)}
           right={fullscreen ? 'On' : 'Off'}>Fullscreen</MenuItem>
@@ -2487,6 +2712,18 @@ export default function CPChart({
         <a href={CHART_ATTRIBUTION_HREF} target="_blank" rel="noopener noreferrer"
           style={{ color: 'inherit', textDecoration: 'none' }}>{CHART_ATTRIBUTION}</a>
       </div>
+
+      {/* The share card. Mounted only while open, so the second canvas it draws on exists for the
+          seconds it is being looked at and costs a chart that is merely being read nothing. */}
+      {shareOpen && (
+        <ChartShareCard
+          info={shareInfo}
+          capture={shareCapture}
+          url={shareLink}
+          dark={theme === 'dark'}
+          onClose={() => { setShareOpen(false); setShareCapture(null); }}
+        />
+      )}
     </div>
   );
 }

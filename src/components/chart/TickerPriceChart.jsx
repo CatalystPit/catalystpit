@@ -1,9 +1,18 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Dot } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import CPChart from './CPChart';
 import { useTickerEvidence } from '../../lib/chart/use-ticker-evidence';
+import { parseChartShareParams } from '../../lib/chart/chart-share.mjs';
+// The two whitelists a shared link is validated against, imported from the registries themselves
+// rather than retyped — so an interval that is removed or an indicator that is renamed cannot stay
+// reachable through an old URL.
+import { TIMEFRAMES } from '../../lib/chart/chart-source.mjs';
+import { INDICATORS } from '../../lib/chart/chart-indicators.mjs';
+
+const TIMEFRAME_IDS = TIMEFRAMES.map((t) => t.id);
 
 // The ticker page's price chart: the Catalyst Pit card shell around CPChart, plus the Evidence
 // Timeline's data.
@@ -26,9 +35,33 @@ import { useTickerEvidence } from '../../lib/chart/use-ticker-evidence';
 // evidence" rather than an error — now lives in useTickerEvidence, because the Terminal renders the
 // same chart and needed the same guarantees. One implementation, two hosts.
 
-export default function TickerPriceChart({ symbol }) {
+export default function TickerPriceChart({ symbol, company = null }) {
   const router = useRouter();
   const evidence = useTickerEvidence(symbol);
+
+  /**
+   * ── ⚠️ A SHARED CHART LINK IS READ HERE, ONCE, FROM window.location ───────
+   *
+   * The host owns the URL on this page — CPChart is a renderer and is also a Terminal panel, where
+   * there is no page URL to read — so the parse belongs here and the chart takes a plain object.
+   *
+   * ⚠️ NOT useSearchParams. That hook needs a Suspense boundary at build time and opts the route
+   * out of the static shell /ticker/[symbol] was explicitly converted to (generateStaticParams plus
+   * revalidate). A one-shot read in an effect is client-only and costs the static render nothing.
+   *
+   * ⚠️ AND NOTHING HERE CREATES AN INDEXABLE URL. The page declares a self-canonical to the bare
+   * /ticker/SYMBOL path, so ?tf=1h&cmp=MSFT resolves to the one canonical page however many chart
+   * configurations get shared. See chartShareUrl.
+   */
+  const [shared, setShared] = useState(null);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.location.search) return;
+    const parsed = parseChartShareParams(window.location.search, {
+      allowedTf: TIMEFRAME_IDS,
+      allowedIndicators: Object.keys(INDICATORS),
+    });
+    if (Object.keys(parsed).length) setShared(parsed);
+  }, []);
 
   return (
     // ⚠️ data-cp-noads — a chart and the evidence rail beside it are read together; an ad inserted
@@ -50,6 +83,10 @@ export default function TickerPriceChart({ symbol }) {
             Terminal panel the chart owns it instead and nothing navigates — see CPChart. */}
         {/* One candle per trading day, five years of them — the same default every chart opens on. */}
         <CPChart symbol={symbol} initialTimeframe="1D" transparent evidence={evidence}
+          // The resolved company name, for the share card's header. Omitted rather than guessed
+          // when the page does not have one.
+          company={company}
+          initialShared={shared}
           onSymbolPick={(s) => router.push(`/ticker/${encodeURIComponent(s)}`)} />
       </div>
     </div>

@@ -1,0 +1,335 @@
+'use client';
+// ── THE CHART SOCIAL CARD ──────────────────────────────────────────────────
+//
+// Frames the chart the reader is actually looking at into a branded 1200x675 or 1080x1350 PNG,
+// with a caption and a link that reopens the same configuration.
+//
+// ⚠️ THE CHART IN THE CARD IS THE REAL CAPTURE, NOT A REDRAW. The host hands over
+// chart.takeScreenshot() plus our drawing overlay, already composited, so whatever is on screen is
+// what ships: the reader's indicators, their compare lines, their evidence markers, their
+// drawings. A card re-rendered from the data would be a second chart implementation whose job was
+// to look like the first, and the first divergence would be invisible.
+//
+// ⚠️ AND NOTHING OUTSIDE THE CHART IS CAPTURED. Same property chart-export records for "Save chart
+// image…": the capture is the library's own canvas, so a Terminal panel's chrome, another panel, a
+// watchlist or anything else on the page cannot leak into an image somebody posts.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  SHARE_FORMATS, SHARE_FORMAT_IDS, SHARE_BRAND as B, SHARE_FOOTER_NOTE,
+  shareFrame, fitChart, priceText, changeText, chartShareCaption, chartShareFilename,
+} from '../../lib/chart/chart-share.mjs';
+
+const FONT_SPECS = [
+  `500 64px ${B.serif}`, `700 italic 64px ${B.serif}`,
+  `300 22px ${B.sans}`, `400 22px ${B.sans}`, `500 22px ${B.sans}`, `600 22px ${B.sans}`,
+  `700 44px ${B.sans}`,
+];
+
+async function fontsReady() {
+  if (typeof document === 'undefined' || !document.fonts) return;
+  try {
+    await Promise.all(FONT_SPECS.map((f) => document.fonts.load(f)));
+    await document.fonts.ready;
+  } catch { /* a fallback face is cosmetic; never a reason not to draw */ }
+}
+
+function fit(ctx, s, maxW) {
+  let t = String(s ?? '');
+  if (!t) return '';
+  if (ctx.measureText(t).width <= maxW) return t;
+  while (t.length > 1 && ctx.measureText(`${t}…`).width > maxW) t = t.slice(0, -1);
+  return `${t.trimEnd()}…`;
+}
+
+/** The Eastern wall clock, spelled out, because a chart image has no other context. */
+function etStamp(d = new Date()) {
+  const date = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/New_York', day: 'numeric', month: 'short', year: 'numeric',
+  }).format(d);
+  const time = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(d);
+  return `${date}, ${time} ET`;
+}
+
+/**
+ * DRAW THE CARD.
+ *
+ * Exported so it can be driven from a probe against a real capture, and so there is one
+ * implementation of the brand frame rather than one per format.
+ */
+export function drawChartCard(canvas, {
+  capture, formatId = 'landscape', symbol, company, tfLabel, chartTypeLabel,
+  price = null, stateLines = [], attribution = '', now = new Date(),
+}) {
+  const F = shareFrame(formatId);
+  const f = F.format;
+  const ctx = canvas.getContext('2d');
+  canvas.width = f.w; canvas.height = f.h;
+
+  ctx.fillStyle = B.bg;
+  ctx.fillRect(0, 0, f.w, f.h);
+  ctx.textBaseline = 'alphabetic';
+
+  // ── header band ─────────────────────────────────────────────────────────
+  ctx.fillStyle = B.navBg;
+  ctx.fillRect(0, 0, f.w, F.header.h);
+  const wordSize = f.id === 'portrait' ? 60 : 50;
+  const wordBase = Math.round(F.header.h / 2 + wordSize * 0.28);
+  ctx.font = `500 ${wordSize}px ${B.serif}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('Catalyst', F.pad, wordBase);
+  const wCat = ctx.measureText('Catalyst').width;
+  ctx.font = `700 italic ${wordSize}px ${B.serif}`;
+  ctx.fillStyle = B.greenOnDark;
+  ctx.fillText('Pit', F.pad + wCat, wordBase);
+
+  // The timeframe lives in the header's right-hand end, because "which interval is this" is the
+  // first question asked of any chart screenshot.
+  ctx.textAlign = 'right';
+  ctx.font = `600 ${f.id === 'portrait' ? 26 : 22}px ${B.sans}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(fit(ctx, [tfLabel, chartTypeLabel].filter(Boolean).join('  ·  '), f.w / 2), f.w - F.pad, wordBase - 6);
+  ctx.font = `400 ${f.id === 'portrait' ? 18 : 15}px ${B.sans}`;
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.fillText(etStamp(now), f.w - F.pad, wordBase + 20);
+  ctx.textAlign = 'left';
+
+  // ── ticker, company and the price line ──────────────────────────────────
+  const symSize = f.id === 'portrait' ? 50 : 40;
+  let y = F.price.y + symSize - 6;
+  ctx.font = `700 ${symSize}px ${B.sans}`;
+  ctx.fillStyle = B.ink;
+  ctx.fillText(symbol || '', F.pad, y);
+  let x = F.pad + ctx.measureText(symbol || '').width + 14;
+  if (company) {
+    ctx.font = `400 ${f.id === 'portrait' ? 25 : 21}px ${B.sans}`;
+    ctx.fillStyle = B.muted;
+    ctx.fillText(fit(ctx, company, F.price.w - (x - F.pad) - 300), x, y - 3);
+  }
+  // ⚠️ THE WHOLE STRIP IS OMITTED WHEN THERE IS NO PRICE, rather than rendering a dash where a
+  // number belongs. priceSummary returns null when nothing can be stated.
+  if (price) {
+    ctx.textAlign = 'right';
+    ctx.font = `700 ${f.id === 'portrait' ? 46 : 38}px ${B.sans}`;
+    ctx.fillStyle = B.ink;
+    ctx.fillText(priceText(price.value), f.w - F.pad, y);
+    const pw = ctx.measureText(priceText(price.value)).width;
+    const ch = changeText(price);
+    if (ch) {
+      ctx.font = `600 ${f.id === 'portrait' ? 24 : 20}px ${B.sans}`;
+      ctx.fillStyle = price.tone === 'down' ? B.red : price.tone === 'up' ? B.green : B.muted;
+      ctx.fillText(ch, f.w - F.pad - pw - 16, y - 2);
+    }
+    // ⚠️ THE BASIS, ALWAYS AND IN WORDS. Real-time, 15-minute delayed and last close are three
+    // different claims about the same number, and a card that omits which one it is makes the most
+    // flattering one by default.
+    ctx.font = `400 ${f.id === 'portrait' ? 18 : 15}px ${B.sans}`;
+    ctx.fillStyle = B.dim;
+    ctx.fillText(fit(ctx, price.basis, F.price.w / 2), f.w - F.pad, y + 24);
+    ctx.textAlign = 'left';
+  }
+
+  // ── the chart ───────────────────────────────────────────────────────────
+  // The mount is painted in the CHART'S OWN background, so the letterbox a different aspect ratio
+  // forces reads as a frame rather than as data that is missing.
+  const mount = capture?.background || B.white;
+  ctx.fillStyle = mount;
+  ctx.fillRect(F.chart.x, F.chart.y, F.chart.w, F.chart.h);
+  ctx.strokeStyle = B.border; ctx.lineWidth = 2;
+  ctx.strokeRect(F.chart.x + 1, F.chart.y + 1, F.chart.w - 2, F.chart.h - 2);
+  if (capture?.canvas) {
+    const place = fitChart(capture.width || capture.canvas.width, capture.height || capture.canvas.height, F.chart);
+    ctx.drawImage(capture.canvas, place.x, place.y, place.w, place.h);
+  } else {
+    ctx.font = `400 20px ${B.sans}`;
+    ctx.fillStyle = B.muted;
+    ctx.fillText('The chart could not be captured in this browser.', F.chart.x + 20, F.chart.y + 40);
+  }
+
+  // ── the configuration strip ─────────────────────────────────────────────
+  let sy = F.state.y + 24;
+  const lineGap = f.id === 'portrait' ? 34 : 26;
+  for (const ln of stateLines) {
+    if (sy > F.state.y + F.state.h) break;
+    ctx.font = `600 ${f.id === 'portrait' ? 21 : 17}px ${B.sans}`;
+    ctx.fillStyle = ln.key === 'interval' ? B.ink : B.text;
+    ctx.fillText(fit(ctx, ln.label, F.state.w), F.pad, sy);
+    sy += lineGap;
+    if (ln.detail && sy <= F.state.y + F.state.h) {
+      ctx.font = `400 ${f.id === 'portrait' ? 19 : 15}px ${B.sans}`;
+      ctx.fillStyle = B.muted;
+      ctx.fillText(fit(ctx, ln.detail, F.state.w), F.pad, sy);
+      sy += lineGap - 4;
+    }
+  }
+
+  // ── footer band ─────────────────────────────────────────────────────────
+  ctx.fillStyle = B.navBg;
+  ctx.fillRect(F.footer.x, F.footer.y, F.footer.w, F.footer.h);
+  const fy = F.footer.y + (f.id === 'portrait' ? 50 : 38);
+  ctx.font = `600 ${f.id === 'portrait' ? 40 : 32}px ${B.sans}`;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('CatalystPit.com', F.pad, fy);
+  ctx.font = `300 ${f.id === 'portrait' ? 20 : 17}px ${B.sans}`;
+  ctx.fillStyle = 'rgba(255,255,255,0.78)';
+  ctx.fillText(SHARE_FOOTER_NOTE, F.pad, fy + (f.id === 'portrait' ? 32 : 26));
+  // ⚠️ THE LIBRARY'S ATTRIBUTION TRAVELS WITH THE IMAGE. Lightweight Charts' licence requires a
+  // visible credit wherever the chart is published, and a social card is published further than
+  // the page it came from. chart-export already carries this on the plain PNG export.
+  if (attribution) {
+    ctx.textAlign = 'right';
+    ctx.font = `400 ${f.id === 'portrait' ? 18 : 15}px ${B.sans}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(attribution, f.w - F.pad, fy);
+    ctx.font = `300 ${f.id === 'portrait' ? 17 : 14}px ${B.sans}`;
+    ctx.fillText('Not investment advice', f.w - F.pad, fy + (f.id === 'portrait' ? 32 : 26));
+    ctx.textAlign = 'left';
+  }
+  return canvas;
+}
+
+const BTN = (primary, dark) => ({
+  fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, cursor: 'pointer',
+  padding: '9px 15px', borderRadius: 6,
+  background: primary ? B.green : (dark ? 'rgba(255,255,255,0.08)' : B.white),
+  color: primary ? '#fff' : (dark ? '#fff' : B.text),
+  border: `1px solid ${primary ? B.green : (dark ? 'rgba(255,255,255,0.25)' : B.border)}`,
+});
+
+export default function ChartShareCard({ info, capture, url, dark = false, onClose }) {
+  const [formatId, setFormatId] = useState('landscape');
+  const [ready, setReady] = useState(false);
+  const [note, setNote] = useState('');
+  const canvasRef = useRef(null);
+  const blobRef = useRef(null);
+
+  const caption = useMemo(() => chartShareCaption({
+    symbol: info?.symbol, company: info?.company, tfLabel: info?.tfLabel,
+    price: info?.price, stateLines: info?.stateLines || [], url,
+  }), [info, url]);
+
+  useEffect(() => {
+    let alive = true;
+    setReady(false);
+    blobRef.current = null;
+    (async () => {
+      await fontsReady();
+      if (!alive || !canvasRef.current) return;
+      drawChartCard(canvasRef.current, { ...info, capture, formatId });
+      setReady(true);
+    })();
+    return () => { alive = false; };
+  }, [info, capture, formatId]);
+
+  const toBlob = useCallback(() => new Promise((res) => {
+    if (blobRef.current) return res(blobRef.current);
+    if (!canvasRef.current) return res(null);
+    return canvasRef.current.toBlob((b) => { blobRef.current = b; res(b); }, 'image/png');
+  }), []);
+
+  const flash = (m) => { setNote(m); setTimeout(() => setNote(''), 2600); };
+  const filename = chartShareFilename(info?.symbol, info?.tfShort, formatId);
+
+  const download = useCallback(async () => {
+    const b = await toBlob();
+    if (!b) { flash('The image could not be produced in this browser.'); return; }
+    const href = URL.createObjectURL(b);
+    const a = document.createElement('a');
+    a.href = href; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    // Revoked a beat later: revoking in the same frame can beat the download and write an empty file.
+    setTimeout(() => URL.revokeObjectURL(href), 4000);
+    flash('Image saved to your downloads.');
+  }, [filename, toBlob]);
+
+  const copyCaption = useCallback(async () => {
+    try { await navigator.clipboard.writeText(caption); flash('Caption copied.'); }
+    catch { flash('Clipboard blocked — select the caption below and copy it.'); }
+  }, [caption]);
+
+  const copyLink = useCallback(async () => {
+    try { await navigator.clipboard.writeText(url); flash('Chart link copied.'); }
+    catch { flash('Clipboard blocked — the link is shown below.'); }
+  }, [url]);
+
+  // ⚠️ THE SAME THREE-LEVEL FALLBACK THE INSIDER CARD USES, for the same reason: desktop Chrome
+  // advertises navigator.share and refuses files, iOS Safari takes files only from a gesture, and
+  // a non-secure context has neither.
+  const nativeShare = useCallback(async () => {
+    const title = `${info?.symbol || ''} chart · Catalyst Pit`;
+    try {
+      const b = await toBlob();
+      const file = b ? new File([b], filename, { type: 'image/png' }) : null;
+      if (file && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file], title, text: caption });
+        return;
+      }
+      if (navigator.share) { await navigator.share({ title, text: caption, url }); return; }
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+    await download();
+    await copyCaption();
+  }, [caption, download, copyCaption, filename, info, toBlob, url]);
+
+  const surface = dark ? '#121A15' : B.white;
+  const textCol = dark ? '#F2F5F1' : B.text;
+  const sub = dark ? 'rgba(242,245,241,0.65)' : B.muted;
+
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Share this chart"
+      onClick={onClose}
+      style={{ position: 'fixed', inset: 0, zIndex: 500, background: 'rgba(12,20,16,0.74)',
+        display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: 18,
+        overflowY: 'auto' }}>
+      <div onClick={(e) => e.stopPropagation()}
+        style={{ background: surface, border: `1px solid ${dark ? 'rgba(255,255,255,0.14)' : B.border}`,
+          borderRadius: 10, maxWidth: 1020, width: '100%', margin: '10px auto', padding: 18,
+          fontFamily: "'DM Sans',sans-serif", color: textCol }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <strong style={{ fontSize: 14, letterSpacing: '0.4px' }}>SHARE THIS CHART</strong>
+          <span style={{ fontSize: 12, color: sub }}>
+            {info?.symbol} &middot; {info?.tfLabel}{info?.chartTypeLabel ? ` · ${info.chartTypeLabel}` : ''}
+          </span>
+          <button onClick={onClose} style={{ ...BTN(false, dark), marginLeft: 'auto' }}>Close</button>
+        </div>
+
+        <div style={{ display: 'flex', gap: 6, marginTop: 14, flexWrap: 'wrap' }}>
+          {SHARE_FORMAT_IDS.map((id) => (
+            <button key={id} onClick={() => setFormatId(id)} style={{ ...BTN(formatId === id, dark), fontSize: 12 }}>
+              {SHARE_FORMATS[id].label} &middot; {SHARE_FORMATS[id].w}&times;{SHARE_FORMATS[id].h}
+            </button>
+          ))}
+        </div>
+
+        <div style={{ marginTop: 14, border: `1px solid ${dark ? 'rgba(255,255,255,0.14)' : B.border}`,
+          borderRadius: 8, overflow: 'hidden', background: B.bg }}>
+          <canvas ref={canvasRef} style={{ width: '100%', height: 'auto', display: 'block' }} />
+        </div>
+
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
+          <button onClick={nativeShare} disabled={!ready} style={BTN(true, dark)}>Share</button>
+          <button onClick={download} disabled={!ready} style={BTN(false, dark)}>Download image</button>
+          <button onClick={copyCaption} style={BTN(false, dark)}>Copy caption</button>
+          <button onClick={copyLink} style={BTN(false, dark)}>Copy link</button>
+        </div>
+        {note && <div style={{ marginTop: 10, fontSize: 12, color: dark ? B.greenOnDark : B.green, fontWeight: 600 }}>{note}</div>}
+
+        <div style={{ marginTop: 14, fontSize: 10, letterSpacing: '0.5px', color: sub, fontWeight: 700 }}>CAPTION</div>
+        <textarea readOnly value={caption} rows={9}
+          onFocus={(e) => e.currentTarget.select()}
+          style={{ width: '100%', marginTop: 6, fontFamily: "'DM Sans',sans-serif", fontSize: 12,
+            lineHeight: 1.55, color: textCol, background: dark ? 'rgba(255,255,255,0.06)' : B.bg,
+            border: `1px solid ${dark ? 'rgba(255,255,255,0.14)' : B.border}`, borderRadius: 6,
+            padding: 10, resize: 'vertical' }} />
+        <div style={{ marginTop: 10, fontSize: 11.5, color: sub, lineHeight: 1.6 }}>
+          The image is the chart as it is on screen &mdash; your interval, indicators, comparisons,
+          evidence markers and drawings &mdash; framed, never redrawn. The link reopens this ticker
+          with the same configuration.
+        </div>
+        <div style={{ marginTop: 6, fontSize: 11.5, color: sub, wordBreak: 'break-all' }}>{url}</div>
+      </div>
+    </div>
+  );
+}
