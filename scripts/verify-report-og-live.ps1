@@ -27,10 +27,17 @@ function Check($n, $c, $d = '') {
 # ⚠️ ENTITIES ARE DECODED. A content attribute is HTML, so "Insider Buy & Sell Activity" is written
 # "Insider Buy &amp; Sell Activity" — correctly — and a raw string comparison reddens on a correct
 # page. That cost one false failure the first time this ran.
+# ⚠️ BOTH property= AND name=. Open Graph uses `property`; the twitter:* tags use `name`, which is
+# the spec and not a quirk — and a helper that checked only `property` reported every twitter tag
+# as missing on a page that carried all of them. That cost fourteen false failures the first time
+# this section ran.
 function Meta($html, $prop) {
-  $m = [regex]::Match($html, '<meta[^>]*property="' + [regex]::Escape($prop) + '"[^>]*content="([^"]*)"')
-  if (-not $m.Success) {
-    $m = [regex]::Match($html, '<meta[^>]*content="([^"]*)"[^>]*property="' + [regex]::Escape($prop) + '"')
+  $m = $null
+  foreach ($attr in @('property', 'name')) {
+    $m = [regex]::Match($html, '<meta[^>]*' + $attr + '="' + [regex]::Escape($prop) + '"[^>]*content="([^"]*)"')
+    if ($m.Success) { break }
+    $m = [regex]::Match($html, '<meta[^>]*content="([^"]*)"[^>]*' + $attr + '="' + [regex]::Escape($prop) + '"')
+    if ($m.Success) { break }
   }
   if (-not $m.Success) { return $null }
   $v = $m.Groups[1].Value
@@ -51,6 +58,8 @@ $reports = @(
   @{ path = '/insiders/daily/2026-12-04/both'; kind = 'Insider Buy & Sell Activity' }
 )
 $images = @()
+# robots.txt is read once: a disallowed path produces no card at all, whatever the tags say.
+$robots = (Invoke-WebRequest -Uri "$BASE/robots.txt" -UseBasicParsing -TimeoutSec 60).Content
 
 foreach ($r in $reports) {
   "`n=== $($r.path) ==="
@@ -100,6 +109,49 @@ foreach ($r in $reports) {
   Check 'it links into the live room on the same day' ($h -match 'href="/insiders\?day=2026-12-04')
   Check 'it carries SEC filing links' ((([regex]::Matches($h, 'https://www\.sec\.gov/')).Count) -ge 1) "sec=$(([regex]::Matches($h, 'https://www\.sec\.gov/')).Count)"
   Check 'it carries ticker links' ((([regex]::Matches($h, 'href="/ticker/')).Count) -ge 1)
+}
+
+# ── ⚠️ X'S CRAWLER, SEPARATELY, BECAUSE IT READS DIFFERENT TAGS ────────────────────────────────
+#
+# X builds its card from twitter:* and falls back to og:* only where a twitter tag is absent. A
+# page can therefore have a perfect Facebook card and no X card at all. It also requires
+# twitter:card to be summary_large_image for a wide picture, and an ABSOLUTE, publicly fetchable
+# image URL -- a relative one silently produces the small card or none.
+$TW = @{ 'User-Agent' = 'Twitterbot/1.0' }
+foreach ($r in $reports) {
+  "`n=== $($r.path) as Twitterbot ==="
+  try { $res = Invoke-WebRequest -Uri ($BASE + $r.path) -UseBasicParsing -TimeoutSec 90 -Headers $TW }
+  catch { $res = $null }
+  Check 'the report answers 200 to X''s crawler' ($res -ne $null -and $res.StatusCode -eq 200) "status=$($res.StatusCode)"
+  if (-not $res) { continue }
+  $h = $res.Content
+  $card  = Meta $h 'twitter:card'
+  $ttl   = Meta $h 'twitter:title'
+  $tdesc = Meta $h 'twitter:description'
+  $timg  = Meta $h 'twitter:image'
+  "  twitter:card   $card"
+  "  twitter:title  $ttl"
+  "  twitter:image  $timg"
+  Check 'twitter:card is summary_large_image' ($card -eq 'summary_large_image') "card=$card"
+  Check 'twitter:title is the report, not the room' ($ttl -notmatch 'Insider Trading Tracker' -and $ttl -like "*$($r.kind)*") "title=$ttl"
+  Check 'twitter:title carries the verified figures' ($ttl -match '\$[\d.]+[KMB]|\d+ (purchases|sales|filings)') "title=$ttl"
+  Check 'twitter:description names the filing date' ($tdesc -match 'December 4, 2026')
+  # ⚠️ ABSOLUTE AND PUBLIC. A relative twitter:image is the usual cause of a card that renders
+  # with no picture at all.
+  Check 'twitter:image is an absolute https URL' ($timg -like 'https://*') "img=$timg"
+  Check 'twitter:image is NOT the site-wide brand image' ($timg -ne "$BASE/opengraph-image") "img=$timg"
+  Check 'twitter:image is this report''s own image' ($timg -like "*$($r.path)*") "img=$timg"
+  try { $ti = Invoke-WebRequest -Uri $timg -UseBasicParsing -TimeoutSec 90 -Headers $TW } catch { $ti = $null }
+  Check 'X can fetch the image' ($ti -ne $null -and $ti.StatusCode -eq 200) "status=$($ti.StatusCode)"
+  if ($ti) {
+    $sz = PngSize $ti.Content
+    # 1200x630 is 1.91:1, which is the ratio summary_large_image is specified for.
+    Check 'the image is 1200x630, the ratio X renders wide' ($sz -ne $null -and $sz.w -eq 1200 -and $sz.h -eq 630) "size=$($sz.w)x$($sz.h)"
+    Check 'the image is under X''s 5MB ceiling' ($ti.RawContentLength -lt 5000000) "bytes=$($ti.RawContentLength)"
+  }
+  # ⚠️ AND NOTHING IN robots.txt BLOCKS THE CRAWLER. A disallowed path produces no card at all,
+  # whatever the tags say. The page is noindex, which is a SEARCH directive and not a crawl one.
+  Check 'the report path is not disallowed in robots.txt' ($robots -notmatch 'Disallow: /insiders')
 }
 
 "`n=== cache separation ==="
