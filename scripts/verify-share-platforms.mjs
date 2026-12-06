@@ -107,6 +107,18 @@ console.log('\n── the four destinations ──');
       (text.match(new RegExp(link.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length === 1);
     ok('...while the hashtags still follow it', text.trimEnd().endsWith('#stocks'));
 
+    // ⚠️ AND THE DECISION IS MADE IN fitToLimit, WHERE THE STRIPPING HAPPENS. captionFor runs
+    // before composerUrl ever sees the text, so a rule applied only in composerUrl was given a
+    // caption whose link had already been moved to the end — the fix looked right and changed
+    // nothing, which the live run caught and the unit suite had not.
+    ok('fitToLimit leaves an introduced link in place',
+      mut('striptheninline') ? false
+        : fitToLimit(intro, link, { charLimit: 280, linkCost: 23 }).includes(`CatalystPit.com:\n${link}`));
+    ok('...counting it as 23 characters, not its real length',
+      fitToLimit(`${'w'.repeat(250)}\n${link}`, link, { charLimit: 280, linkCost: 23 }).includes(link));
+    ok('...and still appending when the caption does not carry it',
+      fitToLimit('No link here.', link, { charLimit: 280, linkCost: 23 }).endsWith(link));
+
     // ⚠️ AND A CAPTION WHOSE LINK IS A DIFFERENT ONE STILL GETS THE OLD TREATMENT. The insider
     // caption ends with the RESEARCH url while X is handed the REPORT url; leaving both in is the
     // duplicate-link bug in a new costume.
@@ -419,7 +431,7 @@ console.log('\n── the publishing integrations are deliberately not wired in 
 
 if (MUT) {
   const HOOKS = new Set([
-    'wrongplatforms', 'xlabelimpliespost', 'relocateinlinelink', 'nofallbackoverlimit', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
+    'wrongplatforms', 'xlabelimpliespost', 'relocateinlinelink', 'nofallbackoverlimit', 'striptheninline', 'xtakesimage', 'fblinktakesimage', 'photousesreporturl', 'fbsharesroom',
     'photonevernative', 'alwaysreporturl', 'linkdownloads',
     'nolimit', 'truncatelink', 'fbquote', 'doublelink', 'striponlyone',
     'xusesroom', 'xdemandsreport', 'xcomposerroom', 'xsilentoncard', 'xcomposerfirst',

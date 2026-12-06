@@ -205,6 +205,50 @@ const run = async () => {
     ok('a share URL is available', !!url, url || '');
     console.log(`       ${url}`);
 
+    // ── ⚠️ WHAT THE X BUTTON ACTUALLY HANDS THE COMPOSER ──────────────────
+    //
+    // window.open is intercepted rather than followed: X returns 403 to an unauthenticated
+    // automated browser, so a real draft cannot be opened from here. What CAN be settled is the
+    // thing that was wrong — the text and the link the composer is given — and the brief is
+    // explicit that opening a composer is never evidence that an image went with it.
+    console.log('\n── the X composer ──');
+    await s.eval(`(() => {
+      window.__opened = [];
+      window.open = (u) => { window.__opened.push(String(u)); return { focus(){}, closed:false, location:{} }; };
+      return true;
+    })()`);
+    const xLabel = await s.eval(`(() => {
+      const b = [...document.querySelectorAll('${MODAL} button')].find(e => /X photo/.test(e.textContent||''));
+      return b ? b.textContent.trim() : null;
+    })()`);
+    ok('the X button is labelled for what it does', xLabel === 'X photo', String(xLabel));
+    await s.eval(`(() => {
+      const b = [...document.querySelectorAll('${MODAL} button')].find(e => /X photo/.test(e.textContent||''));
+      if (b) { b.click(); return true; } return false;
+    })()`);
+    await sleep(2500);
+    const xOpened = await s.eval(`window.__opened && window.__opened[0] || null`);
+    ok('pressing it opens an X intent', !!xOpened && /x\.com|twitter\.com/.test(xOpened), String(xOpened).slice(0, 90));
+    if (xOpened) {
+      const q = new URL(xOpened).searchParams;
+      const text = q.get('text') || '';
+      ok('the composer text names the company and the chart',
+        /stock chart/i.test(text) && text.includes(SYMBOL), text.split('\n')[0]);
+      // ⚠️ THE DEFECT THE BRIEF NAMES: a post listing every indicator and marker count.
+      ok('it does not recite the indicator list',
+        !/Indicators:/.test(text) && !/SMA 200/.test(text) && !/Evidence markers \(/.test(text), text.slice(0, 120));
+      ok('it says what the markers are, in one sentence',
+        text.includes('Insider buys and sells are marked directly on the chart.'));
+      ok('the link sits under the sentence that offers it',
+        /CatalystPit\.com:\s*\n\s*https:\/\/\S*\/share\/chart\//.test(text), text.slice(-170));
+      ok('the chart link is the share URL, not the ticker page', text.includes(url));
+      ok('the link appears once', (text.match(/https?:\/\//g) || []).length === 1);
+      // ⚠️ NO EM DASHES OR EN DASHES. The house rule, checked on the real post text.
+      ok('no long dashes reach the post', !/[—–]/.test(text));
+      const effective = text.length - url.length + 23;
+      ok('the post fits X’s limit', effective <= 280, `${effective} of 280`);
+    }
+
     console.log('\n── what a crawler is served ──');
     if (!url) { ok('cannot continue without a share URL', false); return; }
 

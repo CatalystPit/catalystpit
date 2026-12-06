@@ -186,6 +186,26 @@ export function fitToLimit(text, url, { charLimit, linkCost = 0, strip = null, s
   // REPORT url while the caption still ended with the RESEARCH url, removing only the appended
   // one left both in the post — the same duplicate in a new costume, because the two strings are
   // different. For a platform that carries its link separately, no URL belongs in the prose.
+  // ── ⚠️ A LINK THE CAPTION INTRODUCES IS LEFT WHERE IT WAS WRITTEN ────────
+  //
+  // Stripping a link only to re-append it at the end is not a saving, and it broke the chart
+  // caption: "Explore the research at CatalystPit.com:" was followed by a disclaimer and two
+  // hashtags, with the address four lines below the sentence offering it.
+  //
+  // ⚠️ THIS IS NARROWER THAN IT LOOKS, AND HAS TO BE. It fires only when the prose contains THE
+  // SAME link that would be appended. The insider caption ends with the RESEARCH url while X is
+  // handed the REPORT url — two different strings — so that case still strips every URL and
+  // appends, which is what stops a post carrying the link twice.
+  const linkIn = String(url || '').trim();
+  if (linkIn && String(text || '').includes(linkIn)) {
+    const whole = String(text).replace(/\n{3,}/g, '\n\n').trim();
+    // X counts any URL as 23 characters whatever its length.
+    const effective = whole.length - linkIn.length + (linkCost || linkIn.length);
+    if (!charLimit || effective <= charLimit) return whole;
+    // It does not fit in place. Fall through to the strip-and-append path, which trims reliably:
+    // a caption that keeps a nice layout and is then rejected by the platform is worse than a
+    // plain one.
+  }
   const body = (stripUrls
     ? String(text || '').replace(/https?:\/\/\S+/g, '')
     : (() => {
