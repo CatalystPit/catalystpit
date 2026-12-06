@@ -11,6 +11,11 @@
 // so rather than quietly showing a reader less than the number they arrived expecting.
 import { C, BrandStyles, Footer, TopNav, Dot } from '../../../../../lib/cp-shared';
 import { NO_ADS } from '../../../../../lib/adsense.mjs';
+// ⚠️ IMPORTED HERE, NOT PASSED IN AS PROPS. The first version took a `fmt` object of formatter
+// FUNCTIONS from the server component, and a function cannot cross that boundary — Next answered
+// the route with a 500 ("Functions cannot be passed directly to Client Components") while every
+// query behind it was correct. These modules are pure, so the client can simply import them.
+import { fmtUsd, fmtShares, plural } from '../../../../../lib/insider-daily.mjs';
 
 const H2 = {
   fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 700, letterSpacing: '0.5px',
@@ -18,7 +23,7 @@ const H2 = {
 };
 
 export default function DailyReportView({
-  data, day, type, label, dateText, rows, researchHref, shareUrl, fmt,
+  data, day, type, label, dateText, rows, researchHref, shareUrl,
 }) {
   const b = data?.buys || {};
   const s = data?.sells || {};
@@ -35,12 +40,12 @@ export default function DailyReportView({
         {title}
       </div>
       <div className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: tone, marginTop: 4 }}>
-        {fmt.usd(side.reconciledValue)}
+        {fmtUsd(side.reconciledValue)}
       </div>
       <div style={{ fontSize: 11.5, color: C.muted, marginTop: 3 }}>
-        {fmt.plural(side.lines || 0, 'transaction line')}
+        {plural(side.lines || 0, 'transaction line')}
         {(side.lines || 0) !== (side.reconciledLines || 0) && <> &middot; {side.reconciledLines || 0} priced</>}
-        {' '}&middot; {fmt.plural(side.companies || 0, 'company', 'companies')}
+        {' '}&middot; {plural(side.companies || 0, 'company', 'companies')}
       </div>
     </div>
   );
@@ -133,9 +138,9 @@ export default function DailyReportView({
                         <td style={{ padding: '9px 8px', color: C.text }}>
                           {r.executive}{r.role ? <span style={{ color: C.dim }}> · {r.role}</span> : null}
                         </td>
-                        <td className="cp-num" style={{ padding: '9px 8px', textAlign: 'right', color: C.muted }}>{fmt.shares(r.shares)}</td>
+                        <td className="cp-num" style={{ padding: '9px 8px', textAlign: 'right', color: C.muted }}>{fmtShares(r.shares)}</td>
                         <td className="cp-num" style={{ padding: '9px 8px', textAlign: 'right', fontWeight: 700, color: r.side === 'sell' ? C.red : C.green }}>
-                          {fmt.usd(r.value)}
+                          {fmtUsd(r.value)}
                         </td>
                         {/* ⚠️ TRADED AND FILED STAY TWO COLUMNS. They are two to three days apart
                             for most of this data and conflating them is the error this product
@@ -162,11 +167,11 @@ export default function DailyReportView({
               <h2 style={H2}>HOW THESE FIGURES ARE COMPUTED</h2>
               <ul style={{ margin: 0, paddingLeft: 20, fontSize: 12.5, color: C.muted, lineHeight: 1.75 }}>
                 <li>Open-market purchases and sales only. Grants, tax withholding, option exercises, gifts and conversions are not transactions and are excluded, as are derivative lines and amendments.</li>
-                <li>Dollar totals cover only the lines whose price reconciles against the licensed session close. {data?.collapsedLines > 0 && <>{fmt.plural(data.collapsedLines, 'duplicate line')} counted once. </>}An unstatable total is shown as a dash, never as zero.</li>
+                <li>Dollar totals cover only the lines whose price reconciles against the licensed session close. {data?.collapsedLines > 0 && <>{plural(data.collapsedLines, 'duplicate line')} counted once. </>}An unstatable total is shown as a dash, never as zero.</li>
                 <li>Filing dates and transaction dates are separate columns: a Form 4 is due two business days after the trade.</li>
                 {data?.withheld > 0 && (
                   <li>
-                    {fmt.plural(data.withheld, 'further transaction line')} filed that day
+                    {plural(data.withheld, 'further transaction line')} filed that day
                     {data.withheld === 1 ? ' is' : ' are'} not included here. This page shows the
                     free end-of-day view, which is what the shared graphic was built from;
                     CatalystPit Pro carries the rest.

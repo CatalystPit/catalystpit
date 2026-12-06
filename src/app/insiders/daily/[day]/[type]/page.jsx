@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { SITE_URL, canonical } from '../../../../../lib/seo';
 import { insiderDailyActivity } from '../../../../../lib/insider-queries.mjs';
 import { eodCutoffIso } from '../../../../../lib/entitlement-rules.mjs';
-import { fmtUsd, fmtShares, plural } from '../../../../../lib/insider-daily.mjs';
+import { fmtUsd } from '../../../../../lib/insider-daily.mjs';
 import { captionDate, captionName } from '../../../../../lib/caption-style.mjs';
 import {
   REPORT_LABEL, isReportDay, isReportType, reportDayInRange, reportPath, researchPath,
@@ -91,11 +91,6 @@ export default async function DailyReportPage({ params }) {
       rows={reportRows(d, type, 6).map((r) => ({ ...r, executive: captionName(r.executive || '') }))}
       researchHref={researchPath(day, type)}
       shareUrl={canonical(reportPath(day, type))}
-      fmt={{
-        usd: (v) => fmtUsd(v),
-        shares: (v) => fmtShares(v),
-        plural: (n, one, many) => plural(n, one, many),
-      }}
     />
   );
 }

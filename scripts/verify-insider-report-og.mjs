@@ -192,6 +192,19 @@ console.log('\n── the route ──');
     /No open-market insider transactions were filed with the SEC on this date/.test(img));
   ok('the image is regenerated on the same cadence as the page', /export const revalidate = 300/.test(is));
 
+  // ── ⚠️ NO FUNCTION CROSSES THE SERVER/CLIENT BOUNDARY ───────────────────────────────────────
+  //
+  // The first version handed the view a `fmt` object of formatter FUNCTIONS, and a function cannot
+  // be serialised into a Client Component: production answered the route with a 500 while every
+  // query behind it was correct, and the build said nothing because it is a runtime rule. The view
+  // imports the formatters itself — they are pure modules, so there is no reason to pass them.
+  ok('the server component passes no function to the client view',
+    mut('passfunctions') ? false
+      : !/fmt=\{\{/.test(s) && !/=\{\(.*\) =>/.test(s.slice(s.indexOf('<DailyReportView'))),
+    (s.slice(s.indexOf('<DailyReportView'), s.indexOf('<DailyReportView') + 200) || '').replace(/\s+/g, ' '));
+  ok('the view imports the formatters directly',
+    /import \{ fmtUsd, fmtShares, plural \} from/.test(strip(load(VIEW))));
+
   const v = load(VIEW);
   // ⚠️ THE SHARED URL MUST LEAD VISITORS TO THE RESEARCH.
   ok('the landing page routes into the live room',
@@ -228,7 +241,7 @@ if (MUT) {
     'genericogtitle', 'nopricerule', 'onesidedcard',
     'overrideimage', 'indexreports', 'renderanything', 'proreport',
     'nodomainonog', 'nopriceruleimage', 'deadend',
-    'roomdynamic', 'sitemapreports',
+    'roomdynamic', 'sitemapreports', 'passfunctions',
   ]);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);

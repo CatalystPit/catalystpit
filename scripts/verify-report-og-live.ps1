@@ -1,0 +1,116 @@
+# THE REPORT'S OPEN GRAPH CARD, AS FACEBOOK'S CRAWLER SEES IT, ON PRODUCTION.
+#
+# ⚠️ THIS CANNOT BE DONE LOCALLY. `next start` serves nothing on this machine: middleware fails
+# closed with "@clerk/nextjs: Missing secretKey" on every route. Bash curl cannot reach production
+# here either (TLS fails), so this is PowerShell.
+#
+# ⚠️ AND IT FETCHES AS facebookexternalhit, because that is the client whose behaviour is in
+# question. Open Graph tags have to be in the SERVER-RENDERED HTML -- Facebook's crawler runs no
+# JavaScript -- so a card that only assembles after hydration is a card Facebook never sees.
+#
+# ⚠️ WHAT THIS CANNOT DO, STATED PLAINLY: it cannot call Meta's Sharing Debugger. That API needs an
+# app access token, the Facebook credentials live only in Vercel's environment and are not present
+# in .env.local, and inventing a way to reach them would be worse than the gap. So this verifies
+# everything Facebook READS -- the four tags, and that the image URL answers with a real 1200x630
+# PNG -- and the owner clears any cached card by pasting the URL into
+# developers.facebook.com/tools/debug and pressing Scrape Again.
+#
+# Run:  powershell -File scripts/verify-report-og-live.ps1
+
+$ErrorActionPreference = 'SilentlyContinue'
+$BASE = 'https://www.catalystpit.com'
+$FB   = @{ 'User-Agent' = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)' }
+$pass = 0; $fail = 0
+function Check($n, $c, $d = '') {
+  if ($c) { $script:pass++ } else { $script:fail++; "  FAIL $n$(if ($d) { " -- $d" })" }
+}
+function Meta($html, $prop) {
+  $m = [regex]::Match($html, '<meta[^>]*property="' + [regex]::Escape($prop) + '"[^>]*content="([^"]*)"')
+  if (-not $m.Success) {
+    $m = [regex]::Match($html, '<meta[^>]*content="([^"]*)"[^>]*property="' + [regex]::Escape($prop) + '"')
+  }
+  if ($m.Success) { return $m.Groups[1].Value } else { return $null }
+}
+function PngSize($bytes) {
+  if ($bytes.Length -lt 24) { return $null }
+  if ($bytes[0] -ne 0x89 -or $bytes[1] -ne 0x50) { return $null }
+  $w = [int]$bytes[16]*16777216 + [int]$bytes[17]*65536 + [int]$bytes[18]*256 + [int]$bytes[19]
+  $h = [int]$bytes[20]*16777216 + [int]$bytes[21]*65536 + [int]$bytes[22]*256 + [int]$bytes[23]
+  return @{ w = $w; h = $h }
+}
+
+# ⚠️ THE TWO THE BRIEF NAMES, VERIFIED SEPARATELY, because a card that is right for one report and
+# wrong for another is the failure this replaces.
+$reports = @(
+  @{ path = '/insiders/daily/2026-12-04/buys'; kind = 'Insider Buys' },
+  @{ path = '/insiders/daily/2026-12-04/both'; kind = 'Insider Buy & Sell Activity' }
+)
+$images = @()
+
+foreach ($r in $reports) {
+  "`n=== $($r.path) ==="
+  try { $res = Invoke-WebRequest -Uri ($BASE + $r.path) -UseBasicParsing -TimeoutSec 90 -Headers $FB }
+  catch { $res = $null }
+  Check 'the report answers 200 to Facebook''s crawler' ($res -ne $null -and $res.StatusCode -eq 200) "status=$($res.StatusCode)"
+  if (-not $res) { continue }
+  $h = $res.Content
+
+  $title = Meta $h 'og:title'
+  $desc  = Meta $h 'og:description'
+  $url   = Meta $h 'og:url'
+  $img   = Meta $h 'og:image'
+  "  og:title       $title"
+  "  og:description $($desc.Substring(0, [Math]::Min(110, $desc.Length)))..."
+  "  og:url         $url"
+  "  og:image       $img"
+
+  # ⚠️ THE EXACT THING THAT WAS WRONG. The room's title was being shown for every report.
+  Check 'og:title is NOT the room''s generic title' ($title -notmatch 'Insider Trading Tracker') "title=$title"
+  Check 'og:title names the report type' ($title -like "*$($r.kind)*") "title=$title"
+  Check 'og:title carries figures, not just a label' ($title -match '\$[\d.]+[KMB]|\d+ (purchases|sales|filings|reported)') "title=$title"
+  Check 'og:description names the filing date' ($desc -match 'December 4, 2026')
+  Check 'og:description states the price rule' ($desc -match 'reconciles against the licensed session close')
+  Check 'og:url is this report' ($url -eq ($BASE + $r.path)) "og:url=$url"
+
+  # ⚠️ AND THE IMAGE IS NOT THE BRAND WORDMARK. /opengraph-image is the site-wide default and is
+  # exactly what Facebook was showing.
+  Check 'og:image is NOT the site-wide brand image' ($img -ne "$BASE/opengraph-image") "img=$img"
+  Check 'og:image is under this report''s own path' ($img -like "*$($r.path)*") "img=$img"
+  $images += $img
+
+  try { $ir = Invoke-WebRequest -Uri $img -UseBasicParsing -TimeoutSec 90 -Headers $FB } catch { $ir = $null }
+  Check 'the image answers 200, so Facebook''s fetch will succeed' ($ir -ne $null -and $ir.StatusCode -eq 200) "status=$($ir.StatusCode)"
+  if ($ir) {
+    Check 'the image is a PNG' ($ir.Headers['Content-Type'] -like 'image/png*') "type=$($ir.Headers['Content-Type'])"
+    $sz = PngSize $ir.Content
+    Check 'the image is 1200x630' ($sz -ne $null -and $sz.w -eq 1200 -and $sz.h -eq 630) "size=$($sz.w)x$($sz.h)"
+    # A card that rendered nothing still encodes to a valid PNG; a real one is not tiny.
+    Check 'the image carries real content, not an empty frame' ($ir.RawContentLength -gt 12000) "bytes=$($ir.RawContentLength)"
+  }
+
+  # ⚠️ noindex, follow. One URL per day per type must not enter an index.
+  Check 'the report is noindex' ($h -match '(?i)name="robots"[^>]*content="[^"]*noindex')
+  Check '...but followed, so the links onward still count' ($h -match '(?i)name="robots"[^>]*content="[^"]*follow')
+  # ⚠️ THE SHARED URL MUST LEAD TO THE RESEARCH.
+  Check 'it links into the live room on the same day' ($h -match 'href="/insiders\?day=2026-12-04')
+  Check 'it carries SEC filing links' ((([regex]::Matches($h, 'https://www\.sec\.gov/')).Count) -ge 1) "sec=$(([regex]::Matches($h, 'https://www\.sec\.gov/')).Count)"
+  Check 'it carries ticker links' ((([regex]::Matches($h, 'href="/ticker/')).Count) -ge 1)
+}
+
+"`n=== cache separation ==="
+# ⚠️ FACEBOOK CACHES AN og:image BY URL. Two reports sharing one image URL would show one picture.
+Check 'each report advertises its own image URL' (($images | Select-Object -Unique).Count -eq $images.Count) ($images -join ' | ')
+
+"`n=== the room is unchanged ==="
+$room = (Invoke-WebRequest -Uri "$BASE/insiders" -UseBasicParsing -TimeoutSec 90 -Headers $FB).Content
+Check 'the room still carries its own title' ((Meta $room 'og:title') -match 'Insider Trading Tracker')
+Check 'the room is still indexable' (-not ($room -match '(?i)name="robots"[^>]*noindex'))
+Check 'the room still server-renders its rows' ((([regex]::Matches($room, 'href="/ticker/')).Count) -ge 20)
+
+"`n=== a date outside the window is refused ==="
+try { $bad = Invoke-WebRequest -Uri "$BASE/insiders/daily/1970-01-01/buys" -UseBasicParsing -TimeoutSec 60 -Headers $FB }
+catch { $bad = $_.Exception.Response }
+Check 'an ancient date is a 404, not a rendered page' ($bad -eq $null -or [int]$bad.StatusCode -eq 404) "status=$([int]$bad.StatusCode)"
+
+"`n$pass passed, $fail failed"
+if ($fail -gt 0) { exit 1 }
