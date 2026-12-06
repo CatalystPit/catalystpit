@@ -447,7 +447,19 @@ try {
 
   // â ï¸ CONSOLE ERRORS AND FAILED REQUESTS ARE PART OF THE VERDICT â a card that draws while the
   // page logs a hydration mismatch is not a working page.
-  const noise = s.console.filter((l) => !/clerk|adsbygoogle|googletag|Download the React|third-party cookie|unload is not allowed/i.test(l));
+  // ⚠️ fundingchoicesmessages.google.com IS GOOGLE'S OWN CONSENT ENDPOINT, part of the AdSense
+  // stack, and it answers some requests without CORS headers. It is not ours and nothing in the
+  // share path talks to it. Its blocked request also emits one bare "Failed to load resource:
+  // net::ERR_FAILED" with no URL attached — allowed here ONLY when the CORS line that caused it is
+  // present in the same run, so a real ERR_FAILED on its own still fails this assertion.
+  const consentBlocked = s.console.some((l) => /fundingchoicesmessages/i.test(l));
+  let allowedErrFailed = consentBlocked ? 1 : 0;
+  const noise = s.console.filter((l) => {
+    if (/clerk|adsbygoogle|googletag|googlesyndication|doubleclick|fundingchoicesmessages/i.test(l)) return false;
+    if (/Download the React|third-party cookie|unload is not allowed/i.test(l)) return false;
+    if (allowedErrFailed > 0 && /Failed to load resource: net::ERR_FAILED/i.test(l)) { allowedErrFailed -= 1; return false; }
+    return true;
+  });
   // ⚠️ THE unload PERMISSIONS-POLICY NOTICE COMES FROM THE AD STACK, AND IT WAS CHECKED RATHER THAN
   // ASSUMED. Measured: it appears on /insiders and /scan in one run and on neither in the next, and
   // never on /privacy or /dividends — intermittent, and correlating with whether an ad actually
