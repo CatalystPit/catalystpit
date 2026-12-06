@@ -901,7 +901,30 @@ export default function InsidersClient({ initialData = null }) {
   // skeleton while an identical fetch completes. Only the first run is special-cased; every view
   // change, search and page turn still shows that it is working.
   const serverRendered = useRef(!!initialData);
+  /**
+   * ── ⚠️ THE LAST RESPONSE TO ARRIVE IS NOT THE LAST REQUEST SENT ───────────
+   *
+   * Measured on production: opening /insiders?day=today&type=buys issued the two requests it
+   * should have —
+   *
+   *     /api/insiders?limit=200&view=latest&page=0&pageSize=50              (the mount default)
+   *     /api/insiders?limit=200&view=buying&day=today&dateField=filing&…    (the shared link)
+   *
+   * — and the page then showed fifty unfiltered rows under "Showing 1–50 of 195,300", on a Sunday,
+   * beneath a panel correctly reading "no open-market insider transactions were filed". The
+   * filtered query is FAST (a day with nothing in it counts to zero); the unfiltered one counts
+   * 195,300 rows, so it finished second and its setData overwrote the right answer with the wrong
+   * one. The network tab showed both requests correct, which is exactly why this was invisible.
+   *
+   * The race has always existed here — every filter change could lose to a slower predecessor —
+   * but a shared link is the first thing that fires two requests of wildly different cost in the
+   * same tick, and it made it reproducible. A sequence number is the whole fix: a response is
+   * applied only if no newer request has been issued since it left.
+   */
+  const reqSeq = useRef(0);
   const loadData = useCallback(async ({ view, ticker, name }) => {
+    const seq = ++reqSeq.current;
+    const stale = () => seq !== reqSeq.current;
     if (serverRendered.current) serverRendered.current = false;
     else setLoading(true);
     setError(null);
@@ -930,16 +953,21 @@ export default function InsidersClient({ initialData = null }) {
         q.set('pageSize', String(pageSize));
       }
       const res = await fetch(`/api/insiders?${q.toString()}`);
+      if (stale()) return;
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
+      if (stale()) return;
       if (json.error) throw new Error(json.error);
       setData(json);
       setLastUp(new Date());
     } catch (e) {
+      // ⚠️ A SUPERSEDED REQUEST MUST NOT REPORT ITS FAILURE EITHER. A 500 on an abandoned query
+      // would otherwise replace the rows a newer, successful one had just put on screen.
+      if (stale()) return;
       setError(e.message);
       setData(null);
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
   }, [days, minValue, maxPrice, maxDelay, role, txn, sector, dateBasis, insiderCo, intel, page, pageSize, convSort, dayMode]);
 

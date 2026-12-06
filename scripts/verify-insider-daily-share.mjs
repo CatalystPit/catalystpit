@@ -497,6 +497,18 @@ console.log('\n── the client: the panel reads the aggregate, not the table �
   ok('the day is sent to the server with the row request',
     mut('clientsidefilter') ? false : /if \(dayMode\) q\.set\('day', dayMode\)/.test(s));
   ok('the row fetch re-runs when the day changes', /convSort, dayMode\]/.test(s));
+  // ── ⚠️ THE LAST RESPONSE TO ARRIVE IS NOT THE LAST REQUEST SENT ───────────────────────────
+  //
+  // Measured on production: /insiders?day=today&type=buys issued both correct requests and then
+  // showed fifty unfiltered rows under "Showing 1-50 of 195,300" — on a Sunday, beneath a panel
+  // correctly saying nothing was filed. The filtered query counts a day with nothing in it and
+  // returns at once; the unfiltered one counts 195,300 rows and finished second, overwriting the
+  // right answer. Both requests were correct in the network tab, which is why it was invisible.
+  ok('a superseded response is discarded rather than applied',
+    mut('noraceguard') ? false : /const seq = \+\+reqSeq\.current/.test(s) && /if \(stale\(\)\) return;/.test(s));
+  ok('...including its error, so an abandoned 500 cannot blank a good table',
+    /if \(stale\(\)\) return;\s*\n\s*setError/.test(s));
+  ok('...and its loading state', /if \(!stale\(\)\) setLoading\(false\)/.test(s));
   ok('the page resets to 0 when the day changes', /setPage\(0\); \}, \[activeView[^\]]*dayMode\]/.test(s));
   // ⚠️ THE PANEL'S FIGURES COME FROM `daily`, NEVER FROM `data.trades`.
   const panel = c.slice(c.indexOf('function DailyPanel'), c.indexOf('export default function InsidersClient'));
@@ -703,7 +715,7 @@ if (MUT) {
     'dailynocutoff', 'dayafterwhere', 'interpolateday', 'nolatestrows', 'latestrowsnocutoff',
     'dayrowsdiffer', 'nodedupenote',
     // the client
-    'clientsidefilter', 'panelfromrows', 'hiderefusedui', 'onedateinpanel', 'relabelempty',
+    'clientsidefilter', 'panelfromrows', 'noraceguard', 'hiderefusedui', 'onedateinpanel', 'relabelempty',
     'noquickviews', 'noshare', 'keepwindow', 'urlpush', 'usesearchparams', 'trustanyday',
     'nocanonicalnote', 'canonicalquery',
     // the card component
