@@ -132,6 +132,28 @@ try {
       m && m.white > m.green, m ? `white=${m.white} green=${m.green}` : '');
     const p = save(`insider-${slug}.png`, m?.png);
     ok(`${kind}: a PNG was written`, !!p, p || '');
+
+    // ⚠️ THE CAPTION IS READ FOR EVERY KIND, NOT ONCE AT THE END. The Pro upsell and the source
+    // footnote were removed from it on 2026-12-07, and the request named buys AND sells — a single
+    // read after the loop only ever tested the kind that happened to be selected last.
+    const kcap = await s.eval(`(() => {
+      const t = document.querySelector('[aria-label="Share insider activity"] textarea');
+      return t ? t.value : null;
+    })()`);
+    ok(`${kind}: the caption carries no Pro upsell paragraph`,
+      !!kcap && !/CatalystPit Pro|Free access ends|further transaction line/.test(kcap),
+      (kcap || '').split('\n').find((l) => /Pro|Free access|further transaction/.test(l)) || 'none');
+    ok(`${kind}: the caption carries no source footnote and no advice line`,
+      !!kcap && !/Source: SEC Form 4|corroborated against the session close|Not investment advice/.test(kcap),
+      (kcap || '').split('\n').find((l) => /Source:|session close|investment advice/.test(l)) || 'none');
+    // ⚠️ AND NOTHING IS LEFT WHERE THEY WERE: no doubled blank line, and the link still closes it.
+    ok(`${kind}: the caption has no blank paragraph gap and ends on the link`,
+      !!kcap && !/\n\s*\n\s*\n/.test(kcap) && /\/insiders\?day=\d{4}-\d{2}-\d{2}[^\n]*$/.test(kcap.trimEnd()),
+      JSON.stringify((kcap || '').slice(-110)));
+    ok(`${kind}: the headline, the totals and the top lines survive`,
+      !!kcap && /^INSIDER (BUYS|SELLS|BUYS & SELLS|ACTIVITY)[:]/i.test(kcap)
+      && /insiders at \d+ (company|companies)/.test(kcap) && /^• /m.test(kcap),
+      (kcap || '').split('\n')[0]);
   }
 
   const cap = await s.eval(`(() => {
@@ -146,11 +168,9 @@ try {
     !/[—–]/.test(cap || ''), (cap || '').split('\n').find((l) => /[—–]/.test(l)) || '');
   ok('a filed name is cased for reading rather than shouting',
     !/: [A-Z]{4,} [A-Z]/.test(cap || ''), (cap || '').split('\n').find((l) => /: [A-Z]{4,} /.test(l)) || '');
-  ok('the caption cites SEC Form 4', /SEC Form 4/.test(cap || ''));
-  ok('the caption states the price rule', /could be corroborated/.test(cap || ''));
-  ok('the caption disclaims advice', /Not investment advice/.test(cap || ''));
-  ok('the caption discloses the withheld remainder to an anonymous reader',
-    /available on CatalystPit Pro/.test(cap || ''));
+  // ⚠️ FORM 4, THE PRICE RULE AND THE DISCLAIMER ARE NO LONGER IN THE CAPTION — see the per-kind
+  // checks above. They ride on the card instead: the page's own disclosure block is asserted at the
+  // top of this section, and the card footer is pixel-checked by the canvas probe.
   ok('the caption carries a dated link, not "latest"',
     /\/insiders\?day=\d{4}-\d{2}-\d{2}/.test(cap || ''), (cap || '').slice(-200));
   ok('the caption contains no $0', !/\$0\b/.test(cap || ''));
