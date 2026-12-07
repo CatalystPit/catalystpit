@@ -65,8 +65,6 @@ const CAPTION = [
   '• $104K NBBK — CAMPANELLI JOSEPH P (President & CEO)',
   '• $93K CWBC — BARTLEIN ROBERT (Director)',
   '',
-  'Source: SEC Form 4 filings. Dollar figures cover only lines whose price could be corroborated against the session close. Not investment advice.',
-  '',
   URL_,
 ].join('\n');
 

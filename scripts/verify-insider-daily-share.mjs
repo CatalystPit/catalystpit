@@ -205,11 +205,24 @@ const UNPRICEABLE = { ...PAYLOAD,
     mut('nobasisword') ? !/filed with the SEC on/i.test(cap) : /filed with the SEC on/i.test(cap));
   ok('the caption carries the reconciled total', cap.includes('$17.6M'));
   ok('the caption carries the line and company counts', /93 purchases/.test(cap) && /50 companies/.test(cap));
-  ok('the caption cites SEC Form 4', /SEC Form 4/.test(cap));
-  ok('the caption states the price rule',
-    mut('nopricenote') ? !/corroborated/.test(cap) : /could be corroborated/.test(cap));
-  ok('the caption disclaims advice',
-    mut('noadvice') ? !/Not investment advice/.test(cap) : /Not investment advice/.test(cap));
+  // ⚠️ THE SOURCE FOOTNOTE AND THE PRO UPSELL LEFT THE CAPTION (2026-12-07), NOT THE POST. The
+  // caption is now the headline, the totals, the top lines and the link. The provenance and the
+  // disclaimer ride on the card drawn beside it — cardFootnotes states the price rule, and the
+  // card footer reads "…from SEC Form 4 filings · Not investment advice" — so the post still
+  // carries both exactly once.
+  const planted = (c, extra) => `${c}\n\n${extra}`;
+  const SRC_PARA = 'Source: SEC Form 4 filings. Dollar figures cover only lines whose price could be corroborated against the session close. Not investment advice.';
+  const capSrc = mut('sourcebackincaption') ? planted(cap, SRC_PARA) : cap;
+  ok('the caption carries no source footnote, price rule or advice line',
+    !/Source: SEC Form 4/.test(capSrc) && !/corroborated against the session close/.test(capSrc)
+    && !/Not investment advice/.test(capSrc),
+    capSrc.split('\n').find((l) => /Source:|session close|investment advice/.test(l)) || '');
+  ok('...and the card still states the price rule, so the post does not lose it',
+    mut('nopricenote') ? false
+      : /reconciles against the licensed session close/.test(cardNotes(PAYLOAD, 'buys').join(' ')));
+  ok('...and the card footer still cites Form 4 and disclaims advice',
+    mut('noadvice') ? false
+      : /from SEC Form 4 filings · Not investment advice/.test(load(CARDJS)));
   ok('the caption carries the research link', cap.includes('/insiders?day=2026-12-04'));
   ok('the caption names the role beside an entity', /ARES MANAGEMENT LLC \(10% Owner\)/.test(cap));
   // ⚠️ NO FORECAST, NO RATING, NO CASHTAG STUFFING. The thing a financial share card is normally
@@ -223,20 +236,27 @@ const UNPRICEABLE = { ...PAYLOAD,
   const emptyCap = shareCaption(EMPTY, 'buys', 'u');
   ok('an empty day does not claim activity',
     mut('emptyclaims') ? /purchases by/.test(emptyCap) : /No open-market insider purchases/.test(emptyCap));
-  // The Free case: the caption has to say the day is partial.
-  const freeCap = shareCaption({ ...PAYLOAD, withheld: MEASURED.freeWithheld }, 'both', 'u');
-  ok('a withheld remainder is disclosed in the caption',
-    mut('hidewithheld') ? !/393/.test(freeCap) : /393 further transaction lines/.test(freeCap));
-  ok('...and names Pro as where the rest is', /CatalystPit Pro/.test(freeCap));
-  // ⚠️ THE VERB AGREES WITH THE COUNT, and it did not: production posted "393 further transaction
-  // lines filed that day is available on CatalystPit Pro" in a real caption. plural() was getting
-  // the noun right and nothing was looking at the verb.
-  ok('the withheld sentence agrees in number',
-    mut('badverb') ? false : /lines filed that day are available/.test(freeCap),
-    freeCap.split('\n').find((l) => /further transaction/.test(l)) || '');
-  ok('...and is singular for one line',
-    /1 further transaction line filed that day is available/.test(
-      shareCaption({ ...PAYLOAD, withheld: 1 }, 'both', 'u')));
+  // The Free case: the day is partial, and the CARD is where that is now said. The caption used to
+  // repeat it as a Pro upsell paragraph; that paragraph was removed on 2026-12-07.
+  const PRO_PARA = '393 further transaction lines filed that day are available on CatalystPit Pro. Free access ends at the previous session close.';
+  for (const kind of ['buys', 'sells']) {
+    const free0 = shareCaption({ ...PAYLOAD, withheld: MEASURED.freeWithheld }, kind, 'u');
+    const freeCap = mut('probackincaption') ? planted(free0, PRO_PARA) : free0;
+    ok(`the ${kind} caption carries no Pro upsell paragraph`,
+      !/CatalystPit Pro/.test(freeCap) && !/Free access ends/.test(freeCap)
+      && !/further transaction line/.test(freeCap),
+      freeCap.split('\n').find((l) => /Pro|Free access|further transaction/.test(l)) || '');
+    // ⚠️ AND NO BLANK PARAGRAPH WHERE IT WAS, which is the way a removed lines.push('') shows up.
+    ok(`the ${kind} caption has no blank gap and ends on the link`,
+      mut('blankgap') ? false : !/\n\s*\n\s*\n/.test(free0) && free0.trimEnd().endsWith('u'),
+      JSON.stringify(free0.slice(-60)));
+  }
+  // ⚠️ THE WITHHELD COUNT IS STILL DISCLOSED, ON THE CARD, so a partial day is never posted as a
+  // whole one. The verb agreed with the count here before the caption sentence existed and still
+  // has to: production once drew "393 further lines is available".
+  ok('a withheld remainder is still disclosed on the card',
+    mut('hidewithheld') ? false
+      : /393 further lines are available on CatalystPit Pro/.test(cardNotes({ ...PAYLOAD, withheld: 393 }, 'both').join(' ')));
   ok('the card note agrees in number too',
     /393 further lines are available/.test(cardNotes({ ...PAYLOAD, withheld: 393 }, 'both').join(' '))
     && /1 further line is available/.test(cardNotes({ ...PAYLOAD, withheld: 1 }, 'both').join(' ')));
@@ -705,7 +725,8 @@ if (MUT) {
     // a missing figure is not a zero
     'nullaszero', 'zeroasdash', 'roundfractions',
     // the caption
-    'nobasisword', 'nopricenote', 'noadvice', 'addsignal', 'emptyclaims', 'hidewithheld', 'badverb',
+    'nobasisword', 'nopricenote', 'noadvice', 'addsignal', 'emptyclaims', 'hidewithheld',
+    'probackincaption', 'sourcebackincaption', 'blankgap',
     'shareslatest',
     // the card layout
     'squarecard', 'cssvarpalette', 'rowsoverrun', 'droptile', 'nopricedisclosure',

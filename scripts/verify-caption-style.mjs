@@ -156,12 +156,38 @@ const URL_ = 'https://www.catalystpit.com/insiders?day=2026-12-04&type=sells';
   ok('an institution keeps its filed casing', cap.includes('AFL: Japan Post Holdings Co., Ltd. (10% Owner)'));
   // ⚠️ THE FACTS ARE UNCHANGED. The brief asked for punctuation, not for different figures.
   ok('the figures are untouched', cap.includes('$12.0M') && cap.includes('46 sales by 30 insiders at 24 companies'));
-  ok('the withheld disclosure survives', /393 further transaction lines filed that day are available/.test(cap));
-  ok('the source line survives', /Source: SEC Form 4 filings\./.test(cap));
-  ok('the advice disclaimer survives', /Not investment advice\./.test(cap));
   ok('the link survives', cap.includes(URL_));
-  ok('the semicolon clause became its own sentence',
-    mut('keepsemicolon') ? false : !/Pro; free access/.test(cap) && /Pro\. Free access/.test(cap));
+  // ⚠️ THE PRO UPSELL AND THE SOURCE FOOTNOTE ARE OUT OF THE CAPTION, BY DECISION (2026-12-07).
+  // Neither fact left the post: the card drawn beside it still carries the withheld count and the
+  // price caveat (share-card-layout.mjs cardFootnotes) and its footer still reads "Open-market
+  // insider transactions from SEC Form 4 filings · Not investment advice". A caption that also
+  // carried them said both twice.
+  //
+  // ⚠️ AND THE MUTATION PLANTS THE PARAGRAPH BACK rather than flipping a boolean, so the hook
+  // proves these checks can actually see a reintroduced sentence.
+  const planted = (c, extra) => `${c}\n\n${extra}`;
+  const PRO_PARA = '393 further transaction lines filed that day are available on CatalystPit Pro. Free access ends at the previous session close.';
+  const SRC_PARA = 'Source: SEC Form 4 filings. Dollar figures cover only lines whose price could be corroborated against the session close. Not investment advice.';
+  for (const kind of ['buys', 'sells']) {
+    const c0 = shareCaption(DAY, kind, URL_);
+    const cPro = mut('probackincaption') ? planted(c0, PRO_PARA) : c0;
+    ok(`the ${kind} caption carries no Pro upsell paragraph`,
+      !/CatalystPit Pro/.test(cPro) && !/Free access ends/.test(cPro) && !/further transaction line/.test(cPro),
+      cPro.split('\n').find((l) => /Pro|Free access|further transaction/.test(l)) || '');
+    const cSrc = mut('sourcebackincaption') ? planted(c0, SRC_PARA) : c0;
+    ok(`the ${kind} caption carries no source footnote and no advice line`,
+      !/Source: SEC Form 4/.test(cSrc) && !/corroborated against the session close/.test(cSrc)
+      && !/Not investment advice/.test(cSrc),
+      cSrc.split('\n').find((l) => /Source:|session close|investment advice/.test(l)) || '');
+    // ⚠️ AND NOTHING IS LEFT WHERE THEY WERE. Removing a lines.push('') pair is how a caption ends
+    // up with a blank paragraph, or with the link orphaned two blank lines below the bullets.
+    ok(`the ${kind} caption has no blank gap and ends on the link`,
+      mut('blankgap') ? false : !/\n\s*\n\s*\n/.test(c0) && c0.trimEnd().endsWith(URL_),
+      JSON.stringify(c0.slice(-90)));
+    ok(`the ${kind} caption still carries the headline, the totals and the top lines`,
+      new RegExp(`^${kind === 'sells' ? 'INSIDER SELLS' : 'INSIDER BUYS'}: `).test(c0)
+      && /insiders at \d+ companies/.test(c0) && /^• /m.test(c0));
+  }
   ok('the summary itself is dash-free', !hasLongDash(shareSummary(DAY, 'both')));
 
   const price = priceSummary({ lastClose: 136.45, prevClose: 142.33, asOf: '2026-12-04' });
@@ -263,7 +289,8 @@ if (MUT) {
   const HOOKS = new Set([
     'dashtohyphen', 'rangetocomma',
     'ukdate', 'midnightparse', 'shoutname', 'lowercaseall', 'recaseeverything', 'recaseentities', 'dashtransaction',
-    'insiderdash', 'insidershout', 'keepsemicolon', 'chartdash', 'keepmiddot', 'listindicators',
+    'insiderdash', 'insidershout', 'chartdash', 'keepmiddot', 'listindicators',
+    'probackincaption', 'sourcebackincaption', 'blankgap',
     'nogatekeeper',
     'insiderbypass', 'chartbypass', 'targetbypass', 'sourcedash',
   ]);
