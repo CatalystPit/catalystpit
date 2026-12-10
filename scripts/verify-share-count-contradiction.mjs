@@ -241,7 +241,9 @@ console.log('\n=== 6. the degenerate description is filled from what the page ho
     mut('nopriceclause') ? false : /[Ll]ast close/.test(d), d);
   ok('…and the dated performance, which it also shows', /dated price performance/.test(d), d);
   ok('…and still names the dataset it holds', /SEC filings/.test(d), d);
-  ok('…and still names the company', d.startsWith('Biglari Holdings Inc. (BH-A).'), d);
+  // The colon introduces the clauses that follow it; with no venue to name, the identity is
+  // otherwise unchanged. (A share class holds no exchange, which is why this one has none.)
+  ok('…and still names the company', d.startsWith('Biglari Holdings Inc. (BH-A):'), d);
   ok('…within what Google renders', d.length <= 158, String(d.length));
 
   // ⚠️ NO FIGURE. A close in a meta description is a price published into a surface we cannot
@@ -278,8 +280,17 @@ console.log('\n=== 7. and a healthy description is left exactly as it was ===');
   const d = tickerDescription(rich);
   ok('⚠️ RTX keeps the description it had, with no price clause bolted on',
     mut('alwaysclause') ? false : !/[Ll]ast close/.test(d), d);
-  ok('…and still reads as it did', d === 'RTX Corp (RTX) on NYSE · Industrials. Latest insider '
-    + 'trades, congressional trades, institutional ownership, market news and SEC filings.', d);
+  /**
+   * ⚠️ IT NO LONGER READS AS IT DID, AND THAT IS A LATER DECISION RATHER THAN A REGRESSION HERE.
+   * The venue moved inside the identity — "(NYSE: RTX)", the form a filing uses — and the SIC
+   * sector left the snippet entirely, because it classifies MercadoLibre and Alibaba as
+   * "Industrials". What this assertion exists for is unchanged: a description already long enough
+   * gains no price clause.
+   */
+  ok('…and still reads as a full snippet, venue included, with no sector',
+    d === 'RTX Corp (NYSE: RTX): Latest Form 4 insider trades, congressional trades, '
+      + '13F institutional ownership, SEC filings and market news.', d);
+  ok('…and the SIC sector is not in it', !/Industrials/.test(d), d);
 
   const xle = tickerDescription({
     symbol: 'XLE',

@@ -22,6 +22,7 @@ import CatalystIntelligence from '../../../components/CatalystIntelligence';
 import MarketStructure from '../../../components/MarketStructure';
 import CompanyDescription from '../../../components/CompanyDescription';
 import { normalizeDescription } from '../../../lib/company-description.mjs';
+import { displayCompanyName } from '../../../lib/company-name.mjs';
 // The research layer: pure functions over the SAME public view model the title, the meta
 // description and the JSON-LD are built from, so the prose on the page cannot describe a
 // different company from the one in the head. See lib/ticker-research.mjs for the five rules.
@@ -1323,6 +1324,10 @@ function TickerSeoShell({ symbol, ssr }) {
   const id = ssr?.identity;
   if (!id) return <LoadingShell />;
 
+  // ⚠️ THE SAME NAME THE <title> AND THE JSON-LD CARRY. The stored string is an EDGAR registrant
+  // record — "BANK OF AMERICA CORP /DE/" — and the heading was publishing it verbatim.
+  const companyName = displayCompanyName(id.companyName);
+
   const facts = [
     ['Exchange', id.exchange],
     ['Sector', id.sector],
@@ -1363,7 +1368,7 @@ function TickerSeoShell({ symbol, ssr }) {
         {/* h1, once, and it names the security. The page had no heading element at all before. */}
         <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', fontWeight: 400 }}>
           <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: C.green }}>{symbol}</span>
-          {id.companyName ? <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{id.companyName}</span> : null}
+          {companyName ? <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{companyName}</span> : null}
         </h1>
         {facts.length ? (
           <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, marginTop: 6, letterSpacing: '0.5px' }}>
@@ -1976,7 +1981,7 @@ function TickerBody({ symbol, ssr }) {
   // at the render — not a second resolver. Exchange and industry likewise, where we hold them.
   const merged = ssr?.identity ? {
     ...data,
-    name: ssr.identity.companyName || data.name,
+    name: displayCompanyName(ssr.identity.companyName) || data.name,
     exchange: data.exchange || ssr.identity.exchange,
     industry: data.industry || ssr.identity.industry,
   } : data;

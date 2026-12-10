@@ -15,7 +15,8 @@
 // with a dot, a small cap, a recent listing, a symbol we know ONLY through its filings, and a symbol
 // we know nothing about.
 import { getTickerBundle } from '../src/lib/ticker-seo.mjs';
-import { tickerTitle, tickerDescription, tickerStructuredData, identityLabel } from '../src/lib/ticker-seo-meta.mjs';
+import { tickerTitle, tickerDescription, tickerStructuredData, identityLabel, companyLabel } from '../src/lib/ticker-seo-meta.mjs';
+import { shortCompanyName } from '../src/lib/company-name.mjs';
 import { buildPublicView } from '../src/lib/ticker-seo-view.mjs';
 import { canonicalSiteUrl } from '../src/lib/seo.js';
 import { readFileSync } from 'node:fs';
@@ -92,13 +93,31 @@ if (!LIVE_ONLY) {
     const name = v.identity.companyName;
     const title = tickerTitle(v);
     const desc = tickerDescription(v);
+    /**
+     * ⚠️ THE NAME IN A STRING IS THE DISPLAY NAME, NOT THE STORED ONE. The stored string is an
+     * EDGAR registrant record — "BANK OF AMERICA CORP /DE/", "MICROSOFT CORP" — and these three
+     * renderings now show the label company-name.mjs derives from it. The agreement being
+     * asserted is unchanged; what agreement MEANS is one display name, not one raw column.
+     */
+    const shown = companyLabel(v);
+    const short = shortCompanyName(shown);
     ok(`${s} title carries the company name and the symbol`,
-      title.includes(name) && title.includes(s), title);
-    ok(`${s} description carries the same name`, desc.includes(name), desc);
+      (title.includes(shown) || title.includes(short)) && title.includes(s), title);
+    ok(`${s} description carries the same name`, desc.includes(shown), desc);
     ok(`${s} description fits a search result`, desc.length <= 158, `${desc.length} chars`);
     // ⚠️ THE AGREEMENT IS THE POINT. One object, three renderings; they cannot name two companies.
+    // The title may drop the legal form to make room for a category, so the shared prefix is the
+    // short name — which is the strongest statement that still holds of both.
     ok(`${s} title and description agree on identity`,
-      title.startsWith(identityLabel(v)) && desc.startsWith(identityLabel(v)));
+      title.startsWith(short) && desc.startsWith(short) && desc.includes(s),
+      `${title} | ${desc}`);
+    ok(`${s} publishes no EDGAR registrant artifact`,
+      !/\/\s*(?:NEW|[A-Z]{2})\s*\/?\s*\(/.test(title) && !/\/\s*(?:NEW|[A-Z]{2})\s*\/?\s*\(/.test(desc),
+      `${title} | ${desc}`);
+    ok(`${s} is not shouting`, !/[A-Z]{5,}\s+[A-Z]{3,}/.test(`${title} ${desc}`.replace(/\(.*?\)/g, '')),
+      `${title} | ${desc}`);
+    ok(`${s} names the venue in the filing's own form, and no SIC sector`,
+      !/ on [A-Z]+ · /.test(desc), desc);
   }
 
   L('⚠️ the description promises only datasets we actually hold');
@@ -107,7 +126,10 @@ if (!LIVE_ONLY) {
     const d = tickerDescription(bare);
     ok('a page with no rows advertises no datasets',
       !/insider|congress|institutional|filings|news/i.test(d), d);
-    ok('...and still states who it is', d.includes('Test Co (TEST)'), d);
+    // ⚠️ THE VENUE LIVES IN THE IDENTITY NOW — "(NYSE: TEST)", the form a filing uses — and the
+    // SIC sector is gone from the snippet entirely. It put MercadoLibre and Alibaba in
+    // "Industrials" on production, in the first clause a searcher read.
+    ok('...and still states who it is', d.includes('Test Co (NYSE: TEST)'), d);
     const insOnly = buildPublicView('TEST', {
       identity: { ticker: 'TEST', company: 'Test Co', exchange: 'NYSE' },
       insiderRecent: [{ executive: 'A', action: 'BUY', filing_date: '2026-01-01' }],
@@ -204,13 +226,21 @@ if (!LIVE_ONLY) {
     // "Liberty Global Ltd." and then hydrate to "LBTY".
     const tp = readFileSync(new URL('../src/app/ticker/[symbol]/TickerPage.jsx', import.meta.url), 'utf8');
     ok('the rendered name prefers the server identity',
-      /name: ssr\.identity\.companyName \|\| data\.name/.test(tp),
+      /name: displayCompanyName\(ssr\.identity\.companyName\) \|\| data\.name/.test(tp),
       'the vendor name would win and could be the bare symbol');
+    // The heading, the title and the JSON-LD all read the same display name, so a reader who
+    // clicks "Bank of America Corp." does not land on "BANK OF AMERICA CORP /DE/".
+    ok('...and shows it as a label rather than an EDGAR record',
+      /const companyName = displayCompanyName\(id\.companyName\);/.test(tp)
+      && !/>\{id\.companyName\}</.test(tp));
     ok('...and exchange/industry fall back to it rather than to nothing',
       /exchange: data\.exchange \|\| ssr\.identity\.exchange/.test(tp)
       && /industry: data\.industry \|\| ssr\.identity\.industry/.test(tp));
+    // ⚠️ THE CONDITION, NOT ITS EXACT TEXT. This pinned `if (loading) return <TickerSeoShell …>;`
+    // and went red when the guard grew two more terms — the behaviour it exists to protect was
+    // never lost. An assertion that fails on correct code stops being read.
     ok('⚠️ the SSR shell is what the loading state renders, not a skeleton',
-      /if \(loading\) return <TickerSeoShell symbol=\{symbol\} ssr=\{ssr\} \/>;/.test(tp));
+      /if \(loading[^)]*\) return <TickerSeoShell symbol=\{symbol\} ssr=\{ssr\} \/>;/.test(tp));
     ok('...and the Suspense fallback too, so the streamed shell is not blank',
       /<Suspense fallback=\{<TickerSeoShell symbol=\{symbol\} ssr=\{ssr\} \/>\}>/.test(tp));
     ok('⚠️ a symbol the vendor cannot price keeps the identity we hold',
@@ -318,6 +348,30 @@ if (!LIVE_ONLY) {
     const withMkt = tickerTitle(view({ candle: { date: '2026-01-02', close: 5 } }));
     ok('Stock Price appears only where we hold price history',
       withMkt === 'Test Co (TEST) · Stock Price' && !/Stock Price/.test(bare), withMkt);
+    /**
+     * ⚠️ AND ONLY WHERE WE HOLD NOTHING ELSE. MEASURED against Search Console through 2026-12-07:
+     * CMG, MELI, CATO, BABA and BH-A drew 4,530 impressions and ZERO clicks between them, at
+     * average positions 8.75, 6.86, 5.29, 7.99 and 2.98. Every one of their titles ended
+     * "· Stock Price", because price was unshifted to the front of the category list and the
+     * length budget is spent left to right.
+     *
+     * The SERPs were read the same day: "CMG stock" returns Google's own finance panel and then
+     * twenty price quotes — Yahoo, TradingView, Robinhood, Seeking Alpha, CNN, Morningstar,
+     * stockanalysis.com, Barchart, Stockopedia. A result at 8.75 promising the same thing as the
+     * panel at position zero has no reason to be clicked.
+     */
+    const priceAndInsiders = tickerTitle(view({
+      candle: { date: '2026-01-02', close: 5 }, insiderRecent: [{ executive: 'A' }],
+    }));
+    ok('⚠️ a page with research does NOT lead with the price the SERP already answers',
+      !/Stock Price/.test(priceAndInsiders) && /Insider Trades/.test(priceAndInsiders), priceAndInsiders);
+    // The real cohort, with the real names: the whole point is that the category now fits.
+    const cmg = tickerTitle(buildPublicView('CMG', {
+      identity: { ticker: 'CMG', company: 'CHIPOTLE MEXICAN GRILL INC', exchange: 'NYSE' },
+      candle: { date: '2026-01-02', close: 5 }, insiderRecent: [{ executive: 'A' }],
+    }));
+    ok('⚠️ ...and the legal form is what gets dropped to make room for it',
+      cmg === 'Chipotle Mexican Grill (CMG) · Insider Trades', cmg);
     const all = tickerTitle(view({
       insiderRecent: [{ executive: 'A' }], congress: [{ representative: 'B' }],
       institutions: { filer_count: 3 }, news: [{ headline: 'H' }], filings: [{ filing_url: 'https://www.sec.gov/x' }],

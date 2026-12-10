@@ -15,6 +15,7 @@
 
 // SITE_NAME comes from the one canonical definition beside the canonical() helper, not a second copy.
 import { SITE_NAME } from './seo.js';
+import { displayCompanyName, shortCompanyName } from './company-name.mjs';
 
 const DESC_MAX = 158;      // what Google renders before truncating on desktop; not a hard limit
 
@@ -46,23 +47,49 @@ const DESC_MAX = 158;      // what Google renders before truncating on desktop; 
 const MIN_USEFUL_DESC = 90;
 const str = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return s || null; };
 
+/**
+ * The company name as a reader should see it, or null.
+ *
+ * ⚠️ THE STORED NAME IS AN EDGAR REGISTRANT RECORD, NOT A LABEL — "BANK OF AMERICA CORP /DE/" was
+ * in our live <title> on 2026-12-10. company-name.mjs holds the measurement and the rule.
+ */
+export const companyLabel = (view) => displayCompanyName(view?.identity?.companyName);
+
 /** The identity clause every string starts from: "Apple Inc. (AAPL)", or just "AAPL". */
 export function identityLabel(view) {
   const sym = str(view?.symbol);
-  const name = str(view?.identity?.companyName);
+  const name = companyLabel(view);
   if (!sym) return null;
   return name ? `${name} (${sym})` : sym;
+}
+
+/** The same thing with the legal form dropped — used only where a title needs the room. */
+export function shortIdentityLabel(view) {
+  const sym = str(view?.symbol);
+  const name = companyLabel(view);
+  if (!sym) return null;
+  return name ? `${shortCompanyName(name)} (${sym})` : sym;
 }
 
 // Which datasets actually carry rows, in the order a reader cares about them. Named for what they
 // are, not for where they came from. The ORDER IS FIXED so a title is stable across rebuilds rather
 // than reshuffling whenever a count changes.
+/**
+ * ⚠️ ORDERED BY WHAT A GENERIC QUOTE PAGE CANNOT ANSWER, which is a change from the order a
+ * reader "cares about" — the two are not the same thing in a search result. Every incumbent on a
+ * ticker SERP leads with price and news; the Form 4s, the 13F holders and the congressional
+ * disclosures are the part of this page nobody above us is offering.
+ *
+ * ⚠️ AND THE DESCRIPTION NAMES THE FORM, NOT THE CATEGORY. "Form 4 insider trades" and "13F
+ * institutional ownership" state where the data comes from in the words the filings use, which is
+ * both more specific and checkable; "insider trades" alone is what every aggregator says.
+ */
 const DATASETS = [
-  ['insiders', 'insider trades', 'Insider Trades'],
+  ['insiders', 'Form 4 insider trades', 'Insider Trades'],
   ['congress', 'congressional trades', 'Congress Trades'],
-  ['institutions', 'institutional ownership', 'Institutional Holdings'],
-  ['news', 'market news', 'News'],
+  ['institutions', '13F institutional ownership', 'Institutional Holdings'],
   ['filings', 'SEC filings', 'SEC Filings'],
+  ['news', 'market news', 'News'],
 ];
 
 /** The categories this particular page can actually show. */
@@ -99,26 +126,54 @@ const present = (view) => DATASETS.filter(([k]) => (view?.coverage?.[k] ?? 0) > 
 const BRAND_SUFFIX_LEN = ' · CatalystPit'.length;
 const TITLE_BUDGET = 62;
 
+/**
+ * ⚠️ "STOCK PRICE" IS NO LONGER THE FIRST THING THIS PROMISES, AND THAT IS THE WHOLE CHANGE.
+ *
+ * MEASURED, 2026-12-10, against Search Console through 12-07: five ticker pages drew **4,530
+ * impressions and zero clicks** — CMG at average position 8.75, MELI 6.86, CATO 5.29, BABA 7.99,
+ * BH-A 2.98. Every one of their live titles ended "· Stock Price", because the budget below is
+ * spent left to right and price was being unshifted to the front of the list.
+ *
+ * The SERPs for those symbols were read the same day. "CMG stock" returns Google's own finance
+ * panel, then Yahoo, TradingView, Robinhood, Seeking Alpha, CNN, Morningstar, stockanalysis.com,
+ * Barchart and Stockopedia — upwards of twenty results, every one of them a price quote, several
+ * ranking above us. A result at position 8.75 offering the same thing as the panel at position
+ * zero has no reason to be clicked, and it was not.
+ *
+ * So price moves to being the LAST RESORT rather than the opening promise: it titles a page only
+ * where we hold nothing else to say. It is not a claim we withdraw — the page still shows the
+ * close and the chart — it is a claim we stop leading with.
+ */
 export function tickerTitle(view) {
   const label = identityLabel(view);
   if (!label) return null;
   const parts = present(view).map(([, , heading]) => heading);
-  // "Stock Price" only where we hold price history — the page shows a last close and a chart there.
-  if ((view?.coverage?.market ?? 0) > 0) parts.unshift('Stock Price');
-  // Nothing to enumerate: say what the page is, claim nothing about what is on it.
-  if (!parts.length) return `${label} · Stock Overview`;
+
+  // Nothing of ours to enumerate. Price history is the only thing left to name, and where there is
+  // not even that, say what the page is and claim nothing about what is on it.
+  if (!parts.length) {
+    return (view?.coverage?.market ?? 0) > 0 ? `${label} · Stock Price` : `${label} · Stock Overview`;
+  }
+
   // THREE AT MOST, and fewer whenever the name needs the room. A title listing five is a keyword
   // list rather than a title, so the count cap stays as the outer bound on the length cap.
-  const kept = [];
-  for (const p of parts.slice(0, 3)) {
-    const candidate = `${label} · ${[...kept, p].join(', ')}`;
-    if (candidate.length + BRAND_SUFFIX_LEN > TITLE_BUDGET) break;
-    kept.push(p);
-  }
-  // Every category was too long to fit beside this name. The identity alone is the title — it is
-  // the part that has to survive, and a half-category is worse than none.
-  if (!kept.length) return label;
-  return `${label} · ${kept.join(', ')}`;
+  const fit = (lab) => {
+    const kept = [];
+    for (const p of parts.slice(0, 3)) {
+      const candidate = `${lab} · ${[...kept, p].join(', ')}`;
+      if (candidate.length + BRAND_SUFFIX_LEN > TITLE_BUDGET) break;
+      kept.push(p);
+    }
+    return kept.length ? `${lab} · ${kept.join(', ')}` : null;
+  };
+
+  /**
+   * ⚠️ THE LEGAL FORM IS WHAT GETS DROPPED WHEN SOMETHING HAS TO. "Chipotle Mexican Grill Inc.
+   * (CMG)" is 33 characters and leaves 15 of the 48-character budget — not enough for "Insider
+   * Trades" — while "Chipotle Mexican Grill (CMG)" leaves 20 and fits it. Trading "Inc." for the
+   * only clause that distinguishes this result from the twenty above it is not a close call.
+   */
+  return fit(label) || fit(shortIdentityLabel(view)) || label;
 }
 
 const oxford = (parts) => (parts.length <= 1 ? (parts[0] || '')
@@ -134,7 +189,26 @@ export function tickerDescription(view) {
   const label = identityLabel(view);
   if (!label) return null;
   const id = view.identity || {};
-  const where = [str(id.exchange), str(id.sector)].filter(Boolean).join(' · ');
+  const name = companyLabel(view);
+  const sym = str(view?.symbol);
+  const exchange = str(id.exchange);
+
+  /**
+   * ⚠️ THE VENUE MOVES INTO THE IDENTITY AND THE SECTOR LEAVES ALTOGETHER.
+   *
+   * It read "MERCADOLIBRE INC (MELI) on NASDAQ · Industrials." on production. `sector` is derived
+   * from the SIC code on the filing, and SIC 7389 "Services-Business Services, NEC" is a catch-all:
+   * it puts **MercadoLibre and Alibaba in Industrials**, which is wrong to any reader who knows
+   * either company and is the first clause of the snippet they were shown. 10,924 of 18,153 rows
+   * have no sector at all, so it was absent from most descriptions anyway.
+   *
+   * "(NASDAQ: MELI)" is the form every filing, press release and terminal uses, costs twelve
+   * characters instead of twenty-seven, and cannot be wrong in the way the sector was.
+   */
+  const where = exchange;
+  const head = name
+    ? `${name} (${exchange ? `${exchange}: ` : ''}${sym})`
+    : label;
 
   const have = present(view).map(([, l]) => l);
   // ⚠️ NOT A FIXED SENTENCE. A page with no congressional trades must not advertise congressional
@@ -151,8 +225,9 @@ export function tickerDescription(view) {
   // reads like a truncation. It gets one neutral clause saying what the page IS — not a claim that it
   // holds data, which is exactly what `holds` above refuses to fabricate.
   const tail = holds || (where ? null : `Symbol overview on ${SITE_NAME}.`);
-  const head = where ? `${label} on ${where}.` : `${label}.`;
-  const base = [head, tail].filter(Boolean).join(' ');
+  // The colon introduces the list; with nothing to introduce, the identity is a sentence of its own.
+  const opener = tail ? `${head}:` : `${head}.`;
+  const base = [opener, tail].filter(Boolean).join(' ');
 
   /**
    * ⚠️ ONLY WHERE THE SNIPPET WOULD OTHERWISE BE HALF EMPTY, and still only from what we hold.
@@ -174,7 +249,7 @@ export function tickerDescription(view) {
     const clause = dated ? 'Last close and dated price performance.' : 'Last close.';
     // Ahead of the dataset clause: it is the more concrete of the two, and on these pages it is
     // also the larger part of what the reader will actually find.
-    return [head, clause, tail].filter(Boolean).join(' ');
+    return [`${head}:`, clause, tail].filter(Boolean).join(' ');
   })();
 
   return out.length <= DESC_MAX ? out : `${out.slice(0, DESC_MAX - 1).replace(/[\s,·]+\S*$/, '')}…`;
@@ -194,7 +269,9 @@ export function tickerDescription(view) {
  * with no name says only "something exists", which is not worth a script tag.
  */
 export function tickerStructuredData(view, url) {
-  const name = str(view?.identity?.companyName);
+  // The same display name the title and the heading use: three renderings of one object must not
+  // disagree about how the company is spelled either.
+  const name = companyLabel(view);
   const sym = str(view?.symbol);
   const assetType = str(view?.identity?.assetType);
   if (!name || !sym || !url) return null;
