@@ -289,7 +289,29 @@ export async function runOwnershipAggregate() {
   // ⚠️ BEFORE THE DELETE, NOT AFTER. The aggregate reads security_position_class to exclude debt and
   // derivatives; classifying afterwards would publish one more day of ratios built on notes.
   const cls = await classifyNewPositions();
-  await db.execute(sql`DELETE FROM ticker_institutional_ownership`);
+  /**
+   * ⚠️ THE DELETE USED TO BE ITS OWN STATEMENT, AND THAT IS HOW THE WHOLE DATASET WENT MISSING.
+   *
+   * MEASURED 2026-12-10 12:14 UTC: `ticker_institutional_ownership` held **0 rows** against
+   * 20,631,670 fund_holdings and 9,920 funds whose newest report period is 2026-09-30, so no
+   * ticker page on the site could show institutional ownership and no meta description could
+   * promise it. The job's own heartbeat said the opposite — `job:institutions-ownership`, status
+   * 200, `{"tickers":13905,"ms":102402}` — because that was the 00:30 run. The 06:30 run left no
+   * heartbeat at all.
+   *
+   * 102 seconds against the route's 120-second ceiling is the whole story. A run that tips over
+   * has already committed this DELETE and is killed before the INSERT lands, so the table is
+   * emptied by the failure and stays empty until a later run happens to finish — and the
+   * heartbeat, written after the work, never records that it did not.
+   *
+   * ⚠️ SO THE REFRESH IS NOW ONE STATEMENT. The INSERT becomes a data-modifying CTE that upserts
+   * every ticker it computes, and the outer DELETE removes only the rows that CTE did not return —
+   * the tickers that genuinely dropped to zero holders. Full-refresh semantics, no window in which
+   * the table is empty, and a killed run changes nothing at all.
+   *
+   * Both sub-statements see the same snapshot, so a row the CTE updated is not visible as a
+   * deletion candidate and no row is touched twice.
+   */
   const res = await db.execute(sql`
     -- Each fund's latest REPORT PERIOD — never its latest filing date, which would let a manager
     -- back-filing eight quarters today promote a two-year-old period to "current".
@@ -394,7 +416,8 @@ export async function runOwnershipAggregate() {
              MAX(kept.shares)::double precision AS max_single_position
       FROM kept
       GROUP BY kept.ticker
-    )
+    ),
+    ins AS (
     INSERT INTO ticker_institutional_ownership
       (ticker, as_of_quarter, inst_shares, inst_value, filer_count, shares_out, ownership_pct, updated_at)
     -- ⚠️ NO PERCENTAGE WHEN THE DENOMINATOR IS ARITHMETICALLY IMPOSSIBLE.
@@ -429,6 +452,23 @@ export async function runOwnershipAggregate() {
       LEFT JOIN screener_meta sm ON sm.ticker = a.ticker
       LEFT JOIN ticker_float  tf ON tf.ticker = a.ticker
     ) so ON true
+    ON CONFLICT (ticker) DO UPDATE SET
+      as_of_quarter = excluded.as_of_quarter,
+      inst_shares   = excluded.inst_shares,
+      inst_value    = excluded.inst_value,
+      filer_count   = excluded.filer_count,
+      -- ⚠️ WITHHELD STAYS WITHHELD. excluded carries NULL where the denominator was refused, and
+      -- assigning it is the point: a ticker that fails the test this quarter must LOSE last
+      -- quarter's ratio rather than keep it beside a new numerator.
+      shares_out    = excluded.shares_out,
+      ownership_pct = excluded.ownership_pct,
+      updated_at    = excluded.updated_at
+    RETURNING ticker
+    )
+    -- Full-refresh semantics without the empty window: a ticker the aggregate no longer produces —
+    -- every holder gone — is removed here, and nothing else is.
+    DELETE FROM ticker_institutional_ownership t
+     WHERE NOT EXISTS (SELECT 1 FROM ins WHERE ins.ticker = t.ticker)
   `);
   const [{ n } = { n: 0 }] = (await db.execute(sql`SELECT count(*)::int AS n FROM ticker_institutional_ownership`))?.rows || [];
   return { tickers: n || 0, classified: cls.classified, ms: Date.now() - t0 };

@@ -3,7 +3,11 @@ import { recordJobRun } from '../../../../lib/job-heartbeat';
 import { runOwnershipAggregate } from '../../../../lib/institutions-universe';
 
 export const runtime = 'nodejs';
-export const maxDuration = 120;
+// ⚠️ 120 WAS NOT ENOUGH AND THE SHORTFALL WAS INVISIBLE. The run that succeeded on 2026-12-10 took
+// 102,402 ms of it; the one six hours later left no heartbeat at all. 300 is the Pro ceiling and
+// the same budget /api/cron/prewarm-tickers runs on. The refresh is atomic now, so overrunning
+// costs a stale table rather than an empty one — this just stops it overrunning.
+export const maxDuration = 300;
 
 // Nightly recompute of 13F-reported institutional ownership per ticker (sum common shares across each
 // fund's latest filed quarter ÷ shares outstanding). Pure SQL, cheap. Runs after the universe ingest.
