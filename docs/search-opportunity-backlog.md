@@ -401,3 +401,132 @@ Not a search opportunity, so recorded only for the dataset facts it established:
   79 ingested before that session's close.
 
 Commits: `6f54c401`, `a57a9f05`, `ec3fbcc3`, `1db48054`, `0c2ba3fd`.
+
+---
+
+## Batch 4 record — the first click data, and what the results actually said (2026-12-10)
+
+### The data this batch answers to
+
+Search Console through **2026-12-07**: 22,376 impressions, **8 clicks**, 0.036% CTR, at least four
+of the eight on the branded query "catalyst pit". ~99% of page-level impressions are ticker pages.
+Five of them — CMG (1,425 impressions, position 8.75), MELI (847, 6.86), CATO (773, 5.29),
+BABA (768, 7.99), BH-A (717, 2.98) — drew **4,530 impressions and zero clicks**.
+
+Zero is the number that needed explaining. Published CTR curves put ~100 clicks on that cohort.
+
+### What the results said, read on production the same day
+
+| Page | Live `<title>` on 2026-12-10 |
+|---|---|
+| /ticker/CMG | `CHIPOTLE MEXICAN GRILL INC (CMG) · Stock Price · CatalystPit` |
+| /ticker/MELI | `MERCADOLIBRE INC (MELI) · Stock Price · CatalystPit` |
+| /ticker/BAC | `BANK OF AMERICA CORP /DE/ (BAC) · Stock Price · CatalystPit` |
+| /ticker/QCOM | `QUALCOMM INC/DE (QCOM) · Stock Price · CatalystPit` |
+| /ticker/PGR | `PROGRESSIVE CORP/OH/ (PGR) · Stock Price · CatalystPit` |
+
+Three distinct defects, each measured rather than inferred:
+
+1. **Every title's only promise was the price.** `tickerTitle` spends a 62-character budget left to
+   right and `Stock Price` was unshifted to the front of the category list, so on any company whose
+   name is long the differentiators never fit. **SERP evidence, 2026-12-10:** "CMG stock" returns
+   Google's own finance panel, then Yahoo (two country variants), SEC.gov, CNN Money, TradingView,
+   Robinhood, Seeking Alpha, M1, Trefis, stockanalysis.com, Morningstar, Nasdaq, Benzinga,
+   Stockopedia, Saxo and Barchart — upwards of twenty results, **every one a price quote**. "MELI
+   stock" is the same list plus Fidelity, Kraken, eToro and hapi.trade. A result at position 8.75
+   repeating what the panel at position zero already said has no reason to be clicked.
+2. **The company name was an EDGAR registrant record**, state-of-incorporation suffix included.
+   Counted: **1,081 of 16,476** named securities carry a slash artifact, **5,108 of 18,153** names
+   are entirely uppercase, and the contamination is worst on the largest companies — every one of
+   the ten biggest by market cap. ALL CAPS is also a documented trigger for Google replacing a
+   title with one of its own, which would discard whatever the title was trying to say.
+3. **The snippet opened with a wrong sector.** "MERCADOLIBRE INC (MELI) on NASDAQ · Industrials."
+   `sector` is SIC-derived and 7389 "Services-Business Services, NEC" is a catch-all that puts
+   **MercadoLibre and Alibaba in Industrials**. 10,924 of 18,153 rows have no sector at all.
+
+### Shipped · `a0d0d9c3`
+
+`lib/company-name.mjs` (new) strips the EDGAR tail from every name and recases **only** the
+all-uppercase population — a name carrying any lowercase letter was written to be read and is left
+alone. Price becomes the **last resort** in a title rather than the opening promise, and the legal
+form is dropped when that is what buys room for a category. The venue moves into the identity as
+`(NASDAQ: MELI)` and the sector leaves the snippet. The dataset clause names the form: "Form 4
+insider trades", "13F institutional ownership". The page heading and the JSON-LD read the same
+display name, so a reader who clicks "Bank of America Corp." does not land on "BANK OF AMERICA
+CORP /DE/".
+
+Live on production, verified 2026-12-10:
+
+| | before | after |
+|---|---|---|
+| CMG | `CHIPOTLE MEXICAN GRILL INC (CMG) · Stock Price` | `Chipotle Mexican Grill (CMG) · Insider Trades` |
+| MELI | `MERCADOLIBRE INC (MELI) · Stock Price` | `MercadoLibre Inc. (MELI) · Insider Trades` |
+| CATO | `CATO CORP (CATO) · Stock Price` | `Cato Corp. (CATO) · SEC Filings, News` |
+| BABA | `Alibaba Group Holding Ltd (BABA) · Stock Price` | `Alibaba Group Holding (BABA) · Insider Trades` |
+| BH.A | `Biglari Holdings Inc. (BH.A) · Stock Price` | `Biglari Holdings Inc. (BH.A) · SEC Filings` |
+| BAC | `BANK OF AMERICA CORP /DE/ (BAC) · Stock Price` | `Bank of America Corp. (BAC) · Insider Trades` |
+
+Descriptions, same check: `MercadoLibre Inc. (NASDAQ: MELI): Latest Form 4 insider trades,
+congressional trades, SEC filings and market news.`
+
+`verify-company-name` 55/0 over all 16,476 stored names with 8 mutation hooks; `verify-ticker-ssr`
+179/0 (was 145/2).
+
+### Found on the way, and fixed · `71e03c6f`
+
+**`ticker_institutional_ownership` held ZERO rows** at 12:14 UTC, against 20,631,670 rows of
+`fund_holdings` and 9,920 funds whose newest report period is 2026-09-30. Institutional ownership
+is one of the five strengths this brief names, and it was absent from every ticker page and every
+snippet while the data behind it was healthy.
+
+The job monitor disagreed: `job:institutions-ownership` read status 200,
+`{"tickers":13905,"ms":102402}` — the 00:30 run. The 06:30 run left **no heartbeat at all**,
+because the heartbeat is written after the work and the work was killed at the route's 120-second
+ceiling. The refresh `DELETE`d the whole table in one statement and `INSERT`ed in another, so a run
+killed between them emptied the table and left nothing to say so.
+
+The INSERT is now a data-modifying CTE upserting on the ticker primary key, and the outer DELETE
+removes only rows that CTE did not return. A killed run changes nothing. `maxDuration` 120 → 300.
+Validated with `EXPLAIN` against the live schema rather than by running it.
+
+### ⚠️ Not yet explained, and what would explain it
+
+**The zero is bigger than the snippet.** A better title cannot take a cohort from 0 to its expected
+~100; something is also wrong with *who is seeing these results*.
+
+| Segment | Impressions | Clicks | Avg position |
+|---|---|---|---|
+| Tablet | 7,500 | 0 | 3.91 |
+| US | 6,875 | 7 | 19.44 |
+| Everything else | ~15,500 | ~1 | better than 19.44, by arithmetic |
+
+Two observations, neither of them a conclusion:
+
+- **Tablet is 33% of all impressions.** Tablet is a low single-digit share of real search traffic
+  in every published breakdown, so this is roughly ten times over-represented — *and* it converts
+  at exactly zero from an average position of 3.91.
+- **The US ranks worst and clicks best.** Position 19.44 is page two, where few clicks exist at
+  all, and it still produced 7 of the 8. The better positions are elsewhere, earning ~1 click
+  between them. Every SERP read for this batch returned country-localised incumbents —
+  `ca.finance.yahoo.com`, `in.tradingview.com`, `ph.investing.com`, `ng.investing.com`,
+  `kr.benzinga.com` — which is consistent with ranking into markets whose searchers have a local
+  alternative, but does not establish it.
+
+**The export that settles it:** Search Console → Performance → filter **Device = Tablet**, then
+read the **Queries** and **Countries** tabs; and **Query × Country** for the five pages. That names
+the queries and the markets. Nothing in this repository can answer it — the GSC property is
+DNS-verified with no API credentials ([[catalystpit-search-console-access]]), so this is an export
+only the owner can produce.
+
+### Still open
+
+- The research rooms remain at **0 non-branded impressions**; ticker pages already link to all of
+  them in server-rendered HTML (measured on /ticker/CMG: cluster-buys 1, ceo-cfo-buying 1,
+  material-8k 1, /consensus 3, /insiders 4, /screener 3, /politicians 6). Discovery is now a
+  time-and-authority problem, not a linking one.
+- **The insider SERP is winnable and stale.** "CMG insider trades Form 4" returns Finviz six times,
+  TipRanks and Fintel — TipRanks' own page says the last CMG insider trade was 2026-05-21 and
+  Finviz's newest row is 2026-02-06, while `insider_trades` carries filings dated today. A
+  per-ticker insider answer aimed at that query is the single best-evidenced next opportunity.
+- Priorities 3 and 4 of this brief (device/country attribution, organic engagement and
+  ad-supported pageviews) need the exports above and analytics access.
