@@ -530,3 +530,31 @@ only the owner can produce.
   per-ticker insider answer aimed at that query is the single best-evidenced next opportunity.
 - Priorities 3 and 4 of this brief (device/country attribution, organic engagement and
   ad-supported pageviews) need the exports above and analytics access.
+
+### The ownership outage, closed out (2026-12-10 12:30–13:00 UTC)
+
+| | |
+|---|---|
+| Table refilled | 12:30:14 UTC, **13,905 rows**, quarter 2026-09-30 |
+| Job record | `{"tickers":13905,"classified":0,"ms":98627}`, status 200 at 12:31:40 |
+| Sample | AAPL 6,809 filers / 80.3%, BAC 3,980 / 87.8%, NVDA 6,640 / 83.2%, MELI 1,600 / 75.1% |
+| Correctly withheld | CATO — 45 filers, ownership_pct NULL, denominator refused |
+| Legitimately over 100% | CMG at 104.4%, two managers reporting shared voting authority |
+
+**The pages did not come back with the table, and that was a third defect.** Measured straight
+after the refill: /ticker/AAPL, /ticker/CMG and /ticker/MELI each rendered fresh
+(`x-vercel-cache: MISS`) with no institutional block and no 13F clause in the description. The
+bundle each read was an `unstable_cache` entry written during the six empty hours, with hours of
+its window left. No purge endpoint exists and the tag is revalidated from nowhere, so the cache key
+is the only lever: `TICKER_BUNDLE_SHAPE` v5 → v6 at `6c44eb5a`.
+
+**And the sitemap had shrunk.** It is a build-time prerender on a 24-hour revalidate, and the build
+carrying the refresh fix ran ~10 minutes before the table refilled, so it baked in the reduced
+list: **9,352 ticker URLs against 11,910** earlier the same day. The 2,558 missing are the symbols
+qualifying through `filer_count >= 20` — a source returning zero rows. `indexableSymbols()` sees
+**7,991** again and the next build regenerates the file.
+
+⚠️ **The general shape of this, worth remembering past this incident:** a cache faithfully records
+an outage and then outlives it. Fixing the source is not fixing the symptom, and on this site three
+separate layers — the six-hour bundle cache, the one-hour page ISR and the twenty-four-hour sitemap
+prerender — each need a reason to re-read before a reader sees the repair.
