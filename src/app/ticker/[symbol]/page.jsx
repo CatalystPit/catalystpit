@@ -2,7 +2,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { canonical, SITE_NAME, OG_IMAGE } from '../../../lib/seo';
 import { normalizeSymbol, tickerPath } from '../../../lib/ticker-symbol.mjs';
 import { canonicalSymbol } from '../../../lib/ticker-alias.mjs';
-import { isKnownSymbol } from '../../../lib/ticker-resolve.server.mjs';
+import { symbolExistence, SYMBOL_KNOWN, SYMBOL_ABSENT } from '../../../lib/ticker-resolve.server.mjs';
 import { getTickerSeoBundle } from '../../../lib/ticker-seo.server.mjs';
 import { tickerTitle, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
@@ -100,7 +100,26 @@ export async function generateMetadata({ params }) {
   if (raw !== canonicalSymbol(sym)) return { title: sym, robots: { index: false, follow: true } };
 
   const url = canonical(`/ticker/${sym}`);
-  const known = await isKnownSymbol(sym);
+  const existence = await symbolExistence(sym);
+
+  // ⚠️ A 200 FOR A SYMBOL WE HOLD NOTHING ON IS A SOFT 404, AND GOOGLE SAID SO. Measured on
+  // production as Googlebot before this change, /ticker/AHT-D answered 200 with 718 characters of
+  // body text, every one of which was chrome: the nav, the footer, and the symbol echoed back in
+  // "Find more names like AHT-D". No company, no exchange, no figure — a page about nothing,
+  // served as though it existed.
+  //
+  // ⚠️ AND THEY ARE LINKED, which is how a crawler ever reaches one. 358 symbols tagged on news
+  // stories resolve to a /ticker/ URL that fails this very probe — AHT-D, ACHR.W, BEI.UN, AGF.B,
+  // BIOCON: preferred shares, warrants, Canadian units and foreign ordinaries. /news alone carries
+  // 45 crawlable ticker links and they rotate with the stories, so the set is walked over time.
+  // primary_events is deliberately NOT one of the six sources probed below — a story naming a
+  // string is not evidence we hold a page about it — which is exactly why these two sets differ.
+  //
+  // noindex was never the answer to this. A crawler must fetch the page to read the directive, and
+  // what it fetches is a 200 that asserts the URL is real. 404 is the honest status and the one
+  // Google documents as the fix.
+  if (existence === SYMBOL_ABSENT) return SYMBOL_NOT_FOUND;
+  const known = existence === SYMBOL_KNOWN;
 
   // A SELF-CANONICAL, which this route has never had. The root layout sets alternates.canonical:'/',
   // and metadata is inherited — so until now every ticker page told Google it was the homepage.
@@ -111,9 +130,10 @@ export async function generateMetadata({ params }) {
   const base = { alternates: { canonical: url } };
 
   if (!known) {
-    // Syntactically valid, but we cannot demonstrate it is a security. Say nothing about it — no
-    // company, no exchange, no price, no claim of coverage — and keep it out of the index while
-    // leaving the page fully usable and its links crawlable.
+    // ⚠️ REACHED ONLY WHEN THE PROBE COULD NOT RUN — absence returned above. The database is down
+    // or slow, so we know nothing either way, and the one thing we must not do is claim the
+    // security does not exist. Say nothing about it, keep it out of the index, leave the page
+    // usable and its links crawlable, and let a re-crawl settle it once the read works again.
     return {
       ...base,
       title: sym,
@@ -194,6 +214,14 @@ export default async function Page({ params }) {
   // in the verified alias table, so no other path changes.
   const canonicalSym = canonicalSymbol(sym);
   if (raw !== canonicalSym) permanentRedirect(tickerPath(canonicalSym));
+
+  // ⚠️ THE SAME POSITIVE FINDING generateMetadata ACTS ON, and it has to be here too: metadata
+  // cannot set a status code. One probe, not two — symbolExistence is cached per symbol for six
+  // hours, so this costs no additional database read.
+  //
+  // ⚠️ ABSENT ONLY, NEVER UNRESOLVED. A failed read must not 404 ~21,000 ticker URLs; see the
+  // three states in ticker-resolve.server.mjs for what that outage would have looked like.
+  if (await symbolExistence(sym) === SYMBOL_ABSENT) notFound();
 
   // ⚠️ ONLY `.public` CROSSES THE BOUNDARY. The bundle's other half, `.eligibility`, describes OUR
   // coverage — which datasets we hold, how many, whether the listing venue is one we verify — and

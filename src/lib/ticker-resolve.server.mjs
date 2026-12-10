@@ -85,21 +85,49 @@ const probe = unstable_cache(
 );
 
 /**
- * True only if the server-rendered page for `symbol` would contain something.
+ * THREE ANSWERS, NOT TWO — and the third one is the whole reason the route may 404 at all.
  *
- * A database failure returns false, i.e. "unresolved". That is the safe direction: an unresolved
- * ticker is still fully usable, it is merely not advertised to Google as a verified security, and a
- * transient outage costs a re-crawl rather than a wrong claim. The opposite default would let an
- * outage mark every arbitrary string as verified.
+ *   'known'       the probe ran and the page would render something
+ *   'absent'      the probe ran and found nothing in any of the six sources
+ *   'unresolved'  the probe could not run
+ *
+ * ⚠️ WHY THE THIRD STATE HAD TO EXIST FIRST. isKnownSymbol collapses a failed read into `false`,
+ * which was exactly right while `false` cost only a robots directive — an unresolved ticker stayed
+ * fully usable and was merely not advertised. The moment `false` means notFound(), that same
+ * collapse turns one database incident into a 404 on every ticker URL on the site: ~21,000 pages
+ * telling Google they no longer exist, because a read timed out.
+ *
+ * ⚠️ AND THAT IS NOT HYPOTHETICAL ON THIS CODEBASE. Measured 2026-12-10:
+ * ticker_institutional_ownership held zero rows for six hours after a refresh was killed mid-way,
+ * and three cache layers went on serving the outage after the table refilled. A rule that reads
+ * "no rows means it does not exist" would have converted that into a sitewide deindexing.
+ *
+ * So a 404 is served ONLY on a positive finding of absence. A probe that cannot answer keeps the
+ * previous behaviour precisely: a 200 that claims nothing.
  */
-export async function isKnownSymbol(symbol) {
-  if (!symbol) return false;
+export const SYMBOL_KNOWN = 'known';
+export const SYMBOL_ABSENT = 'absent';
+export const SYMBOL_UNRESOLVED = 'unresolved';
+
+export async function symbolExistence(symbol) {
+  if (!symbol) return SYMBOL_ABSENT;
   try {
-    return await probe(symbol);
+    return (await probe(symbol)) ? SYMBOL_KNOWN : SYMBOL_ABSENT;
   } catch (err) {
     console.error('[ticker-resolve] probe failed', err?.message || err);
-    return false;
+    return SYMBOL_UNRESOLVED;
   }
+}
+
+/**
+ * True only if the server-rendered page for `symbol` would contain something.
+ *
+ * A database failure still returns false, i.e. "unresolved", and every existing caller still reads
+ * it that way. A caller that must tell "we looked and there is nothing" apart from "we could not
+ * look" asks symbolExistence() instead — see the ticker route, which 404s on only one of them.
+ */
+export async function isKnownSymbol(symbol) {
+  return (await symbolExistence(symbol)) === SYMBOL_KNOWN;
 }
 
 const SITEMAP_SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;

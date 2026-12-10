@@ -272,7 +272,11 @@ L('7. what must not have moved');
   ok('the self-canonical is still set per symbol',
     /alternates: \{ canonical: url \}/.test(SRC(PAGE)));
   ok('the indexability gate is untouched',
-    /isKnownSymbol/.test(SRC(PAGE)) && /EXISTS \(SELECT 1 FROM security_identity/.test(SRC('src/lib/ticker-resolve.server.mjs')));
+    // ⚠️ THE PROPERTY, NOT THE IDENTIFIER. This pinned the name `isKnownSymbol` and would go red
+    // when the route moved to symbolExistence() — the tri-state the soft-404 fix needed — though
+    // the gate it guards was intact. What must hold is that the route still asks the existence
+    // probe at all, and that the probe still asks security_identity.
+    /\b(symbolExistence|isKnownSymbol)\(/.test(SRC(PAGE)) && /EXISTS \(SELECT 1 FROM security_identity/.test(SRC('src/lib/ticker-resolve.server.mjs')));
   ok('the grammar module still has no imports at all',
     !/^import /m.test(SRC('src/lib/ticker-symbol.mjs')));
 }
