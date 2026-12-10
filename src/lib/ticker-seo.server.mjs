@@ -65,7 +65,19 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
 // this release decided may not be published: a $9.9bn purchase of a $4.76 stock, a Toyota ADS value
 // built from an ordinary-share price, and nets summed from both. A six-hour window of cached v4
 // bundles would keep serving them from the edge on exactly the pages this exists to correct.
-export const TICKER_BUNDLE_SHAPE = 'v5';
+// v6 bumps for the third kind of reason in this list's history: not a field moving, and not a
+// figure withdrawn, but a window in which the SOURCE was empty and the cache faithfully recorded
+// that. ticker_institutional_ownership held zero rows from roughly 06:30 to 12:30 UTC on
+// 2026-12-10 (see institutions-universe.js), so every bundle re-read in those six hours cached
+// `institutions: null` for securities that have thousands of 13F holders — AAPL at 6,809 filers,
+// BAC at 3,980. Measured right after the table refilled: /ticker/AAPL still rendered no
+// institutional block and its description still promised no 13F ownership, on a freshly rendered
+// page, because the entry it read was written during the outage and had hours left to live.
+//
+// A cache key is the only lever that reaches those entries — there is no purge endpoint and the
+// tag is not revalidated from anywhere — and the rule v4 wrote down is exactly this one: bump when
+// a cached entry can no longer be TRUE under the data the code now has.
+export const TICKER_BUNDLE_SHAPE = 'v6';
 
 const cached = unstable_cache(
   async (symbol) => fetchBundle(symbol),

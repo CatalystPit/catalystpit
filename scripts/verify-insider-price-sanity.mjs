@@ -274,8 +274,13 @@ console.log('\n── the statement and the cache key ──');
   ok('⚠️ the SQL literal still contains no backtick, which would terminate the template',
     !/`/.test(sql.slice(sql.indexOf('BUNDLE_SQL = `') + 14, sql.indexOf('\n`;'))));
 
-  ok('⚠️ the bundle cache key moved, or cached entries keep serving the withheld figures',
-    mut('staleshape') ? false : /TICKER_BUNDLE_SHAPE = 'v5'/.test(load(SERVER)));
+  // ⚠️ THE PROPERTY IS "PAST v4", NOT "EQUAL TO v5". This pinned the literal and would go red on
+  // correct code the next time the key moved for an unrelated reason — which it did, at v6, when
+  // six hours of bundles cached a null institutional aggregate during a source outage. What this
+  // assertion is for is that entries predating the insider-price fix cannot still be served.
+  const shape = (load(SERVER).match(/TICKER_BUNDLE_SHAPE = '(v(\d+))'/) || []);
+  ok('⚠️ the bundle cache key moved past v4, or cached entries keep serving the withheld figures',
+    mut('staleshape') ? false : Number(shape[2] || 0) >= 5, shape[1] || 'none');
 
   const view = strip(load(VIEW));
   ok('the view calls the action-aware rule, not the price-only one',
