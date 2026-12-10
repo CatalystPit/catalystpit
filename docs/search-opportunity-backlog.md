@@ -558,3 +558,78 @@ qualifying through `filer_count >= 20` — a source returning zero rows. `indexa
 an outage and then outlives it. Fixing the source is not fixing the symptom, and on this site three
 separate layers — the six-hour bundle cache, the one-hour page ISR and the twenty-four-hour sitemap
 prerender — each need a reason to re-read before a reader sees the repair.
+
+---
+
+## Batch 5 — Soft 404: a 200 for a URL that identifies nothing (2026-12-10)
+
+Search Console reported a **new** reason preventing indexing: **Soft 404**. No API credentials
+exist for the property, so the affected-URL list could not be read; the diagnosis below is from
+production measurement instead, and the owner's indexing report is still the authoritative check.
+
+**What was ruled out first**, each measured as Googlebot:
+
+| Candidate | Verdict |
+|---|---|
+| Sitemap ticker pages | All 11,917 carry content — thinnest sampled was TSLVF at 1,815 chars |
+| The 20 static rooms | All carry content; thinnest is /contact at 615 |
+| `/insiders?day=…&type=…` | Self-canonical to `/insiders`, identical SSR for every day — duplicates, not soft 404 |
+| `/insiders/daily/<day>/<type>` | `<meta name="googlebot" content="noindex, follow">` is present and correct |
+| `/u/<handle>` | `Disallow: /u/` in robots.txt |
+| `/politicians/<unknown>` | Already a real 404 |
+
+**What was left, and it is the defect.** `/ticker/<anything the probe does not know>` answered
+**HTTP 200**:
+
+| URL | Status | Body text | What was in it |
+|---|---|---|---|
+| `/ticker/AHT-D` | 200 | 718 chars | nav, footer, and "Find more names like AHT-D" |
+| `/ticker/ACHR.W` | 200 | 720 | same |
+| `/ticker/BEI.UN` | 200 | 720 | same |
+| `/ticker/BIOCON` | 200 | 720 | same |
+
+No company, no exchange, no figure, no filing — a page about nothing, served as though it existed.
+That is Google's definition of a soft 404.
+
+**They are reachable by crawling, which is what makes the set real.** **358 symbols** tagged on
+news stories resolve to a `/ticker/` URL that fails the existence probe: preferred shares (AHT-D,
+AHT-F), warrants (ACHR.W, BBAI.W), Canadian units (BEI.UN, AGF.B) and foreign ordinaries (BIOCON,
+ALOS3). `primary_events` is deliberately **not** one of the six probed sources — a story naming a
+string is not evidence we hold a page about it — which is exactly why the two sets differ.
+
+`noindex` was never an answer to this. A crawler has to fetch the page to read the directive, and
+what it fetches is a 200 asserting the URL is real.
+
+**The fix, at `cbac8f84`.** The route already computed the answer and ignored it: `isKnownSymbol`
+is documented as "true only if the server-rendered page would contain something". It now 404s.
+
+⚠️ **The probe needed a third state before the route could 404 at all.** `isKnownSymbol` collapses
+a failed read into `false`, which was right while `false` cost only a robots directive. The moment
+`false` means `notFound()`, that collapse turns one database incident into a 404 on ~21,000 ticker
+URLs — and Batch 4, hours earlier, was exactly such an incident. `symbolExistence()` returns
+`known` / `absent` / `unresolved`, and **only a positive finding of absence 404s**.
+
+**Measured before and after shipping:**
+
+| Check | Result |
+|---|---|
+| Sitemap URLs that would now 404 | **0 of 11,917** |
+| Production sample after deploy | **40/40** sitemap tickers still 200 |
+| Known-thin pages kept | TSLVF, CTUY, AGRZ, BRK.B, DE, MELI, CMG all 200 |
+| Absent symbols | AHT-D, BEI.UN, BIOCON, ZZZZZ all **404** |
+| Dead links introduced on /news | **0 of 44** linked symbols |
+| Suites | verify-soft-404 23/0 live, 5 hooks; ticker-cache 89/0, urls 187/0, ssr 180/0 |
+
+**Still open, deliberately not shipped in this batch:**
+
+1. `/institutions/<well-formed but unknown slug>` answers **200** with 566 chars — the same defect
+   class. The route's own comment records that this was fixed once for strings failing the slug
+   *shape* test, but `not-a-fund` passes the shape. A correct fix has to distinguish an unknown
+   slug from a **family roll-up**, which the client renders from a different endpoint, so it needs
+   its own measurement rather than a blind gate. No crawl path to arbitrary slugs was found.
+2. `/insiders/daily/<market holiday>/<type>` renders "Insider Buys: 0 reported purchases" for days
+   with no session (2026-07-04, 2026-11-26). Correctly `noindex` to Google, so it is a content
+   question, not an indexing one.
+3. **A 404 from a dynamic SSG route serves an empty body** — 77 chars, title only — while an
+   unmatched route renders the full branded 404 page. Pre-existing and identical on
+   `/politicians/<unknown>`; the status code is right, so this is UX, not SEO.
