@@ -26,6 +26,15 @@ import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/
 // that none of the filings printed beside it add up to. See insider-price-sanity.mjs for why the
 // number is 10 and for the five distinct causes a mismatch turned out to have.
 import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';
+// ⚠️ THE ROW-VISIBILITY PREDICATE IS IMPORTED, NOT RETYPED HERE, and this is the fourth consumer of
+// it rather than a fourth copy. /ticker/[symbol]/insiders, the sitemap's bulk list and the canonical
+// page's link gate all ask different questions of the same set of filings, and this statement now
+// asks a fifth. A page that lists five filings the sub-page it links to will not show is the exact
+// inconsistency one definition exists to make impossible.
+import { visibleRowPredicate } from './ticker-insiders.mjs';
+// Bound by this module's own default, so a caller that forgets the boundary gets the PUBLIC one.
+// See getTickerBundle below for why the default is fail-closed rather than null.
+import { eodCutoffIso } from './entitlement-rules.mjs';
 
 /**
  * The servable-provenance clause for screener_meta, built from the licensing list rather than
@@ -159,7 +168,20 @@ export const BUNDLE_SQL = `
              -- ⚠️ BOTH HALVES, OR THE PAGE SHOWS A CORRECTED FILING'S OLD NUMBERS. Excluding
              -- amendments alone leaves the superseded original in, which is the version the 4/A came
              -- to replace; every other insider consumer pairs these two predicates.
-             where ticker = any($3::text[]) and is_amendment is not true and coalesce(superseded_by, '') = ''
+             --
+             -- ⚠️ AND THE FREE END-OF-DAY BOUNDARY, WHICH THIS STATEMENT DID NOT APPLY FOR MONTHS.
+             -- Both halves of the amendment rule and the cutoff now come from ONE definition
+             -- (visibleRowPredicate in ticker-insiders.mjs) rather than being written out here.
+             -- Measured on the live table at the moment of the change: 790 filings across 212
+             -- tickers sat past the Free boundary, and 494 of them were inside the five rows this
+             -- subquery publishes — NVDA, PANW, REGN, MET, CRWD, NET, RBLX among them, which is to
+             -- say the leak was concentrated on the most-crawled symbols. /api/insiders withheld
+             -- those same rows from the same anonymous visitor on the same afternoon.
+             --
+             -- The predicate is placed INSIDE the limited subselect, before the close lookup, so the
+             -- plan still seeks five rows and the lateral join still runs five times. Nothing about
+             -- the shape of this read changed.
+             where ticker = any($3::text[]) and ${visibleRowPredicate(4)}
              order by filing_date desc, transaction_date desc
              limit 5
           ) t
@@ -262,7 +284,13 @@ export const BUNDLE_SQL = `
                  order by c.date desc limit 1
               ) ref on true
              where t.ticker = any($3::text[])
-               and t.is_amendment is not true and coalesce(t.superseded_by, '') = ''
+               -- ⚠️ THE SAME BOUNDARY AS insider_recent ABOVE, AND GATING ONE WITHOUT THE OTHER
+               -- WOULD BE WORSE THAN GATING NEITHER. This subquery publishes 'latest', the newest
+               -- filing date we hold — the single most direct statement of a filing a free visitor
+               -- may not see yet — and counts that the page prints over the rows insider_recent
+               -- lists. Two different predicates would put "61 transactions" above a list that
+               -- cannot contain them and a "latest filing" date matching nothing on the page.
+               and ${visibleRowPredicate(4, 't')}
                and t.filing_date > (current_date - $2::int)
           ) w
       ) r) as insider_summary,
@@ -536,9 +564,9 @@ export const BUNDLE_SQL = `
  * table, its own `source` column and therefore its own licensing gate — the clauses above still
  * filter per row. A merge done by migration would have had to decide which provenance survived.
  */
-async function fetchRaw(symbol) {
+async function fetchRaw(symbol, cutoff) {
   const rows = await conn().query(BUNDLE_SQL,
-    [canonicalSymbol(symbol), INSIDER_WINDOW_DAYS, aliasGroup(symbol)]);
+    [canonicalSymbol(symbol), INSIDER_WINDOW_DAYS, aliasGroup(symbol), cutoff ?? null]);
   const row = rows?.[0];
   if (!row) return null;
   return {
@@ -574,12 +602,12 @@ async function fetchRaw(symbol) {
  * Returns null when we hold nothing or a read failed. A server-rendered page must degrade to "no
  * extra content" rather than fail, so the failure path is silent to the caller and loud in the logs.
  */
-export async function getTickerBundle(symbol) {
+export async function getTickerBundle(symbol, cutoff = eodCutoffIso('free')) {
   const sym = String(symbol || '').toUpperCase();
   if (!sym) return null;
   let raw;
   try {
-    raw = await fetchRaw(sym);
+    raw = await fetchRaw(sym, cutoff);
   } catch (err) {
     // Never let a database error upward: the message names tables and columns, and an SSR caller
     // would be holding it at render time.

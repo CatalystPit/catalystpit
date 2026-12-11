@@ -343,5 +343,151 @@ for (const [sym] of SAMPLES) {
   console.log('  ' + sym.padEnd(8) + runs.map((x) => String(x).padStart(6)).join('') + '   min=' + Math.min(...runs) + 'ms');
 }
 
+// ── 10. the Free end-of-day boundary, on the canonical page's insider block ──
+//
+// ⚠️ THIS STATEMENT DID NOT APPLY THE BOUNDARY AT ALL, AND THE PAGES THAT LEAKED WERE THE
+// MOST-CRAWLED ONES. Measured on the live table on 2026-12-11: 790 filings across 212 tickers sat
+// past the Free cutoff, and 494 of them were inside the five rows this page prints. NVDA, PANW,
+// REGN, MET, CRWD, NET, RBLX and HPE all published a Form 4 that /api/insiders refused to the same
+// anonymous visitor on the same afternoon — a paywall hole and a cloaking risk in one, because what
+// the crawler saw was not what a signed-out reader could get from the API.
+//
+// The symbols are DISCOVERED, not hardcoded. A list of affected tickers written down today is a
+// list of tickers that will all be inside the boundary tomorrow, so the suite would quietly stop
+// testing anything. These queries ask the table which symbols are affected right now, and skip
+// loudly when none are — the only honest outcome on a day with no fresh filings.
+section('10. the Free end-of-day boundary reaches the canonical page');
+await (async () => {
+  const { neon } = await import('@neondatabase/serverless');
+  const { eodCutoffIso } = await import('../src/lib/entitlement-rules.mjs');
+  const { readFileSync } = await import('node:fs');
+  const sql = neon(process.env.DATABASE_URL);
+  const cutoff = eodCutoffIso('free');
+  ok('the Free tier has a cutoff instant at all', typeof cutoff === 'string' && cutoff.length > 10, String(cutoff));
+  ok('…and Pro has none, so this is a freshness boundary and not a depth limit',
+    eodCutoffIso('pro') === null);
+
+  // Symbols whose published five rows WOULD contain a post-cutoff filing without the gate.
+  const affected = await sql`
+    with ranked as (
+      select ticker, inserted_at,
+             row_number() over (partition by ticker order by filing_date desc, transaction_date desc) as rn
+        from insider_trades
+       where is_amendment is not true and coalesce(superseded_by, '') = ''
+    )
+    select ticker, count(*)::int as withheld
+      from ranked where rn <= 5 and inserted_at > ${cutoff}::timestamptz
+     group by ticker order by withheld desc, ticker limit 12`;
+  console.log('  symbols with a post-cutoff row inside the published five: '
+    + (affected.length ? affected.map((r) => r.ticker + ':' + r.withheld).join(' ') : 'none right now'));
+
+  if (!affected.length) {
+    console.log('  ⚠️ NOTHING TO TEST TODAY — no filing has been ingested since the last session close.');
+    console.log('     The row-level assertions below are skipped rather than reported as passing.');
+  }
+
+  // ⚠️ EVERY PUBLISHED ROW IS PROVED AGAINST THE TABLE, not against the view that produced it.
+  // Asserting "the gated bundle has fewer rows" would pass for a gate that dropped the wrong rows.
+  let rowsChecked = 0, leaked = 0;
+  const syms = affected.slice(0, 8).map((r) => r.ticker);
+  for (const sym of syms) {
+    const b = await getTickerBundle(sym);
+    for (const r of b?.public?.insiders?.recent ?? []) {
+      rowsChecked++;
+      const hit = await sql`
+        select 1 from insider_trades
+         where ticker = ${sym} and is_amendment is not true and coalesce(superseded_by, '') = ''
+           and filing_date = ${r.filedDate}::date and executive = ${r.person}
+           and inserted_at <= ${cutoff}::timestamptz limit 1`;
+      if (!hit.length) { leaked++; console.error('    leaked: ' + sym + ' ' + r.filedDate + ' ' + r.person); }
+    }
+  }
+  if (syms.length) {
+    ok('⚠️ every filing the page publishes exists at or before the Free boundary',
+      leaked === 0, rowsChecked + ' rows checked on ' + syms.length + ' affected symbols, ' + leaked + ' past the boundary');
+    console.log('  ' + rowsChecked + ' published rows proved against the table on ' + syms.join(', '));
+  }
+
+  // ⚠️ AND THE GATE MUST BITE. If the predicate is ever removed, the two reads become identical and
+  // this is the assertion that goes red — the one above would still pass, because an ungated read of
+  // a symbol whose newest filing is old publishes nothing out of bounds either.
+  if (syms.length) {
+    let moved = 0;
+    for (const sym of syms) {
+      const [g, o] = await Promise.all([getTickerBundle(sym), getTickerBundle(sym, null)]);
+      const gi = g?.public?.insiders, oi = o?.public?.insiders;
+      if ((gi?.recent?.[0]?.filedDate ?? null) !== (oi?.recent?.[0]?.filedDate ?? null)
+        || (gi?.window?.latestFilingDate ?? null) !== (oi?.window?.latestFilingDate ?? null)) moved++;
+    }
+    ok('⚠️ …and the gate changes what is published, so the parameter is really being applied',
+      moved > 0, moved + ' of ' + syms.length + ' affected symbols publish a different newest filing when gated');
+  }
+
+  // ⚠️ THE DEFAULT IS FAIL-CLOSED. A caller that forgets the cutoff must get the PUBLIC boundary,
+  // not the whole dataset. Tested as a behaviour: the no-argument call matches the explicit free
+  // call, and differs from the explicit null one on a symbol measured to be affected.
+  if (syms.length) {
+    const sym = syms[0];
+    const [dflt, free, open] = await Promise.all([
+      getTickerBundle(sym), getTickerBundle(sym, cutoff), getTickerBundle(sym, null),
+    ]);
+    const newest = (b) => b?.public?.insiders?.recent?.[0]?.filedDate ?? null;
+    ok('⚠️ a caller that passes no cutoff gets the FREE one, not the whole table',
+      newest(dflt) === newest(free) && newest(dflt) !== newest(open),
+      sym + ': default ' + newest(dflt) + ', explicit free ' + newest(free) + ', ungated ' + newest(open));
+  }
+
+  // ⚠️ THE COUNTS AND THE LIST MUST DESCRIBE THE SAME ROWS. The window summary publishes `latest`,
+  // the newest filing date we hold, which is the most direct possible statement of a filing a free
+  // visitor may not see. Gating the list without the summary would print a "latest filing" date
+  // matching nothing on the page.
+  for (const [sym] of SAMPLES) {
+    const b = bundles.get(sym);
+    const w = b?.public?.insiders?.window, rows = b?.public?.insiders?.recent ?? [];
+    if (!w?.latestFilingDate || !rows.length) continue;
+    ok(sym + ': the stated latest filing is not newer than the newest row listed',
+      w.latestFilingDate <= rows[0].filedDate,
+      'latest=' + w.latestFilingDate + ' top row=' + rows[0].filedDate);
+  }
+
+  // ⚠️ AND IT MUST AGREE WITH THE SUB-PAGE IT LINKS TO. Both read one shared predicate; before this
+  // fix, 13 of 14 measured symbols had a canonical page naming a NEWER filing than the insider
+  // sub-page one click away, which is the visible symptom of two predicates for one boundary.
+  const { getTickerInsiderPage } = await import('../src/lib/ticker-insiders.mjs');
+  let agree = 0, disagree = 0;
+  for (const sym of [...syms.slice(0, 6), 'AAPL', 'HSY', 'DELL']) {
+    const [b, p] = await Promise.all([getTickerBundle(sym), getTickerInsiderPage(sym, cutoff)]);
+    const canon = b?.public?.insiders?.recent?.[0]?.filedDate ?? null;
+    const sub = p?.public?.totals?.lastFiling ?? null;
+    if (canon === null || sub === null) continue;
+    canon === sub ? agree++ : disagree++;
+    if (canon !== sub) console.error('    disagree: ' + sym + ' canonical ' + canon + ' vs sub-page ' + sub);
+  }
+  ok('⚠️ the canonical page and the insider sub-page name the same newest filing',
+    disagree === 0, agree + ' agree, ' + disagree + ' disagree');
+
+  // The five-row shape is unchanged: the predicate sits inside the limited subselect.
+  for (const [sym] of SAMPLES) {
+    const rows = bundles.get(sym)?.public?.insiders?.recent;
+    if (!rows) continue;
+    ok(sym + ': still at most five filings on the canonical page', rows.length <= 5, String(rows.length));
+  }
+
+  // ⚠️ THE CACHE KEY CARRIES THE INSTANT, OR THE BOUNDARY FREEZES. Tuesday's entry would serve
+  // Tuesday's boundary all week — valid HTML, self-consistent numbers, silently withholding filings
+  // that had become public. Asserted as a property of the call, not as an exact spelling: the cached
+  // function takes a second parameter and the call site hands it a value derived from eodCutoffIso.
+  const server = readFileSync(new URL('../src/lib/ticker-seo.server.mjs', import.meta.url), 'utf8')
+    .split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
+  ok('⚠️ the cached function takes the cutoff as an argument, so it is part of the key',
+    /unstable_cache\(\s*async \((\w+), (\w+)\)/.test(server));
+  ok('…and the entry point binds the Free cutoff rather than accepting a tier',
+    /cached\(\w+, eodCutoffIso\('free'\)\)/.test(server)
+    && !/getTickerSeoBundle\(\s*\w+\s*,/.test(server));
+  const shape = (server.match(/TICKER_BUNDLE_SHAPE = '(v(\d+))'/) || []);
+  ok('⚠️ the shape moved past v6, or ungated entries keep serving for six more hours',
+    Number(shape[2] || 0) >= 7, shape[1] || 'none');
+})();
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

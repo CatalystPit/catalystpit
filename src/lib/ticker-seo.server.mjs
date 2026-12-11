@@ -1,6 +1,7 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
+import { eodCutoffIso } from './entitlement-rules.mjs';
 
 // THE ONLY ENTRY POINT APP CODE MAY USE for the ticker SEO bundle.
 //
@@ -77,10 +78,29 @@ import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
 // A cache key is the only lever that reaches those entries — there is no purge endpoint and the
 // tag is not revalidated from anywhere — and the rule v4 wrote down is exactly this one: bump when
 // a cached entry can no longer be TRUE under the data the code now has.
-export const TICKER_BUNDLE_SHAPE = 'v6';
+// v7 bumps for v4's reason restated: a cached v6 entry can no longer be TRUE under this code.
+// v6 bundles were built WITHOUT the Free end-of-day boundary on the insider block, so for 212
+// tickers they hold filings — 494 of them inside the five rows the page prints — that an anonymous
+// visitor is not entitled to see until the next session close. Those entries are valid HTML with
+// self-consistent numbers, which is exactly why nothing would notice them: six more hours of
+// /ticker/NVDA publishing a filing /api/insiders refuses to the same reader.
+export const TICKER_BUNDLE_SHAPE = 'v7';
 
+/**
+ * ⚠️ THE CUTOFF IS AN ARGUMENT, WHICH IS TO SAY IT IS PART OF THE CACHE KEY.
+ *
+ * unstable_cache keys on the key parts AND the arguments, so passing the instant in is what makes a
+ * new trading session a new key. The alternative — reading eodCutoffIso() inside the function — is
+ * the bug ticker-insiders.server.mjs documents at length: the entry written at 21:00 Tuesday would
+ * go on serving Tuesday's boundary through Wednesday and Thursday, silently withholding filings
+ * that had since become public, with nothing to notice because the page is valid and consistent.
+ *
+ * It takes no tier and accepts none. Shared HTML is read by everyone, so the only correct boundary
+ * for this cache is the Free one; a caller that could pass its own tier is a caller that can cache
+ * a Pro-fresh page at a public URL.
+ */
 const cached = unstable_cache(
-  async (symbol) => fetchBundle(symbol),
+  async (symbol, cutoff) => fetchBundle(symbol, cutoff),
   ['ticker-seo-bundle', TICKER_BUNDLE_SHAPE],
   { revalidate: 21600, tags: ['ticker-seo-bundle'] },
 );
@@ -96,7 +116,7 @@ export async function getTickerSeoBundle(symbol) {
   const sym = String(symbol || '').toUpperCase();
   if (!sym) return null;
   try {
-    return await cached(sym);
+    return await cached(sym, eodCutoffIso('free'));
   } catch (err) {
     console.error('[ticker-seo] cache read failed', err?.message || err);
     return null;
