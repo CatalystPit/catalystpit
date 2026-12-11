@@ -829,7 +829,78 @@ function DailyPanel({ d, err, mode, basis, onPickDay, onShare, onBasis }) {
   );
 }
 
-export default function InsidersClient({ initialData = null }) {
+/**
+ * ⚠️ THE 3,565 PER-COMPANY INSIDER PAGES HAD NO CRAWLED PARENT, AND THIS IS IT.
+ *
+ * Measured on production 2026-12-11 from the CDN request log: the real Googlebot fetches
+ * /insiders TWICE A DAY and all 11,991 canonical ticker pages about ONCE A DAY between them.
+ * /ticker/<sym>/insiders pages were reachable only from their own canonical ticker page, so the
+ * deepest research on the site sat behind the slowest door. This block is the hub linking to the
+ * pages it is the hub for — ordinary information architecture, not a link scheme.
+ *
+ * ⚠️ AND IT IS A SHORTLIST ON PURPOSE. The sitemap already DISCOVERED all 3,565 URLs; Google
+ * fetched /sitemap-insiders.xml the day it was submitted. Discovery is not the constraint, the
+ * crawl BUDGET is, and internal links do not enlarge a budget — they decide what it is spent on.
+ * Linking all 3,565 here would spread that priority evenly and read as a dump; 120 ordered by
+ * things a reader would actually sort by concentrates it on the deepest records.
+ *
+ * Counts are DOCUMENTS, not transaction rows — the distinction that overstated DELL by 12x on
+ * 3,565 titles. See totals.documents in lib/ticker-insiders.mjs.
+ */
+function InsiderDirectory({ d }) {
+  if (!d || (!d.recent?.length && !d.deepest?.length)) return null;
+  const Row = ({ r, note }) => (
+    <li style={{ margin: 0, padding: '6px 0', borderBottom: `1px solid ${C.line}`, display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'baseline' }}>
+      <a
+        href={`/ticker/${encodeURIComponent(r.symbol)}/insiders`}
+        style={{ color: C.ink, textDecoration: 'none', fontSize: 12, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+      >
+        {r.name} <span style={{ color: C.muted, fontWeight: 400 }}>({r.symbol})</span>
+      </a>
+      <span style={{ fontSize: 11, color: C.muted, fontWeight: 300, whiteSpace: 'nowrap', flexShrink: 0 }}>{note(r)}</span>
+    </li>
+  );
+  const List = ({ heading, blurb, rows, note }) => (
+    <div style={{ flex: '1 1 320px', minWidth: 280 }}>
+      <h3 style={{ fontSize: 12, fontWeight: 700, color: C.ink, margin: '0 0 2px', letterSpacing: '0.2px' }}>{heading}</h3>
+      <div style={{ fontSize: 11, color: C.muted, fontWeight: 300, marginBottom: 6 }}>{blurb}</div>
+      <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
+        {rows.map((r) => <Row key={r.symbol} r={r} note={note} />)}
+      </ul>
+    </div>
+  );
+  const filings = (n) => `${n.toLocaleString()} ${n === 1 ? 'filing' : 'filings'}`;
+  return (
+    <div className={NO_ADS} style={{ background: C.surface, border: `1px solid ${C.line}`, borderRadius: 8, padding: 16, marginTop: 16 }}>
+      <h2 style={{ fontSize: 14, fontWeight: 700, color: C.ink, margin: '0 0 4px' }}>
+        Insider filing histories by company
+      </h2>
+      <div style={{ fontSize: 12, color: C.muted, fontWeight: 300, lineHeight: 1.6, marginBottom: 12 }}>
+        Each company below has a full Form 4 history page covering every transaction we hold, every
+        reporting insider and a link to each original filing on sec.gov.{' '}
+        {d.total.toLocaleString()} companies have enough of a record to justify one — at least 15
+        reported transactions from 3 or more reporting insiders. These are the most recently active
+        and the deepest.
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24 }}>
+        <List
+          heading="Most recent Form 4 activity"
+          blurb="Newest filing on file first."
+          rows={d.recent}
+          note={(r) => `${filings(r.documents)} · ${r.lastFiling}`}
+        />
+        <List
+          heading="Deepest filing records"
+          blurb="Most distinct Form 4 documents on file."
+          rows={d.deepest}
+          note={(r) => `${filings(r.documents)} · ${r.insiders} insiders`}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function InsidersClient({ initialData = null, directory = null }) {
   const [data, setData] = useState(initialData);   // raw API payload (view-shaped)
   // ⚠️ NOT `useState(true)` WHEN THE SERVER ALREADY ANSWERED — a full table in hand, replaced by a
   // skeleton for the length of one fetch, is a visible regression paid for an invisible gain.
@@ -1614,6 +1685,8 @@ export default function InsidersClient({ initialData = null }) {
           </div>
         </div>
       </div>
+
+      <InsiderDirectory d={directory} />
 
       <Footer/>
     </div>

@@ -505,3 +505,87 @@ export async function insiderSubpageSymbols({ cutoff = null, limit = 50000 } = {
     return [];
   }
 }
+
+/**
+ * THE INSIDER DIRECTORY — the per-company research pages, ordered two ways, for the hub to link.
+ *
+ * ⚠️ WHY THIS EXISTS, AND IT IS A MEASURED GAP RATHER THAN A TIDINESS ONE.
+ *
+ * Measured 2026-12-11 on production: `/insiders` — the research surface the real Googlebot fetches
+ * MOST often, twice a day against roughly one ticker page a day — carried ZERO links to any of the
+ * 3,565 `/ticker/<sym>/insiders` pages. Their only parent was their own canonical ticker page, one
+ * of 11,991 sharing that one-a-day budget. See scripts/measure-search-discovery.mjs.
+ *
+ * ⚠️ AND BE HONEST ABOUT WHAT A LINK BLOCK CAN DO. The sitemap already DISCOVERED all 3,565 URLs,
+ * and Google fetched /sitemap-insiders.xml the day it was submitted. Discovery is not the
+ * constraint; the crawl BUDGET is. Internal links from a crawled page do not enlarge that budget —
+ * they change which URLs it is spent on. That is why this returns a short, ordered shortlist and
+ * not all 3,565: at this crawl rate, concentrating priority on the deepest records is the point,
+ * and a 3,565-link page would spread it evenly and read as a link dump to a reader and a crawler
+ * alike.
+ *
+ * Two orderings, each one a thing a reader would actually want:
+ *   recent  — newest Form 4 on file. Rotates as filings arrive, so the set walks the corpus over
+ *             time rather than pinning the same 60 URLs forever.
+ *   deepest — most distinct Form 4 DOCUMENTS. Not transaction rows: see totals.documents and the
+ *             5.8x/12x overstatement that naming the wrong unit produced on 3,565 titles.
+ *
+ * Every row has already cleared the same 15-filings/3-insiders gate the route enforces, through the
+ * same shared predicate, so no link here can be answered with a 308.
+ */
+export async function insiderDirectory({ cutoff = null, recent = 60, deepest = 60 } = {}) {
+  const SHAPE = /^[A-Z][A-Z0-9.-]{0,9}$/;
+  try {
+    const res = await conn().query(`
+      select i.ticker, s.name,
+             count(*)::int as transactions,
+             count(distinct i.filing_url)::int as documents,
+             count(distinct i.executive)::int as insiders,
+             max(i.filing_date)::text as last_filing
+        from insider_trades i
+        join security_identity s on s.ticker = i.ticker and coalesce(s.name, '') <> ''
+       where ${visibleRowPredicate(1, 'i')}
+       group by i.ticker, s.name
+      having count(*) >= $2::int and count(distinct i.executive) >= $3::int
+    `, [cutoff ?? null, INSIDER_SUBPAGE_MIN_FILINGS, INSIDER_SUBPAGE_MIN_INSIDERS]);
+
+    const today = new Date().toISOString().slice(0, 10);
+    const isYmd = (v) => typeof v === 'string' && v.length === 10 && v[4] === '-' && v[7] === '-' && !Number.isNaN(Date.parse(v));
+    const rows = (res?.rows ?? res ?? [])
+      .map((r) => ({
+        symbol: String(r.ticker ?? ''),
+        name: String(r.name ?? ''),
+        transactions: Number(r.transactions) || 0,
+        documents: Number(r.documents) || 0,
+        insiders: Number(r.insiders) || 0,
+        lastFiling: isYmd(String(r.last_filing ?? '')) && String(r.last_filing) <= today
+          ? String(r.last_filing) : null,
+      }))
+      // An alias spelling is a 308 to its canonical twin; linking one would advertise a redirect.
+      .filter((r) => SHAPE.test(r.symbol) && !isAliasSymbol(r.symbol) && r.name && r.documents > 0);
+
+    const byRecent = [...rows]
+      // A row with no usable date cannot be ordered by recency; it is still eligible for `deepest`.
+      .filter((r) => r.lastFiling)
+      .sort((a, b) => (a.lastFiling < b.lastFiling ? 1 : a.lastFiling > b.lastFiling ? -1
+        : b.documents - a.documents || a.symbol.localeCompare(b.symbol)))
+      .slice(0, Math.max(0, recent));
+
+    // Disjoint from `recent`, so the block shows 120 DIFFERENT companies rather than repeating a
+    // URL twice on one page.
+    const taken = new Set(byRecent.map((r) => r.symbol));
+    const byDepth = rows
+      .filter((r) => !taken.has(r.symbol))
+      .sort((a, b) => b.documents - a.documents || b.insiders - a.insiders
+        || a.symbol.localeCompare(b.symbol))
+      .slice(0, Math.max(0, deepest));
+
+    return { total: rows.length, recent: byRecent, deepest: byDepth };
+  } catch (err) {
+    // ⚠️ EMPTY, NEVER PARTIAL, AND THE HUB MUST RENDER WITHOUT IT. Same rule as
+    // insiderSubpageSymbols: a link to a page that may redirect is worse than no link, and a hub
+    // that 500s because a directory query timed out would cost the one surface Google does crawl.
+    console.error('[ticker-insiders] insiderDirectory failed', err?.message || err);
+    return { total: 0, recent: [], deepest: [] };
+  }
+}

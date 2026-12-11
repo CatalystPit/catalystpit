@@ -1,6 +1,7 @@
 import { pageMeta } from '../../lib/seo';
 import InsidersClient from './InsidersClient';
 import { readInsidersRoom } from '../../lib/rooms-server.mjs';
+import { getInsiderDirectory } from '../../lib/ticker-insiders.server.mjs';
 
 // Server wrapper: a 'use client' file cannot export metadata, so the page's own title,
 // description and canonical live here and the interactive component sits alongside.
@@ -34,6 +35,13 @@ export default async function Page() {
   // See readInsidersRoom: shared HTML is read by everyone, so it carries what everyone is entitled
   // to. Nothing on this page depends on who is asking — no auth(), no cookies, no headers — which
   // is what makes one cached copy correct rather than a leak.
-  const initialData = await readInsidersRoom({ now: Date.now() }).catch(() => null);
-  return <InsidersClient initialData={initialData} />;
+  //
+  // ⚠️ THE DIRECTORY IS READ IN PARALLEL AND MAY FAIL ALONE. It is an internal-link block, not
+  // the room: a directory query that times out must cost this page nothing, because /insiders is
+  // the one research surface Googlebot actually fetches twice a day.
+  const [initialData, directory] = await Promise.all([
+    readInsidersRoom({ now: Date.now() }).catch(() => null),
+    getInsiderDirectory().catch(() => null),
+  ]);
+  return <InsidersClient initialData={initialData} directory={directory} />;
 }

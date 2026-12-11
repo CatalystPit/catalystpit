@@ -1,6 +1,6 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
-import { getTickerInsiderPage, insiderSubpageSymbols, tickerInsiderGate } from './ticker-insiders.mjs';
+import { getTickerInsiderPage, insiderDirectory, insiderSubpageSymbols, tickerInsiderGate } from './ticker-insiders.mjs';
 import { eodCutoffIso } from './entitlement-rules.mjs';
 
 // THE ONLY ENTRY POINT APP CODE MAY USE for per-ticker insider research.
@@ -93,4 +93,24 @@ export async function getPublicInsiderGate(symbol) {
   const sym = String(symbol || '').toUpperCase();
   if (!sym) return 'thin';
   return cachedGate(sym, eodCutoffIso('free'));
+}
+
+/**
+ * The hub's shortlist of per-company insider pages. Six hours, matching the page model: this is
+ * ordered by filing recency, and Form 4s arrive on a daily cadence, so a shorter window would buy
+ * nothing and a longer one would stop the `recent` list rotating.
+ *
+ * ⚠️ THE CUTOFF IS IN THE KEY FOR THE REASON AT THE TOP OF THIS FILE. The directory publishes a
+ * last-filing DATE per company, which is the same statement about freshness the page model makes;
+ * keyed by nothing at all, the entry written at 21:00 on Tuesday would keep naming Tuesday's
+ * newest filing for the rest of the week.
+ */
+const cachedDirectory = unstable_cache(
+  async (cutoff) => insiderDirectory({ cutoff }),
+  ['ticker-insider-directory', INSIDER_PAGE_SHAPE],
+  { revalidate: 21600, tags: ['ticker-insider-page'] },
+);
+
+export async function getInsiderDirectory() {
+  return cachedDirectory(eodCutoffIso('free'));
 }
