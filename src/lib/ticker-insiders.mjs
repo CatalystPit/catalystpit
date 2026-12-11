@@ -39,7 +39,7 @@
 // NO PAID VENDOR CALLS, no fetch of any kind — same hard constraint as ticker-seo.mjs. This sits on
 // the critical path of a crawled HTML response.
 import { neon } from '@neondatabase/serverless';
-import { aliasGroup } from './ticker-alias.mjs';
+import { aliasGroup, isAliasSymbol } from './ticker-alias.mjs';
 import { valueIsIrreconcilable } from './insider-price-sanity.mjs';
 
 let client = null;
@@ -199,6 +199,71 @@ export const INSIDER_PAGE_SQL = `
           ) ref on true
       ) r) as filings,
 
+    -- ── ⚠️ OTHER COMPANIES' INSIDER HISTORIES — THE LINK THAT MAKES THIS A NETWORK ──────────
+    --
+    -- ⚠️ MEASURED: NOT ONE OF THESE 3,585 PAGES WAS REACHABLE FROM ANOTHER ONE. Every sub-page
+    -- linked to its own canonical ticker page and to the three insider hubs, so the set was a star
+    -- with one hub per leaf rather than a connected body of research. And the single parent is a
+    -- page the real Googlebot fetched ONCE in the 24 hours to 2026-12-11T16:26Z — measured from the
+    -- CDN request log, with our own spoofed verification traffic separated out by edge region. A
+    -- leaf whose only inbound link sits on a page that is crawled once a day is, in practice, an
+    -- orphan.
+    --
+    -- ⚠️ AND IT IS A CLASSIFICATION, NOT A PEER GROUP OR A COMPARISON. Exactly the basis, and the
+    -- wording, the canonical page's peers block already uses: the SIC-derived industry we already
+    -- publish, nearest in size by LOG market cap, same asset type. Nothing is scored, nothing is
+    -- called comparable and no insider activity is characterised. The heading says what the
+    -- ordering is.
+    --
+    -- Four things keep this from being link padding:
+    --   · every destination is a page that EXISTS — the same 15-filing / 3-insider gate this very
+    --     query applies to the subject symbol, so no link can land on a 308 back to a ticker page;
+    --   · nearest in size, not largest, for the reason ticker-seo.mjs measured at length: ordering
+    --     by size returned the SAME eight mega caps for every ticker in an industry, which is one
+    --     identical block of links repeated across thousands of pages;
+    --   · at most six, labelled with the actual filing and insider counts, so the link says what is
+    --     behind it;
+    --   · alias spellings are dropped in JS below, because BRK-B is not in the sitemap and its
+    --     sub-page redirects.
+    --
+    -- Cost, measured on the live database: 40 candidates then a lateral count each, 47-200ms cold
+    -- and ~50ms warm. It rides the page's existing six-hour cache, so that is once per symbol per
+    -- window, not once per reader.
+    (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
+        select c.ticker, c.company, g.filings, g.insiders
+          from (
+            select p.ticker, p.company, p.market_cap,
+                   abs(ln(p.market_cap) - ln(s.market_cap)) as dist
+              from screener_stocks p
+              -- A subquery rather than a join predicate: ticker = any(group) can match BOTH
+              -- spellings of an aliased security and silently double every row.
+              join (select * from screener_stocks where ticker = any($1::text[])
+                     order by (ticker = $4) desc limit 1) s on true
+             where p.ticker <> all($1::text[])
+               and p.company is not null and p.market_cap > 0 and p.exchange is not null
+               and lower(coalesce(p.asset_type, '')) = lower(coalesce(s.asset_type, ''))
+               and (case when s.industry is not null then p.industry = s.industry
+                         else s.sector is not null and p.sector = s.sector end)
+             order by abs(ln(p.market_cap) - ln(s.market_cap))
+             limit 40
+          ) c
+          join lateral (
+            select count(*)::int as filings, count(distinct i.executive)::int as insiders
+              from insider_trades i
+             where i.ticker = c.ticker
+               -- THE SAME SHARED PREDICATE as the page itself, so a link cannot be offered to a
+               -- page the free cutoff has emptied.
+               and ${visibleRowPredicate(2, 'i')}
+          ) g on true
+         where g.filings >= ${INSIDER_SUBPAGE_MIN_FILINGS}
+           and g.insiders >= ${INSIDER_SUBPAGE_MIN_INSIDERS}
+         -- Nearest in size among those that qualify, carrying the distance out of the inner
+         -- query rather than re-deriving it: the inner limit picks the 40 nearest CANDIDATES, and
+         -- this picks the 6 nearest that actually have a page.
+         order by c.dist
+         limit 6
+      ) r) as peers,
+
     -- Identity, so the page can print a company name in its heading without a second round trip.
     (select to_jsonb(r) from (
         select coalesce(nullif(s.name, ''), nullif(sc.company, '')) as name, sc.exchange
@@ -277,7 +342,8 @@ export async function getTickerInsiderPage(symbol, cutoff) {
   let row;
   try {
     const group = aliasGroup(sym);
-    const res = await conn().query(INSIDER_PAGE_SQL, [group, cutoff ?? null, INSIDER_SUBPAGE_ROW_CAP]);
+    const res = await conn().query(INSIDER_PAGE_SQL,
+      [group, cutoff ?? null, INSIDER_SUBPAGE_ROW_CAP, sym]);
     row = (res?.rows ?? res ?? [])[0];
   } catch (err) {
     // ⚠️ NEVER LET A DATABASE ERROR UPWARD: the message names tables and columns and an SSR caller
@@ -298,6 +364,19 @@ export async function getTickerInsiderPage(symbol, cutoff) {
   const rows = (row.filings || []).map(filingRow);
   const byInsider = (row.by_insider || []).map(insiderRow);
   const ident = row.identity || {};
+
+  // ⚠️ ALIAS SPELLINGS DROPPED HERE, NOT IN SQL. BRK-B is a real row in screener_stocks and clears
+  // the gate, but it is deliberately absent from the sitemap and its sub-page permanently redirects
+  // to the dotted form — so linking it would send a crawler to a 308 and a reader to a bounce. The
+  // canonical-spelling rule lives in ticker-alias.mjs; this reads it rather than restating it.
+  const peers = (row.peers || [])
+    .map((p) => ({
+      symbol: str(p.ticker),
+      name: str(p.company),
+      filings: int(p.filings) ?? 0,
+      insiders: int(p.insiders) ?? 0,
+    }))
+    .filter((p) => p.symbol && p.symbol !== sym && !isAliasSymbol(p.symbol) && p.filings > 0);
 
   return {
     status: INSIDER_PAGE_ENOUGH,
@@ -320,6 +399,9 @@ export async function getTickerInsiderPage(symbol, cutoff) {
       },
       byInsider,
       filings: rows,
+      // Other companies carrying the same classification that ALSO have an insider history deep
+      // enough to have a page. A classification and a record count — not a comparison.
+      peers,
       // Stated so the page never implies it is showing everything when it is not.
       rowCap: INSIDER_SUBPAGE_ROW_CAP,
       showing: rows.length,

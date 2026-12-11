@@ -28,8 +28,12 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
  * renames a field, or whenever a cached entry could no longer be TRUE under the new code.
  *
  *   v1  totals, byInsider, filings, rowCap/showing/valueWithheldRows
+ *   v2  + peers — other companies in the same classification whose own insider history clears the
+ *         same 15/3 gate. A new published field, so by the rule above the key has to move: a cached
+ *         v1 entry has no peers array at all and would render the page with the empty link block it
+ *         was built to remove, for the rest of its six-hour window.
  */
-export const INSIDER_PAGE_SHAPE = 'v1';
+export const INSIDER_PAGE_SHAPE = 'v2';
 
 const cached = unstable_cache(
   async (symbol, cutoff) => getTickerInsiderPage(symbol, cutoff),

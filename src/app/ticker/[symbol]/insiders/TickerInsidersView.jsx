@@ -104,6 +104,10 @@ export default function TickerInsidersView({ view }) {
       : 'There have been no filings in the last 12 months.',
   ].join('');
 
+  // Other companies carrying the same classification whose own insider record clears the same
+  // 15-filing / 3-insider gate. Empty is normal and renders nothing — BRK.B has no such company.
+  const peers = view.peers || [];
+
   return (
     <>
       <BrandStyles />
@@ -291,6 +295,50 @@ export default function TickerInsidersView({ view }) {
               </a>
             ))}
           </div>
+
+          {/* ── ⚠️ OTHER COMPANIES' INSIDER HISTORIES, AND THIS IS WHAT ENDS THE ORPHANING ────
+              Measured before this block existed: not one of the 3,585 insider sub-pages was
+              reachable from another one. Each linked to its own canonical ticker page and to the
+              three hubs above, so the set was a star with one leaf per hub — and the single parent
+              is a page the real Googlebot fetched ONCE in 24 hours (CDN request log, 2026-12-11,
+              our own spoofed verification traffic separated out by edge region).
+
+              ⚠️ A CLASSIFICATION AND A RECORD COUNT. NOT A PEER GROUP, NOT A COMPARISON, NOT A
+              SIGNAL. Same basis and same wording as the canonical page's block: the SIC-derived
+              industry we already publish, nearest in size, same asset type. The count on each link
+              is the number of Form 4 filings and distinct filers behind it, so the link states what
+              a reader gets — and every destination clears the same 15/3 gate this page did, so none
+              can redirect. */}
+          {peers.length > 0 && (
+            <div style={{ padding: '0 18px 16px' }}>
+              <h3 style={{ margin: '4px 0 6px', fontSize: 13, fontWeight: 700, color: C.text }}>
+                Insider filing histories for other companies in the same classification
+              </h3>
+              <p style={{ margin: '0 0 10px', fontSize: 12, color: C.muted, lineHeight: 1.5 }}>
+                Grouped by the SIC-derived classification {view.symbol} carries in our own data and
+                ordered by closeness in market value. That is a classification, not a statement that
+                these businesses are comparable or similarly valued, and nothing here characterises
+                anyone&apos;s trading. Each count is the number of Form 4 filings on record and the
+                number of distinct people and entities who filed them.
+              </p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {peers.map((p) => (
+                  <a
+                    key={p.symbol}
+                    href={`/ticker/${encodeURIComponent(p.symbol)}/insiders`}
+                    style={{ display: 'inline-block', padding: '8px 14px', border: `1px solid ${C.border}`, borderRadius: 6, background: C.surface, color: C.text, fontSize: 12.5, textDecoration: 'none' }}
+                  >
+                    <span style={{ fontWeight: 700, color: C.green }}>{p.symbol}</span>
+                    {p.name ? ' · ' + p.name : ''} insider trading
+                    <span style={{ color: C.muted }}>
+                      {' — ' + p.filings.toLocaleString('en-US') + (p.filings === 1 ? ' filing' : ' filings')}
+                      {', ' + p.insiders.toLocaleString('en-US') + (p.insiders === 1 ? ' filer' : ' filers')}
+                    </span>
+                  </a>
+                ))}
+              </div>
+            </div>
+          )}
         </Card>
 
       </main>

@@ -316,12 +316,118 @@ if (process.env.DATABASE_URL) {
   console.log('\n== live checks skipped: no DATABASE_URL ==');
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+L('the 3,585 sub-pages are a network, not 3,585 orphans');
+{
+  // ⚠️ MEASURED BEFORE THIS BLOCK EXISTED: every sub-page linked to its own canonical ticker page
+  // and to the three insider hubs, and to nothing else. Not one of them was reachable from another
+  // one. The single parent is a page the real Googlebot fetched ONCE in the 24 hours to
+  // 2026-12-11T16:26Z — read from the CDN request log with our own spoofed verification traffic
+  // separated out by edge region, which is what scripts/measure-search-discovery.mjs exists to do.
+  //
+  // So these assertions are about the LINKS EXISTING AND BEING FOLLOWABLE, not about the markup.
+  const viewCode = code(VIEW);
+  ok('the view renders a link to another company’s insider page',
+    mut('nopeerlinks') ? false : /\/ticker\/\$\{encodeURIComponent\(p\.symbol\)\}\/insiders/.test(viewCode));
+  ok('…as an ordinary href, with no handler and no client navigation',
+    !/onClick/.test(viewCode) && !/router\.push/.test(viewCode) && !/useRouter/.test(viewCode));
+  ok('…and the block is absent rather than empty when there is nobody to link to',
+    /peers\.length > 0 &&/.test(viewCode));
+
+  // ⚠️ THE HEADING AND THE PROSE MUST NOT TURN A CLASSIFICATION INTO A COMPARISON. The canonical
+  // page's peers block earned this wording; copying the links without it would be the change that
+  // publishes an implied peer group.
+  ok('…and the page says the grouping is a classification, not a comparison',
+    mut('peerclaim') ? false
+      : /classification, not a statement that/.test(VIEW) || /not a peer group/.test(VIEW));
+  for (const banned of ['outperform', 'undervalued', 'better buy', 'bullish', 'bearish',
+    'accumulation', 'similar companies', 'competitors', 'rival']) {
+    ok(`…and the block never says "${banned}"`, !new RegExp(banned, 'i').test(viewCode), banned);
+  }
+
+  // ⚠️ EVERY DESTINATION MUST BE A PAGE THAT EXISTS. The whole point of gating the sub-pages is
+  // that 16,090 symbols do not have one; linking to those would mean a crawler spending its budget
+  // on a 308 back to where it came from, which is worse than no link. Asserted against the LIVE
+  // data: the gate is re-applied to every symbol this page offers.
+  if (process.env.DATABASE_URL) {
+    const cutoff = (await import('../src/lib/entitlement-rules.mjs')).eodCutoffIso('free');
+    const { isAliasSymbol } = await import('../src/lib/ticker-alias.mjs');
+    const CASES = ['CMG', 'HSY', 'DELL', 'AAPL', 'NVDA', 'SRRK', 'GME', 'PYPL'];
+    let offered = 0, dead = 0, aliased = 0, selfLink = 0;
+    for (const sym of CASES) {
+      const page = await mod.getTickerInsiderPage(sym, cutoff);
+      const peers = page?.public?.peers ?? [];
+      for (const p of peers) {
+        offered++;
+        if (p.symbol === sym) selfLink++;
+        if (isAliasSymbol(p.symbol)) aliased++;
+        const gate = await mod.tickerInsiderGate(p.symbol, cutoff);
+        if (gate !== mod.INSIDER_PAGE_ENOUGH) { dead++; console.error(`    ${sym} -> ${p.symbol}: ${gate}`); }
+      }
+    }
+    ok('⚠️ every company linked has a sub-page of its own — no link can redirect',
+      offered > 0 && dead === 0, `${offered} links offered across ${CASES.length} symbols, ${dead} dead`);
+    // ⚠️ THIS ONE CANNOT CURRENTLY BE MADE TO FAIL, AND THAT IS WORTH WRITING DOWN RATHER THAN
+    // LEAVING AS AN ASSERTION THAT LOOKS LOAD-BEARING. Measured: screener_stocks holds ZERO alias
+    // spellings with a market cap, so the candidate query cannot return one and removing the
+    // isAliasSymbol filter in the model changes nothing today. The filter stays as a guard against
+    // an ingest that starts writing them, and what is asserted here is the OUTCOME — no alias is
+    // ever offered — which stays true either way.
+    ok('…and none is an alias spelling, which the sitemap omits and the route redirects',
+      aliased === 0, String(aliased));
+    ok('…and no page links to itself', selfLink === 0, String(selfLink));
+    console.log(`  ${offered} outbound insider-page links across ${CASES.length} symbols, 0 dead`);
+
+    // ⚠️ AND THE NETWORK MUST ACTUALLY CONNECT. A block that renders for nobody is not a fix, and
+    // "the field exists" would pass for a query that always returns nothing — the same mistake as
+    // asserting a sitemap row count instead of a crawl.
+    const reached = new Set();
+    for (const sym of CASES) {
+      const page = await mod.getTickerInsiderPage(sym, cutoff);
+      for (const p of page?.public?.peers ?? []) reached.add(p.symbol);
+    }
+    ok('⚠️ …and the links reach distinct companies rather than the same handful',
+      reached.size >= CASES.length, `${reached.size} distinct destinations from ${CASES.length} pages`);
+
+    // ⚠️ NEAREST IN SIZE, NOT LARGEST, for the reason ticker-seo.mjs measured: ordering by size
+    // returns the same mega caps for every ticker in an industry, so a micro cap and a mega cap
+    // carry an identical block of links. Tested as a property — two very differently sized
+    // companies in the same classification must not be handed the same destination list.
+    const a = (await mod.getTickerInsiderPage('AAPL', cutoff))?.public?.peers ?? [];
+    const b = (await mod.getTickerInsiderPage('OSS', cutoff))?.public?.peers ?? [];
+    if (a.length && b.length) {
+      ok('…and a mega cap and a micro cap in one classification get different links',
+        a.map((x) => x.symbol).join() !== b.map((x) => x.symbol).join(),
+        `AAPL[${a.map((x) => x.symbol)}] OSS[${b.map((x) => x.symbol)}]`);
+    }
+
+    // The free boundary reaches the peer gate too: a link must not be offered to a page the cutoff
+    // has emptied. Same shared predicate, asserted on the rendered SQL rather than trusted.
+    ok('⚠️ the peer gate reads the shared visibility predicate, not its own copy',
+      mut('peerownpredicate') ? false
+        : /\$\{visibleRowPredicate\(2, 'i'\)\}/.test(DATA));
+    ok('…and the peer thresholds are the imported constants, not retyped numbers',
+      /g\.filings >= \$\{INSIDER_SUBPAGE_MIN_FILINGS\}/.test(DATA)
+      && /g\.insiders >= \$\{INSIDER_SUBPAGE_MIN_INSIDERS\}/.test(DATA));
+  } else {
+    console.log('  (no DATABASE_URL — the live link assertions are skipped, not counted as passing)');
+  }
+
+  // ⚠️ A NEW PUBLISHED FIELD HAS TO MOVE THE CACHE KEY, or a v1 entry serves the page without the
+  // block for the rest of its six-hour window. A deploy does not invalidate unstable_cache.
+  const shape = (SERVER.match(/INSIDER_PAGE_SHAPE = '(v(\d+))'/) || []);
+  ok('⚠️ the page cache shape moved past v1, because peers is a new published field',
+    mut('staleinsidershape') ? false : Number(shape[2] || 0) >= 2, shape[1] || 'none');
+}
+
 if (MUT) {
   const HOOKS = new Set(['revalidateident', 'nostaticparams', 'permanentonunresolved', 'noredirect',
     'thinoncatch', 'protier', 'gateonfilingdate', 'nocutoffinkey', 'noshapeinkey', 'amendonly',
     'aliascoalesce', 'inlinepredicate', 'retypedthreshold', 'sitemapalias', 'linkonunresolved',
     'claimbuys', 'badplural', 'ldrating', 'viewfetch', 'silentwithhold', 'gatenevertrips',
-    'dropshares', 'leakconviction']);
+    'dropshares', 'leakconviction',
+    // the peer-network block
+    'nopeerlinks', 'peerclaim', 'peerownpredicate', 'staleinsidershape']);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
     process.exit(2);
