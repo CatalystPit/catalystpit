@@ -633,3 +633,172 @@ URLs — and Batch 4, hours earlier, was exactly such an incident. `symbolExiste
 3. **A 404 from a dynamic SSG route serves an empty body** — 77 chars, title only — while an
    unmatched route renders the full branded 404 page. Pre-existing and identical on
    `/politicians/<unknown>`; the status code is right, so this is UX, not SEO.
+
+---
+
+## Batch 6 — The stock-by-stock program: per-ticker insider research (2026-12-11)
+
+The brief's priority is every eligible stock being discoverable for the research we hold about it,
+and its first named intent family is insider trading. That is also what Batch 4 recorded as **"the
+single best-evidenced next opportunity"**, so the two agree.
+
+### Coverage, measured first (priority 6)
+
+`scripts/measure-ticker-coverage.mjs`, against the live corpus. Every count is restricted to NAMED
+symbols, because a page with no company name is not a research page however many rows sit behind it
+— the gate `indexableSymbols()` already enforces.
+
+| | |
+|---|---|
+| `security_identity` rows | 19,679 — all 19,679 carry a name |
+| Symbols with a daily candle | 14,506 |
+| **Eligible for indexing** (name + ≥1 of five datasets) | **11,991** |
+
+| Dataset | Named symbols | Share |
+|---|---|---|
+| News / primary events | 8,091 | 41.1% |
+| 13F institutional ownership (≥20 filers) | 7,850 | 39.9% |
+| Insider Form 4 activity | 5,785 | 29.4% |
+| …with at least one PURCHASE on record | 3,585 | 18.2% |
+| Material 8-K filings | 4,866 | 24.7% |
+| Congressional trades | 1,083 | 5.5% |
+
+Research depth, over the 19,679 named symbols: **7,688 (39.1%) hold none of the five** and are
+correctly absent from the sitemap; 5,463 hold one; 1,691 two; 1,237 three; 2,881 four; **719 hold
+all five**.
+
+⚠️ **Congressional coverage is the number that decides a later batch.** At 1,083 symbols — 5.5% —
+a `/ticker/<sym>/congress` page is justified for a far smaller set than insiders, and most of those
+symbols have a handful of disclosures the canonical page already prints in full. That is an
+argument against building it by symmetry.
+
+### Why a separate insider page is justified, and not a duplicate
+
+**The canonical ticker page renders five insider filings.** It is a hard `limit 5` in `BUNDLE_SQL`,
+plus a 180-day count window. Against the live corpus:
+
+| Symbol | Form 4 filings | Insiders | Shown on the canonical page |
+|---|---|---|---|
+| CRWV | 5,038 | 14 | 5 |
+| UTHR | 3,607 | 14 | 5 |
+| DELL | 3,548 | 27 | 5 |
+| TEAM | 3,462 | 16 | 5 |
+| HSY | 1,024 | 29 | 5 |
+
+Everything past the fifth row reached a reader only through a **client-fetched tab**
+(`/api/insiders?ticker=`) that no crawler executes. The per-insider rollup — who filed, under which
+role, how many purchases and sales each — exists **nowhere** on the canonical page in any form.
+
+⚠️ **And the `TickerPage.jsx` comment describing that tab was stale.** It reads "Free tier sees the
+latest 10; Pro unlocks full depth", which stopped being true when the row gate was removed; the
+route's own comments record the branch becoming unreachable dead code. **Rows are ungated for a
+ticker drill-down. What Pro buys is FRESHNESS.**
+
+### What the page may publish
+
+`eodCutoffIso('free')`, bound by the server entry point, which **takes no tier at all** — a caller
+that could pass its own would cache a Pro-fresh page under a public URL. This is the rule
+`insider-queries.mjs` already records for a server-rendered public page and `rooms-server.mjs`
+already applies via `freeCutoff()`.
+
+Measured at ship time: **722 rows across 191 tickers** sit past that boundary, so the gate is
+holding something back rather than being decorative.
+
+⚠️ **The cutoff is part of the cache key**, because it moves once per session. Keyed by symbol
+alone, the entry written at 21:00 Tuesday serves Tuesday's boundary through Thursday — the page
+silently stops showing filings that are now public and nothing looks wrong. Same lever, same
+reasoning, as the `TICKER_BUNDLE_SHAPE` bump that reached the bundles written during the ownership
+outage.
+
+### The threshold
+
+**15 Form 4 filings and 3 distinct insiders**, which qualifies **3,565 of 19,679** named symbols;
+the other 16,090 never get the URL. 15 is three times what the canonical page prints, and 3 is
+where a per-insider table stops being a list of one. At 25/5 the set would be 2,797.
+
+### The safety property
+
+| Status | Answer | Why |
+|---|---|---|
+| `enough` | render, index | — |
+| `thin` | **308** to `/ticker/<sym>` | positive finding: the URL should not exist |
+| `unresolved` | **307** to `/ticker/<sym>` | the read failed; nothing permanent may be claimed |
+
+⚠️ A permanent redirect on an unresolved read would retire 3,565 indexed URLs because a query timed
+out. That is the Batch 5 lesson applied before it could bite: on 2026-12-10
+`ticker_institutional_ownership` held zero rows for six hours, and a rule reading "no rows means it
+should not exist" would have converted that into a sitewide deindexing.
+
+### One definition, three callers
+
+`visibleRowPredicate(cutoffParam, alias)` is read by the page query, the sitemap's bulk query and
+the canonical page's link gate. The failure it prevents is silent: a sitemap advertising URLs the
+route redirects away, or a canonical page linking to a page that redirects back to it — a crawl
+loop built on purpose. Verified on live symbols rather than assumed.
+
+The gate is a separate, cheaper cache than the page model on purpose: 16,090 symbols do not
+qualify, and routing those through the full four-part aggregate on first render purely to learn
+there is no link to draw would be the expensive way to render nothing.
+
+### What is withheld
+
+The existing price-sanity rule, imported rather than re-implemented. **WYNN withholds 83 of its
+newest 100 rows**; in every one the price and the computed value are null and the **share count
+survives**, because the filing asserts it directly and it is not a product of a contradicted price.
+The per-insider rollup publishes share counts only, for the same reason — summing values there
+would need a second, differently-shaped version of that rule.
+
+### Titles are derived from the counts, every time
+
+HSY is **3 buys against 950 sells**; AAPL **0 against 85**; DE **0 against 27**. A template naming
+"insider buying" would be false on all three, and false in the one line Google prints. The suite
+asserts a zero-buy symbol is never titled as buying, and that no snippet carries "accumulation",
+"bullish", "bearish", "pressure", "signal" or "confidence".
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `verify-ticker-insiders.mjs` | **99/0 live**, 23 mutation hooks each turning exactly one assertion red |
+| `verify-ticker-research` | 178/0 |
+| ticker-cache / urls / ssr / soft-404 | 89/0 · 187/0 · 180/0 · 14/0 |
+| Route is cacheable | `●` SSG in the build, present in `prerender-manifest.json` |
+| Page weight | 3.88 kB route, 191 kB first load vs the canonical page's 301 kB |
+
+⚠️ **Two assertions in `verify-ticker-research` pinned `TickerResearch`'s exact prop list and its
+exact JSX tag**, so adding one server-resolved prop turned them red on correct code. Both now test
+the property they meant to: that the component takes `ssr`, and that its props carry no handler and
+no inline function. That suite had already recorded this class of mistake once, against its own
+`useState` comment. **It is the fourth occurrence this session** — an absence check that reads raw
+source on a codebase whose convention is to write down what was measured will find the banned token
+in the explanation of why it is absent. `verify-ticker-insiders` strips comments before every such
+check for that reason.
+
+### Found and deliberately NOT changed
+
+1. ⚠️ **The canonical ticker page applies no freshness cutoff to its five insider rows.**
+   `BUNDLE_SQL`'s `insider_recent` filters amendments and supersedes, and nothing else — so for the
+   191 tickers with rows ingested after the Free cutoff, an anonymous visitor's server-rendered
+   page can carry a filing the Free API would withhold. It is at most five rows per page and it is
+   **pre-existing**, but it is the same boundary this batch exists to honour. Fixing it means
+   touching the bundle every ticker page reads and bumping `TICKER_BUNDLE_SHAPE` to v7, which is a
+   change to ~12,000 pages and wants its own batch and its own before-and-after.
+2. **`verify-ticker-seo-bundle` fails 2 of 130** — "AAPL institutional model is an aggregate, not
+   rows" and "the view model imports exactly one module". Confirmed **pre-existing**: both fail
+   identically with this batch's four modified files stashed back to HEAD. The second is another
+   over-specified assertion (the module legitimately imports two).
+3. **No `/ticker/<sym>/congress` or `/ticker/<sym>/institutions` page.** Congress covers 1,083
+   symbols and the canonical page already prints the disclosures in full for most of them;
+   institutions is an aggregate the canonical page also already renders. Neither clears the
+   "materially differs" test the way the insider record does at `limit 5`.
+
+### Next, in evidence order
+
+1. **Measure the insider pages in the SERP** against the stale competitors Batch 4 found — TipRanks
+   said CMG's last insider trade was 2026-05-21 and Finviz's newest row was 2026-02-06, while our
+   newest CMG filing is 2026-12-01 and `insider_trades` carries filings dated today. That claim is
+   now testable on a page built for the query.
+2. **The canonical page's missing cutoff** (item 1 above), as its own batch.
+3. **`/ticker/<sym>/institutions`**, but only after measuring whether the canonical page's
+   institutional block already satisfies "who owns X" — 7,850 symbols carry a corroborated rollup,
+   which is the second-widest dataset we have.
