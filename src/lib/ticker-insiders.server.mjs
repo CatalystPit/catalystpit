@@ -32,8 +32,12 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
  *         same 15/3 gate. A new published field, so by the rule above the key has to move: a cached
  *         v1 entry has no peers array at all and would render the page with the empty link block it
  *         was built to remove, for the rest of its six-hour window.
+ *   v3  + totals.documents — the distinct Form 4 DOCUMENT count, where totals.filings was always a
+ *         transaction-row count. The titles and snippets of all 3,565 pages said "N Form 4 Filings"
+ *         over the row count, which overstated HSY by 5.8x and DELL by 12x. A cached v2 entry has
+ *         no documents field, so it would keep serving the overstated title for six more hours.
  */
-export const INSIDER_PAGE_SHAPE = 'v2';
+export const INSIDER_PAGE_SHAPE = 'v3';
 
 const cached = unstable_cache(
   async (symbol, cutoff) => getTickerInsiderPage(symbol, cutoff),

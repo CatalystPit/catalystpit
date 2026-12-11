@@ -137,6 +137,14 @@ export const INSIDER_PAGE_SQL = `
   select
     (select to_jsonb(r) from (
         select count(*)::int                                                  as filings,
+               -- ⚠️ A TRANSACTION ROW IS NOT A FILING, AND THE TITLES SAID IT WAS. One Form 4
+               -- carries as many transaction lines as the insider reported that day, so the count
+               -- above is rows and not documents. Measured: HSY's 1,024 rows are 178 Form 4
+               -- documents, DELL's 3,548 are 295, NVDA's 752 are 119, AAPL's 120 are 50. A title
+               -- reading "3,548 Form 4 Filings" overstated the filing count twelvefold — in the one
+               -- line Google prints — so the document count is read here and the words downstream
+               -- now use whichever number they mean.
+               count(distinct filing_url)::int                                as documents,
                count(distinct executive)::int                                 as insiders,
                count(*) filter (where action = 'BUY')::int                    as buys,
                count(*) filter (where action = 'SELL')::int                   as sells,
@@ -386,6 +394,8 @@ export async function getTickerInsiderPage(symbol, cutoff) {
       exchange: str(ident.exchange),
       totals: {
         filings,
+        // How many distinct Form 4 documents those transaction rows came from. Always <= filings.
+        documents: int(totals.documents) ?? 0,
         insiders,
         buys: int(totals.buys) ?? 0,
         sells: int(totals.sells) ?? 0,

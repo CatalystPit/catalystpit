@@ -93,15 +93,17 @@ export default function TickerInsidersView({ view }) {
   //
   // It claims nothing the counts do not support: no accumulation, no pressure, no signal.
   const lead = [
-    `${name} (${view.symbol}) has ${fmtInt(t.filings)} SEC Form 4 insider transactions on record from ${fmtInt(t.insiders)} named insiders`,
+    `${name} (${view.symbol}) has ${fmtInt(t.filings)} SEC Form 4 insider transactions on record`,
+    t.documents > 0 && t.documents <= t.filings ? `, across ${fmtInt(t.documents)} ${t.documents === 1 ? 'filing' : 'filings'}` : '',
+    ` from ${fmtInt(t.insiders)} reporting ${t.insiders === 1 ? 'insider' : 'insiders'}`,
     t.firstFiling && t.lastFiling ? `, filed between ${t.firstFiling} and ${t.lastFiling}` : '',
     '. ',
     t.buys > 0 || t.sells > 0
       ? `Of those, ${fmtInt(t.buys)} ${t.buys === 1 ? 'is an open-market purchase' : 'are open-market purchases'} and ${fmtInt(t.sells)} ${t.sells === 1 ? 'is an open-market sale' : 'are open-market sales'}; the remaining ${fmtInt(t.other)} are grants, option exercises, gifts or tax withholding, which are not trades. `
       : `All ${fmtInt(t.other)} are grants, option exercises, gifts or tax withholding rather than open-market trades. `,
     t.filings365d > 0
-      ? `In the last 12 months there ${t.filings365d === 1 ? 'has been 1 filing' : `have been ${fmtInt(t.filings365d)} filings`}, including ${fmtInt(t.buys365d)} ${t.buys365d === 1 ? 'purchase' : 'purchases'} and ${fmtInt(t.sells365d)} ${t.sells365d === 1 ? 'sale' : 'sales'}.`
-      : 'There have been no filings in the last 12 months.',
+      ? `In the last 12 months there ${t.filings365d === 1 ? 'has been 1 transaction' : `have been ${fmtInt(t.filings365d)} transactions`}, including ${fmtInt(t.buys365d)} ${t.buys365d === 1 ? 'purchase' : 'purchases'} and ${fmtInt(t.sells365d)} ${t.sells365d === 1 ? 'sale' : 'sales'}.`
+      : 'There have been no transactions in the last 12 months.',
   ].join('');
 
   // Other companies carrying the same classification whose own insider record clears the same
@@ -137,25 +139,28 @@ export default function TickerInsidersView({ view }) {
         <p style={{ fontSize: 15, lineHeight: 1.65, color: C.text, margin: '0 0 22px', maxWidth: 860 }}>{lead}</p>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1, background: C.border, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 22 }}>
-          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Form 4 filings" value={fmtInt(t.filings)} note="all transaction types" /></div>
-          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Named insiders" value={fmtInt(t.insiders)} /></div>
+          {/* ⚠️ TRANSACTIONS, NOT FILINGS, AND THE NOTE CARRIES THE OTHER NUMBER. One Form 4
+              reports every transaction that day, so these are not the same count — HSY is 1,024
+              rows from 178 documents. */}
+          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Form 4 transactions" value={fmtInt(t.filings)} note={t.documents > 0 && t.documents <= t.filings ? `across ${fmtInt(t.documents)} filings` : 'all transaction types'} /></div>
+          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Reporting insiders" value={fmtInt(t.insiders)} note="people and entities" /></div>
           <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Open-market buys" value={fmtInt(t.buys)} note="lifetime" /></div>
           <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Open-market sells" value={fmtInt(t.sells)} note="lifetime" /></div>
-          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Last 90 days" value={fmtInt(t.filings90d)} note="filings" /></div>
+          <div style={{ background: C.card, flex: '1 1 auto' }}><Stat label="Last 90 days" value={fmtInt(t.filings90d)} note="transactions" /></div>
         </div>
 
         {/* ── THE BLOCK THAT EXISTS NOWHERE ON THE CANONICAL PAGE ───────────── */}
         <Card
           id="by-insider"
           title={`Who has filed Form 4s for ${view.symbol}`}
-          subtitle={`Every named insider with a Form 4 on record, their most recent role as filed, and their open-market activity. Share counts are as stated on the filing.`}
+          subtitle={`Every reporting insider with a Form 4 on record \u2014 officers, directors and 10% holders, which may be an entity rather than a person \u2014 their most recent role as filed, and their open-market activity. Share counts are as stated on the filing.`}
         >
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 740 }}>
               <thead><tr style={{ background: C.surface, borderBottom: `1px solid ${C.border}` }}>
                 <th scope="col" style={{ ...TH, textAlign: 'left' }}>INSIDER</th>
                 <th scope="col" style={{ ...TH, textAlign: 'left' }}>ROLE</th>
-                <th scope="col" style={{ ...TH, textAlign: 'right' }}>FILINGS</th>
+                <th scope="col" style={{ ...TH, textAlign: 'right' }}>TRANSACTIONS</th>
                 <th scope="col" style={{ ...TH, textAlign: 'right' }}>BUYS</th>
                 <th scope="col" style={{ ...TH, textAlign: 'right' }}>SHARES BOUGHT</th>
                 <th scope="col" style={{ ...TH, textAlign: 'right' }}>SELLS</th>
@@ -192,8 +197,8 @@ export default function TickerInsidersView({ view }) {
           title={`${view.symbol} Form 4 transaction history`}
           subtitle={
             view.totals.filings > view.showing
-              ? `The ${fmtInt(view.showing)} most recent of ${fmtInt(view.totals.filings)} filings, newest first.`
-              : `All ${fmtInt(view.showing)} filings on record, newest first.`
+              ? `The ${fmtInt(view.showing)} most recent of ${fmtInt(view.totals.filings)} transactions, newest first.`
+              : `All ${fmtInt(view.showing)} transactions on record, newest first.`
           }
         >
           <div style={{ overflowX: 'auto' }}>
@@ -306,7 +311,7 @@ export default function TickerInsidersView({ view }) {
               ⚠️ A CLASSIFICATION AND A RECORD COUNT. NOT A PEER GROUP, NOT A COMPARISON, NOT A
               SIGNAL. Same basis and same wording as the canonical page's block: the SIC-derived
               industry we already publish, nearest in size, same asset type. The count on each link
-              is the number of Form 4 filings and distinct filers behind it, so the link states what
+              is the number of Form 4 transactions and distinct filers behind it, so the link says what
               a reader gets — and every destination clears the same 15/3 gate this page did, so none
               can redirect. */}
           {peers.length > 0 && (
@@ -318,8 +323,8 @@ export default function TickerInsidersView({ view }) {
                 Grouped by the SIC-derived classification {view.symbol} carries in our own data and
                 ordered by closeness in market value. That is a classification, not a statement that
                 these businesses are comparable or similarly valued, and nothing here characterises
-                anyone&apos;s trading. Each count is the number of Form 4 filings on record and the
-                number of distinct people and entities who filed them.
+                anyone&apos;s trading. Each count is the number of Form 4 transactions on record and
+                the number of distinct people and entities who reported them.
               </p>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
                 {peers.map((p) => (
@@ -331,7 +336,7 @@ export default function TickerInsidersView({ view }) {
                     <span style={{ fontWeight: 700, color: C.green }}>{p.symbol}</span>
                     {p.name ? ' · ' + p.name : ''} insider trading
                     <span style={{ color: C.muted }}>
-                      {' — ' + p.filings.toLocaleString('en-US') + (p.filings === 1 ? ' filing' : ' filings')}
+                      {' — ' + p.filings.toLocaleString('en-US') + (p.filings === 1 ? ' transaction' : ' transactions')}
                       {', ' + p.insiders.toLocaleString('en-US') + (p.insiders === 1 ? ' filer' : ' filers')}
                     </span>
                   </a>

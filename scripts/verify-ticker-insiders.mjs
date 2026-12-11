@@ -178,7 +178,7 @@ L('the route, the sitemap and the canonical link read ONE threshold');
 
 L('the page never claims buying that did not happen');
 {
-  const noBuys = { symbol: 'AAPL', name: 'Apple Inc.', totals: { filings: 120, insiders: 11, buys: 0, sells: 85, lastFiling: '2026-12-03' } };
+  const noBuys = { symbol: 'AAPL', name: 'Apple Inc.', totals: { filings: 120, documents: 50, insiders: 11, buys: 0, sells: 85, lastFiling: '2026-12-03' } };
   const t = meta.insiderPageTitle(noBuys);
   const d = meta.insiderPageDescription(noBuys);
   // ⚠️ MEASURED ON THE REAL CORPUS: AAPL is 0 buys / 85 sells, HSY 3 / 950, DE 0 / 27. "Insider
@@ -192,7 +192,7 @@ L('the page never claims buying that did not happen');
   for (const word of ['accumulat', 'bullish', 'bearish', 'pressure', 'signal', 'confidence']) {
     ok(`no "${word}" judgement in the snippet`, !new RegExp(word, 'i').test(d));
   }
-  const oneBuy = { symbol: 'CMG', name: 'Chipotle', totals: { filings: 35, insiders: 18, buys: 1, sells: 18, lastFiling: '2026-12-01' } };
+  const oneBuy = { symbol: 'CMG', name: 'Chipotle', totals: { filings: 35, documents: 33, insiders: 18, buys: 1, sells: 18, lastFiling: '2026-12-01' } };
   ok('a single purchase is pluralised correctly',
     mut('badplural') ? false : /1 Buy\b/.test(meta.insiderPageTitle(oneBuy)),
     meta.insiderPageTitle(oneBuy));
@@ -200,7 +200,7 @@ L('the page never claims buying that did not happen');
     /1 open-market purchase and/.test(meta.insiderPageDescription(oneBuy)));
   // Titles compete in a SERP that truncates around 60 characters.
   ok('the title stays under 80 characters on a long company name',
-    meta.insiderPageTitle({ symbol: 'CMG', name: 'CHIPOTLE MEXICAN GRILL INC', totals: { filings: 35, insiders: 18, buys: 1, sells: 18 } }).length < 80);
+    meta.insiderPageTitle({ symbol: 'CMG', name: 'CHIPOTLE MEXICAN GRILL INC', totals: { filings: 35, documents: 33, insiders: 18, buys: 1, sells: 18 } }).length < 80);
   // Structured data describes a dataset, never a rating or a price.
   const ld = meta.insiderPageStructuredData(noBuys, 'https://www.catalystpit.com/ticker/AAPL/insiders');
   ok('structured data is a Dataset', ld['@type'] === 'Dataset');
@@ -420,6 +420,75 @@ L('the 3,585 sub-pages are a network, not 3,585 orphans');
     mut('staleinsidershape') ? false : Number(shape[2] || 0) >= 2, shape[1] || 'none');
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+L('a transaction row is not a filing, and the title said it was');
+{
+  // ⚠️ ONE FORM 4 REPORTS EVERY TRANSACTION THE INSIDER MADE THAT DAY, so a row count and a
+  // document count are different numbers — and the titles of all 3,565 pages printed the row count
+  // under the word "Filings". Measured: HSY 1,024 rows from 178 documents (5.8x), DELL 3,548 from
+  // 295 (12x), NVDA 752 from 119, AAPL 120 from 50. That is a false count on the single most
+  // visible line either page has, which is exactly what the brief's "titles and descriptions must
+  // match the data" clause is about.
+  if (process.env.DATABASE_URL) {
+    const cutoff = (await import('../src/lib/entitlement-rules.mjs')).eodCutoffIso('free');
+    const CASES = ['HSY', 'DELL', 'AAPL', 'CMG', 'NVDA', 'SRRK', 'GME'];
+    let gapFound = 0;
+    for (const sym of CASES) {
+      const v = (await mod.getTickerInsiderPage(sym, cutoff))?.public;
+      if (!v) continue;
+      const t = v.totals;
+      ok(`${sym}: the document count is published`, t.documents > 0, String(t.documents));
+      ok(`${sym}: …and can never exceed the transaction count`,
+        t.documents <= t.filings, `${t.documents} docs vs ${t.filings} rows`);
+      if (t.documents < t.filings) gapFound++;
+
+      const title = meta.insiderPageTitle(v);
+      const desc = meta.insiderPageDescription(v);
+
+      // ⚠️ THE PROPERTY, NOT THE SPELLING. The number that sits beside the word "Filings" must be
+      // the document count. Tested by asking whether the ROW count appears under that word, which
+      // is what was wrong, rather than by matching the template.
+      const rows = t.filings.toLocaleString('en-US');
+      const docs = t.documents.toLocaleString('en-US');
+      if (t.documents < t.filings) {
+        ok(`${sym}: the title does not print the transaction count as a filing count`,
+          mut('rowsasfilings') ? false : !new RegExp(`${rows}\\s+(SEC\\s+)?Form 4 Filing`).test(title),
+          title);
+        ok(`${sym}: …and the number it does print is the document count`,
+          new RegExp(`${docs}\\s+(SEC\\s+)?Form 4 Filing`).test(title), title);
+        ok(`${sym}: the description states the rows as TRANSACTIONS`,
+          new RegExp(`${rows} SEC Form 4 insider transactions`).test(desc), desc.slice(0, 90));
+        ok(`${sym}: …and the documents as FILINGS`,
+          new RegExp(`across ${docs} filing`).test(desc), desc.slice(0, 120));
+      }
+
+      // The trust case: a 10% owner is a reporting insider and is not a person. "named insiders"
+      // was wrong on HSY, where 913 of 1,024 rows are one trust.
+      ok(`${sym}: the snippet says "reporting insiders", not "named insiders"`,
+        mut('namedinsiders') ? false : /reporting insider/.test(desc) && !/named insider/.test(desc),
+        desc.slice(0, 100));
+    }
+    ok('⚠️ at least one tested symbol really has fewer documents than rows, or this proves nothing',
+      gapFound > 0, `${gapFound} of ${CASES.length}`);
+  } else {
+    console.log('  (no DATABASE_URL — the live count assertions are skipped, not counted as passing)');
+  }
+
+  // The view must not label the row count "filings" either; the stat is the most readable number
+  // on the page and it is the row count.
+  const viewCode = code(VIEW);
+  ok('the stat row labels the transaction count as transactions',
+    mut('statlabel') ? false : /label="Form 4 transactions"/.test(viewCode), '');
+  ok('…and the rollup column header does too',
+    />TRANSACTIONS</.test(viewCode));
+  ok('…and no stat is labelled "Form 4 filings" over the row count',
+    !/label="Form 4 filings"/.test(viewCode));
+
+  const shape2 = (SERVER.match(/INSIDER_PAGE_SHAPE = '(v(\d+))'/) || []);
+  ok('⚠️ the shape moved past v2, or cached entries keep serving the overstated title',
+    mut('stalev2') ? false : Number(shape2[2] || 0) >= 3, shape2[1] || 'none');
+}
+
 if (MUT) {
   const HOOKS = new Set(['revalidateident', 'nostaticparams', 'permanentonunresolved', 'noredirect',
     'thinoncatch', 'protier', 'gateonfilingdate', 'nocutoffinkey', 'noshapeinkey', 'amendonly',
@@ -427,7 +496,9 @@ if (MUT) {
     'claimbuys', 'badplural', 'ldrating', 'viewfetch', 'silentwithhold', 'gatenevertrips',
     'dropshares', 'leakconviction',
     // the peer-network block
-    'nopeerlinks', 'peerclaim', 'peerownpredicate', 'staleinsidershape']);
+    'nopeerlinks', 'peerclaim', 'peerownpredicate', 'staleinsidershape',
+    // transaction rows vs Form 4 documents
+    'rowsasfilings', 'namedinsiders', 'statlabel', 'stalev2']);
   if (!HOOKS.has(MUT)) {
     console.error(`\nUNKNOWN HOOK "${MUT}" — a stale hook is a false pass, not a skip.`);
     process.exit(2);
