@@ -949,3 +949,167 @@ view and the suite is a mechanical change and a real one; it belongs in its own 
 5. **The 10b5-1 share.** Across HSY's 913 trust rows every one is plan-marked; across the market
    the field is populated well enough to state. A page that separates discretionary from planned
    selling answers a question none of the competing results answered in the Batch 7 SERP check.
+
+---
+
+## Batch 8 — 2026-12-11 (evening) · what the sitemap submission revealed, and two real defects
+
+Commits `3eb69a84`, `f7ac1639`. Both deployed and verified on production.
+
+**Context:** the owner submitted `/sitemap.xml` and `/sitemap-insiders.xml` in Search Console.
+Google processed the insider file and discovered all 3,565 URLs. This batch is what that unblocked
+and what it did not.
+
+### 1. ⚠️ THE SUBMISSION WORKED, AND IT CHANGED THE DIAGNOSIS
+
+Real Googlebot (`cle1`) fetched `/sitemap-insiders.xml` at **2026-12-11T18:37:52Z**. So:
+
+**Discovery is no longer the constraint. The crawl BUDGET is.** Google now holds all 3,565 URLs
+and still fetched **zero** of them, and **one** canonical ticker page, in the 24 hours to 18:40Z.
+
+That distinction decides what is worth building. Internal links, `lastmod` and a second sitemap
+help Google *prioritise within* a budget; they do not enlarge it. Any future claim that an on-page
+change will move clicks has to survive that.
+
+### 2. Four causes of a low crawl rate, RULED OUT by measurement
+
+Worth recording because each is the usual suspect and each is innocent here:
+
+| Suspected cause | Measured | Verdict |
+|---|---|---|
+| Slow origin (Google throttles on host latency) | 155–456 ms, `x-vercel-cache: HIT` on repeat, on `/`, `/insiders`, `/ticker/AAPL`, two insider sub-pages | NOT the cause |
+| Pages not indexable | `index, follow`, self-canonical, `Dataset` JSON-LD, 6 ld+json blocks on `/ticker/HSY/insiders` | NOT the cause |
+| Pages not indexed at all | an independent web index returns our ticker pages **with body content** — WBD "85 Form 4 transactions over the last 180 days", CX, CHGG, V | ticker pages ARE indexed |
+| Insider sub-pages blocked | no `/ticker/*/insiders` URL appears in any index yet; they are one day old and Google has crawled none | too new, not blocked |
+
+⚠️ `/ticker/[symbol]/insiders` served **22 of 207** crawler requests as `308` — all either lowercase
+spellings or genuinely below-threshold symbols that crawlers guessed by appending `/insiders` to a
+ticker URL. `/ticker/BRK.B/insiders` 308s correctly: BRK.B does not clear the 15/3 gate.
+
+### 3. ⚠️ apex → www IS A 307, AND IT IS NOT OURS TO FIX IN CODE
+
+Measured: `https://catalystpit.com/`, `/robots.txt` and `/ticker/AAPL` all answer **307 Temporary
+Redirect** to the `www` host. Real Googlebot took that 307 on `/robots.txt` six times in 24 hours.
+
+`vercel domains inspect catalystpit.com` shows the cause: a **project-level domain redirect**,
+`catalystpit.com -> www.catalystpit.com`. It is served at the edge before the app runs, so a
+`next.config.js` redirect cannot override it, and the CLI exposes no flag for the status code. The
+dashboard's "Redirect Status Code" selector is the only lever.
+
+**Honest magnitude: small.** A 307 does not consolidate signals as cleanly as a 308/301, but `www`
+is plainly the host Google indexed — 607 ticker URLs drew impressions in the first export, all on
+`www`. No apex *page* fetch appears in 24 hours of log, only robots.txt. This is a correctness nit
+with a one-click fix, not the 10-click problem. **Do not oversell it.**
+
+### 4. ⚠️ 4,665 TICKER TITLES NAMED NOTHING THE PAGE HELD — FIXED (`3eb69a84`)
+
+Measured by running the real `tickerTitleMeta` over the whole indexable corpus with real coverage
+counts: **4,665 of 11,997 (38.9%)** published the company name and nothing else. Cognizant
+Technology Solutions (five datasets), Marsh & McLennan, Reinsurance Group of America, Kratos
+Defense — all bare, on the one line Google prints.
+
+Not a bug: a budget. `TITLE_BUDGET` is 62, `" · CatalystPit"` takes 14, so name + clause had 48.
+"Reinsurance Group of America Inc. (RGA)" is 39 and the shortest clause we publish is 14 more.
+
+The old rule — keep the name, drop the list — was right that a truncated fragment is worse than
+none, and wrong that those were the only two options. **The brand suffix is not load-bearing: the
+first Search Console export contains ZERO branded queries.** It is now what gets dropped.
+
+```
+7,332  unchanged — fit with the brand already
+2,176  gained a category clause, brand dropped to pay for it
+1,142  still bare — name alone leaves no room for a whole clause
+  308  still over budget, every one a registered name longer than 62 on its own
+```
+
+A second defect fell out of the same measurement: **1,347 pages published a title that was BOTH
+over budget AND named nothing**, the brand pushing the company name itself into truncation.
+Dropping it there buys no clause but lets the name survive whole — 1,347 → **308**.
+
+Verified live: `Cognizant Technology Solutions Corp. (CTSH) · Insider Trades` (60),
+`Marsh & Mclennan Companies, Inc. (MMC) · Insider Trades` (55),
+`Carlyle AlpInvest Private Markets Secondaries Fund (XASIX)` (58, was 72 with the brand),
+and AAPL/CMG/HSY unchanged with their brand intact.
+
+⚠️ `absolute` is load-bearing. Without it the root layout's `%s · CatalystPit` template re-appends
+the 14 characters the title just spent. Asserted against comment-stripped route source.
+verify-ticker-ssr 180 → **195, 0 failed**; six mutations, all biting.
+
+⚠️ **XLE IS STILL BARE AND THAT IS CORRECT.** Its name is 48 characters, so a clause needs 63+
+either way. XLE is the page with the best-evidenced demand in the baseline (60 impressions,
+position 10.30). Shortening a fund's registered name was rejected for the reason share-class
+labelling was: "State Street Energy Select Sector SPDR ETF" cannot be abbreviated by us without
+asserting a name the fund does not use.
+
+### 5. ⚠️ THE 3,565 INSIDER PAGES HAD NO PARENT GOOGLE CRAWLS — FIXED (`f7ac1639`)
+
+| Real Googlebot, 24h to 18:40Z | Count |
+|---|---|
+| `/insiders` | **2** |
+| `/ticker/[symbol]` (all 11,991) | **1** |
+| `/ticker/[symbol]/insiders` | **0** |
+
+`/insiders` is the research surface Google fetches most often — and it carried **zero** links to
+any per-company insider page. Their only parent was their own canonical ticker page, one of 11,991
+sharing that one-a-day budget.
+
+The hub now links to the pages it is the hub for: **60 by newest Form 4 + 60 by most distinct Form
+4 documents, disjoint, 120 different companies**. The `recent` list ROTATES as filings arrive, so
+the set walks the corpus instead of pinning the same 60 URLs forever.
+
+Verified live: 120 links, 120 distinct, **14 of 14 sampled destinations answered 200**, prose reads
+"3,565 companies have enough of a record to justify one — at least 15 reported transactions from 3
+or more reporting insiders", rows read "164 filings · 2026-12-10" (documents, the right unit).
+`verify-rooms-ssr` 192/0 against production.
+
+⚠️ **A shortlist ON PURPOSE, and the reasoning matters more than the number.** Linking all 3,565
+would spread crawl priority evenly and read as a dump. At roughly one ticker page a day,
+concentrating it on the deepest records *is* the lever.
+
+### 6. The competitive position, from real SERPs rather than assertion
+
+Checked three high-intent queries. The pattern is consistent and it is the strategy:
+
+- **"Hershey HSY insider trading history Form 4 filings"** — every result a raw `sec.gov` XML
+  document. No Finviz, no Fintel, no TipRanks, no us.
+- **"Carvana CVNA insider trading history all Form 4 transactions by executive"** — nine raw
+  `sec.gov` XML files and one StockTitan single-filing page. The engine's own summary concludes:
+  *"For a full record, the SEC EDGAR filing index for CIK 0001690820 or a commercial
+  insider-tracking database would be needed."* That sentence is the product gap.
+- **"best site to track SEC Form 4 insider trading filings by company free"** — Tracefour,
+  polytick, quantellect, stockinsider, insiderflow, trabud, pineify. A crowd of thin new vendor
+  sites. **Finviz, Fintel and TipRanks did not appear.**
+
+⚠️ **So the head term is a brawl and the long tail is empty.** "insider trading tracker" is
+contested by a dozen low-quality sites and the incumbents; **"[company] insider trading history"
+has no good incumbent at all** — the best available answer today is unreadable XML. That is the
+query class our 3,565 pages answer, and the only one worth competing for first.
+
+What we hold that the thin trackers and the raw filings do not, all already built:
+1. Every transaction **typed** — 49.7% of Form 4 rows are grants, exercises, gifts and tax
+   withholding, not trades.
+2. **Filer concentration** — HSY is 89% one trust. 424 of 3,585 pages have one filer at ≥50%.
+3. Price-sanity withholding where a Form 4's stated price is contradicted.
+
+### Deliberately not done, with the reason
+
+1. **No change to the 307.** Not reachable from code; dashboard-only; measured magnitude small.
+2. **No Bing Webmaster Tools property** — owner action. Worth noting that Bingbot made **1,322**
+   ticker and **143** insider-page requests in 24h against Google's 1 and 0, and Bing feeds
+   ChatGPT search, Copilot and DuckDuckGo. It is the largest unmeasured channel we have.
+3. **No shortening of long fund names** to win a title clause — see XLE above.
+4. **970 insider pages remain orphans** from the peer network (Batch 7 item 4). The 120-link hub
+   does not address them; it was not meant to.
+5. **`verify-ticker-seo-bundle` still 152/2**, both the over-specified-assertion pattern. Unchanged
+   by this batch and re-confirmed at 152/2 after it.
+
+### Next, in evidence order
+
+1. **Read the per-sitemap coverage report in Search Console** now that both files are submitted.
+   That is the first real indexed-vs-discovered number this programme will have, and nothing in
+   this repository can substitute for it.
+2. **Re-run `scripts/measure-search-discovery.mjs` in a week** and compare Googlebot's
+   `/ticker/[symbol]/insiders` count against today's **0** and `/ticker/[symbol]` against **1**.
+   That is the only way to tell whether the hub links moved crawl priority.
+3. **A Bing Webmaster Tools property** — the channel already crawling us hardest.
+4. Raise crawl demand, which is authority and external references, not markup.
