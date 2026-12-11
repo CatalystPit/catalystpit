@@ -40,7 +40,7 @@ console.log('\n1. BYTES ON THE WIRE');
 const wire = {};
 for (const enc of ['br', 'gzip', 'identity']) {
   const r = await fetch(BASE + PATH, {
-    headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)', 'accept-encoding': enc },
+    headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1) CatalystPit-Verify/1.0', 'accept-encoding': enc },
   });
   // fetch() decompresses transparently, so the transferred size has to come from the header.
   const len = Number(r.headers.get('content-length')) || null;

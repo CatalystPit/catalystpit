@@ -21,7 +21,7 @@ import { keyLocation, INDEXNOW_KEY } from '../src/lib/seo/indexnow.mjs';
 
 const JSON_OUT = process.argv.includes('--json');
 const BASE = 'https://www.catalystpit.com';
-const GB = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' };
+const GB = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html) CatalystPit-Verify/1.0' };
 
 const words = (h) => {
   const body = (h.match(/<body[^>]*>([\s\S]*)<\/body>/i) || [, h])[1];

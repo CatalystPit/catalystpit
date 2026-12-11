@@ -100,7 +100,7 @@ L('an outage must not deindex the site');
 // ⚠️ THE ONE CHECK A SOURCE READ CANNOT MAKE: what the deployed origin actually answers.
 if (LIVE) {
   L(`measured against ${LIVE}`);
-  const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' };
+  const UA = { 'User-Agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html) CatalystPit-Verify/1.0' };
   const status = async (p) => {
     try {
       const r = await fetch(`${LIVE}${p}`, { headers: UA, redirect: 'manual' });

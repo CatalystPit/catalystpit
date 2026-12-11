@@ -37,7 +37,22 @@ export default function robots() {
         ],
       },
     ],
-    sitemap: `${SITE_URL}/sitemap.xml`,
+    // ⚠️ TWO SITEMAPS, AND THE SECOND ONE IS A MEASUREMENT INSTRUMENT.
+    //
+    // Search Console reports coverage per submitted sitemap. /sitemap.xml holds 15,730 URLs, so the
+    // only question it can answer is how much of the site is indexed — the 3,565 insider sub-pages
+    // are a rounding error inside a total dominated by 11,991 ticker pages.
+    // /sitemap-insiders.xml holds exactly that set and nothing else, so it gets its own row in the
+    // Sitemaps report. Without Search Console API credentials that is the only route to the number.
+    //
+    // ⚠️ ADDITIVE. Both files list the insider URLs; nothing was moved out of the first one. The
+    // protocol allows a URL in more than one sitemap and Google dedupes by URL — see the note in
+    // sitemap-insiders.xml/route.js for why a sitemap index was rejected.
+    //
+    // ⚠️ AND A ROBOTS LINE IS NOT A SUBMISSION. Google reads Sitemap: directives, but the per-file
+    // coverage report only appears for a sitemap submitted in Search Console. Someone with access
+    // to the property has to add it once.
+    sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-insiders.xml`],
     host: SITE_URL,
   };
 }

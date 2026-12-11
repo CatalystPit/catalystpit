@@ -196,7 +196,7 @@ ok('the bulk SQL and the per-symbol predicate agree exactly',
 if (LIVE) {
   section('5. the deployed directives');
   // Take a handful of the sampled symbols and read what production actually sends.
-  const GB = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)' };
+  const GB = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html) CatalystPit-Verify/1.0' };
   let checked = 0, consistent = 0;
   for (const sym of sampled.slice(0, 12)) {
     const b = await getTickerBundle(sym).catch(() => null);

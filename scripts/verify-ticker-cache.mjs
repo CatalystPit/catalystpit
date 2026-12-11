@@ -266,9 +266,28 @@ L('6. middleware order');
 // ── 7. nothing unrelated was touched ─────────────────────────────────────────
 L('7. what must not have moved');
 {
-  ok('the sitemap still derives its ticker set from knownSymbols',
-    /knownSymbols\(\)/.test(SRC('src/app/sitemap.js')));
-  ok('robots.txt still allows the ticker pages', !/ticker/.test(SRC('src/app/robots.js')));
+  // ⚠️ BOTH OF THESE WERE PASSING ON PROSE RATHER THAN ON CODE, which is this codebase's recurring
+  // assertion bug: a check written as "the word X appears / does not appear in the file" goes green
+  // or red for whatever the comments happen to say. The convention here is to write down what was
+  // measured and why, so the banned or required token is MORE likely to be in a comment than in the
+  // code. Both now read comment-stripped source and test the property instead of the spelling.
+  //
+  // · the sitemap one asserted /knownSymbols\(\)/ and kept passing after the sitemap moved to
+  //   indexableSymbols() — the function name survived only in the note explaining the move, so the
+  //   assertion was green while the thing it named had been gone for weeks.
+  // · the robots one asserted that the string 'ticker' appears NOWHERE in robots.js. What it means
+  //   is that no DISALLOW rule covers a ticker path, and a comment mentioning ticker pages turned
+  //   it red on a change that touched no rule at all.
+  const sitemapCode = noComments(SRC('src/app/sitemap.js'));
+  ok('the sitemap derives its ticker set from the same gate the route indexes on',
+    /indexableSymbols\(\)/.test(sitemapCode) && !/knownSymbols\(\)/.test(sitemapCode));
+  const robotsCode = noComments(SRC('src/app/robots.js'));
+  const disallow = (robotsCode.match(/disallow:\s*\[([\s\S]*?)\]/) || [])[1] || '';
+  const rules = [...disallow.matchAll(/'([^']*)'/g)].map((m) => m[1]);
+  ok('robots.txt still allows the ticker pages',
+    rules.length > 0 && !rules.some((r) => /ticker/i.test(r)), rules.join(' '));
+  ok('…and the sub-page path is not disallowed either',
+    !rules.some((r) => /insider/i.test(r)), rules.join(' '));
   ok('the self-canonical is still set per symbol',
     /alternates: \{ canonical: url \}/.test(SRC(PAGE)));
   ok('the indexability gate is untouched',
@@ -291,7 +310,7 @@ if (BASE) {
   // Both say the page is cached and shared. Reading only one set makes this section report a
   // regression against production that is not there.
   const head = async (p) => {
-    const r = await fetch(BASE + p, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' } });
+    const r = await fetch(BASE + p, { redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1) CatalystPit-Verify/1.0' } });
     const cc = r.headers.get('cache-control') || '';
     return {
       status: r.status,
