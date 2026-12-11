@@ -144,7 +144,7 @@ const TITLE_BUDGET = 62;
  * where we hold nothing else to say. It is not a claim we withdraw — the page still shows the
  * close and the chart — it is a claim we stop leading with.
  */
-export function tickerTitle(view) {
+export function tickerTitleMeta(view) {
   const label = identityLabel(view);
   if (!label) return null;
   const parts = present(view).map(([, , heading]) => heading);
@@ -152,16 +152,19 @@ export function tickerTitle(view) {
   // Nothing of ours to enumerate. Price history is the only thing left to name, and where there is
   // not even that, say what the page is and claim nothing about what is on it.
   if (!parts.length) {
-    return (view?.coverage?.market ?? 0) > 0 ? `${label} · Stock Price` : `${label} · Stock Overview`;
+    const only = (view?.coverage?.market ?? 0) > 0 ? `${label} · Stock Price` : `${label} · Stock Overview`;
+    // Same rule as the bare fallback below: the brand is what gets dropped when it is the thing
+    // pushing a title past what a result renders.
+    return { text: only, absolute: only.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
   }
 
   // THREE AT MOST, and fewer whenever the name needs the room. A title listing five is a keyword
   // list rather than a title, so the count cap stays as the outer bound on the length cap.
-  const fit = (lab) => {
+  const fit = (lab, budget) => {
     const kept = [];
     for (const p of parts.slice(0, 3)) {
       const candidate = `${lab} · ${[...kept, p].join(', ')}`;
-      if (candidate.length + BRAND_SUFFIX_LEN > TITLE_BUDGET) break;
+      if (candidate.length > budget) break;
       kept.push(p);
     }
     return kept.length ? `${lab} · ${kept.join(', ')}` : null;
@@ -173,7 +176,55 @@ export function tickerTitle(view) {
    * Trades" — while "Chipotle Mexican Grill (CMG)" leaves 20 and fits it. Trading "Inc." for the
    * only clause that distinguishes this result from the twenty above it is not a close call.
    */
-  return fit(label) || fit(shortIdentityLabel(view)) || label;
+  const BRANDED = TITLE_BUDGET - BRAND_SUFFIX_LEN;
+  const branded = fit(label, BRANDED) || fit(shortIdentityLabel(view), BRANDED);
+  if (branded) return { text: branded, absolute: false };
+
+  /**
+   * ⚠️ AND WHEN EVEN THE SHORT NAME LEAVES NO ROOM, THE BRAND SUFFIX IS WHAT GETS DROPPED.
+   *
+   * MEASURED 2026-12-11 over the whole indexable corpus with this function and real coverage
+   * counts: **4,665 of 11,997 pages — 38.9% — published a title that named NOTHING the page
+   * holds**, because the name plus one category exceeded 48 characters. Cognizant Technology
+   * Solutions Corp. (CTSH) holds all five datasets and was titled with its name alone; so were
+   * Marsh & McLennan, Reinsurance Group of America and Kratos Defense.
+   *
+   * The earlier rule — keep the name, drop the list — was right that a TRUNCATED FRAGMENT of a
+   * category is worse than none. What it did not consider is that the 14 characters going to
+   * " · CatalystPit" are not load-bearing. The first Search Console export contains ZERO branded
+   * queries (docs/search-console-baseline-2026-11-28.md): effectively 100% of this traffic is
+   * cold non-branded discovery, so the brand in a title is being read by nobody who was looking
+   * for it. Spending it on the one clause that distinguishes this result from the twenty price
+   * quotes above us is the same trade the legal form already loses, one step further.
+   *
+   * Both properties the previous rule protected are kept: the full name still leads, and no
+   * category is ever truncated mid-clause — a name with no room for a whole category still gets
+   * no category. The brand is not lost from the page, only from the <title>: openGraph and
+   * twitter still carry it, which is where a brand impression actually happens.
+   */
+  const brandFree = fit(label, TITLE_BUDGET) || fit(shortIdentityLabel(view), TITLE_BUDGET);
+  if (brandFree) return { text: brandFree, absolute: true };
+
+  /**
+   * ⚠️ AND A NAME WITH NO ROOM FOR A CATEGORY STILL SHOULD NOT PAY 14 CHARACTERS FOR THE BRAND.
+   *
+   * MEASURED over the same corpus: 1,347 pages published a title that was BOTH over the 62-
+   * character budget AND named nothing the page holds — "Carlyle AlpInvest Private Markets
+   * Secondaries Fund (XASIX) · CatalystPit" is 72, so what Google renders ends mid-name and the
+   * brand it was paying for is cut off too. Dropping the suffix here buys no clause (there is no
+   * room for one) but it lets the NAME survive truncation whole, which is the one thing the
+   * earlier rule said had to.
+   */
+  return { text: label, absolute: label.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
+}
+
+/**
+ * The title as a plain string, which is what every caller before the brand-free stage wanted.
+ * Callers that write <title> must use tickerTitleMeta and honour `absolute`, or a brand-free
+ * title gets the brand appended again by the root layout and blows the budget it was built for.
+ */
+export function tickerTitle(view) {
+  return tickerTitleMeta(view)?.text ?? null;
 }
 
 const oxford = (parts) => (parts.length <= 1 ? (parts[0] || '')

@@ -15,13 +15,16 @@
 // with a dot, a small cap, a recent listing, a symbol we know ONLY through its filings, and a symbol
 // we know nothing about.
 import { getTickerBundle } from '../src/lib/ticker-seo.mjs';
-import { tickerTitle, tickerDescription, tickerStructuredData, identityLabel, companyLabel } from '../src/lib/ticker-seo-meta.mjs';
+import { tickerTitle, tickerTitleMeta, tickerDescription, tickerStructuredData, identityLabel, companyLabel } from '../src/lib/ticker-seo-meta.mjs';
 import { shortCompanyName } from '../src/lib/company-name.mjs';
 import { buildPublicView } from '../src/lib/ticker-seo-view.mjs';
 import { canonicalSiteUrl } from '../src/lib/seo.js';
 import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
+// Source assertions read comment-stripped code: a sentence explaining an absence must not be
+// able to satisfy a check for the thing it says is absent.
+const noComments = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const ok = (n, c, d = '') => { if (c) { pass++; } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
 const BASE = process.env.BASE || '';
@@ -404,6 +407,80 @@ if (!LIVE_ONLY) {
       !longName.includes('·'), longName);
     ok('...and is still the identity, not a truncation',
       longName === 'A Company With A Genuinely Very Long Registered Name Incorporated (TEST)', longName);
+  }
+
+  L('⚠️ 4,665 titles named nothing the page held, and the brand suffix was why');
+  {
+    /**
+     * MEASURED 2026-12-11 across the whole indexable corpus (11,997 pages) by running the real
+     * tickerTitleMeta over real coverage counts: 4,665 — 38.9% — published the company name alone.
+     * Cognizant (five datasets), Marsh & McLennan, Reinsurance Group of America and Kratos Defense
+     * were all titled with nothing but their name, because name + " · Insider Trades" exceeded the
+     * 48 characters left once " · CatalystPit" took its 14.
+     *
+     * The fix spends the brand instead. These assertions pin the PROPERTY — a clause is whole or
+     * absent, the name always leads, and the finished title fits — not the specific strings.
+     */
+    const named = (company, over) => buildPublicView('TEST', {
+      identity: { ticker: 'TEST', company }, ...over,
+    });
+    const research = { insiderRecent: [{ executive: 'A', filing_date: '2026-01-01' }] };
+
+    // 43 characters of identity: no room for a category inside 48, ample inside 62.
+    const mid = tickerTitleMeta(named('Reinsurance Group of America Inc.', research));
+    ok('⚠️ a mid-length name now names the research it holds',
+      /Insider Trades/.test(mid.text), mid.text);
+    ok('...and the brand suffix is what paid for it', mid.absolute === true, String(mid.absolute));
+    ok('...so the FINISHED title is what ships, brand included or not',
+      (mid.absolute ? mid.text : `${mid.text} · CatalystPit`).length <= 62,
+      `${mid.text.length}: ${mid.text}`);
+    ok('...and the identity still leads', mid.text.startsWith('Reinsurance Group of America'), mid.text);
+
+    // A name that fits WITH the brand must not drop it — the change is targeted, not sitewide.
+    const shortName = tickerTitleMeta(named('Test Co', research));
+    ok('⚠️ a name that already had room keeps the brand suffix',
+      shortName.absolute === false && shortName.text === 'Test Co (TEST) · Insider Trades', shortName.text);
+
+    // The property the previous rule protected: never a fragment of a category.
+    const clauseIsWhole = (m) => {
+      if (!m.text.includes(' · ')) return true;
+      const tail = m.text.split(' · ').slice(1).join(' · ');
+      return tail.split(', ').every((c) => ['Insider Trades', 'Congress Trades',
+        'Institutional Holdings', 'SEC Filings', 'News', 'Stock Price', 'Stock Overview'].includes(c));
+    };
+    ok('⚠️ no category is ever truncated mid-clause', clauseIsWhole(mid) && clauseIsWhole(shortName), mid.text);
+
+    // Irreducible: a registered name longer than the whole budget gets no clause at all, and is
+    // marked absolute so the brand cannot push the NAME itself further into truncation.
+    const huge = tickerTitleMeta(named('A Company With A Genuinely Very Long Registered Name Incorporated', research));
+    ok('⚠️ a name longer than the budget still carries no category',
+      !huge.text.includes(' · '), huge.text);
+    ok('...and drops the brand so the name survives truncation whole',
+      huge.absolute === true, String(huge.absolute));
+    ok('...and is the name, not a truncation of it',
+      huge.text === 'A Company With A Genuinely Very Long Registered Name Incorporated (TEST)', huge.text);
+
+    // Back-compat: every caller that wanted a plain string still gets one.
+    ok('tickerTitle still returns a plain string', typeof tickerTitle(named('Test Co', research)) === 'string');
+    ok('...and it is the same text tickerTitleMeta carries',
+      tickerTitle(named('Reinsurance Group of America Inc.', research)) === mid.text);
+    ok('tickerTitleMeta returns null where there is no identity at all',
+      tickerTitleMeta({ coverage: {} }) === null);
+
+    /**
+     * ⚠️ AND THE ROUTE HAS TO HONOUR `absolute`, OR THE CHANGE INVERTS ITSELF: the root layout's
+     * `%s · CatalystPit` template would re-append the 14 characters the title just spent, putting
+     * it over budget and truncating away the clause this whole section exists to add. Asserted
+     * against comment-stripped source so a sentence mentioning the word cannot carry it.
+     */
+    const pageSrc = noComments(readFileSync(new URL('../src/app/ticker/[symbol]/page.jsx', import.meta.url), 'utf8'));
+    ok('the route reads tickerTitleMeta, not just the string form',
+      /tickerTitleMeta\(view\)/.test(pageSrc));
+    ok('⚠️ ...and passes { absolute } through to metadata when it is set',
+      /titleMeta\?\.absolute\s*\?\s*\{\s*absolute:\s*title\s*\}\s*:\s*title/.test(pageSrc));
+    ok('⚠️ the brand is not lost from the page, only from the <title>',
+      /openGraph:\s*\{\s*title:\s*`\$\{title\} · \$\{SITE_NAME\}`/.test(pageSrc)
+      && /twitter:[\s\S]{0,120}title:\s*`\$\{title\} · \$\{SITE_NAME\}`/.test(pageSrc));
   }
 
   L('⚠️ institutional ownership reaches the initial HTML, as an aggregate');

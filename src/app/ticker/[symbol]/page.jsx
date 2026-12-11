@@ -6,7 +6,7 @@ import { symbolExistence, SYMBOL_KNOWN, SYMBOL_ABSENT } from '../../../lib/ticke
 import { getTickerSeoBundle } from '../../../lib/ticker-seo.server.mjs';
 import { getPublicInsiderGate } from '../../../lib/ticker-insiders.server.mjs';
 import { INSIDER_PAGE_ENOUGH } from '../../../lib/ticker-insiders.mjs';
-import { tickerTitle, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
+import { tickerTitleMeta, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
 
@@ -178,12 +178,19 @@ export async function generateMetadata({ params }) {
 
   // Falls back to the symbol-only wording when we cannot name the security — a page that says less
   // is better than one that says something it cannot support.
-  const title = tickerTitle(view) || `${sym} · Stock Price, News, Insider & Congress Trades`;
+  //
+  // ⚠️ `absolute` IS NOT COSMETIC HERE. tickerTitleMeta spends the 14 characters of " · CatalystPit"
+  // on a category clause for the 4,665 pages whose name left no room for one; if that title then
+  // goes through the root layout's `%s · CatalystPit` template it is 14 characters over the budget
+  // it was just built to fit, and Google truncates away the clause the whole change exists to add.
+  // The brand still reaches openGraph and twitter below, which is where a brand impression happens.
+  const titleMeta = tickerTitleMeta(view);
+  const title = titleMeta?.text || `${sym} · Stock Price, News, Insider & Congress Trades`;
   const description = tickerDescription(view)
     || `${sym} stock quote, key stats, market news, insider trades, and congressional trades, all on one page.`;
   return {
     ...base,
-    title,
+    title: titleMeta?.absolute ? { absolute: title } : title,
     description,
     ...(indexable ? {} : { robots: { index: false, follow: true } }),
     openGraph: { title: `${title} · ${SITE_NAME}`, description, url, siteName: SITE_NAME, type: 'website', images: [OG_IMAGE] },
