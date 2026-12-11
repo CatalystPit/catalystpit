@@ -532,12 +532,33 @@ L('the formatters never produce a fact out of nothing');
 L('⚠️ the research block renders OUTSIDE the Suspense boundary');
 {
   const tp = readFileSync(new URL('../src/app/ticker/[symbol]/TickerPage.jsx', import.meta.url), 'utf8');
-  ok('the component exists', /function TickerResearch\(\{ symbol, ssr \}\)/.test(tp));
+  // ⚠️ THE PROP LIST IS NOT PINNED, AND PINNING IT WAS A MISTAKE THIS SUITE ALREADY MADE ONCE.
+  // This read `\{ symbol, ssr \}` exactly, so adding a third server-resolved prop turned it red on
+  // correct code — the same class of defect as the useState comment two assertions below. What the
+  // section actually cares about is that the component exists and takes `ssr`; which other props it
+  // takes is checked on the RENDER, where the property that matters (nothing request-scoped, nothing
+  // unserializable) can be tested directly.
+  ok('the component exists', /function TickerResearch\(\{ symbol, ssr[,\s}]/.test(tp));
   ok('⚠️ ...and is rendered outside the Suspense boundary',
     tp.indexOf('<TickerResearch ') > tp.indexOf('</Suspense>'),
     'inside the boundary it is replaced on hydration, and Googlebot runs JavaScript');
-  ok('...from the ssr prop alone, so there is no hydration mismatch to manage',
-    /<TickerResearch symbol=\{String\(symbol\)\.toUpperCase\(\)\} ssr=\{ssr\} \/>/.test(tp));
+  /**
+   * ⚠️ FROM SERVER-RESOLVED PROPS ONLY — the property, not the exact attribute list.
+   *
+   * The original form of this matched the whole JSX tag character for character, which made it a
+   * test of the tag's punctuation rather than of the thing that can actually break: a prop whose
+   * value differs between the server render and the client one, which is what produces a hydration
+   * mismatch and silently replaces crawlable HTML.
+   *
+   * So it asserts what must be true instead. `ssr` is still passed; the symbol is still derived
+   * from the symbol; and there is no event handler and no inline arrow in the tag, because either
+   * would mean the component is being handed behaviour rather than data.
+   */
+  const tag = (tp.match(/<TickerResearch [^>]*\/>/) || [''])[0];
+  ok('...from server-resolved props only, so there is no hydration mismatch to manage',
+    /ssr=\{ssr\}/.test(tag) && /symbol=\{String\(symbol\)\.toUpperCase\(\)\}/.test(tag), tag);
+  ok('...with no handler or inline function among them',
+    tag.length > 0 && !/\son[A-Z]\w*=/.test(tag) && !/=>/.test(tag), tag);
   // ⚠️ THE BODY WITH ITS COMMENTS STRIPPED. The first version of this assertion failed on the
   // component's own comment — "A <details> AND NOT A useState TOGGLE" — which is a true statement
   // about why there is no hook, caught by a test looking for the word rather than the call.

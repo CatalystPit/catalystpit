@@ -3,6 +3,7 @@ import { indexableSymbols, tickerLastModified } from '../lib/ticker-resolve.serv
 import { tickerPath } from '../lib/ticker-symbol.mjs';
 import { isAliasSymbol } from '../lib/ticker-alias.mjs';
 import { sitemapFundRows, sitemapMemberRows } from '../lib/profile-seo.server.mjs';
+import { getInsiderSubpageSymbols } from '../lib/ticker-insiders.server.mjs';
 
 // Next serves this at /sitemap.xml. There was no sitemap before, so nothing told a crawler which
 // URLs exist — which matters most for the rooms that are not in the top nav.
@@ -35,6 +36,9 @@ import { sitemapFundRows, sitemapMemberRows } from '../lib/profile-seo.server.mj
 // tables we have. This is the same reasoning as isKnownSymbol's six-hour cache, at the cadence a
 // sitemap actually changes.
 export const revalidate = 86400;
+
+// The one path suffix this file appends, named so the row builder needs no template literal.
+const SLASH_INSIDERS = '/insiders';
 
 export default async function sitemap() {
   const routes = INDEXABLE_ROUTES.map(({ path, priority, changeFrequency }) => ({
@@ -70,8 +74,9 @@ export default async function sitemap() {
   // cannot advertise a URL the page then serves noindex.
   //
   // Both readers degrade to [] rather than throwing, like the two above them.
-  const [symbols, lastMod, funds, members] = await Promise.all([
+  const [symbols, lastMod, funds, members, insiderPages] = await Promise.all([
     indexableSymbols(), tickerLastModified(), sitemapFundRows(), sitemapMemberRows(),
+    getInsiderSubpageSymbols(),
   ]);
 
   // ⚠️ NO changeFrequency AND NO priority ON THE TICKER ENTRIES, and dropping them is the point.
@@ -113,5 +118,28 @@ export default async function sitemap() {
     ...(m.lastModified ? { lastModified: m.lastModified } : {}),
   }));
 
-  return [...routes, ...managers, ...politicians, ...tickers];
+  /**
+   * ⚠️ THE INSIDER SUB-PAGES, AND ONLY THE ONES THAT EXIST.
+   *
+   * /ticker/[symbol]/insiders renders only where a security clears 15 Form 4 filings from 3
+   * distinct insiders; every other symbol is permanently redirected to its canonical ticker page.
+   * This list comes from insiderSubpageSymbols(), which applies those two constants in one bulk
+   * query rather than restating them, so the file cannot advertise a URL the route then redirects
+   * away. That is the same property indexableSymbols() gives the ticker rows above, and
+   * verify-ticker-insiders.mjs proves the two agree on a live sample instead of assuming it.
+   *
+   * lastModified is the newest Form 4 date for that symbol: a real event date, and the date this
+   * page actually changes. The canonical page's lastmod would overstate it, since that one also
+   * moves on an 8-K, a disclosure or a news item this page does not render.
+   *
+   * ⚠️ ONE SPELLING PER SECURITY HERE TOO, for the reason the ticker rows record.
+   */
+  const insiderUrl = (t) => canonical(tickerPath(t) + SLASH_INSIDERS);
+  const insiderRows = insiderPages
+    .filter((r) => !isAliasSymbol(r.ticker))
+    .map((r) => (r.lastFiling
+      ? { url: insiderUrl(r.ticker), lastModified: r.lastFiling }
+      : { url: insiderUrl(r.ticker) }));
+
+  return [...routes, ...managers, ...politicians, ...tickers, ...insiderRows];
 }

@@ -357,19 +357,52 @@ export function researchSummary(view) {
 //
 // ⚠️ AND THE MEMBER PAGES ARE THE ONLY PER-ENTITY LINKS WE CAN HONESTLY MAKE. congress_trades
 // carries member_slug, which is the identifier of a real /politicians/[slug] page, and a member who
-// filed a disclosure naming this ticker is demonstrably relevant to it. There is no per-ticker route
-// on /insiders, /institutions or /news to link to, so those are room links with a stated reason
-// rather than invented deep links that would 404 or land on an unfiltered view.
+// filed a disclosure naming this ticker is demonstrably relevant to it.
+//
+// ⚠️ ONE EXCEPTION NOW EXISTS, AND THIS COMMENT USED TO DENY IT. It read "there is no per-ticker
+// route on /insiders, /institutions or /news to link to", which was true when it was written and
+// is no longer: /ticker/[symbol]/insiders renders for every security clearing 15 Form 4 filings
+// from 3 distinct insiders. It is passed in rather than inferred here, because whether that page
+// EXISTS is a database question and this module is a pure function of the view.
+//
+// /institutions and /news still have no per-ticker route, so those remain room links with a stated
+// reason rather than invented deep links that would 404 or land on an unfiltered view.
 
 /**
  * @returns {{ href: string, title: string, detail: string }[]}
  */
-export function relatedResearch(view) {
+/**
+ * @param {object}  view
+ * @param {object}  [o]
+ * @param {boolean} [o.insidersPage]  true only when /ticker/<sym>/insiders actually renders. The
+ *                                    caller resolves it against the database; a link drawn on a
+ *                                    guess would point at a URL that redirects straight back here.
+ */
+export function relatedResearch(view, { insidersPage = false } = {}) {
   const out = [];
   const sym = view?.symbol;
   if (!sym) return out;
 
   const w = view.insiders?.window;
+
+  // ⚠️ FIRST, BECAUSE IT IS THE ONLY PER-TICKER RESEARCH PAGE WE HAVE. The canonical page
+  // prints five insider transactions; that page prints the full filing history and a per-insider
+  // rollup that exists nowhere here. Ordering is the only signal we can give a crawler about
+  // which of these links is the deep one.
+  if (insidersPage) {
+    out.push({
+      href: `/ticker/${sym}/insiders`,
+      title: `${sym} insider trading: every Form 4 filing`,
+      detail: w?.trades
+        ? `The complete Form 4 record for ${sym}, filing by filing and insider by insider, with `
+          + `every transaction linked to sec.gov. This page shows five; `
+          + `${plural(w.trades, "transaction", "transactions")} were filed in the last `
+          + `${w.windowDays} days alone.`
+        : `The complete Form 4 record for ${sym}, filing by filing and insider by insider, with `
+          + `every transaction linked to sec.gov.`,
+    });
+  }
+
   if (w?.trades) {
     out.push({
       href: '/insiders',

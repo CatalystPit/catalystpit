@@ -4,6 +4,8 @@ import { normalizeSymbol, tickerPath } from '../../../lib/ticker-symbol.mjs';
 import { canonicalSymbol } from '../../../lib/ticker-alias.mjs';
 import { symbolExistence, SYMBOL_KNOWN, SYMBOL_ABSENT } from '../../../lib/ticker-resolve.server.mjs';
 import { getTickerSeoBundle } from '../../../lib/ticker-seo.server.mjs';
+import { getPublicInsiderGate } from '../../../lib/ticker-insiders.server.mjs';
+import { INSIDER_PAGE_ENOUGH } from '../../../lib/ticker-insiders.mjs';
 import { tickerTitle, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
@@ -236,12 +238,27 @@ export default async function Page({ params }) {
   // a unit or a warrant, because Corporation would be a false claim about what the security is.
   const ld = tickerStructuredData(view, canonical(`/ticker/${sym}`));
 
+  /**
+   * ⚠️ DOES THIS SYMBOL HAVE AN INSIDER SUB-PAGE? ONE CHEAP COUNT, CACHED SIX HOURS.
+   *
+   * Only answer: whether to render a crawlable link to /ticker/<sym>/insiders. It must be asked
+   * of the database rather than guessed from the bundle, because the bundle holds FIVE insider
+   * rows and the sub-page threshold is fifteen filings from three insiders — there is no way to
+   * tell from five rows whether the hundredth exists.
+   *
+   * ⚠️ A LINK ONLY ON A POSITIVE FINDING. The gate is tri-state and both other answers draw
+   * nothing: a link rendered on an unresolved read would point at a URL that redirects straight
+   * back to this page, which is a crawl loop built on purpose. Missing a link for one
+   * revalidation window costs a re-crawl; building the loop costs trust in every link we emit.
+   */
+  const insidersPage = (await getPublicInsiderGate(sym)) === INSIDER_PAGE_ENOUGH;
+
   return (
     <>
       {ld ? (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       ) : null}
-      <TickerPage symbol={sym} ssr={view} />
+      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} />
     </>
   );
 }

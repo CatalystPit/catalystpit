@@ -1573,13 +1573,13 @@ function TickerSeoShell({ symbol, ssr }) {
  * all come from lib/ticker-research.mjs, which returns null for a missing fact rather than filling
  * it — so a section with nothing to say is absent instead of being a heading over an em dash.
  */
-function TickerResearch({ symbol, ssr }) {
+function TickerResearch({ symbol, ssr, insidersPage = false }) {
   if (!ssr?.identity) return null;
 
   const summary = researchSummary(ssr);
   const perf = performanceRows(ssr);
   const groups = fundamentalGroups(ssr);
-  const links = relatedResearch(ssr);
+  const links = relatedResearch(ssr, { insidersPage });
   const notes = dataNotes(ssr);
   const peers = ssr.peers || [];
   const range = ssr.performance?.range || null;
@@ -2086,7 +2086,7 @@ function ResearchNext({ symbol }) {
   );
 }
 
-export default function TickerPage({ symbol, ssr = null }) {
+export default function TickerPage({ symbol, ssr = null, insidersPage = false }) {
   const fut = resolveFutures(symbol);
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -2104,7 +2104,7 @@ export default function TickerPage({ symbol, ssr = null }) {
                 replaced on hydration, and Googlebot runs JavaScript — so research rendered only in
                 the shell is research only a non-JS crawler ever sees. This renders in every state
                 and is the only copy of what it shows. */}
-            <TickerResearch symbol={String(symbol).toUpperCase()} ssr={ssr} />
+            <TickerResearch symbol={String(symbol).toUpperCase()} ssr={ssr} insidersPage={insidersPage} />
             {/* OUTSIDE the Suspense boundary on purpose: these links do not depend on the ticker's
                 data, so they should be present while it loads and present if it fails. */}
             <ResearchNext symbol={String(symbol).toUpperCase()} />
