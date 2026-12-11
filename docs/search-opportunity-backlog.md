@@ -802,3 +802,150 @@ check for that reason.
 3. **`/ticker/<sym>/institutions`**, but only after measuring whether the canonical page's
    institutional block already satisfies "who owns X" — 7,850 symbols carry a corroborated rollup,
    which is the second-widest dataset we have.
+---
+
+## Batch 7 — 2026-12-11 · the entitlement fix, real crawl evidence, and two false counts
+
+Commits `a6fd226f`, `b26015c2`, `e149c510`, `bc4dd53a`. All deployed and verified on production.
+
+### 1. The canonical ticker page was publishing filings the Free tier withholds — FIXED
+
+`BUNDLE_SQL`'s insider block applied the amendment rule and nothing else. Every other insider
+consumer gates on the Free end-of-day cutoff; the canonical page was the outlier, and Batch 6
+recorded it as deliberately deferred.
+
+Measured at the moment of the change: **790 filings across 212 tickers** sat past the Free boundary,
+**494 of them inside the five rows the page prints** — NVDA, PANW, REGN, MET, CRWD, NET, RBLX, HPE,
+ANET, ESTC. The leak was concentrated on the most-crawled symbols on the site, which is the shape
+`catalystpit-evenly-spaced-sample-misses-megacaps` predicts.
+
+Both halves of the block are gated, not just the list: `insider_summary` publishes `latest`, the
+newest filing date we hold, which is the most direct possible statement of a withheld filing. Before
+the fix, AAPL's summary said 2026-12-10 over a list topped by 2026-12-03.
+
+The predicate is imported from `ticker-insiders.mjs` — the fifth consumer of one definition. That is
+what made the canonical page and the sub-page agree: **13 of 14 measured symbols had a canonical
+page naming a NEWER filing than the insider sub-page one click away.** Now 14 of 14 agree, verified
+live on 6 symbols.
+
+`TICKER_BUNDLE_SHAPE` → `v7`, and the cutoff instant is an ARGUMENT to the cached function so a new
+session is a new key. Default is fail-closed: `getTickerBundle(symbol)` binds the Free cutoff;
+passing `null` is the only way to read the whole table.
+
+Five-row performance unchanged — medians over four runs, gated vs ungated: NVDA 168/177ms, HSY
+197/194, AAPL 180/138, CRWV 176/173. Network noise.
+
+### 2. ⚠️ GOOGLE IS BARELY CRAWLING THIS SITE, AND OUR OWN TOOLING HID IT
+
+This is the finding that reframes the whole programme. Read from Vercel's CDN request log
+(`scripts/measure-search-discovery.mjs`), 24 hours to 2026-12-11T16:26Z:
+
+| Real Googlebot fetched | Count |
+|---|---|
+| `/robots.txt` | 22 |
+| `/` | 4 |
+| `/insiders` | 2 |
+| `/insiders/daily/[day]/[type]` | 1 |
+| `/sitemap.xml` | 1 — at 19:12 on 12-10, BEFORE the sub-pages existed |
+| **`/ticker/[symbol]`** | **1** |
+| **`/ticker/[symbol]/insiders`** | **0** |
+
+Meanwhile **Mediapartners-Google**, the AdSense crawler, made **591 requests** including 26 ticker
+pages. It contributes nothing to the index. Counted together the two read as healthy Google
+crawling; they must be counted apart.
+
+⚠️ **64 requests to the new sub-pages carried a Googlebot UA and were OURS.** All 64 inside one
+six-minute window on one edge region, because six scripts in this repository deliberately send
+`Mozilla/5.0 (compatible; Googlebot/2.1; …)`. Read naively, last night's work looked crawled 48 URLs
+deep. It had not been crawled by Google at all. Those scripts now append a `CatalystPit-Verify`
+token — the UA still contains `Googlebot/2.1`, so anything that sniffs it behaves identically.
+
+**The edge region is the discriminator that worked**: real Googlebot lands on `cle1` consistently;
+our requests land on `iad1`. Vercel's records carry no client IP, so reverse DNS is impossible.
+
+**Who IS crawling the new sub-pages** in those 3.5 hours: Bingbot 80 requests / 80 URLs, GPTBot 91,
+OAI-SearchBot 29, PerplexityBot 24. 127 distinct URLs reached a search-index crawler and 144 an AI
+answer engine. The AI surfaces found this work the same afternoon it shipped; Google has not.
+
+**Implication for every future SEO claim here:** crawl RATE, not page quality, is the binding
+constraint on ~10 clicks. At one ticker page a day, a single pass over 11,991 indexable URLs takes
+33 years. Nothing in a title fixes that.
+
+### 3. `/sitemap-insiders.xml` — a measurement instrument, not a discovery fix
+
+3,565 URLs, every one with a real `lastmod`, none in the future, nothing but insider sub-pages.
+Listed in `robots.txt` beside the main sitemap. **Additive** — nothing removed from `/sitemap.xml`,
+which still holds 15,730 URLs including these.
+
+Its only purpose is that Search Console reports coverage PER SUBMITTED SITEMAP, so this is the only
+route to "how many of the 3,565 are indexed" without API credentials. A sitemap index was the tidier
+structure and was rejected: a mistake in it de-lists rather than under-reports.
+
+⚠️ **BLOCKED ON THE OWNER: it has to be submitted in Search Console once.** A `robots.txt` line is
+not a submission and does not produce the per-file report.
+
+### 4. The 3,585 sub-pages were a star, not a network — FIXED
+
+Measured: not one sub-page was reachable from another. Each linked to its own canonical ticker page
+and the three hubs. The single parent is the page Googlebot fetches once a day.
+
+Each page now links to up to six other companies' insider histories — same SIC classification,
+nearest by log market cap, same asset type, and **every destination re-passes the 15/3 gate** so no
+link can 308. Verified live: 30 distinct destinations across 9 pages, all 200.
+
+**Honest completeness: 2,615 of 3,585 pages (73%) get at least one outbound link.** 811 have no
+classification-plus-market-cap row in `screener_stocks`; 159 more have one but no qualifying sibling.
+**970 pages remain orphans** — that is the next internal-link item.
+
+### 5. ⚠️ A TRANSACTION ROW IS NOT A FILING, AND 3,565 TITLES SAID IT WAS — FIXED
+
+Surfaced while drafting the shareable findings, which is an argument for drafting them.
+
+| | rows | Form 4 documents | overstated |
+|---|---|---|---|
+| HSY | 1,024 | 178 | 5.8× |
+| DELL | 3,548 | 295 | 12.0× |
+| NVDA | 752 | 119 | 6.3× |
+| AAPL | 120 | 50 | 2.4× |
+| CMG | 35 | 33 | 1.1× |
+
+One Form 4 reports every transaction that day. The body prose was already correct ("3,548 SEC Form 4
+insider transactions on record"), so each page disagreed with its own title.
+
+`totals.documents` is now published and every sentence names the number it means. Second fix in the
+same family: "from 29 named insiders" → "reporting insiders", because 913 of HSY's 1,024 rows are a
+trust. Shape → `v3`.
+
+⚠️ **`totals.filings` KEEPS ITS NAME AND STILL HOLDS A ROW COUNT.** That is where the confusion came
+from and it is now only documented, not fixed. Renaming it to `transactions` across the model, the
+view and the suite is a mechanical change and a real one; it belongs in its own batch.
+
+### Deliberately not done, with the number that decides it
+
+1. **HSY-style filer concentration is not surfaced in the title or snippet.** 424 of 3,585 pages
+   (11.8%) have one filer at ≥50% of their history, 115 at ≥75%, and 151 where a 10% holder is the
+   majority. 12% is a case to handle, not a reason to restructure every title. The per-insider
+   rollup already separates them and already carries `isOfficer` / `isDirector` / `isTenPctOwner`.
+2. **No `opengraph-image` for `/ticker/<sym>/insiders`.** The only insider-specific share card is
+   the per-day report's. So a post linking a ticker sub-page cards the generic wordmark — recorded
+   in `docs/insider-research-posts-2026-12-11.md`, which is why only one of the three drafts cards
+   properly.
+3. **`verify-ticker-seo-bundle` fails 2 of 154**, both the over-specified-assertion pattern on
+   `ticker-seo-view.mjs` (a pinned key list, a pinned import list). Proved pre-existing by stashing.
+   Two more of the same kind were fixed in `verify-ticker-cache` this batch because the change
+   touched their lines — one had been green for weeks while the function it named was gone.
+4. **`/ticker/<sym>/institutions` and `/congress`** — unchanged from Batch 6's reasoning.
+
+### Next, in evidence order
+
+1. **Submit `/sitemap-insiders.xml` in Search Console** (owner only), then read the per-file
+   coverage. That is the first real indexing number this programme will have.
+2. **Raise Googlebot's crawl rate**, which is now the measured bottleneck — and understand that
+   internal links and `lastmod` only help it PRIORITISE within a budget this small. The honest
+   levers are external demand and authority, not markup.
+3. **The 970 orphan sub-pages** (item 4 above): the 811 without a classification need a different
+   basis than industry — most-active-insider overlap, or the daily report they appear in.
+4. **Rename `totals.filings`** to say what it counts.
+5. **The 10b5-1 share.** Across HSY's 913 trust rows every one is plan-marked; across the market
+   the field is populated well enough to state. A page that separates discretionary from planned
+   selling answers a question none of the competing results answered in the Batch 7 SERP check.
