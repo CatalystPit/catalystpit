@@ -1,8 +1,23 @@
-// SHARE GRAPHICS FOR THE THREE RESEARCH FINDINGS — numbers read from the database,
+// SHARE GRAPHICS FOR THE FOUR RESEARCH FINDINGS — numbers read from the database,
 // never typed in by hand.
 //
 // Run: node --env-file=.env.local scripts/make-research-cards.mjs
-// Out: scripts/tmp/cards/finding-1-hershey.png, finding-2-scarcity.png, finding-3-not-trading.png
+// Out: scripts/tmp/cards/finding-{1-hershey,2-scarcity,3-not-trading,4-daily-size}.png
+//
+// ── ⚠️ EVERY ROLLING-YEAR FIGURE ON THESE CARDS IS A FILING-DATE WINDOW ────
+//
+// Cards 2 and 3 used `transaction_date >= current_date - 365 days` while their captions said
+// "the last twelve months" of filings. Those are different windows and the mismatch was real:
+// 5,310 companies against 5,329, 226,637 rows against 228,890.
+//
+// filing_date is the basis, for three reasons that are all checkable. It is bounded — the record
+// runs 2025-03-03 to 2026-12-11, so a 365-day filing window sits wholly inside our coverage and
+// is a COMPLETE window. transaction_date is not bounded: it runs 2002-02-26 to 2028-03-19, three
+// rows carry impossible future dates, 876 predate our coverage, and its recent end is
+// structurally incomplete because a trade made yesterday is filed tomorrow. And filing_date is
+// what the public pages key on, so a card built on it cannot disagree with the page it links to.
+//
+// The captions below therefore say "filed", never "in the last year" without a unit.
 //
 // ── ⚠️ WHY THE CARD QUERIES ITS OWN NUMBERS ────────────────────────────────
 //
@@ -36,7 +51,17 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
 const n = (v) => Number(v).toLocaleString('en-US');
 
 // ── the shared frame every card uses ──────────────────────────────────────
+// ⚠️ 102 CHARACTERS IS A MEASURED CEILING, NOT A STYLE RULE. The footnote baseline is shared with
+// the right-aligned catalystpit.com wordmark, which occupies roughly the last 200px of the 1200px
+// canvas. A 136-character footnote ran straight through it and the two strings overprinted — the
+// card still rendered, still looked plausible as a thumbnail, and was unreadable at full size.
+// Nothing downstream re-checks a PNG, so the check belongs here, where it can stop the render.
+const FOOTNOTE_MAX = 102;
+
 function card({ kicker, headline, sub, stats, footnote }) {
+  if (footnote.length > FOOTNOTE_MAX) {
+    throw new Error(`footnote is ${footnote.length} chars (max ${FOOTNOTE_MAX}); it would overprint the wordmark: "${footnote}"`);
+  }
   const rows = (stats || []).map((s, i) => {
     // ⚠️ 398 + 50i KEEPS FOUR ROWS CLEAR OF THE FOOTNOTE. At the original 420 + 52i the
     // fourth row landed on y=576 and collided with the footnote baseline at 585.
@@ -101,7 +126,7 @@ await emit('finding-1-hershey', card({
   sub: 'insider transactions are one filer',
   stats: [
     { label: 'Hershey Trust Co., trustee for the Milton Hershey School', value: `${n(t.rows)} rows` },
-    { label: 'Shares sold by that trust, all under a Rule 10b5-1 plan', value: n(t.sold) },
+    { label: 'Shares sold by that trust, every row flagged Rule 10b5-1', value: n(t.sold) },
     { label: 'Open-market purchases in the entire record', value: n(hb.buys) },
     { label: 'Reporting insiders / Form 4 documents', value: `${h.insiders} / ${h.docs}` },
   ],
@@ -110,25 +135,25 @@ await emit('finding-1-hershey', card({
 
 // ── CARD 2 — scarcity of a purchase ───────────────────────────────────────
 const f2 = (await sql.query(
-  `with vis as (select i.ticker, i.transaction_code, i.transaction_date
+  `with vis as (select i.ticker, i.transaction_code, i.filing_date
                   from insider_trades i where ${pred})
    select (select count(distinct ticker)::int from vis
-            where transaction_date >= current_date - interval '365 days') as filed,
+            where filing_date >= current_date - interval '365 days') as filed,
           (select count(distinct ticker)::int from vis where transaction_code='P'
-            and transaction_date >= current_date - interval '365 days') as bought`,
+            and filing_date >= current_date - interval '365 days') as bought`,
   [cutoff]))[0];
 if (!f2.filed) throw new Error('card 2: empty result, refusing to render');
 const pct = (100 * f2.bought / f2.filed).toFixed(1);
 await emit('finding-2-scarcity', card({
   kicker: 'HOW RARE AN INSIDER BUY IS',
   headline: `${pct}%`,
-  sub: 'of companies with a Form 4 had an actual purchase',
+  sub: 'of companies with a Form 4 had an open-market buy',
   stats: [
-    { label: 'US-listed companies with any insider Form 4, last 365 days', value: n(f2.filed) },
+    { label: 'Companies with a Form 4 filed in the last 365 days', value: n(f2.filed) },
     { label: 'Of those, companies with one or more open-market PURCHASE', value: n(f2.bought) },
     { label: 'Companies where insiders filed but nobody bought', value: n(f2.filed - f2.bought) },
   ],
-  footnote: `${SCOPE}. Transaction dates, last 365 days.`,
+  footnote: `${SCOPE}. Filing dates, last 365 days.`,
 }));
 
 // ── CARD 3 — half of it is not trading ────────────────────────────────────
@@ -138,28 +163,45 @@ const f3 = (await sql.query(
           sum(case when i.transaction_code='S' then 1 else 0 end)::int as sells,
           sum(case when i.transaction_code not in ('P','S') then 1 else 0 end)::int as other
      from insider_trades i
-    where ${pred} and i.transaction_date >= current_date - interval '365 days'`, [cutoff]))[0];
+    where ${pred} and i.filing_date >= current_date - interval '365 days'`, [cutoff]))[0];
 if (!f3.rows) throw new Error('card 3: empty result, refusing to render');
 const share = (v) => (100 * v / f3.rows).toFixed(1) + '%';
 await emit('finding-3-not-trading', card({
   kicker: 'WHAT A FORM 4 ROW ACTUALLY IS',
   headline: share(f3.other),
-  sub: 'of insider filings are not a trade at all',
+  sub: 'of rows are not an open-market trade',
   stats: [
-    { label: 'Grants, option exercises, gifts, tax withholding on vesting', value: share(f3.other) },
+    // ⚠️ "NEITHER" IS NOT "INVOLUNTARY". Inside this bucket, by Form 4 code: 35% equity awards
+    // (A), 27% shares withheld to cover tax on vesting (F), 24% option and derivative exercises
+    // (M), and the rest gifts (G), conversions (C) and dispositions to the issuer (D). Only F is
+    // unambiguously automatic. An exercise is a decision and a gift is a decision, so the card says
+    // what these rows are NOT — an open-market trade — and never calls them payroll.
+    { label: 'Neither: awards, exercises, withholding, gifts, conversions', value: share(f3.other) },
     { label: 'Open-market SALES', value: share(f3.sells) },
     { label: 'Open-market PURCHASES', value: share(f3.buys) },
-    { label: 'Form 4 transaction rows examined', value: n(f3.rows) },
+    { label: 'Form 4 rows filed in the last 365 days', value: n(f3.rows) },
   ],
-  footnote: `${SCOPE}. Transaction dates, last 365 days.`,
+  footnote: `${SCOPE}. Filing dates, last 365 days.`,
 }));
 
-// ── CARD 4 — the daily program ────────────────────────────────────────────
+// ── CARD 4 — the size of each reported sale ───────────────────────────────
 //
-// ⚠️ THE ASSERTION IS "EVERY DAY, THE SAME SIZE", SO THE CARD PROVES IT BEFORE DRAWING IT.
-// The claim is only worth making because the distribution has exactly one bucket. If a
-// single day ever differs, `sizes.length > 1` and this throws rather than printing a
-// headline that the data no longer supports.
+// ⚠️ THIS CARD USED TO SAY "EVERY TRADING DAY, 185 DAYS RUNNING". IT WAS WRONG, AND HOW IT WAS
+// WRONG IS THE WHOLE LESSON. The query below proves one thing precisely: there are 185 reported
+// sale DATES and every one of them totals the same number of shares. It cannot prove those dates
+// are consecutive exchange sessions, and they are not. 2026-03-16 to 2026-12-09 contains 187
+// scheduled NYSE sessions (6 closures: Good Friday, Memorial Day, Juneteenth, the observed July 4,
+// Labor Day, Thanksgiving). Two sessions — 2026-11-19 and 2026-11-20 — have no row here.
+//
+// THE RECONCILIATION, because "two missing days" has three possible causes and only one is true:
+// Form 4 accession 0000950142-26-003141, filed 2026-11-23, is on EDGAR and reports 10,000 shares on
+// each of those two dates. IT IS ABSENT FROM OUR CORPUS. That filing_date carried 158 of the 1,334
+// Form 4 submissions EDGAR holds for the day, against ~40% on every neighbouring day, so this is an
+// ingestion shortfall of ours, not a pause in the trust's selling. See scripts/verify-hershey-program.mjs.
+//
+// So the card states dates on record, which is what the page behind it shows, and says nothing
+// about consecutiveness. A graphic that out-claims its own page is the one error that cannot be
+// corrected after it is shared.
 const sizes = await sql.query(
   `with d as (select i.transaction_date as td, sum(i.shares)::numeric as sh
                 from insider_trades i
@@ -171,23 +213,32 @@ const prog = (await sql.query(
                where i.ticker='HSY' and ${pred} and i.executive ilike '%HERSHEY TRUST%'
                  and i.transaction_code='S')
    select min(td)::text as from_d, max(td)::text as to_d, count(*)::int as days from d`, [cutoff]))[0];
+const planned = (await sql.query(
+  `select count(*)::int as rows, sum(case when i.rule_10b5_1 then 1 else 0 end)::int as flagged
+     from insider_trades i where i.ticker='HSY' and ${pred}
+      and i.executive ilike '%HERSHEY TRUST%' and i.transaction_code='S'`, [cutoff]))[0];
 
 if (sizes.length !== 1) {
-  console.log('\n  SKIPPING card 4: daily sale size is no longer uniform —',
-    sizes.map((s) => `${n(s.sh)}x${s.days}d`).join(', '));
+  console.log('\n  SKIPPING card 4: the daily total is no longer uniform —',
+    sizes.map((s) => `${n(s.sh)} on ${s.days} dates`).join(', '));
+} else if (planned.flagged !== planned.rows) {
+  // ⚠️ THE KICKER NAMES THE PLAN, SO THE PLAN HAS TO BE ON EVERY ROW. A 10b5-1 checkbox is a
+  // statement the filer made on the form. It supports "reported as made under a plan" and nothing
+  // about intent; if even one row is unflagged, the kicker is no longer accurate and this stops.
+  console.log(`\n  SKIPPING card 4: ${planned.flagged} of ${planned.rows} rows carry the 10b5-1 flag`);
 } else {
   const per = Number(sizes[0].sh);
-  await emit('finding-4-daily-program', card({
-    kicker: 'NOT A SALE. A PROGRAM.',
-    headline: `${n(per)} shares a day`,
-    sub: `every trading day, ${prog.days} days running`,
+  await emit('finding-4-daily-size', card({
+    kicker: 'REPORTED SALES UNDER A RULE 10b5-1 PLAN',
+    headline: `Exactly ${n(per)} shares`,
+    sub: `on each of ${prog.days} reported sale dates`,
     stats: [
-      { label: 'Trading days with a sale, without a single exception', value: n(prog.days) },
-      { label: 'Shares sold on each one of those days', value: n(per) },
-      { label: 'Total shares sold over the program', value: n(per * prog.days) },
-      { label: 'First and last transaction date on record', value: `${prog.from_d} to ${prog.to_d}` },
+      { label: 'Reported sale dates, each one totalling the same', value: n(prog.days) },
+      { label: 'Shares sold on every one of those dates', value: n(per) },
+      { label: 'Shares sold across all of them', value: n(per * prog.days) },
+      { label: 'First and last reported sale date', value: `${prog.from_d} to ${prog.to_d}` },
     ],
-    footnote: `Milton Hershey School Trust (HSY). ${SCOPE}.`,
+    footnote: `Hershey Trust Co. as trustee (HSY). SEC Form 4s filed ${asOf.filed_from} to ${asOf.filed_to}.`,
   }));
 }
 

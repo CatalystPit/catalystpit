@@ -104,6 +104,11 @@ if (rows.length) {
     ['AI      chatgpt/perplexity', /chatgpt\.com|openai\.com|perplexity\.ai|claude\.ai/i],
     ['OWN     catalystpit', /catalystpit\.com/i],
   ];
+  // ⚠️ THE FOUR CHANNELS THE BRIEF ASKS FOR, COUNTED SEPARATELY FROM EVERYTHING ELSE.
+  // Facebook, X, Google and Bing are the weekly scorecard. Everything else still prints, because a
+  // referrer we did not expect is the most interesting row on the page, but these four are the ones
+  // that get compared week over week.
+  const HEADLINE = ['SOCIAL  facebook', 'SOCIAL  x / twitter', 'SEARCH  google', 'SEARCH  bing'];
   const bucket = new Map();
   let unref = { views: 0, visitors: 0 };
   for (const r of rows) {
@@ -126,9 +131,23 @@ if (rows.length) {
   }
   console.log('   ' + '-'.repeat(48));
   console.log('   ' + pad('TOTAL REFERRED (trustworthy)', 30) + rpad(num(refViews), 8));
+  console.log('\n   CONFIRMED REFERRAL VISITORS — the weekly number');
+  let headVisitors = 0;
+  for (const k of HEADLINE) {
+    const v = bucket.get(k) || { views: 0, visitors: 0 };
+    headVisitors += v.visitors;
+    console.log('   ' + pad('  ' + k.split(/\s+/).slice(1).join(' '), 30) + rpad(num(v.visitors), 8) + '  visitors');
+  }
+  console.log('   ' + pad('  FACEBOOK + X + GOOGLE + BING', 30) + rpad(num(headVisitors), 8) + '  visitors');
   console.log('   ' + pad('(not set) — see note', 30) + rpad(num(unref.views), 8) + rpad(num(unref.visitors), 10));
   console.log('      ^ mixes real direct visits with our own headless-Chrome verification,');
   console.log('        which fires Web Analytics and cannot be filtered out. Treat as a ceiling.');
+  // ⚠️ THE OBVIOUS FILTER WAS TRIED AND IS WORTHLESS HERE. Grouping this same metric by
+  // isBot / botStatus / botCategory on 2026-12-12 returned ONE row: isBot="false", empty status,
+  // empty category, every visitor in it. Vercel's bot classification never fires on this dataset,
+  // because anything that does not execute client JS never reaches Web Analytics in the first
+  // place — and our own Chrome-driven verification does execute it. So there is no server-side
+  // exclusion to apply, and the referred subset above is the ONLY way to exclude our own testing.
 } else {
   console.log('   UNAVAILABLE — no parseable referrer rows returned.');
 }
