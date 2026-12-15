@@ -139,6 +139,50 @@ if (rows.length) {
     console.log('   ' + pad('  ' + k.split(/\s+/).slice(1).join(' '), 30) + rpad(num(v.visitors), 8) + '  visitors');
   }
   console.log('   ' + pad('  FACEBOOK + X + GOOGLE + BING', 30) + rpad(num(headVisitors), 8) + '  visitors');
+
+  // ── PER-SOURCE CHANGE, MEASURED RATHER THAN REMEMBERED ───────────────────
+  //
+  // ⚠️ A SNAPSHOT CANNOT SHOW A TREND, AND QUOTING LAST WEEK FROM MEMORY IS HOW A ROUNDED NUMBER
+  // BECOMES A FACT. Each run with --record appends one line to docs/audience-history.jsonl and
+  // prints the delta against the previous recorded run of the SAME window length. Comparing a
+  // 7-day run to a 30-day one would be meaningless, so it does not.
+  //
+  // ⚠️ A DELTA IS NOT AN ATTRIBUTION. The rolling window moves every hour, so two runs a day apart
+  // share six days of traffic; a few visitors of movement is the window sliding, not a result. No
+  // post has been published, so nothing here can be credited to one.
+  try {
+    const { readFileSync, appendFileSync, existsSync } = await import('node:fs');
+    const HIST = 'docs/audience-history.jsonl';
+    const row = { ts: new Date().toISOString(), days: DAYS,
+      visitors: t ? t.visitors : null, views: t ? t.views : null,
+      facebook: (bucket.get('SOCIAL  facebook') || { visitors: 0 }).visitors,
+      x: (bucket.get('SOCIAL  x / twitter') || { visitors: 0 }).visitors,
+      google: (bucket.get('SEARCH  google') || { visitors: 0 }).visitors,
+      bing: (bucket.get('SEARCH  bing') || { visitors: 0 }).visitors,
+      total: headVisitors };
+    const prior = existsSync(HIST)
+      ? readFileSync(HIST, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+        .filter((r) => r.days === DAYS).pop()
+      : null;
+    if (prior) {
+      const d = (k) => { const v = row[k] - prior[k]; return (v > 0 ? '+' : '') + v; };
+      console.log(`\n   CHANGE BY SOURCE since the previous ${DAYS}-day run (${prior.ts.slice(0, 16)}Z)`);
+      console.log('   ' + pad('  facebook', 30) + rpad(d('facebook'), 8)
+        + pad('  google', 12) + rpad(d('google'), 8));
+      console.log('   ' + pad('  x / twitter', 30) + rpad(d('x'), 8)
+        + pad('  bing', 12) + rpad(d('bing'), 8));
+      console.log('   ' + pad('  TOTAL', 30) + rpad(d('total'), 8)
+        + '   (window slides hourly — small moves are the window, not a result)');
+    }
+    if (process.argv.includes('--record')) {
+      appendFileSync(HIST, JSON.stringify(row) + '\n');
+      console.log(`   recorded to ${HIST}`);
+    } else {
+      console.log('   (pass --record to append this run to docs/audience-history.jsonl)');
+    }
+  } catch (e) {
+    console.log(`   history unavailable: ${e.message}`);
+  }
   console.log('   ' + pad('(not set) — see note', 30) + rpad(num(unref.views), 8) + rpad(num(unref.visitors), 10));
   console.log('      ^ mixes real direct visits with our own headless-Chrome verification,');
   console.log('        which fires Web Analytics and cannot be filtered out. Treat as a ceiling.');
