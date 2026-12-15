@@ -5,15 +5,20 @@
 // ── ⚠️ WHAT THIS SUITE EXISTS TO STOP ──────────────────────────────────────
 //
 // A draft post said the Milton Hershey School Trust sold "on 185 consecutive trading days" and
-// "every single trading day". The database supports neither. It supports exactly this: there are
-// 185 distinct transaction DATES on record and the total on every one of them is 10,000 shares.
+// "every single trading day". At the time the database supported neither: it held 185 distinct
+// transaction DATES against 187 scheduled NYSE sessions in the window.
 //
-// Consecutiveness is a claim about the EXCHANGE CALENDAR, which lives nowhere in our data.
-// 2026-03-16 to 2026-12-09 holds 187 scheduled NYSE sessions. Two of them — 2026-11-19 and
-// 2026-11-20 — have no row here, and the reason is ours: Form 4 accession 0000950142-26-003141,
-// filed 2026-11-23, is on EDGAR reporting 10,000 shares on each of those dates and is absent from
-// our corpus. That filing_date carried 158 of EDGAR's 1,334 Form 4 submissions against ~40% on
-// every neighbouring day.
+// ⚠️ THE TWO MISSING SESSIONS WERE OUR DEFECT, NOT A PAUSE IN THE SELLING, AND THEY ARE NOW
+// REPAIRED. Form 4 accession 0000950142-26-003141, filed 2026-11-23, reports 10,000 shares on
+// each of 2026-11-19 and 2026-11-20 and was absent from our corpus, along with 488 other
+// submissions from that filing_date — the live ingest reads a sliding getcurrent window and
+// never looks back at a past day, so a ~19h outage over that day's post-close burst was
+// permanent. scripts/repair-form4-day.mjs re-read the EDGAR daily index for 2026-11-23 and took
+// coverage from 24.4% to 96.0% of EDGAR's 647 distinct submissions.
+//
+// So the record now holds 187 reported sale dates against 187 scheduled sessions, and the
+// uninterrupted sequence IS established. This suite fails the moment any of that stops being
+// true — in either direction.
 //
 // So the published claim is "185 reported sale dates, each totalling 10,000 shares", and this
 // suite fails the moment that stops being true — including if the backfill lands and makes it 187,
@@ -34,7 +39,7 @@ const HOLIDAYS = new Set(['2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03'
 const FROM = '2026-03-16';
 const TO = '2026-12-09';
 // The published figures. Changing a number here is the only way to change the post's claim.
-const EXPECT = { dates: 185, perDay: 10000, total: 1850000, sessions: 187, filings: 76 };
+const EXPECT = { dates: 187, perDay: 10000, total: 1870000, sessions: 187, filings: 77 };
 
 let fails = 0;
 const ok = (cond, label, detail) => {
@@ -99,18 +104,23 @@ console.log('   per-filing totals: '
   + [...byTotal].sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `${k.toLocaleString('en-US')} x ${v} filings`).join(', '));
 
-// ── the two sessions with no row, named rather than glossed ──
-console.log(`\n  scheduled sessions with no row here: ${missing.length}`);
+// ── any scheduled session with no row, named rather than glossed ──
+console.log(`
+  scheduled sessions with no row here: ${missing.length}`);
 for (const m of missing) {
   const dow = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(`${m}T00:00:00Z`).getUTCDay()];
-  console.log(`     ${m} ${dow}  — covered by EDGAR accession 0000950142-26-003141, filed 2026-11-23,`);
-  console.log('                    which is NOT in our corpus. 10,000 shares on that date.');
+  console.log(`     ${m} ${dow}  — no row. Reconcile against the EDGAR daily index for the filing`);
+  console.log('                    dates around it before concluding the trust did not sell.');
 }
 ok(missing.length === EXPECT.sessions - EXPECT.dates,
-  'the gap is exactly the two sessions in the missing filing', String(missing.length));
-
+  'every scheduled session in the window has a reported sale date', `${missing.length} missing`);
 console.log(fails === 0
-  ? `\nAll checks passed. The post may say "${EXPECT.dates} reported sale dates, each totalling `
-    + `${EXPECT.perDay.toLocaleString('en-US')} shares" and must not say "consecutive".\n`
-  : `\n${fails} CHECK(S) FAILED — do not publish the Hershey post until this is resolved.\n`);
+  ? `
+All checks passed. The post may say "${EXPECT.dates} reported sale dates, each totalling `
+    + `${EXPECT.perDay.toLocaleString('en-US')} shares" — and, because ${EXPECT.dates} dates now match `
+    + `all ${EXPECT.sessions} scheduled NYSE sessions in the window, it may say the selling was `
+    + 'uninterrupted across them. It may NOT infer intent from the Rule 10b5-1 checkbox.\n'
+  : `
+${fails} CHECK(S) FAILED — do not publish the Hershey post until this is resolved.
+`);
 process.exitCode = fails === 0 ? 0 : 1;
