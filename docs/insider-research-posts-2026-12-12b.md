@@ -6,7 +6,7 @@ published: its Hershey post claimed 185 **consecutive** trading days, and that c
 What changed and why is at the bottom.
 
 Every figure was re-read on 2026-12-12 at the live Free end-of-day cutoff
-**`2026-12-11T21:00:00.000Z`** through the same `visibleRowPredicate` the public pages use, so
+**`2026-12-14T21:00:00.000Z`** through the same `visibleRowPredicate` the public pages use, so
 each one matches what an anonymous reader sees on the page it links to.
 
 ```
@@ -74,13 +74,13 @@ neighbouring day sits at 39–44% of EDGAR's count; 2026-11-23 is at 11.8%.
 ## ⚠️ Which date a "last 365 days" figure counts from
 
 The earlier drafts said "the last twelve months" while the queries used `transaction_date`. Those
-are different windows, and the gap was real — 5,310 companies against 5,329, 226,637 rows against
-228,890.
+are different windows, and the gap was real: measured on the same day, the
+transaction-date window held 19 fewer companies and 2,253 fewer rows than the filing-date one.
 
 **Every rolling-year figure below, and on every graphic, now uses `filing_date`,** window
-**2025-12-12 → 2026-12-11.** Three reasons, all checkable:
+**2025-12-15 → 2026-12-14.** Three reasons, all checkable:
 
-- **It is bounded, so the window is complete.** Our record runs 2025-03-03 → 2026-12-11, so a
+- **It is bounded, so the window is complete.** Our record runs 2025-03-03 → 2026-12-14, so a
   365-day filing window sits wholly inside it. `transaction_date` runs 2002-02-26 → 2028-03-19:
   three rows carry impossible future dates, 876 predate our coverage, and the recent end is
   structurally incomplete because a trade made yesterday is filed tomorrow.
@@ -93,10 +93,10 @@ Captions, graphic headings and queries now all say *filed*.
 
 | | |
 |---|---|
-| Form 4 documents held | 151,031 |
-| Transaction rows | 310,266 |
-| Companies | 5,768 |
-| **Filed** | **2025-03-03 → 2026-12-11** |
+| Form 4 documents held | 151,608 |
+| Transaction rows | 311,334 |
+| Companies | 5,778 |
+| **Filed** | **2025-03-03 → 2026-12-14** |
 
 ## Graphics
 
@@ -217,12 +217,12 @@ Hershey School, a 10% holder. All are sales; all 913 carry the Rule 10b5-1 check
 
 # POST 2 — an insider purchase is rarer than the coverage implies
 
-**The facts.** **5,329** US-listed companies had a Form 4 **filed** in the last 365 days
-(2025-12-12 → 2026-12-11). **2,622 of them — 49.2% — had at least one open-market purchase.** At
-the other **2,707**, insiders filed grants, exercises and sales, and nobody bought.
+**The facts.** **5,336** US-listed companies had a Form 4 **filed** in the last 365 days
+(2025-12-15 → 2026-12-14). **2,627 of them — 49.2% — had at least one open-market purchase.** At
+the other **2,709**, insiders filed grants, exercises and sales, and nobody bought.
 
-Across the whole record: 5,768 companies have a Form 4; 3,550 have at least one open-market
-purchase; **2,218 have never had one.**
+Across the whole record: 5,778 companies have a Form 4; 3,562 have at least one open-market
+purchase; **2,216 have never had one.**
 
 **Research URL:** https://www.catalystpit.com/insiders/ceo-cfo-buying
 
@@ -230,8 +230,8 @@ purchase; **2,218 have never had one.**
 
 > "Insider buying" gets written about more often than it happens.
 >
-> 5,329 US-listed companies had an insider Form 4 filed in the last twelve months. 2,622 of them —
-> 49.2%, fewer than half — had a single open-market purchase. At the other 2,707, insiders
+> 5,336 US-listed companies had an insider Form 4 filed in the last twelve months. 2,627 of them —
+> 49.2%, fewer than half — had a single open-market purchase. At the other 2,709, insiders
 > reported grants, option exercises and sales, and not one of them bought a share on the market.
 >
 > That is the context missing from most insider headlines. A purchase is the unusual event, which
@@ -243,9 +243,9 @@ purchase; **2,218 have never had one.**
 
 ### X
 
-> 5,329 US-listed companies had an insider Form 4 filed in the last 12 months.
+> 5,336 US-listed companies had an insider Form 4 filed in the last 12 months.
 >
-> 2,622 — fewer than half — had a single open-market PURCHASE.
+> 2,627 — fewer than half — had a single open-market PURCHASE.
 >
 > An insider buy is the rare event, not the default.
 >
@@ -255,16 +255,16 @@ purchase; **2,218 have never had one.**
 
 # POST 3 — half of "insider trading" is not an open-market trade
 
-**The facts.** 228,890 Form 4 transaction rows were **filed** in the last 365 days:
+**The facts.** 229,412 Form 4 transaction rows were **filed** in the last 365 days:
 
 | What it is | Rows | Share |
 |---|---|---|
-| Open-market purchases (code P) | 20,434 | 8.9% |
-| Open-market sales (code S) | 94,323 | 41.2% |
-| Neither | 114,133 | **49.9%** |
+| Open-market purchases (code P) | 20,486 | 8.9% |
+| Open-market sales (code S) | 94,130 | 41.0% |
+| Neither | 114,796 | **50.0%** |
 
-**And "neither" is not "involuntary".** Inside that bucket: 40,438 equity awards (A), 31,156
-shares withheld to cover tax on vesting (F), 27,731 option and derivative exercises (M), 3,689
+**And "neither" is not "involuntary".** Inside that bucket: 40,628 equity awards (A), 31,310
+shares withheld to cover tax on vesting (F), 27,875 option and derivative exercises (M), 3,755
 gifts (G), plus conversions and dispositions to the issuer. Only F is unambiguously automatic. An
 exercise is a decision; a gift is a decision. The honest statement is what these rows are **not** —
 an open-market buy or sell — not a claim about anyone's volition.
@@ -283,8 +283,8 @@ cannot contradict the page. If you want a day in the text, re-read it first.
 
 > Half of what gets reported as "insider trading" is not an open-market trade at all.
 >
-> 228,890 Form 4 transaction rows were filed in the last twelve months across every company we
-> cover. 8.9% are open-market purchases. 41.2% are open-market sales. The remaining 49.9% are
+> 229,412 Form 4 transaction rows were filed in the last twelve months across every company we
+> cover. 8.9% are open-market purchases. 41.0% are open-market sales. The remaining 50.0% are
 > equity awards, shares withheld to cover tax when an award vests, option exercises, gifts and
 > conversions — none of them a purchase or a sale on the open market.
 >
@@ -298,11 +298,11 @@ cannot contradict the page. If you want a day in the text, re-read it first.
 
 ### X
 
-> 228,890 insider Form 4 rows filed in the last 12 months.
+> 229,412 insider Form 4 rows filed in the last 12 months.
 >
 > 8.9% open-market buys.
-> 41.2% open-market sales.
-> 49.9% neither — awards, option exercises, tax withholding on vesting, gifts.
+> 41.0% open-market sales.
+> 50.0% neither — awards, option exercises, tax withholding on vesting, gifts.
 >
 > Half of "insider trading" isn't a trade.
 >
@@ -320,11 +320,11 @@ cannot contradict the page. If you want a day in the text, re-read it first.
 | Post 1 framing | "an endowment diversifying on a schedule, not executives heading for the door" | removed — a motive we cannot source |
 | 10b5-1 wording | "all under a 10b5-1 plan" | **"every row carries the Rule 10b5-1 checkbox"** |
 | Rolling-year basis | `transaction_date`, captioned as filings | **`filing_date`, captioned as filings** |
-| 365d companies filed | 5,310 | **5,329** |
-| 365d with a purchase | 2,575 (48.5%) | **2,622 (49.2%)** |
-| 365d rows | 226,637 | **228,890** |
-| 365d purchases / sales / neither | 19,678 / 93,387 / 113,572 | **20,434 / 94,323 / 114,133** |
-| 365d "neither" share | 50.1%, called payroll | **49.9%, itemised by code, not called payroll** |
+| 365d companies filed | 5,310 | **5,336** |
+| 365d with a purchase | 2,575 (48.5%) | **2,627 (49.2%)** |
+| 365d rows | 226,637 | **229,412** |
+| 365d purchases / sales / neither | 19,678 / 93,387 / 113,572 | **20,486 / 94,130 / 114,796** |
+| 365d "neither" share | 50.1%, called payroll | **50.0%, itemised by code, not called payroll** |
 | Post 3 claim | "Nobody chose to buy or sell those" / "Half of insider selling is payroll" | removed — only F (13.6% of rows) is automatic |
 
 The figure dropped from the 2026-12-11 drafts stays dropped: "7,742 (8.2%) of sales by 10%
