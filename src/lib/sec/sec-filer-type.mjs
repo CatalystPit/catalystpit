@@ -29,7 +29,7 @@ import { db } from '../db';
 import { sql } from 'drizzle-orm';
 
 const UA = {
-  'User-Agent': 'CatalystPit Research bcoghill88@gmail.com',
+  'User-Agent': 'CatalystPit Research contact@catalystpit.com',
   'Accept-Encoding': 'gzip',
 };
 const PACE_MS = 350;

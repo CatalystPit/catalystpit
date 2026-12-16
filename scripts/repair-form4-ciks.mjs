@@ -49,7 +49,7 @@ const DRY = process.argv.includes('--dry');
 const MAX_MINUTES = Number(arg('max-minutes', '0')) || 0;
 
 // SEC fair access: a declared User-Agent and well under 10 requests a second.
-const UA = process.env.SEC_USER_AGENT || 'CatalystPit data-integrity repair (bcoghill88@gmail.com)';
+const UA = process.env.SEC_USER_AGENT || 'CatalystPit data-integrity repair (contact@catalystpit.com)';
 const CONCURRENCY = 5;
 const GAP_MS = 750;
 

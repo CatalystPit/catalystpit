@@ -28,7 +28,7 @@ import {
 const LOOKBACK_DAYS = 90;
 const BATCH_SIZE    = 500;
 const MAX_RPS       = 10;
-const SEC_HEADERS   = { 'User-Agent': 'CatalystPit Backfill bcoghill88@gmail.com' };
+const SEC_HEADERS   = { 'User-Agent': 'CatalystPit Backfill contact@catalystpit.com' };
 
 // ─── Schema mirror (must match src/lib/schema.js) ─────────────────────────
 const insiderTrades = pgTable('insider_trades', {

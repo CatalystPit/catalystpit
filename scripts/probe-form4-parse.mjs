@@ -1,6 +1,6 @@
 import { parseForm4, isOpenMarketBuy } from '../src/lib/form4.mjs';
 
-const UA = { 'User-Agent': 'CatalystPit Research bcoghill88@gmail.com' };
+const UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.com' };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // Pull a real day of Form 4 filings straight from EDGAR's daily index.

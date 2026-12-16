@@ -45,7 +45,7 @@ const BASE = 'https://data.sec.gov/api/xbrl/frames';
  * large and SEC asks that it be used.
  */
 const UA = {
-  'User-Agent': 'CatalystPit Research bcoghill88@gmail.com',
+  'User-Agent': 'CatalystPit Research contact@catalystpit.com',
   'Accept-Encoding': 'gzip',
 };
 const PACE_MS = 350;

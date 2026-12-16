@@ -145,3 +145,38 @@ export async function cikTickerMap({ now = Date.now() } = {}) {
 
 /** Test seam. */
 export function __setCikMap(m) { _cikMap = m; _cikMapAt = Date.now(); }
+
+// ── EVERY class a CIK lists, not just the first ──────────────────────────────
+//
+// ⚠️ cikTickerMap ABOVE DELIBERATELY DROPS THE OTHER CLASSES, and that is right for the 8-K, 144
+// and 25 ingests: those filings are about the COMPANY, so the class the market quotes is the right
+// answer. A Form 4 is not about the company — it is a transaction in one specific share class, and
+// collapsing Moog's two classes to MOG.A would attribute Class B sales to Class A.
+//
+// Same single fetch, different shape, so there is no second source of truth for CIK -> ticker and
+// no second request. Order is preserved as SEC publishes it (common class first).
+let _cikClasses = null;
+let _cikClassesAt = 0;
+
+export async function cikTickerClasses({ now = Date.now() } = {}) {
+  if (_cikClasses && now - _cikClassesAt < CIK_MAP_TTL_MS) return _cikClasses;
+  const m = new Map();
+  try {
+    const r = await fetch('https://www.sec.gov/files/company_tickers.json', { headers: SEC_HEADERS });
+    if (r.ok) {
+      const data = await r.json();
+      for (const k of Object.keys(data)) {
+        const row = data[k];
+        if (!row?.cik_str || !row?.ticker) continue;
+        const cik = String(row.cik_str);
+        if (!m.has(cik)) m.set(cik, []);
+        m.get(cik).push({ ticker: String(row.ticker).toUpperCase(), name: row.title || null });
+      }
+    }
+  } catch { /* an empty map resolves nothing, which is the safe failure */ }
+  if (m.size) { _cikClasses = m; _cikClassesAt = now; }
+  return _cikClasses || m;
+}
+
+/** Test seam. */
+export function __setCikClasses(m) { _cikClasses = m; _cikClassesAt = Date.now(); }

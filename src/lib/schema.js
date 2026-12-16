@@ -63,7 +63,16 @@ export const insiderTrades = pgTable('insider_trades', {
   perf1m:           doublePrecision('perf_1m'),
   perf6m:           doublePrecision('perf_6m'),
   perfPricedAt:     timestamp('perf_priced_at', { withTimezone: true }),
+  // ⚠️ FOR A RECOVERED ROW THIS IS THE SEC DISSEMINATION INSTANT, NOT THE WRITE TIME. The Free/Pro
+  // freshness gate and the insider-alerts watermark both read it as "when did this filing become
+  // available", and letting it default to now() on a repair hides weeks-old filings from Free and
+  // emails every watcher about them. A recovery supplies it from <ACCEPTANCE-DATETIME>; see
+  // src/lib/sec-acceptance.mjs and src/lib/form4-write.mjs.
   insertedAt:       timestamp('inserted_at', { withTimezone: true }).notNull().defaultNow(),
+  // When a repair actually wrote the row, and which repair. NULL on every live-ingested row — this
+  // is the audit trail insertedAt can no longer carry.
+  recoveredAt:      timestamp('recovered_at', { withTimezone: true }),
+  recoverySource:   text('recovery_source'),
 }, (t) => ({
   uqTxn: uniqueIndex('uq_insider_txn').on(
     t.accession, t.transactionDate, t.transactionCode,

@@ -167,6 +167,14 @@ import { WEEKDAY_SESSION } from './job-health-rules.mjs';
 export const TRACKED_JOBS = Object.freeze([
   { name: 'form4',          label: 'Insiders / Form 4',      maxAgeHours: 2, trackedSince: '2026-11-29' },
   { name: 'eightk',         label: '8-K wire',               maxAgeHours: 2, trackedSince: '2026-11-29' },
+  // ⚠️ 14 HOURS, BECAUSE THE CRON IS `40 3,15 * * *` — twice a day, 12 hours apart, plus slack for
+  // one late start. This is the net underneath the Form 4 ingest: getcurrent is a sliding window,
+  // so if this job goes dark the next outage becomes permanent, traceless data loss again. The
+  // heartbeat is only half the story — per-day state lives in form4_reconcile_state, where a day
+  // that cannot be completed goes 'pending' and then 'exhausted' rather than being retried forever.
+  // NOT weekdaysOnly: it reconciles a lookback window, so a weekend run is a cheap second attempt
+  // at Friday, which is exactly when a Friday-evening outage would otherwise sit unnoticed.
+  { name: 'form4-reconcile', label: 'Form 4 daily-index reconcile', maxAgeHours: 14, trackedSince: '2026-12-16' },
   { name: 'congress-sync',  label: 'Congress disclosures',   maxAgeHours: 6, trackedSince: '2026-11-29' },
   { name: 'institutions',   label: '13F universe',           maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'consensus-board', label: 'Consensus materialize', maxAgeHours: 2, trackedSince: '2026-11-29' },

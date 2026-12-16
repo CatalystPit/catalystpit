@@ -361,7 +361,7 @@ const EXCH_MAP = { XNAS: 'NASDAQ', XNGS: 'NASDAQ', XNCM: 'NASDAQ', XNMS: 'NASDAQ
  *                             already shows for unknowns. Substituting a near-neighbour fact would be
  *                             the same mistake as substituting a vendor.
  */
-const SEC_META_UA = { 'User-Agent': 'CatalystPit Research bcoghill88@gmail.com' };
+const SEC_META_UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.com' };
 
 /**
  * The provenance stamped on every screener_meta row this pipeline writes.

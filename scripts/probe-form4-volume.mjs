@@ -1,4 +1,4 @@
-const UA = { 'User-Agent': 'CatalystPit Research bcoghill88@gmail.com' };
+const UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.com' };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let tot = 0, days = 0;
 const byYear = {};

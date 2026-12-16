@@ -36,6 +36,25 @@
 // The Free/Pro freshness boundary is a READ-time predicate (visibleRowPredicate), so writing
 // rows dated three weeks back cannot move it. Nothing here changes what a tier may see.
 //
+// ── ⚠️ inserted_at IS THE DISSEMINATION INSTANT, NOT now() ──────────────────
+//
+// The first version of this script let inserted_at default to now(), and the 2026-11-23 repair had
+// to be corrected by hand afterwards, twice over:
+//
+//   the Free gate   visibleRowPredicate is `inserted_at <= cutoff`, so 1,172 rows that had been
+//                   public for three weeks were hidden from Free as if they were same-day filings
+//   the alert cron  /api/cron/insider-alerts selects `inserted_at > watermark` every 30 minutes
+//                   and emails "New insider activity". 6 watchlist rows sat on repaired tickers
+//
+// So every row this script writes carries the filing's own <ACCEPTANCE-DATETIME>, converted from
+// Eastern to UTC by src/lib/sec-acceptance.mjs. A recovered row is then indistinguishable, to both
+// of those readers, from the row the live ingest should have written on the day — which is the
+// whole point of a repair.
+//
+// The audit trail moves to `recovered_at` + `recovery_source`, which are written ONLY on rows this
+// script creates. A row that already existed keeps NULL in both: it was not recovered, it was
+// ingested live, and recording otherwise would make the audit trail worse than no audit trail.
+//
 // ── ⚠️ THE INSERT IS A COPY, AND THAT IS A KNOWN DEBT ───────────────────────
 //
 // The INSERT and the 4/A supersession block below are copied from backfill-form4-history.mjs,
@@ -50,6 +69,9 @@ import { neon } from '@neondatabase/serverless';
 import { dailyIndexFilings, SEC_HEADERS } from '../src/lib/sec-daily-index.mjs';
 import { parseForm4, validateRow } from '../src/lib/form4.mjs';
 import { isIngestableTicker } from '../src/lib/security-identity.mjs';
+import { parseAcceptanceDatetime, filingDayFallback } from '../src/lib/sec-acceptance.mjs';
+import { cikTickerClasses } from '../src/lib/sec-daily-index.mjs';
+import { resolveIssuerSymbol } from '../src/lib/issuer-symbol-resolve.mjs';
 
 const arg = (k, d) => {
   const hit = process.argv.find((a) => a.startsWith(`--${k}=`));
@@ -58,6 +80,19 @@ const arg = (k, d) => {
 const DAY = arg('day', '');
 const RPS = Number(arg('rps', 8));
 const DRY = process.argv.includes('--dry-run');
+// ── ⚠️ --refetch-held: A STORED SUBMISSION IS NOT NECESSARILY A COMPLETE ONE ──
+//
+// The default skips any accession already in the table, which is right when the only failure mode
+// is a WHOLE submission going missing — the 2026-11-23 outage. It is wrong for the other failure
+// mode found on 2026-12-16: a day filled by backfill-form4-history.mjs, which requests codes=P,S
+// from EDGAR and therefore stores the open-market rows and NOTHING else. The accession is present,
+// so the day looks covered, while every award, exercise, withholding, gift and conversion row in it
+// is absent. Measured: 3,206 of the 3,255 submissions already stored on the 19 deficient days.
+//
+// With this flag the day's held submissions are re-fetched too. The unique key and the ON CONFLICT
+// clause make that safe — an unchanged row is enriched, not duplicated — and the missing non-P/S
+// rows are written.
+const REFETCH_HELD = process.argv.includes('--refetch-held');
 
 if (!/^\d{4}-\d{2}-\d{2}$/.test(DAY)) { console.error('need --day=YYYY-MM-DD'); process.exit(1); }
 if (!process.env.DATABASE_URL) { console.error('DATABASE_URL not set'); process.exit(1); }
@@ -94,7 +129,11 @@ const COLS = [
   'filing_url','rule_10b5_1','footnotes','issuer_cik','owner_cik','period_of_report','form_type',
   'is_amendment','amends_accession','acquired_disposed','ownership_type','ownership_nature',
   'is_derivative','is_officer','is_director','is_ten_pct_owner','is_other_relation',
+  // ⚠️ inserted_at is SUPPLIED, never defaulted. See the header: now() hides the row from Free and
+  // fires a new-activity email for a filing that has been public for weeks.
+  'inserted_at','recovered_at','recovery_source',
 ];
+const RECOVERY_SOURCE = `repair-form4-day:${DAY}`;
 const toTuple = (r) => [
   r.ticker, r.company, r.executive, r.title, r.transactionCode || null, r.action, r.shares,
   r.pricePerShare, r.totalValue, r.sharesOwnedAfter, r.securityTitle, r.transactionDate,
@@ -102,7 +141,11 @@ const toTuple = (r) => [
   r.periodOfReport, r.formType, r.isAmendment, r.amendsAccession, r.acquiredDisposed,
   r.ownershipType, r.ownershipNature, r.isDerivative, r.isOfficer, r.isDirector,
   r.isTenPctOwner, r.isOtherRelation,
+  r.disseminatedAt, RUN_STARTED_AT, RECOVERY_SOURCE,
 ];
+// One timestamp for the whole run, so every row a run recovers shares a recovered_at and the audit
+// trail reads as "this repair, at this moment" rather than as a smear across the fetch.
+const RUN_STARTED_AT = new Date().toISOString();
 
 let enriched = 0;
 async function insertRows(rows) {
@@ -128,6 +171,19 @@ async function insertRows(rows) {
     }).join(',');
     // Idempotent on the trade itself. A conflict ENRICHES provenance that an earlier ingest may
     // have dropped and never touches the trade economics — shares, price, value, dates, code.
+    //
+    // ⚠️ inserted_at on conflict takes the EARLIER of the two, and recovered_at/recovery_source are
+    // NOT in the SET list at all. Both choices are deliberate:
+    //
+    //   LEAST   a row we already hold was written at or after the instant SEC disseminated it —
+    //           never before, because we cannot see a filing that does not exist yet. So the
+    //           acceptance stamp is the better value, and moving the timestamp EARLIER is the only
+    //           safe direction: earlier can only make a row more visible to Free and less likely to
+    //           cross the alert watermark. Moving one later could hide a row or re-fire an email.
+    //           This is also what makes a re-run self-healing — it corrects any row a previous
+    //           repair stamped with now().
+    //   absent  a conflicting row pre-existed this repair. Stamping it recovered_at would claim we
+    //           recovered data that was already there.
     const res = await sql.query(
       `INSERT INTO insider_trades (${COLS.join(',')}) VALUES ${values}
        ON CONFLICT (accession, transaction_date, transaction_code, security_title, shares, price_per_share, shares_owned_after)
@@ -147,7 +203,8 @@ async function insertRows(rows) {
          is_ten_pct_owner  = COALESCE(insider_trades.is_ten_pct_owner,  EXCLUDED.is_ten_pct_owner),
          is_other_relation = COALESCE(insider_trades.is_other_relation, EXCLUDED.is_other_relation),
          rule_10b5_1       = COALESCE(insider_trades.rule_10b5_1,       EXCLUDED.rule_10b5_1),
-         footnotes         = COALESCE(insider_trades.footnotes,         EXCLUDED.footnotes)
+         footnotes         = COALESCE(insider_trades.footnotes,         EXCLUDED.footnotes),
+         inserted_at       = LEAST(insider_trades.inserted_at,          EXCLUDED.inserted_at)
        RETURNING (xmax = 0) AS inserted`, params,
     );
     written += res.filter((r) => r.inserted).length;
@@ -210,18 +267,51 @@ async function applyAmendments(amendments) {
   const held = new Set((await sql`
     select distinct accession from insider_trades
     where accession = any(${all.map((f) => f.accession)})`).map((r) => r.accession));
+  // Held but INCOMPLETE: every stored row is open-market, which is the codes=P,S signature. A
+  // submission that genuinely contains only sales looks identical, so re-fetching one is waste
+  // rather than error — it re-reads the same rows and writes none.
+  let incomplete = new Set();
+  if (REFETCH_HELD && held.size) {
+    incomplete = new Set((await sql`
+      select accession from insider_trades
+       where accession = any(${all.map((f) => f.accession)})
+       group by accession
+      having count(*) = count(*) filter (where transaction_code in ('P','S'))`).map((r) => r.accession));
+  }
+
   const missing = all.filter((f) => !held.has(f.accession));
+  const recheck = all.filter((f) => incomplete.has(f.accession));
+  const targets = [...missing, ...recheck];
 
   console.log(`  EDGAR index      : ${index.length} lines → ${all.length} distinct submissions`);
   console.log(`  already held     : ${held.size}  (${(held.size / all.length * 100).toFixed(1)}%)`);
-  console.log(`  to fetch         : ${missing.length}\n`);
-  if (!missing.length) { console.log('[repair] nothing missing.'); return; }
+  if (REFETCH_HELD) console.log(`  held but open-market-only : ${recheck.length}  (re-fetching to complete them)`);
+  console.log(`  to fetch         : ${targets.length}\n`);
+  if (!targets.length) { console.log('[repair] nothing missing.'); return; }
+
+  // SEC's authoritative CIK -> ticker list, every class, and OUR tradeable universe.
+  //
+  // ⚠️ THE UNIVERSE IS screener_meta / screener_stocks, NOT security_identity. That table is built
+  // from SEC's own ticker file, so it holds MOG-A and no dotted form of it — checking it would make
+  // every dual-class lookup "succeed" by returning the dash spelling it was just given, a ticker
+  // with no page, no prices and no screener row. The dot form is tried first for the same reason.
+  const cikClasses = await cikTickerClasses();
+  const universe = new Map();
+  for (const r of await sql`
+    select ticker from screener_meta union select ticker from screener_stocks`) {
+    universe.set(String(r.ticker).toUpperCase(), r.ticker);
+  }
+  const universeLookup = (t) => {
+    const up = String(t || '').toUpperCase();
+    return universe.get(up.replace(/-/g, '.')) ?? universe.get(up) ?? null;
+  };
+  console.log(`  SEC CIK map ${cikClasses.size} issuers; our universe ${universe.size} securities\n`);
 
   const rows = [], quar = [], amend = [];
-  let fetchFailed = 0, parsedOk = 0, rejectedTicker = 0, invalid = 0;
+  let fetchFailed = 0, parsedOk = 0, rejectedTicker = 0, invalid = 0, acceptanceFallback = 0, resolvedByCik = 0;
 
-  for (let i = 0; i < missing.length; i++) {
-    const f = missing[i];
+  for (let i = 0; i < targets.length; i++) {
+    const f = targets[i];
     const noDashes = f.accession.replace(/-/g, '');
     const filing = {
       accession: f.accession,
@@ -234,6 +324,11 @@ async function applyAmendments(amendments) {
     const res = await paced(filing.docUrl);
     if (!res || !res.ok) { fetchFailed++; continue; }
     const txt = await res.text();
+    // Read the dissemination instant from the SGML header before narrowing to the XML — the
+    // ownershipDocument does not carry it, only the submission wrapper does.
+    const accepted = parseAcceptanceDatetime(txt);
+    if (!accepted) acceptanceFallback++;
+    const disseminatedAt = (accepted || filingDayFallback(DAY)).toISOString();
     const xml = txt.match(/<\?xml[\s\S]*?<\/ownershipDocument>/)?.[0] || txt;
     let out;
     try { out = parseForm4(xml, filing); }
@@ -245,6 +340,7 @@ async function applyAmendments(amendments) {
     parsedOk++;
     if (out.meta?.isAmendment) amend.push({ accession: f.accession, ...out.meta });
     quar.push(...out.quarantine);
+    const rawSymbol = (xml.match(/<issuerTradingSymbol>([^<]*)</)?.[1] || '').trim();
     for (const r of out.rows) {
       // The same two gates the live write applies, in the same order. validateRow is what keeps a
       // malformed price or an absurd share count out of the aggregates; isIngestableTicker is what
@@ -252,10 +348,27 @@ async function applyAmendments(amendments) {
       const bad = validateRow(r);
       if (bad) { invalid++; quar.push({ ...bad, accession: f.accession, issuerCik: r.issuerCik,
         ownerCik: r.ownerCik, ticker: r.ticker, filingDate: DAY, parsed: r, rawUrl: filing.docUrl }); continue; }
-      if (!isIngestableTicker(r.ticker)) { rejectedTicker++; continue; }
-      rows.push(r);
+      if (!isIngestableTicker(r.ticker)) {
+        // ⚠️ `rejected++; continue;` WAS ITSELF A DEFECT. The symbol field is free text and a filing
+        // agent's habit is per issuer, so an issuer whose agent types "(CALX)" or "MOGA/MOGB" had
+        // EVERY Form 4 discarded, for years — and the drop was silent, so nothing recorded which.
+        // Resolve the ISSUER instead (by CIK, against SEC's own ticker file, split by the share
+        // class the filing itself names) and quarantine with the precise reason when it cannot be.
+        // See src/lib/issuer-symbol-resolve.mjs.
+        const got = resolveIssuerSymbol({
+          rawSymbol: r.ticker ?? rawSymbol, issuerCik: r.issuerCik, securityTitle: r.securityTitle,
+          cikClasses, inUniverse: universeLookup,
+        });
+        if (got.ticker) { resolvedByCik++; rows.push({ ...r, ticker: got.ticker, disseminatedAt }); continue; }
+        rejectedTicker++;
+        quar.push({ accession: f.accession, issuerCik: r.issuerCik, ownerCik: r.ownerCik,
+          ticker: r.ticker ?? rawSymbol, filingDate: DAY, reason: got.reject, detail: got.detail,
+          parsed: r, rawUrl: filing.docUrl });
+        continue;
+      }
+      rows.push({ ...r, disseminatedAt });
     }
-    if ((i + 1) % 50 === 0) console.log(`  … ${i + 1}/${missing.length} fetched, ${rows.length} rows so far`);
+    if ((i + 1) % 50 === 0) console.log(`  … ${i + 1}/${targets.length} fetched, ${rows.length} rows so far`);
   }
 
   const written = await insertRows(rows);
@@ -263,12 +376,15 @@ async function applyAmendments(amendments) {
   const superseded = await applyAmendments(amend);
 
   console.log(`\n[repair] ${DAY} ${DRY ? '(DRY RUN)' : ''}`);
-  console.log(`  filings fetched        : ${missing.length - fetchFailed} of ${missing.length}`);
+  console.log(`  filings fetched        : ${targets.length - fetchFailed} of ${targets.length}`);
   console.log(`  parsed                 : ${parsedOk}`);
   console.log(`  rows written           : ${written}`);
   console.log(`  existing rows enriched : ${enriched}`);
   console.log(`  quarantined            : ${q}   (validation failures: ${invalid})`);
-  console.log(`  rejected, no usable ticker : ${rejectedTicker}`);
+  console.log(`  resolved by issuer CIK : ${resolvedByCik}`);
+  console.log(`  UNRESOLVED, quarantined with a reason : ${rejectedTicker}`);
+  console.log(`  inserted_at from SEC acceptance stamp : ${parsedOk - acceptanceFallback} of ${parsedOk}`
+    + (acceptanceFallback ? `   ⚠️ ${acceptanceFallback} fell back to 17:30 ET on the filing day` : ''));
   console.log(`  amendments ${amend.length}, originals marked superseded ${superseded}`);
   if (fetchFailed) console.log(`  ⚠️ ${fetchFailed} filing(s) could not be fetched — re-run to retry just those`);
   console.log(`  elapsed ${((Date.now() - t0) / 60000).toFixed(1)} min`);

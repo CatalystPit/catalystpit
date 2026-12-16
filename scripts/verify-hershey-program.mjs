@@ -37,9 +37,26 @@ const pred = visibleRowPredicate(1, 'i');
 const HOLIDAYS = new Set(['2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03',
   '2026-09-07', '2026-11-26']);
 const FROM = '2026-03-16';
-const TO = '2026-12-09';
+// ── ⚠️ THE END OF THE WINDOW IS A MOVING TARGET, AND A HARDCODED ONE WENT STALE ──
+//
+// This read 2026-12-09 and was correct when written. On 2026-12-16 the suite failed four checks —
+// not because anything was wrong, but because the trust had kept selling: accession
+// 0000950142-26-003272, filed 2026-12-14, reports 10,000 shares on each of 2026-12-10 and
+// 2026-12-11. A fixed end date turns "the programme continued" into "the verifier is broken", and
+// the risk is that someone bumps the EXPECT numbers to make it green without checking which it was.
+//
+// So the window now ENDS at the latest reported sale date in the data, resolved at run time, and
+// --to= overrides it for reproducing a published figure. EXPECT stays hardcoded on purpose: it is
+// the snapshot the drafts were written against, and a change in it must be a deliberate edit with
+// the new numbers read off this output, never a silent drift.
+const TO = (process.argv.find((a) => a.startsWith('--to=')) || '').split('=')[1]
+  || (await sql`select to_char(max(transaction_date),'YYYY-MM-DD') d from insider_trades
+       where ticker = 'HSY' and owner_cik = '938543' and transaction_code = 'S'
+         and is_amendment is not true and coalesce(superseded_by,'') = ''`)[0].d;
 // The published figures. Changing a number here is the only way to change the post's claim.
-const EXPECT = { dates: 187, perDay: 10000, total: 1870000, sessions: 187, filings: 77 };
+// Snapshot the published drafts are written against. Updated 2026-12-16 from 187/1,870,000/77 after
+// accession 0000950142-26-003272 (filed 2026-12-14) extended the sequence by two sessions.
+const EXPECT = { dates: 189, perDay: 10000, total: 1890000, sessions: 189, filings: 78 };
 
 let fails = 0;
 const ok = (cond, label, detail) => {

@@ -195,9 +195,14 @@ await emit('finding-3-not-trading', card({
 //
 // THE RECONCILIATION, because "two missing days" has three possible causes and only one is true:
 // Form 4 accession 0000950142-26-003141, filed 2026-11-23, is on EDGAR and reports 10,000 shares on
-// each of those two dates. IT IS ABSENT FROM OUR CORPUS. That filing_date carried 158 of the 1,334
-// Form 4 submissions EDGAR holds for the day, against ~40% on every neighbouring day, so this is an
-// ingestion shortfall of ours, not a pause in the trust's selling. See scripts/verify-hershey-program.mjs.
+// each of those two dates. IT WAS ABSENT FROM OUR CORPUS, and was recovered on 2026-12-15.
+//
+// ⚠️ COUNT DISTINCT ACCESSIONS, NOT .idx LINES. An earlier version of this comment said EDGAR held
+// 1,334 Form 4 submissions on 2026-11-23 and that ~40% was the normal capture rate. Both were wrong:
+// form.idx lists a filing once PER FILER (issuer + each reporting owner), ~2.1x duplication. EDGAR
+// disseminated 647 distinct submissions that day, we held 158 (24.4%), and the normal weekday
+// capture rate is 81.9% — so the shortfall was larger than reported, not smaller. The day is now at
+// 96.0%. See scripts/verify-hershey-program.mjs and docs/form4-integrity-2026-12-16.md.
 //
 // So the card states dates on record, which is what the page behind it shows, and says nothing
 // about consecutiveness. A graphic that out-claims its own page is the one error that cannot be

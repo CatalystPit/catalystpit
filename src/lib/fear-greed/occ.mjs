@@ -62,7 +62,7 @@ export const OCC_PERMISSION_PENDING = true;
 const ENDPOINT = 'https://marketdata.theocc.com/mdapi/daily-volume-totals';
 export const OCC_SOURCE = 'occ:daily-volume-totals';
 /** Declared so OCC can see who is asking. */
-const UA = process.env.OCC_USER_AGENT || 'CatalystPit market-data (bcoghill88@gmail.com)';
+const UA = process.env.OCC_USER_AGENT || 'CatalystPit market-data (contact@catalystpit.com)';
 
 /**
  * ⚠️ OCC PUBLISHES ON A LAG, AND THE COMPONENT LIVES WITH IT RATHER THAN PAPERING OVER IT.

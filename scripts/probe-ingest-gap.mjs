@@ -1,6 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 const sql = neon(process.env.DATABASE_URL);
-const UA = { 'User-Agent': 'CatalystPit Research bcoghill88@gmail.com' };
+const UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.com' };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 console.log('stored accession format sample:',

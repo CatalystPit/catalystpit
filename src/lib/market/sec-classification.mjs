@@ -26,7 +26,7 @@ export const SEC_CLASSIFICATION_VERSION = 'sec_sic_v1';
 
 // SEC asks for a descriptive agent with contact details and rate-limits to 10 req/s. One request
 // every 120ms is comfortably inside that and is what the existing backfill already used.
-const UA = { 'User-Agent': 'CatalystPit Research bcoghill88@gmail.com' };
+const UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.com' };
 const PACE_MS = 120;
 const pad10 = (cik) => String(cik).padStart(10, '0');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

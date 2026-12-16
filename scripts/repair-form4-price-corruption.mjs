@@ -48,7 +48,7 @@ const VERIFIED_AGGREGATE_IN_PRICE_FIELD = [
       + 'so this was judged by reading the filing.',
   },
 ];
-const UA = 'CatalystPit Research bcoghill88@gmail.com';
+const UA = 'CatalystPit Research contact@catalystpit.com';
 
 // The same narrow failure class the scan uses. A row refused for a bad DATE is a different defect.
 const PRICE_CLASS = new Set([

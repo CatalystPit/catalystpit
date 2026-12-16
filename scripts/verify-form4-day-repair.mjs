@@ -92,7 +92,8 @@ const sample = (await sql`
      where filing_date = ${DAY}::date and accession = any(${all.map((f) => f.accession)})
   ) t order by random() limit ${N}`).map((r) => r.accession);
 
-let compared = 0, mismatched = 0, derivGap = 0;
+let compared = 0, mismatched = 0, derivGap = 0, psOnlyGap = 0, parserGap = 0;
+const preExistingGap = [];
 for (const acc of sample) {
   const f = byAcc.get(acc);
   await sleep(130);
@@ -111,39 +112,71 @@ for (const acc of sample) {
     .map((row) => [row.c, row.d, num(row.s), num(row.p), !!row.dv].join('|'))
     .sort();
   compared++;
-  // ⚠️ A SUBSET IS NOT A CONTRADICTION, AND ONLY ONE OF THEM IS THIS SCRIPT'S PROBLEM.
+  // ⚠️ A SUBSET IS NOT A CONTRADICTION, AND WHOSE FAULT IT IS DEPENDS ON WHO WROTE THE ROWS.
   //
-  // The live cron parses Form 4 with an inline parser in src/app/api/refresh/route.js; this and
-  // the repair use src/lib/form4.mjs. They disagree: the inline one drops DERIVATIVE rows, so a
-  // filing ingested live can legitimately hold fewer rows than lib/form4.mjs reads from the same
-  // XML. Measured on 2026-11-23: accession 0001976408-26-000960, live-ingested at 17:11Z, holds
-  // the S row and not the M (option exercise) row.
+  // This script asks "did the REPAIR get it right". A submission the repair never touched can be
+  // incomplete for reasons that predate it, and failing on those means the suite goes red on
+  // days the repair handled perfectly — a suite that is always red hides what it was written to
+  // catch. `recovery_source` now says which is which, so the two are told apart by provenance
+  // instead of guessed at:
   //
-  // That is a real finding about the live path and it is reported, but failing on it would mean
-  // this suite goes red on every day with a live-ingested exercise — and a suite that is always
-  // red hides the thing it was written to catch. So:
-  //   missing derivative row      → NOTE  (the known two-parser gap)
-  //   missing non-derivative row  → FAIL  (the repair lost a reportable trade)
-  //   a row we hold that SEC does not, or different shares/price → FAIL (corruption)
+  //   RECOVERED submission, any row missing        → FAIL. This repair wrote it; it owns it.
+  //   PRE-EXISTING submission, rows missing        → NOTE, with the cause named below.
+  //   a row we hold that SEC does not, or different shares/price → FAIL always (corruption).
+  //
+  // Two separate pre-existing causes produce a missing row, and both were measured:
+  //
+  //   codes=P,S        backfill-form4-history.mjs requests open-market codes only, so a submission
+  //                    it stored holds the S and P rows and NOTHING else. 3,206 of the 3,255
+  //                    submissions already stored on the 19 repaired days are in this state. This
+  //                    is the big one and it is the cause of nearly every A/M/F/D/J row reported
+  //                    as "lost" here.
+  //   two parsers      the inline parser in src/app/api/refresh/route.js drops DERIVATIVE rows,
+  //                    so a live-ingested filing holds fewer rows than lib/form4.mjs reads from the
+  //                    same XML. Measured on 2026-11-23: accession 0001976408-26-000960.
+  //
+  // ⚠️ A NOTE IS NOT AN EXCUSE. Both are real defects and both are reported with counts at the end.
+  // What they are not is evidence that THIS repair lost anything.
+  const [prov] = await sql`
+    select count(*) filter (where recovery_source is not null)::int rec,
+           count(*)::int total from insider_trades where accession = ${acc}`;
+  const wasRecovered = prov.rec > 0;
   const expectSet = new Set(expect), gotSet = new Set(got);
   const weInvented = got.filter((k) => !expectSet.has(k));
   const absent = expect.filter((k) => !gotSet.has(k));
   const absentDeriv = absent.filter((k) => k.endsWith('|true'));
   const absentReal = absent.filter((k) => !k.endsWith('|true'));
-  if (weInvented.length || absentReal.length) {
+  const ourFault = weInvented.length || (wasRecovered && (absentReal.length || absentDeriv.length));
+
+  if (ourFault) {
     mismatched++;
-    console.log(`     MISMATCH ${acc}`);
+    console.log(`     MISMATCH ${acc}${wasRecovered ? '  (recovered by this repair)' : ''}`);
     if (weInvented.length) console.log(`       we hold, SEC does not : ${weInvented.join('  ')}`);
     if (absentReal.length) console.log(`       SEC has, we lost      : ${absentReal.join('  ')}`);
+    if (absentDeriv.length) console.log(`       SEC has, we lost (derivative) : ${absentDeriv.join('  ')}`);
+  } else if (absentReal.length) {
+    // Pre-existing and incomplete. Name which of the two causes fits: a submission whose stored
+    // rows are ALL open-market is the codes=P,S signature.
+    const [{ psonly }] = await sql`
+      select (count(*) = count(*) filter (where transaction_code in ('P','S'))) psonly
+        from insider_trades where accession = ${acc}`;
+    if (psonly) psOnlyGap++; else parserGap++;
+    preExistingGap.push(`${acc}${psonly ? ' [P/S-only]' : ' [parser]'} missing ${absentReal.length}`);
   } else if (absentDeriv.length) {
     derivGap++;
   }
 }
 ok(compared > 0, 'sampled submissions re-read from sec.gov', `${compared} of ${sample.length} requested`);
-ok(mismatched === 0, 'no sampled submission contradicts the SEC original',
+ok(mismatched === 0, 'no sampled submission THIS REPAIR wrote contradicts the SEC original',
   `${compared - mismatched} of ${compared} clean`);
+if (psOnlyGap) console.log(`     ⚠️ note: ${psOnlyGap} PRE-EXISTING submission(s) hold open-market rows`
+  + ' ONLY — the codes=P,S historical backfill stored them. Not this repair; re-run with'
+  + ' --refetch-held to complete them.');
+if (parserGap) console.log(`     ⚠️ note: ${parserGap} pre-existing submission(s) are missing`
+  + ' non-derivative rows for another reason — check the two-parser gap in the refresh route.');
 if (derivGap) console.log(`     note: ${derivGap} live-ingested submission(s) are missing only`
   + ' DERIVATIVE rows — the inline parser in the refresh route drops them, see the comment above');
+if (preExistingGap.length) console.log('       ' + preExistingGap.join('\n       '));
 
 // ── 3. no duplication ──────────────────────────────────────────────────────
 // ⚠️ shares_owned_after IS PART OF THE UNIQUE KEY AND MUST BE IN THIS GROUP BY. Leaving it out

@@ -17,7 +17,7 @@ const WRITE = process.argv.includes('--write');
 const LIMIT = (() => { const i = process.argv.indexOf('--limit');
   return i > 0 ? Number(process.argv[i + 1]) : null; })();
 const L = (s = '') => console.log(s);
-const UA = { 'User-Agent': process.env.SEC_USER_AGENT || 'CatalystPit research (bcoghill88@gmail.com)' };
+const UA = { 'User-Agent': process.env.SEC_USER_AGENT || 'CatalystPit research (contact@catalystpit.com)' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const res = await db.execute(sql`
