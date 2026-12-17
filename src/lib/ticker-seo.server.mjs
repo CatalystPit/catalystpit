@@ -84,7 +84,19 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
 // visitor is not entitled to see until the next session close. Those entries are valid HTML with
 // self-consistent numbers, which is exactly why nothing would notice them: six more hours of
 // /ticker/NVDA publishing a filing /api/insiders refuses to the same reader.
-export const TICKER_BUNDLE_SHAPE = 'v7';
+// v8 bumps for v4's reason once more, and this time a named person is waiting on it. A cached v7
+// bundle for AOMC holds `companyName: "ODYSSEY MARINE EXPLORATION INC"`, `sharesOutstanding:
+// 2347568`, `marketCap: 16479927.36` and OMEX in its own peer list — the company's PREDECESSOR name,
+// a share count from before a merger that multiplied it ~13.7x, a capitalisation derived from that
+// count, and the company listed as a peer of itself under its retired symbol. An adviser to the
+// issuer reported those four values; lib/corporate-actions.mjs now corrects or withholds every one
+// of them.
+//
+// Without this bump the correction would deploy and change nothing a reader could see for up to six
+// hours, on the single page the complaint is about, while every suite reported green — the failure
+// v4 and v6 are both in this list for. The database was corrected before the deploy, so a miss here
+// re-reads facts that are already right.
+export const TICKER_BUNDLE_SHAPE = 'v8';
 
 /**
  * ⚠️ THE CUTOFF IS AN ARGUMENT, WHICH IS TO SAY IT IS PART OF THE CACHE KEY.
