@@ -22,7 +22,9 @@
 // Run: node --env-file=.env.local scripts/verify-corporate-actions.mjs
 
 import fs from 'node:fs';
-import { CORPORATE_ACTIONS, corporateActionFor, applyCorporateActions } from '../src/lib/corporate-actions.mjs';
+import {
+  CORPORATE_ACTIONS, corporateActionFor, applyCorporateActions, applyCorporateActionsToSymbolList,
+} from '../src/lib/corporate-actions.mjs';
 import { researchSummary } from '../src/lib/ticker-research.mjs';
 
 let pass = 0, fail = 0;
@@ -110,6 +112,35 @@ console.log('\n=== 3. the page says it, and says what the SIC code is ===');
   const ap = researchSummary(appleView).sentences.join(' ');
   ok('an unaffected symbol gains no corporate-action prose',
     !/SIC code/.test(ap) && !/no longer trades/.test(ap));
+}
+
+console.log('\n=== 3b. company search is a SECOND stale path, and it is fixed too ===');
+{
+  // ⚠️ THE EXACT ROWS SEC's company_tickers.json SERVED ON 2026-12-17, eight days after the merger:
+  // two live symbols, both titled with the predecessor's name. Correcting the security master fixed
+  // every ticker page and changed nothing here, because /api/symbol-search never reads that table.
+  const secList = [
+    { ticker: 'AOMC', name: 'Odyssey Marine Exploration Inc' },
+    { ticker: 'OMEX', name: 'Odyssey Marine Exploration Inc' },
+    { ticker: 'AAPL', name: 'Apple Inc.' },
+  ];
+  const fixed = applyCorporateActionsToSymbolList(secList);
+  const aomc = fixed.find((r) => r.ticker === 'AOMC');
+  ok('search names AOMC correctly', aomc?.name === 'American Ocean Minerals Corporation', aomc?.name);
+  ok('the retired symbol is not offered as a live result', !fixed.some((r) => r.ticker === 'OMEX'));
+  ok('an unaffected symbol is untouched',
+    fixed.find((r) => r.ticker === 'AAPL')?.name === 'Apple Inc.');
+  ok('nothing else is dropped', fixed.length === 2);
+  // A name search for what the company is ACTUALLY called has to find it; this returned [] in production.
+  ok('"american ocean" now matches something',
+    fixed.some((r) => r.name.toUpperCase().includes('AMERICAN OCEAN')));
+  ok('the overlay is pure', secList[0].name === 'Odyssey Marine Exploration Inc');
+  ok('an empty list survives', applyCorporateActionsToSymbolList([]).length === 0);
+
+  const route = fs.readFileSync(new URL('../src/app/api/symbol-search/route.js', import.meta.url), 'utf8');
+  ok('the search route applies the overlay', /applyCorporateActionsToSymbolList\(merged\)/.test(route));
+  ok('...after merging both of its stale inputs, not before',
+    route.indexOf('applyCorporateActionsToSymbolList(merged)') > route.indexOf('...ours.filter'));
 }
 
 console.log('\n=== 4. the rebuild invokes it, and invokes it LAST ===');

@@ -2,6 +2,7 @@ import { db } from '../../../lib/db';
 import { sql } from 'drizzle-orm';
 import { apiRateLimit } from '../../../lib/api-guard.mjs';
 import { readTickerIssuer } from '../../../lib/ticker-issuer';
+import { applyCorporateActionsToSymbolList } from '../../../lib/corporate-actions.mjs';
 
 export const runtime = 'nodejs';
 
@@ -64,7 +65,13 @@ async function buildTickers() {
   } catch { /* SEC list still works on its own */ }
 
   const seen = new Set(sec.map((x) => x.ticker));
-  const merged = sec.length || ours.length ? [...sec, ...ours.filter((o) => o.ticker && !seen.has(o.ticker))] : (CACHE || []);
+  let merged = sec.length || ours.length ? [...sec, ...ours.filter((o) => o.ticker && !seen.has(o.ticker))] : (CACHE || []);
+  // ⚠️ APPLIED LAST, BECAUSE BOTH INPUTS ABOVE CARRY THE PRE-MERGER NAME. SEC's company_tickers.json
+  // listed AOMC and OMEX as two live symbols both titled "Odyssey Marine Exploration Inc" eight days
+  // after the merger closed, and the 13F roll-up names a ticker from filings that say the same thing.
+  // Correcting the security master fixed every ticker page and did nothing here, because this index is
+  // built from SEC's file and never reads that table. See lib/corporate-actions.mjs.
+  merged = applyCorporateActionsToSymbolList(merged);
   if (merged.length) { CACHE = merged; CACHE_AT = Date.now(); }
   return CACHE || [];
 }

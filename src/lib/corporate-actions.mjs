@@ -143,6 +143,36 @@ export const CORPORATE_ACTIONS = [
   },
 ];
 
+/**
+ * Overlay the verified list onto a {ticker, name} symbol list, in place of whatever it was built from.
+ *
+ * ⚠️ THIS EXISTS BECAUSE SEARCH DOES NOT READ THE SECURITY MASTER AT ALL.
+ *
+ * /api/symbol-search builds its index straight from SEC's company_tickers.json, which is the stalest
+ * source in the building: measured on 2026-12-17, eight days after the merger, it listed BOTH 'AOMC'
+ * and 'OMEX' and titled both of them "Odyssey Marine Exploration Inc". So correcting
+ * security_identity, screener_meta and screener_stocks fixed every ticker page and left the search box
+ * answering "ODYSSEY MARINE EXPLORATION INC" for AOMC, offering the retired OMEX as a live result, and
+ * returning nothing at all for "american ocean" — the name the company actually has.
+ *
+ * Pure and synchronous, so it costs the search path one pass over a list it has already built.
+ */
+export function applyCorporateActionsToSymbolList(list) {
+  if (!Array.isArray(list) || !list.length) return list;
+  const byTicker = new Map(CORPORATE_ACTIONS.map((a) => [a.ticker, a]));
+  const out = [];
+  for (const row of list) {
+    const t = String(row?.ticker || '').toUpperCase();
+    const a = byTicker.get(t);
+    // A retired symbol is dropped from autocomplete rather than renamed. Its ticker page still exists
+    // and still serves the historical record — this only stops the search box offering a symbol that
+    // no longer trades as though a reader could still buy it.
+    if (a?.retire) continue;
+    out.push(a?.name ? { ...row, ticker: t, name: a.name } : row);
+  }
+  return out;
+}
+
 /** The record for one symbol, or null. Case-insensitive. */
 export function corporateActionFor(symbol) {
   const t = String(symbol || '').toUpperCase();
