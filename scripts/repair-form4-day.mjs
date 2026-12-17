@@ -242,6 +242,20 @@ async function applyAmendments(amendments) {
       `UPDATE insider_trades SET superseded_by = $1
        WHERE issuer_cik = $2 AND owner_cik = $3 AND period_of_report = $4
          AND is_amendment = false AND accession <> $1 AND superseded_by IS NULL
+
+           -- An amendment can only restate a filing that ALREADY EXISTED. Without this bound the
+
+           -- period rule also marks a LATER original superseded by an EARLIER amendment, which is
+
+           -- backwards: STDN filed 4 (07-21), 4/A (07-22) and then a SECOND Form 4 (07-30) for the
+
+           -- same period, and only the first is amended. COALESCE keeps today's behaviour when the
+
+           -- amendment itself is not stored, so this can never silently disable supersession.
+
+           AND filing_date <= COALESCE(
+
+                 (SELECT min(filing_date) FROM insider_trades amd WHERE amd.accession = $1), filing_date)
        RETURNING 1`,
       [a.accession, a.issuerCik, a.ownerCik, a.periodOfReport],
     );

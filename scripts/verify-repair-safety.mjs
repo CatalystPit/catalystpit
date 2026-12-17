@@ -153,7 +153,25 @@ const [a] = await sql`
          count(*) filter (where is_amendment and superseded_by is not null)::int both
   from insider_trades where filing_date = ${DAY}::date`;
 console.log(`  (${a.amendments} amendment rows, ${a.superseded} superseded rows on this day)`);
-ok(a.both === 0, 'no row is both an amendment and superseded');
+// ⚠️ A 4/A MAY ITSELF BE AMENDED, SO "BOTH" IS NOT THE DEFECT. This asserted that no row is both
+// an amendment and superseded, and it failed on correct data: ALZN filed 0001214659-26-011110 and
+// 0001214659-26-011111, both Form 4/A for period 2026-04-14, accepted two seconds apart on
+// 2026-08-31 — confirmed against the EDGAR filing index, not inferred. The later one restates the
+// earlier, the production lineage path recorded exactly that, and the row carries no
+// recovery_source, so no repair invented it. Sitewide, 11 amendment submissions are superseded.
+//
+// The real defect is the IMPOSSIBLE DIRECTION: superseded by something filed before it, which no
+// amendment can do. Ordered by (filing_date, accession) because a same-day chain is resolved by
+// accession sequence, which is exactly the ALZN case above.
+const backwards = await sql`
+  select a2.accession, a2.superseded_by from insider_trades a2
+    join insider_trades b2 on b2.accession = a2.superseded_by
+   where a2.filing_date = ${DAY}::date and a2.is_amendment and a2.superseded_by is not null
+     and (b2.filing_date, b2.accession) <= (a2.filing_date, a2.accession)
+   group by 1, 2`;
+ok(backwards.length === 0, 'no amendment is superseded by an earlier filing',
+  backwards.length ? backwards.map((r) => `${r.accession} <- ${r.superseded_by}`).join(', ')
+    : `${a.both} amendment row(s) superseded, all by a strictly later filing`);
 const orphan = await sql`
   select distinct t.accession from insider_trades t
    where t.filing_date = ${DAY}::date and t.is_amendment and t.issuer_cik is not null

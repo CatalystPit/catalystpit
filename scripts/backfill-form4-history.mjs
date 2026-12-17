@@ -216,6 +216,20 @@ async function applyAmendments(amendments) {
       `UPDATE insider_trades SET superseded_by = $1
        WHERE issuer_cik = $2 AND owner_cik = $3 AND period_of_report = $4
          AND is_amendment = false AND accession <> $1 AND superseded_by IS NULL
+
+           -- An amendment can only restate a filing that ALREADY EXISTED. Without this bound the
+
+           -- period rule also marks a LATER original superseded by an EARLIER amendment, which is
+
+           -- backwards: STDN filed 4 (07-21), 4/A (07-22) and then a SECOND Form 4 (07-30) for the
+
+           -- same period, and only the first is amended. COALESCE keeps today's behaviour when the
+
+           -- amendment itself is not stored, so this can never silently disable supersession.
+
+           AND filing_date <= COALESCE(
+
+                 (SELECT min(filing_date) FROM insider_trades amd WHERE amd.accession = $1), filing_date)
        RETURNING 1`,
       [a.accession, a.issuerCik, a.ownerCik, a.periodOfReport],
     );
@@ -318,15 +332,27 @@ async function applyAmendments(amendments) {
   // against covered_from, so this is what stops us saying "first buy ever".
   if (!DRY) {
     const r = await sql.query(`SELECT min(filing_date)::text mn, max(filing_date)::text mx FROM insider_trades`);
+    // ⚠️ THIS RUN DESCRIBES ITS OWN SWEEP, AND NOTHING WIDER. It writes sweep_note, not note.
+    //
+    // It used to write `note`, where the string "backfill 2023-09-12..2025-03-03, codes=P,S" was
+    // read as a statement about COVERAGE. It is not: it is this script's own window and code
+    // filter. Taken as coverage it was wrong twice over — no rows exist before 2025-03-03 at all,
+    // and open-market-only ran on to 2026-02-25, nearly a year past the date the string implies.
+    // `note` and `all_codes_from` are now DERIVED FROM THE ROWS by scripts/correct-history-meta.mjs,
+    // which is the only honest source for them, so this run must not overwrite them.
     await sql.query(
-      `UPDATE insider_history_meta SET covered_from = $1, covered_to = $2, complete = $3, note = $4, updated_at = now() WHERE id = 1`,
+      `UPDATE insider_history_meta SET covered_from = $1, covered_to = $2, complete = $3, sweep_note = $4, updated_at = now() WHERE id = 1`,
       // `complete` must mean the window was actually covered. It used to be derived from the day
       // budget alone, so a run that failed to read days still advertised complete coverage — and the
-      // UI phrases every historical badge against it ("first buy ever").
+      // UI phrases every historical badge against it ("first buy ever"). It answers "did the sweep
+      // finish", never "do we hold every transaction type"; those are different facts and the note
+      // now says so outright.
       [r[0]?.mn || null, r[0]?.mx || null, daysDone < MAX_DAYS && unresolvedDays.length === 0,
        `backfill ${iso(targetFrom)}..${iso(startFrom)}, codes=${KEEP_ALL ? 'ALL' : [...KEEP_CODES].join(',')}` +
        (unresolvedDays.length ? ` — INCOMPLETE: ${unresolvedDays.length} unreadable day(s), earliest ${firstUnresolvedDay}` : '')],
     );
+    console.log('[backfill] sweep_note updated. Re-run scripts/correct-history-meta.mjs to re-derive'
+      + ' note/all_codes_from from the rows this run added.');
   }
 
   // SUCCESS / PARTIAL, stated outright. The run used to print a tally that looked identical whether

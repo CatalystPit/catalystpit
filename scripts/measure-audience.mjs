@@ -30,6 +30,23 @@
 // nothing we run can manufacture a facebook.com or google.com referrer. So every
 // conclusion below is drawn from the referred subset, and the unreferred total is printed
 // as a ceiling, never as an audience figure.
+//
+// ── ⚠️ A REFERRER IS NOT A CHANNEL: FACEBOOK HERE IS BOUGHT TRAFFIC ────────
+//
+// Corrected 2026-12-16, after the owner confirmed Facebook visitors come from PAID Meta
+// advertising. Until then this script summed Facebook with Google, Bing and X into one
+// "CONFIRMED REFERRAL VISITORS" headline, and every report built on it presented bought
+// clicks as audience growth. Facebook is now reported on its own, outside the baseline,
+// and labelled PAID? because no dimension available here can separate a paid click from
+// an organic one — see the long note at the GROUPS table for what was tested and ruled out.
+//
+// Two numbers therefore exist and must never be added together in a growth claim:
+//   ORGANIC BASELINE  search + AI engines + X + other earned referrers.
+//   PAID/UNATTRIBUTED Facebook, whose paid share is unknown rather than estimated.
+//
+// Section 3's crawler counts are NOT traffic. A GPTBot fetch is a robot reading a page, and
+// it belongs to the same family of mistakes: it is printed to show what is being crawled,
+// never to imply a visitor.
 
 import { spawnSync } from 'node:child_process';
 
@@ -94,21 +111,42 @@ const ref = run(['vercel', 'metrics', '--data', '-', '--since', SINCE, '--json']
 console.log('\n2. WHERE THEY CAME FROM   (referred traffic is the trustworthy subset)');
 const rows = ref?.summary || [];
 if (rows.length) {
+  // AI engines are listed FIRST so a host like gemini.google.com is never swallowed by the
+  // google search pattern below it.
   const GROUPS = [
+    ['AI      chatgpt', /chatgpt\.com|openai\.com/i],
+    ['AI      perplexity', /perplexity\.ai/i],
+    ['AI      claude', /claude\.ai/i],
+    ['AI      gemini', /gemini\.google\.com|bard\.google\.com/i],
+    ['AI      copilot', /copilot\.microsoft\.com/i],
+    ['AI      grok', /grok\.com|^x\.ai$/i],
     ['SEARCH  google', /^(www\.)?google\.|googlequicksearchbox|^google\.com$/i],
-    ['SEARCH  bing', /bing\.com|msn\.com/i],
+    ['SEARCH  bing', /^(www\.)?bing\.com|msn\.com/i],
     ['SEARCH  duckduckgo', /duckduckgo/i],
-    ['SOCIAL  facebook', /facebook\.com$|^m\.facebook|^l\.facebook|^lm\.facebook/i],
+    ['PAID?   facebook', /facebook\.com$|^m\.facebook|^l\.facebook|^lm\.facebook/i],
     ['SOCIAL  x / twitter', /^t\.co$|twitter\.com|^x\.com$/i],
     ['SOCIAL  reddit', /reddit\.com/i],
-    ['AI      chatgpt/perplexity', /chatgpt\.com|openai\.com|perplexity\.ai|claude\.ai/i],
     ['OWN     catalystpit', /catalystpit\.com/i],
   ];
-  // ⚠️ THE FOUR CHANNELS THE BRIEF ASKS FOR, COUNTED SEPARATELY FROM EVERYTHING ELSE.
-  // Facebook, X, Google and Bing are the weekly scorecard. Everything else still prints, because a
-  // referrer we did not expect is the most interesting row on the page, but these four are the ones
-  // that get compared week over week.
-  const HEADLINE = ['SOCIAL  facebook', 'SOCIAL  x / twitter', 'SEARCH  google', 'SEARCH  bing'];
+  // ── ⚠️ FACEBOOK IS NOT IN THE ORGANIC BASELINE, AND IS NOT CALLED ORGANIC ────────────────
+  //
+  // The owner confirmed on 2026-12-16 that Facebook traffic comes from PAID Meta advertising.
+  // Every earlier scorecard counted those visitors in a "FACEBOOK + X + GOOGLE + BING" headline
+  // alongside organic search, which reported bought traffic as audience growth. It is split out
+  // here and labelled PAID?, with the question mark meaning exactly what it says: this script
+  // CANNOT tell a paid click from an organic one. Proven, not assumed — grouping this same metric
+  // by utmSource, utmCampaign, utmMedium and queryString on 2026-12-17 returned a single
+  // "(not set)" row covering all 651 views, the same answer those queries give for os, browser and
+  // pathname: dimensions the API accepts and this project does not populate. The CDN request log
+  // carries requestPath without its query string and is retained for hours, not weeks, so the
+  // split cannot be recovered after the fact either.
+  //
+  // So the paid share is UNATTRIBUTED, never estimated. The host split below is printed as a
+  // signal and must not be read as a measurement.
+  const ORGANIC = ['SEARCH  google', 'SEARCH  bing', 'SEARCH  duckduckgo', 'SOCIAL  x / twitter',
+    'SOCIAL  reddit', 'AI      chatgpt', 'AI      perplexity', 'AI      claude', 'AI      gemini',
+    'AI      copilot', 'AI      grok'];
+  const HEADLINE = ORGANIC;
   const bucket = new Map();
   let unref = { views: 0, visitors: 0 };
   for (const r of rows) {
@@ -131,14 +169,39 @@ if (rows.length) {
   }
   console.log('   ' + '-'.repeat(48));
   console.log('   ' + pad('TOTAL REFERRED (trustworthy)', 30) + rpad(num(refViews), 8));
-  console.log('\n   CONFIRMED REFERRAL VISITORS — the weekly number');
+  // ── THE ORGANIC BASELINE — the number the 90-day mission is actually judged on ──────────
+  console.log('\n   ORGANIC REFERRAL VISITORS — the weekly number (NO paid traffic in here)');
   let headVisitors = 0;
   for (const k of HEADLINE) {
     const v = bucket.get(k) || { views: 0, visitors: 0 };
+    if (!v.visitors) continue;                       // don't pad the list with zeroes
     headVisitors += v.visitors;
     console.log('   ' + pad('  ' + k.split(/\s+/).slice(1).join(' '), 30) + rpad(num(v.visitors), 8) + '  visitors');
   }
-  console.log('   ' + pad('  FACEBOOK + X + GOOGLE + BING', 30) + rpad(num(headVisitors), 8) + '  visitors');
+  const aiVisitors = ORGANIC.filter((k) => k.startsWith('AI'))
+    .reduce((a, k) => a + (bucket.get(k)?.visitors ?? 0), 0);
+  console.log('   ' + '-'.repeat(48));
+  console.log('   ' + pad('  ORGANIC BASELINE', 30) + rpad(num(headVisitors), 8) + '  visitors');
+  console.log('   ' + pad('  of which AI answer engines', 30) + rpad(num(aiVisitors), 8) + '  visitors');
+
+  // ── PAID, STATED SEPARATELY AND NEVER ADDED TO THE LINE ABOVE ─────────────────────────
+  const fb = bucket.get('PAID?   facebook') || { views: 0, visitors: 0 };
+  console.log('\n   PAID / UNATTRIBUTED — Meta advertising, excluded from the baseline');
+  console.log('   ' + pad('  facebook (all hosts)', 30) + rpad(num(fb.visitors), 8) + '  visitors');
+  const fbHosts = rows.filter((r) => /facebook/i.test(r.referrerHostname || ''))
+    .sort((a, b) => b.views - a.views);
+  for (const r of fbHosts) {
+    // l./lm. are Facebook's outbound link shim, which organic posts and comments tend to use;
+    // a bare facebook.com/m.facebook.com referrer is more typical of an ad. A TENDENCY, NOT A TEST:
+    // both hosts appear for both kinds of click, so this never becomes a paid/organic number.
+    const shim = /^l\.|^lm\./i.test(r.referrerHostname) ? '  (link shim — more often organic)' : '';
+    console.log('   ' + pad(`    ${r.referrerHostname}`, 30) + rpad(num(r.visitors), 8) + `  visitors${shim}`);
+  }
+  console.log('   ' + pad('  paid share of these', 30) + rpad('UNKNOWN', 8)
+    + '  no utm/query dimension exists — see the note in this file');
+  console.log(`   ${'-'.repeat(48)}`);
+  console.log('   ' + pad('  ORGANIC + PAID', 30) + rpad(num(headVisitors + fb.visitors), 8)
+    + '  visitors  <- never quote this as growth');
 
   // ── PER-SOURCE CHANGE, MEASURED RATHER THAN REMEMBERED ───────────────────
   //
@@ -153,26 +216,40 @@ if (rows.length) {
   try {
     const { readFileSync, appendFileSync, existsSync } = await import('node:fs');
     const HIST = 'docs/audience-history.jsonl';
+    // `total` is the ORGANIC baseline and excludes facebook, which is recorded beside it as paid.
+    // Rows written before 2026-12-17 have facebook INSIDE total; they are kept rather than rewritten,
+    // because a measurement history that gets edited is no longer a measurement history. The
+    // `organic` key is what later runs compare, and its absence marks the pre-correction rows.
     const row = { ts: new Date().toISOString(), days: DAYS,
       visitors: t ? t.visitors : null, views: t ? t.views : null,
-      facebook: (bucket.get('SOCIAL  facebook') || { visitors: 0 }).visitors,
+      facebook_paid: (bucket.get('PAID?   facebook') || { visitors: 0 }).visitors,
       x: (bucket.get('SOCIAL  x / twitter') || { visitors: 0 }).visitors,
       google: (bucket.get('SEARCH  google') || { visitors: 0 }).visitors,
       bing: (bucket.get('SEARCH  bing') || { visitors: 0 }).visitors,
+      ai: aiVisitors,
+      organic: headVisitors,
       total: headVisitors };
     const prior = existsSync(HIST)
       ? readFileSync(HIST, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
         .filter((r) => r.days === DAYS).pop()
       : null;
     if (prior) {
-      const d = (k) => { const v = row[k] - prior[k]; return (v > 0 ? '+' : '') + v; };
+      const d = (k) => {
+        if (prior[k] == null) return 'n/a';          // pre-correction row: the key did not exist
+        const v = row[k] - prior[k]; return (v > 0 ? '+' : '') + v;
+      };
       console.log(`\n   CHANGE BY SOURCE since the previous ${DAYS}-day run (${prior.ts.slice(0, 16)}Z)`);
-      console.log('   ' + pad('  facebook', 30) + rpad(d('facebook'), 8)
-        + pad('  google', 12) + rpad(d('google'), 8));
-      console.log('   ' + pad('  x / twitter', 30) + rpad(d('x'), 8)
+      console.log('   ' + pad('  google', 30) + rpad(d('google'), 8)
         + pad('  bing', 12) + rpad(d('bing'), 8));
-      console.log('   ' + pad('  TOTAL', 30) + rpad(d('total'), 8)
+      console.log('   ' + pad('  x / twitter', 30) + rpad(d('x'), 8)
+        + pad('  ai engines', 12) + rpad(d('ai'), 8));
+      console.log('   ' + pad('  ORGANIC BASELINE', 30) + rpad(d('organic'), 8)
         + '   (window slides hourly — small moves are the window, not a result)');
+      console.log('   ' + pad('  facebook (paid, not growth)', 30) + rpad(d('facebook_paid'), 8));
+      if (prior.organic == null) {
+        console.log('   ^ "n/a" means the previous run predates the 2026-12-16 paid-traffic'
+          + ' correction and counted Facebook inside its total.');
+      }
     }
     if (process.argv.includes('--record')) {
       appendFileSync(HIST, JSON.stringify(row) + '\n');
@@ -198,6 +275,10 @@ if (rows.length) {
 
 // ── 3. VERIFIED CRAWLERS ──────────────────────────────────────────────────
 console.log('\n3. VERIFIED CRAWLERS   (Vercel resolves these by IP, not user-agent)');
+console.log('   ⚠️ THESE ARE ROBOTS, NOT VISITORS. Crawl volume is not growth and must never be');
+console.log('   reported as traffic, reach or audience. A training crawler (GPTBot, ClaudeBot) is');
+console.log('   not even an AI-search fetch; AI-driven VISITS appear in section 2 under AI, or not');
+console.log('   at all. Section 2 is the audience; this section is only what is being read.');
 const bots = ['googlebot', 'bingbot', 'gptbot', 'perplexitybot', 'claudebot', 'ahrefsbot'];
 console.log('   ' + pad('bot', 18) + rpad('requests', 10) + '  allow/challenge');
 console.log('   ' + '-'.repeat(48));

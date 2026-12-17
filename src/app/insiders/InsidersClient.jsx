@@ -119,7 +119,11 @@ const mapRow = (r) => ({
 
 const CATEGORIES = [
   { key:'latest',       label:'LATEST FILINGS',  sub:'newest buys & sells' },
-  { key:'all',          label:'ALL FILINGS',     sub:'every Form 4 · live' },
+  // ⚠️ NOT "every Form 4". This chip said that, and it was a completeness claim the data does not
+  // support: open-market-only coverage runs to 2026-02-25, and even the live window reconciles to
+  // ~99%, not 100%. The honest distinction between this chip and LATEST FILINGS is transaction
+  // TYPE — it drops the P/S filter — so that is what it now says.
+  { key:'all',          label:'ALL FILINGS',     sub:'all transaction types' },
   { key:'buying',       label:'INSIDER BUYING',  sub:'open-market buys' },
   { key:'selling',      label:'INSIDER SELLING', sub:'open-market sells' },
   { key:'ceo',          label:'CEO PURCHASES',   sub:'chief-exec buys' },

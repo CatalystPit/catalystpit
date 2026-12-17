@@ -49,10 +49,22 @@ const FROM = '2026-03-16';
 // --to= overrides it for reproducing a published figure. EXPECT stays hardcoded on purpose: it is
 // the snapshot the drafts were written against, and a change in it must be a deliberate edit with
 // the new numbers read off this output, never a silent drift.
+// ── ⚠️ THE WINDOW MUST BE DERIVED THROUGH THE SAME GATE AS THE ROWS ──────────
+//
+// This read max(transaction_date) from the UNFILTERED table while every row below is drawn through
+// visibleRowPredicate at the free cutoff. The two disagree by exactly one filing day, because Form 4s
+// arrive after the bell and the free tier holds the newest day back — so on 2026-12-16 the window
+// stretched to 12-16 while the rows stopped at 12-11, and the suite reported "3 scheduled sessions
+// with no row" for three days the trust HAD sold on and we simply could not show yet. That is the
+// worst kind of red: it accuses the data of a gap that is really a visibility boundary, and the
+// tempting "fix" is to bump EXPECT to numbers no reader can verify on the page the post links to.
+//
+// Both halves now read the same gate, so the window ends at the last PUBLICLY VISIBLE sale date and
+// the post can only ever claim what a visitor can confirm.
 const TO = (process.argv.find((a) => a.startsWith('--to=')) || '').split('=')[1]
-  || (await sql`select to_char(max(transaction_date),'YYYY-MM-DD') d from insider_trades
-       where ticker = 'HSY' and owner_cik = '938543' and transaction_code = 'S'
-         and is_amendment is not true and coalesce(superseded_by,'') = ''`)[0].d;
+  || (await sql.query(`select to_char(max(i.transaction_date),'YYYY-MM-DD') d from insider_trades i
+       where i.ticker = 'HSY' and ${pred} and i.executive ilike '%HERSHEY TRUST%'
+         and i.transaction_code = 'S'`, [cutoff]))[0].d;
 // The published figures. Changing a number here is the only way to change the post's claim.
 // Snapshot the published drafts are written against. Updated 2026-12-16 from 187/1,870,000/77 after
 // accession 0000950142-26-003272 (filed 2026-12-14) extended the sequence by two sessions.
