@@ -200,7 +200,7 @@ if (!process.env.DATABASE_URL) {
   // Write the exact stale values the pipeline produced on 2026-12-17, then let the apply step run.
   await raw.query(`update security_identity set name = 'ODYSSEY MARINE EXPLORATION INC', source = 'form4' where ticker = 'AOMC'`);
   await raw.query(`update screener_meta set name = 'ODYSSEY MARINE EXPLORATION INC', shares_out = 2347568, market_cap = 16479927.36 where ticker = 'AOMC'`);
-  await raw.query(`update screener_stocks set company = 'ODYSSEY MARINE EXPLORATION INC', market_cap = 16479927.36 where ticker = 'AOMC'`);
+  await raw.query(`update screener_stocks set company = 'ODYSSEY MARINE EXPLORATION INC', market_cap = 16479927.36, shares_out = 2347568 where ticker = 'AOMC'`);
   // ⚠️ THE RETIRED ROW IS PUT BACK FIRST, AND THAT IS NOT BOILERPLATE — IT IS THE BUG THIS SUITE
   // ALREADY HAD. Without this insert the OMEX assertions passed with `retire` flipped to false, because
   // an earlier run had already deleted the row: the test was reading a state it had caused rather than
@@ -229,10 +229,15 @@ if (!process.env.DATABASE_URL) {
   ok('the pre-merger share count is gone', sm?.shares_out === null, String(sm?.shares_out));
   ok('the capitalisation built on it is gone', sm?.market_cap === null, String(sm?.market_cap));
 
-  const ss = await raw.query(`select company, market_cap from screener_stocks where ticker = 'AOMC'`);
+  const ss = await raw.query(`select company, market_cap, shares_out, float_shares from screener_stocks where ticker = 'AOMC'`);
   if (ss.length) {
     ok('the screener copy of the name is corrected', ss[0].company === 'American Ocean Minerals Corporation', ss[0].company);
     ok('the screener copy of the capitalisation is gone', ss[0].market_cap === null, String(ss[0].market_cap));
+    // ⚠️ THE FOURTH COPY. /api/screener reads this table directly, not screener_meta, so with this
+    // column left populated the Screener went on answering "sharesOut":2347568 after the ticker page
+    // was clean — measured in production, which is why there is an assertion here rather than a note.
+    ok('the screener copy of the share count is gone', ss[0].shares_out === null, String(ss[0].shares_out));
+    ok('and the float that would outlive it', ss[0].float_shares === null, String(ss[0].float_shares));
   } else { ok('AOMC has a screener row', false, 'no row'); }
 
   const omex = await raw.query(`select 1 from screener_stocks where ticker = 'OMEX'`);

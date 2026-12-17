@@ -220,9 +220,14 @@ export async function applyCorporateActions(db, sql) {
       const r1 = await db.execute(sql`
         update screener_meta set shares_out = null, market_cap = null
          where ticker = ${t} and (shares_out is not null or market_cap is not null)`);
+      // ⚠️ screener_stocks CARRIES ITS OWN shares_out, AND MISSING IT COST A ROUND TRIP TO PRODUCTION.
+      // After the first deploy the ticker page was clean and /api/screener?ticker=AOMC still answered
+      // `"sharesOut":2347568` — a FOURTH copy of the pre-merger count, in the table the Screener reads
+      // directly rather than through screener_meta's provenance gate. float_shares goes with it: a float
+      // is a subset of an outstanding count we have just withdrawn, so it cannot be left standing alone.
       const r2 = await db.execute(sql`
-        update screener_stocks set market_cap = null
-         where ticker = ${t} and market_cap is not null`);
+        update screener_stocks set market_cap = null, shares_out = null, float_shares = null
+         where ticker = ${t} and (market_cap is not null or shares_out is not null or float_shares is not null)`);
       const n = (r1.rowCount ?? 0) + (r2.rowCount ?? 0);
       if (n) did.changes.push(`shares+market cap suppressed (${n} rows)`);
     }
