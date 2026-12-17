@@ -91,6 +91,23 @@ export const CORPORATE_ACTIONS = [
     classificationNote: 'SEC assigns this registrant SIC code 4400 (Water Transportation). That is the '
       + 'classification on file for the pre-merger registrant and has not been updated since the merger; it is '
       + 'a regulatory code, not a description of the current business.',
+    // ⚠️ THE FINANCIALS ON THIS PAGE ARE THE PREDECESSOR'S, AND NOTHING SAID SO.
+    //
+    // screener_fundamentals carries revenue of $232,012 and a net loss of $31.0M for the twelve months
+    // to 2026-09-30 under the ticker AOMC. Those are Odyssey's results: the period closed ten weeks
+    // before the merger, and the accounting acquirer is Legacy AOM, whose own audited statements the
+    // 8-K incorporates separately. The existing data note dates them correctly ("they describe that
+    // period and not today") but attributes them to "this company", which after a reverse merger is
+    // the wrong company.
+    //
+    // Nothing is deleted and no figure is restated. The period is right, the filings are real, and a
+    // reader comparing them to a post-merger share price needs to know they belong to the predecessor
+    // — which is the whole of what this sentence does. No valuation multiple is published from them:
+    // market cap is suppressed above, so P/S and every EV multiple are withheld with it.
+    financialsNote: 'Financial figures for periods ending before 9 December 2026 are those of the '
+      + 'predecessor, Odyssey Marine Exploration, Inc., and do not reflect the merged business or its '
+      + 'post-merger capital structure. The accounting acquirer in the merger was American Ocean Minerals '
+      + 'Corporation (the Delaware subsidiary), whose own financial statements are filed separately.',
     evidence: [
       'https://www.sec.gov/Archives/edgar/data/798528/000119312526493784/d191698d8k.htm',
       'https://www.sec.gov/Archives/edgar/data/798528/000090266426004833/primary_doc.xml',

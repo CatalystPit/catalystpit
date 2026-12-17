@@ -156,6 +156,9 @@ function corporateActionSentences(v) {
   }
   if (a.business) out.push(a.business);
   if (a.classificationNote) out.push(a.classificationNote);
+  // Only where the page actually prints financials. A predecessor caveat on a page with no figures to
+  // qualify is noise, and this paragraph's whole rule is that a sentence with nothing to say is not written.
+  if (a.financialsNote && v?.fundamentals) out.push(a.financialsNote);
   return out;
 }
 

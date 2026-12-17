@@ -88,6 +88,18 @@ console.log('\n=== 3. the page says it, and says what the SIC code is ===');
   const iClose = s.findIndex((x) => /last completed session/i.test(x));
   ok('the caveat precedes the market data', iCls >= 0 && (iClose === -1 || iCls < iClose));
 
+  // ⚠️ THE PREDECESSOR CAVEAT APPEARS ONLY WHERE THERE ARE FIGURES TO QUALIFY. AOMC's page carries
+  // revenue and a net loss for the twelve months to 2026-09-30 — Odyssey's results, ten weeks before
+  // the merger — attributed by the existing data note to "this company".
+  ok('with no fundamentals, no predecessor caveat is written',
+    !/predecessor/.test(researchSummary(aomcView).sentences.join(' ')));
+  const withFigures = { ...aomcView, fundamentals: { ttmEndDate: '2026-09-30' } };
+  const wf = researchSummary(withFigures).sentences.join(' ');
+  ok('with fundamentals, the figures are named as the predecessor’s', /are those of the predecessor/.test(wf));
+  ok('...and the predecessor is named', /Odyssey Marine Exploration/.test(wf));
+  ok('...and it says they exclude the post-merger capital structure',
+    /do not reflect the merged business or its post-merger capital structure/.test(wf));
+
   const omexView = { symbol: 'OMEX', identity: { companyName: 'Odyssey Marine Exploration, Inc.', exchange: 'NASDAQ' } };
   const o = researchSummary(omexView).sentences.join(' ');
   ok('a retired symbol says so', /no longer trades/.test(o));
