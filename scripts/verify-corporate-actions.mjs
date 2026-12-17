@@ -26,6 +26,7 @@ import {
   CORPORATE_ACTIONS, corporateActionFor, applyCorporateActions, applyCorporateActionsToSymbolList,
 } from '../src/lib/corporate-actions.mjs';
 import { researchSummary } from '../src/lib/ticker-research.mjs';
+import { IDENTITY_SOURCES } from '../src/lib/security-identity.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) pass++; else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
@@ -254,6 +255,25 @@ if (!process.env.DATABASE_URL) {
     `${before[0].candles} -> ${after[0].candles}`);
   ok('OMEX insider filings are preserved', after[0].insiders === before[0].insiders && after[0].insiders > 0,
     `${before[0].insiders} -> ${after[0].insiders}`);
+
+  // ⚠️ THE NIGHTLY REFRESH ITSELF, RUN AGAINST THE LIVE ROW. Everything above proves the apply step
+  // REPAIRS the name; this proves the refresh can no longer BREAK it. The statement below is
+  // refreshSecurityIdentity's own upsert — the same ON CONFLICT ... WHERE rank comparison, with the
+  // same rank array derived from IDENTITY_SOURCES — carrying exactly what EDGAR serves today: the
+  // pre-merger conformed name under source 'form4'. Before 'corporate_action' entered the precedence
+  // this overwrote the verified name on every single run, and the rebuild's later re-assert hid it.
+  const ranks = IDENTITY_SOURCES.map((s) => `'${s}'`).join(',');
+  await raw.query(
+    `insert into security_identity (ticker, name, source, updated_at)
+          values ('AOMC', 'ODYSSEY MARINE EXPLORATION INC', 'form4', now())
+     on conflict (ticker) do update set
+          name = excluded.name, source = excluded.source, updated_at = excluded.updated_at
+      where coalesce(array_position(ARRAY[${ranks}]::text[], excluded.source), 99)
+         <= coalesce(array_position(ARRAY[${ranks}]::text[], security_identity.source), 99)`);
+  const [guarded] = await raw.query(`select name, source from security_identity where ticker = 'AOMC'`);
+  ok('the nightly identity upsert CANNOT overwrite a verified name',
+    guarded?.name === 'American Ocean Minerals Corporation', guarded?.name);
+  ok('...and the override keeps its provenance', guarded?.source === 'corporate_action', guarded?.source);
 
   // Idempotent: a second run is a no-op, which is what makes it safe to re-assert nightly.
   const second = await applyCorporateActions(db, sqlTag);
