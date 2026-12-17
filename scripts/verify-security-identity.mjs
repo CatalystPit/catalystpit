@@ -15,7 +15,7 @@
 // Run: node scripts/verify-security-identity.mjs
 
 import {
-  IDENTITY_SOURCES, sourceRank, cleanIdentityName, pickIdentity,
+  IDENTITY_SOURCES, sourceRank, cleanIdentityName, pickIdentity, shouldReplaceIdentity,
   resolveFilerName, parseSecTickerFile, buildIdentities,
 } from '../src/lib/security-identity.mjs';
 
@@ -24,8 +24,19 @@ const ok = (n, c, d = '') => { if (c) pass++; else { fail++; console.error(`  FA
 
 console.log('\n=== the precedence is an order, and it is the one we documented ===');
 {
-  ok('four sources, highest first',
-    IDENTITY_SOURCES.join() === 'form4,registrant,sec_ticker,provider');
+  ok('five sources, highest first',
+    IDENTITY_SOURCES.join() === 'corporate_action,form4,registrant,sec_ticker,provider');
+  // ⚠️ THE VERIFIED OVERRIDE OUTRANKS EVERY AUTOMATED SOURCE, because all four of those resolve to
+  // EDGAR's conformed registrant name and therefore go stale TOGETHER the moment a registrant is
+  // renamed. Without this rank the nightly refresh overwrote a verified post-merger name with the
+  // pre-merger one on every run. See the note on IDENTITY_SOURCES and lib/corporate-actions.mjs.
+  ok('a verified corporate action outranks a filed name',
+    sourceRank('corporate_action') < sourceRank('form4'));
+  ok('...and cannot be displaced by any automated source',
+    ['form4', 'registrant', 'sec_ticker', 'provider']
+      .every((s) => !shouldReplaceIdentity('corporate_action', s)));
+  ok('...but a newer corporate action still replaces an older one',
+    shouldReplaceIdentity('corporate_action', 'corporate_action'));
   ok('a filed name outranks a registrant name', sourceRank('form4') < sourceRank('registrant'));
   ok('a registrant name outranks SEC\'s standing list', sourceRank('registrant') < sourceRank('sec_ticker'));
   // THE ONE THAT MATTERS COMMERCIALLY. The vendor is temporary and its naming is licensed; it must

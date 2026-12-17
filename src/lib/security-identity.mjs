@@ -42,7 +42,28 @@ import { isIngestableSymbol, TICKER_PLACEHOLDERS } from './ticker-symbol.mjs';
  *     under ZTS. A page titled with an industry is a false fact about a real company; a page with no
  *     name is merely a page with no name. cleanIdentityName refuses them at the door.
  */
-export const IDENTITY_SOURCES = Object.freeze(['form4', 'registrant', 'sec_ticker', 'provider']);
+// ⚠️ 'corporate_action' IS FIRST, AND IT IS THE ONLY SOURCE A HUMAN WRITES.
+//
+// Every other entry below resolves, in the end, to EDGAR's CONFORMED registrant name — Form 4s carry
+// it, the registrant list carries it, SEC's ticker file carries it. So when a registrant changes its
+// name, all four degrade together and all four degrade silently: for eight days after the Odyssey/AOM
+// merger closed on 2026-12-09, every source here still said "ODYSSEY MARINE EXPLORATION INC",
+// including Form 4s filed on 2026-12-15 and 2026-12-16. EDGAR updates a conformed name on the
+// registrant's next cover-page filing, not on the 8-K that announces the change, so the lag is weeks
+// and nothing automated can shorten it.
+//
+// A corporate-action entry is a name read out of a filing by a person and committed to the repository
+// with the filing cited beside it (see lib/corporate-actions.mjs). It outranks the automated sources
+// because it is strictly better evidence about the same question, and because the alternative is what
+// actually happened: it was stored with a source nothing recognised, sourceRank returned Infinity,
+// and the nightly refresh overwrote the verified name with the stale one every single night. The
+// rebuild re-asserted it afterwards, so the end state was right and the invariant was not — which is
+// precisely the kind of green-while-wrong that gets found months later.
+//
+// It is never PRODUCED by refreshSecurityIdentity: buildIdentities only emits the four automated
+// sources, so this rank does not let anything new in. It only stops the four from evicting a verified
+// name they cannot yet know is wrong.
+export const IDENTITY_SOURCES = Object.freeze(['corporate_action', 'form4', 'registrant', 'sec_ticker', 'provider']);
 const RANK = new Map(IDENTITY_SOURCES.map((s, i) => [s, i]));
 
 // ── IS THIS STRING A TRADEABLE TICKER WE CAN PUT ON A CARD? ──────────────────

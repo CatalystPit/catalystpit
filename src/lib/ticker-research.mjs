@@ -1,8 +1,16 @@
 // ── THE RESEARCH LAYER OF A TICKER PAGE: PROSE, LINKS AND LIMITS ────────────
 //
 // Pure functions over the public view model from ticker-seo-view.mjs. No database, no network, no
-// environment, no imports. Same reason as that file: the thing worth testing here is what the page
+// environment. Same reason as that file: the thing worth testing here is what the page
 // SAYS, and a test that can only run inside Next tests nothing.
+//
+// ⚠️ ONE IMPORT, AND IT KEEPS THAT PROMISE RATHER THAN BREAKING IT. This header used to end "no
+// imports". corporate-actions.mjs is a static list of facts read out of SEC filings plus one function
+// that takes a db handle as an argument — it opens no connection, reads no environment and fetches
+// nothing, so importing it costs none of the three properties the rule exists to protect. The rule was
+// never about the count of import statements; it was about this file staying runnable in a bare Node
+// process, which it still is.
+import { corporateActionFor } from './corporate-actions.mjs';
 //
 // ── ⚠️ WHAT THIS IS FOR, AND WHAT IT IS FORBIDDEN TO BE ─────────────────────
 //
@@ -120,6 +128,35 @@ function identitySentence(v) {
   // ⚠️ "reports" rather than "has": the share count is a filed figure as of a cover page, and the
   // capitalisation is that figure times our last licensed close. Neither is a live measurement.
   return size.length ? `${lead} It reports ${oxford(size)}.` : lead;
+}
+
+/**
+ * A verified corporate action, in the issuer's own terms.
+ *
+ * ⚠️ THIS EXISTS BECAUSE THE CLASSIFICATION SLOT READS AS A DESCRIPTION AND IS NOT ONE.
+ *
+ * identitySentence prints ", classified in Water Transportation" for AOMC, which is a true statement
+ * about SEC's SIC file and a false impression of a company whose business is now seabed minerals. The
+ * honest repair is not to delete the code — it is a real, current regulatory fact, and inventing a
+ * replacement industry from no licensed source would be worse — but to say in the same paragraph what
+ * the code is and what the business is, sourced to the filing.
+ *
+ * ⚠️ AND IT READS THE LIST DIRECTLY RATHER THAN TAKING A VIEW-MODEL FIELD. The corporate-action record
+ * is a static import, so threading it through buildPublicView would add a field to the serialized
+ * public view that carries no information the page cannot already look up. Fewer moving parts, and the
+ * provenance stays in one file.
+ */
+function corporateActionSentences(v) {
+  const a = corporateActionFor(v?.symbol);
+  if (!a) return [];
+  const out = [];
+  if (a.action === 'retired' && a.successorTicker) {
+    out.push(`${v.symbol} was replaced by ${a.successorTicker} on ${dayLong(a.effectiveDate)} and no longer trades. `
+      + `The price history and filings below are the historical record under the former symbol.`);
+  }
+  if (a.business) out.push(a.business);
+  if (a.classificationNote) out.push(a.classificationNote);
+  return out;
 }
 
 /** The last completed session, and the one before it. Never a quote. */
@@ -330,6 +367,10 @@ function dividendSentence(v) {
 export function researchSummary(view) {
   const sentences = [
     identitySentence(view),
+    // Immediately after the identity, because it qualifies the identity: the name, the symbol and the
+    // classification printed above all changed or went stale on one date, and a reader who gets to the
+    // closing price before learning that has already been misled.
+    ...corporateActionSentences(view),
     closeSentence(view),
     performanceSentence(view),
     insiderSentence(view),

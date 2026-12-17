@@ -15,6 +15,7 @@ import { neon } from '@neondatabase/serverless';
 import { isSicDescription, SIC_DESCRIPTIONS } from '../src/lib/sic-descriptions.mjs';
 import { buildIndex, resolveCompanies, looksLikeIndustry } from '../src/lib/company-symbols.mjs';
 import { buildPublicView } from '../src/lib/ticker-seo-view.mjs';
+import { IDENTITY_SOURCES } from '../src/lib/security-identity.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -270,9 +271,15 @@ if (!process.env.DATABASE_URL) {
   ok('⚠️ every stored name is the master\'s name, not a second derivation', prov.unaccounted === 0,
     'unaccounted ' + prov.unaccounted);
 
-  // And the master's own sources are the four ranked ones — nothing else may write it.
+  // And the master's own sources are the ranked ones — nothing else may write it.
+  //
+  // ⚠️ DERIVED FROM IDENTITY_SOURCES, NOT RETYPED. This list was a hard-coded copy of the precedence,
+  // so adding 'corporate_action' to the single definition in security-identity.mjs failed here against
+  // correct code — the assertion was pinning the NAMES it knew rather than the property it is for,
+  // which is "nothing outside the declared hierarchy writes this column". The hierarchy now has one
+  // definition and this reads it, which is the same rule the upsert's rank array already follows.
   const srcs = await sql.query('select distinct source from security_identity order by 1');
-  const allowed = new Set(['form4', 'registrant', 'sec_ticker', 'provider']);
+  const allowed = new Set(IDENTITY_SOURCES);
   const rogue = srcs.map((r) => r.source).filter((x) => !allowed.has(x));
   ok('⚠️ the master carries no source outside the declared hierarchy', rogue.length === 0, rogue.join(' '));
 

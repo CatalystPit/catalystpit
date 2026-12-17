@@ -31,6 +31,7 @@ import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
 import { isExchangeTestSymbol } from './ticker-symbol.mjs';
 import { readSecurityIdentity, refreshSecurityIdentity, filerNameMap } from './security-identity';
+import { applyCorporateActions } from './corporate-actions.mjs';
 import { captureFundamentalSnapshot } from './fundamental-snapshot';
 
 // Populates the screener_stocks universe from data we ALREADY own (no external provider):
@@ -1792,6 +1793,21 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // WRAPPED, because this is data collection for future research and must never be able to fail the
   // nightly rebuild that the whole product depends on. A missed day is a missed day; a broken
   // screener is an outage.
+  // ⚠️ VERIFIED CORPORATE ACTIONS ARE RE-ASSERTED LAST, AFTER EVERY WRITER ABOVE HAS FINISHED.
+  //
+  // The AOMC page published "Odyssey Marine Exploration Inc. ... 2,347,568 shares outstanding" for
+  // eight days after the merger closed, and nothing in this rebuild was broken: EDGAR still serves the
+  // pre-merger conformed name and SEC's newest cover-page share count is pre-merger too. A one-off
+  // UPDATE would therefore have been reverted by this very function the following morning. Running the
+  // list here — inside the only thing that rewrites the universe, so a manual admin rebuild gets it too
+  // — is what makes the correction survive the pipeline instead of racing it. See lib/corporate-actions.
+  //
+  // NOT wrapped in optional(): it is small, it is three statements per entry, and a rebuild that
+  // silently skipped it would republish the stale name under a green heartbeat, which is the exact
+  // failure being fixed. It throws, and the cron records the failure.
+  const corpActions = await applyCorporateActions(db, sql);
+  if (corpActions.length) console.log(`[screener] corporate actions applied: ${JSON.stringify(corpActions)}`);
+
   let snapshot = null;
   snapshot = await optional('snapshot', budgetMs, () => captureFundamentalSnapshot(), null);
   if (snapshot) console.log(`[screener] fundamental snapshot: ${JSON.stringify(snapshot)}`);
