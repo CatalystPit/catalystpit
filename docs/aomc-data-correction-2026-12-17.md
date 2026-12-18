@@ -97,14 +97,44 @@ estimated in its place."*
 **This self-heals.** When the issuer files its next cover page, the existing SEC ingest picks it up with
 no code change.
 
-### Two claims in the complaint I did not adopt
+### One claim in the complaint I did not adopt
 
-- **"Current business is a deep-sea critical minerals platform."** The filings do not use that phrase,
-  and **"Pacific Critical Minerals, Inc." is the entity Odyssey's Mexican interest was spun OUT to** —
-  so the phrasing is actively misleading about what AOMC now holds. The page instead quotes Item 8.01.
-- **"New CUSIP: 028710101."** The CUSIP is confirmed by two independent filers, but the 8-K says the
-  number *"is expected to remain the same"* — it did not change at the merger. It is recorded as the
-  current CUSIP without claiming the merger changed it.
+- **"Current business is a deep-sea critical minerals platform."** No SEC filing uses that phrase, and
+  **"Pacific Critical Minerals, Inc." is the entity Odyssey's Mexican interest was spun OUT to** — so
+  as a summary of what AOMC now holds it is misleading. The page instead quotes Item 8.01 verbatim.
+  (The phrase does appear in the issuer's own press-release headline, which Nasdaq links from
+  ECA2026-922: *"…Complete Merger, Creating U.S.-Based Deep-Sea Critical Minerals Platform"*. That is
+  where the adviser's wording came from. A press-release headline is still not a filed description,
+  and the spun-out entity's name makes the specific phrasing worse, not better.)
+
+### CORRECTED 2026-12-17: the CUSIP did change
+
+An earlier version of this report said the CUSIP *"did not change at the merger"*, on the strength of
+the 8-K's sentence *"The CUSIP number for the common stock is expected to remain the same."* **That was
+wrong, and the complaint was right.** Nasdaq Equity Corporate Actions Alert ECA2026-922 states the
+change explicitly:
+
+```
+The details of the name, symbol, & CUSIP changes are as follows:
+  Current Company Name & Issue Type : Odyssey Marine Exploration, Inc. Common Stock
+  New Company Name & Issue Type     : American Ocean Minerals Corporation Common Stock
+  Current CUSIP                     : 676118300
+  New CUSIP                         : 028710101
+  Current Symbol                    : OMEX          New Symbol: AOMC
+  Marketplace Effective Date        : Thursday, December 10, 2026
+```
+
+The 8-K's sentence was filed the day before closing and is a forward-looking expectation; the notice is
+the marketplace's record of the action it actually carried out, published on the closing date. Both
+post-closing Schedule 13 cover pages carry `028710101` (13D/A `0000902664-26-004833`, and the 13G/A
+filed the same day). Verified by re-fetching the notice and the 8-K.
+
+`lib/corporate-actions.mjs` now records `cusip: '028710101'` **and** `formerCusip: '676118300'` on AOMC,
+the mirror pair on the retired OMEX record, and the reasoning above as a comment. No published surface
+displays a CUSIP for a security — the only CUSIPs the site renders are 13F holdings identifiers, which
+are a different thing — so this correction is to the record and the documentation, not to a page.
+`verify-corporate-actions` now asserts that **a record claiming a CUSIP change cites the
+corporate-actions notice**, because an 8-K states an expectation and the notice states what happened.
 
 ## 4. Actual live AOMC result (verified in production)
 

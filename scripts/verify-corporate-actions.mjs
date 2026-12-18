@@ -42,6 +42,23 @@ console.log('\n=== 1. every claim cites a filing ===');
       (a.evidence || []).every((u) => u.startsWith('https://')));
     ok(`${a.ticker}: at least one source is a primary filing`,
       (a.evidence || []).some((u) => u.includes('sec.gov')));
+    // ⚠️ A CUSIP CHANGE IS ESTABLISHED BY THE MARKETPLACE, NOT BY THE 8-K. This assertion exists
+    // because the first version of this record got it wrong in the believable direction: the merger
+    // 8-K says "The CUSIP number for the common stock is expected to remain the same", which is a
+    // forward-looking expectation filed the day before closing, and Nasdaq ECA2026-922 then carried out
+    // the change it says did not happen — "Current CUSIP: 676118300 / New CUSIP: 028710101". So a
+    // record that claims a CUSIP changed must cite the corporate-actions notice, not only a filing.
+    if (a.cusip) {
+      ok(`${a.ticker}: the CUSIP is a 9-character identifier`, /^[0-9A-Z]{9}$/.test(a.cusip), a.cusip);
+    }
+    if (a.formerCusip || a.successorCusip) {
+      const other = a.formerCusip || a.successorCusip;
+      ok(`${a.ticker}: the other CUSIP is a 9-character identifier`, /^[0-9A-Z]{9}$/.test(other), other);
+      ok(`${a.ticker}: a CUSIP change names two DIFFERENT numbers`, other !== a.cusip, `${a.cusip} vs ${other}`);
+      ok(`${a.ticker}: a CUSIP change cites the corporate-actions notice`,
+        (a.evidence || []).some((u) => u.includes('nasdaqtrader.com')),
+        'an 8-K states an expectation; the notice states what the market did');
+    }
   }
   const tickers = CORPORATE_ACTIONS.map((a) => a.ticker);
   ok('no ticker appears twice', new Set(tickers).size === tickers.length);

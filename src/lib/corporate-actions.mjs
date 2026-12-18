@@ -48,7 +48,18 @@ export const CORPORATE_ACTIONS = [
     name: 'American Ocean Minerals Corporation',
     formerName: 'Odyssey Marine Exploration, Inc.',
     formerTicker: 'OMEX',
+    // ⚠️ THE CUSIP DID CHANGE, AND THE 8-K SAYS OTHERWISE. Nasdaq Equity Corporate Actions Alert
+    // ECA2026-922 sets out the change explicitly — "Current CUSIP: 676118300 / New CUSIP: 028710101",
+    // marketplace effective date Thursday, December 10, 2026 — while the 8-K filed the day before
+    // closing states "The CUSIP number for the common stock is expected to remain the same."
+    //
+    // The 8-K's sentence is a forward-looking expectation and it was wrong. The notice is the
+    // marketplace's own record of the action it carried out, published on the closing date, and both
+    // post-closing Schedule 13 cover pages (13D/A 0000902664-26-004833 and the 13G/A filed the same
+    // day) carry 028710101. An earlier draft of this record took the 8-K at its word and recorded the
+    // new CUSIP "without claiming the merger changed it" — that qualification was itself the error.
     cusip: '028710101',
+    formerCusip: '676118300',
     // ⚠️ SUPPRESSED, NOT REPLACED, AND THIS IS THE WHOLE JUDGEMENT CALL IN THIS FILE.
     //
     // The obvious "fix" is to write 32,162,338 — the figure the post-closing Schedule 13D/A cites.
@@ -122,6 +133,10 @@ export const CORPORATE_ACTIONS = [
     action: 'retired',
     effectiveDate: '2026-12-10',
     successorTicker: 'AOMC',
+    // The predecessor's own CUSIP, named as "Current CUSIP" by ECA2026-922 and replaced by AOMC's
+    // 028710101 on the same effective date. Recorded so the retired side of the action is complete.
+    cusip: '676118300',
+    successorCusip: '028710101',
     // ⚠️ RETIREMENT IS ASSERTED FROM EVIDENCE, NEVER INFERRED FROM STALENESS. The tempting rule was
     // "a security_asset_type row the symbol directory stopped refreshing is delisted" — OMEX's row was
     // last seen 2026-12-09 and AOMC's refreshed this morning, which looks conclusive. It is not:
