@@ -96,7 +96,14 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
 // hours, on the single page the complaint is about, while every suite reported green — the failure
 // v4 and v6 are both in this list for. The database was corrected before the deploy, so a miss here
 // re-reads facts that are already right.
-export const TICKER_BUNDLE_SHAPE = 'v8';
+// v9 bumps for v4's reason again, on the same page and for the second half of the same complaint.
+// A cached v8 bundle for AOMC holds `epsDilutedTtm: 5.05` and `epsBasicTtm: 5.03`, and renders the
+// contradiction inside ONE SENTENCE: "net income of -$31.0M, diluted earnings per share of $5.05".
+// Both figures are artefacts of a 1-for-25 reverse split restating the per-share quarters while the
+// annual they are subtracted from stayed pre-split (see checkPerShareAgainstEarnings), and both are
+// now withheld rather than restated. v8 entries are valid HTML holding a positive EPS for a company
+// that lost $31M — exactly the shape of entry this list exists to evict.
+export const TICKER_BUNDLE_SHAPE = 'v9';
 
 /**
  * ⚠️ THE CUTOFF IS AN ARGUMENT, WHICH IS TO SAY IT IS PART OF THE CACHE KEY.

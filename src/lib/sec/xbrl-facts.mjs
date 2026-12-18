@@ -548,6 +548,78 @@ export function computePriorTtm(facts, currentTtm) {
   return computeTtm(earlier);
 }
 
+/**
+ * ⚠️ THE SAME FLOOR AS MIN_CREDIBLE_SHARES IN ticker-seo-view.mjs, AND DELIBERATELY NOT IMPORTED FROM
+ * IT. This is the pure SEC layer; it does not reach up into a view module. verify-sec-xbrl-facts.mjs
+ * asserts the two constants agree, so the duplication cannot drift in silence.
+ */
+export const MIN_CREDIBLE_SHARES_IMPLIED = 10000;
+
+/**
+ * IS THIS PER-SHARE FIGURE ARITHMETICALLY POSSIBLE BESIDE THE EARNINGS IT CLAIMS TO DIVIDE?
+ *
+ * ── ⚠️ THE DEFECT THIS EXISTS TO CATCH, MEASURED ON PRODUCTION 2026-12-17 ────
+ *
+ * /ticker/AOMC published "EPS (TTM) $5.05" and a P/E of 1.37 beside "net income −$31,011,378" for the
+ * same twelve months. Both came out of this file and neither was an arithmetic bug:
+ *
+ *   · A 1-for-25 reverse split took effect 2026-10-28. The 10-Q filed five days later RESTATED the
+ *     prior per-share periods onto the new basis — the September 2025 quarter went from −0.31 to −7.86.
+ *   · The annual figure deriveFourthQuarter subtracts from is the FY2025 10-K's −1.10, filed
+ *     2026-03-31 and therefore PRE-split.
+ *   · Q4 = annual − (Q1+Q2+Q3) then mixes the two bases: −1.10 − (0.01 − 0.48 − 7.86) = +7.23. That
+ *     "quarter" carries the sign of the restatement rather than the sign of the business, it swamps the
+ *     three real loss quarters, and the trailing twelve months comes out POSITIVE.
+ *
+ * Dollar facts are immune — a split does not change net income — so net_income_ttm was right
+ * throughout, which is precisely why the contradiction is visible and testable from stored data alone.
+ *
+ * ⚠️ AND IT IS NOT ONE SYMBOL. Measured market-wide when this was written: 227 securities published a
+ * positive trailing EPS beside a trailing net loss — each therefore also publishing a P/E — and the
+ * largest was an "EPS (TTM)" of $24,528,227.17.
+ *
+ * ── WHAT IS REFUSED, AND WHY EACH REFUSAL IS A CERTAINTY AND NOT A HEURISTIC ──
+ *
+ *   sign contradiction      EPS is net income divided by shares. us-gaap NetIncomeLoss is attributable
+ *                           to the parent, and the only adjustment between it and the EPS numerator —
+ *                           preferred dividends — SUBTRACTS. A loss can give a negative EPS and a profit
+ *                           can give either sign, but A NET LOSS CANNOT PRODUCE A POSITIVE EPS. The
+ *                           asymmetry is deliberate: the legitimate case (profit, negative EPS) is left
+ *                           alone, because that is what a preferred dividend does.
+ *   impossible denominator  |net income / EPS| is the share count the pair implies. Below
+ *                           MIN_CREDIBLE_SHARES_IMPLIED that is not a listed company's share count, it
+ *                           is the split factor showing through. Same floor, same reasoning as the
+ *                           market-capitalisation gate.
+ *
+ * ⚠️ IT SUPPRESSES, IT DOES NOT CORRECT. Restating the per-share history onto one basis needs a split
+ * factor, and a split factor is exactly what frames data does not carry — the same wall computeMarketCap
+ * refuses to climb. Nothing in sec_xbrl_facts is touched, so the figure returns on its own once the
+ * issuer files an annual report on the new basis.
+ *
+ * ⚠️ WHAT IT DOES NOT CATCH, STATED SO NOBODY READS MORE INTO A PASS. A per-share figure whose sign
+ * agrees with earnings and whose implied count clears the floor still passes while being wrong by a
+ * split factor — BBOT at −1,232.23 implies 139,205 shares. Separating those from a genuine high-priced
+ * share needs the implied count compared against the cover-page count with a tolerance, which is a
+ * judgement with a tunable number in it rather than an impossibility. Not done here on purpose.
+ *
+ * @returns {{ ok: true, reason? }} | {{ ok: false, reason }}
+ */
+export function checkPerShareAgainstEarnings(epsTtm, netIncomeTtm, opts = {}) {
+  const floor = opts.minImpliedShares ?? MIN_CREDIBLE_SHARES_IMPLIED;
+  if (!present(epsTtm)) return { ok: false, reason: 'no-eps' };
+  // ⚠️ NO CROSS-CHECK AVAILABLE IS NOT A FAILURE. Refusing every EPS whose net income we happen to lack
+  // would suppress figures there is no evidence against, which is the same error facing the other way.
+  if (!present(netIncomeTtm)) return { ok: true, reason: 'no-earnings-cross-check' };
+  const e = Number(epsTtm);
+  const ni = Number(netIncomeTtm);
+  // A reported zero is the rounding artefact of a tiny result, not a claim about the sign, and dividing
+  // by it implies nothing about the share count.
+  if (e === 0) return { ok: true, reason: 'eps-rounds-to-zero' };
+  if (ni < 0 && e > 0) return { ok: false, reason: 'per-share-sign-contradicts-net-income' };
+  if (Math.abs(ni / e) < floor) return { ok: false, reason: 'per-share-implies-impossible-share-count' };
+  return { ok: true };
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  THE WHOLE DERIVATION FOR ONE TICKER
 // ═══════════════════════════════════════════════════════════════════════════
@@ -594,8 +666,23 @@ export function deriveFundamentals(facts, ctx = {}) {
   const revTtm = ttmOf('revenue');
   const niTtm = ttmOf('netIncome');
   const oiTtm = ttmOf('operatingIncome');
-  const epsDilutedTtm = ttmOf('epsDiluted');
-  const epsBasicTtm = ttmOf('epsBasic');
+  // ⚠️ GATED HERE, BEFORE ANYTHING DOWNSTREAM SEES THEM, so the published EPS, the P/E built on it and
+  // the TTM growth pair derived from it all withhold together. Gating at the row-write instead would
+  // have left computePe dividing a price by a figure this function had already disowned — a P/E of 1.37
+  // on a company losing $31M, which is the exact shape of what reached production. See
+  // checkPerShareAgainstEarnings for the mechanism and for what the two refusals do and do not cover.
+  const epsDilutedRaw = ttmOf('epsDiluted');
+  const epsBasicRaw = ttmOf('epsBasic');
+  const dilutedGate = checkPerShareAgainstEarnings(
+    epsDilutedRaw.ok ? epsDilutedRaw.value : null, niTtm.ok ? niTtm.value : null);
+  const basicGate = checkPerShareAgainstEarnings(
+    epsBasicRaw.ok ? epsBasicRaw.value : null, niTtm.ok ? niTtm.value : null);
+  const epsDilutedTtm = epsDilutedRaw.ok && !dilutedGate.ok
+    ? { ok: false, reason: dilutedGate.reason } : epsDilutedRaw;
+  const epsBasicTtm = epsBasicRaw.ok && !basicGate.ok
+    ? { ok: false, reason: basicGate.reason } : epsBasicRaw;
+  if (!epsDilutedTtm.ok) reasons.epsDilutedTtm = epsDilutedTtm.reason;
+  if (!epsBasicTtm.ok) reasons.epsBasicTtm = epsBasicTtm.reason;
 
   const grossProfitTtm = ttmOf('grossProfit');
   const costOfRevenueTtm = ttmOf('costOfRevenue');

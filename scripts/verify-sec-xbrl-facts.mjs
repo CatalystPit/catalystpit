@@ -15,8 +15,9 @@ import {
   validateDuration, validateInstant, computeTtm, computeMarketCap, computePe,
   computeFreeCashFlow, detectFiscalYearEndMonth, deriveFourthQuarter,
   computePercentOf, computeRatio, computeTotalDebt, computeGrowth, computePriorTtm, computeQuarterYoY,
-  deriveFundamentals,
+  deriveFundamentals, checkPerShareAgainstEarnings, MIN_CREDIBLE_SHARES_IMPLIED,
 } from '../src/lib/sec/xbrl-facts.mjs';
+import { MIN_CREDIBLE_SHARES } from '../src/lib/ticker-seo-view.mjs';
 import { CONCEPTS, CONCEPT_KEYS, QUARTERLY_KEYS, INSTANT_KEYS, ANNUAL_ONLY_KEYS, isAllowedTaxonomy, PE_EPS_BASIS } from '../src/lib/sec/xbrl-concepts.mjs';
 import { recentQuarterFrames, recentAnnualFrame } from '../src/lib/sec/xbrl-frames.mjs';
 import fs from 'node:fs';
@@ -680,6 +681,71 @@ L('12. THE PIPELINE IS ACTUALLY SCHEDULED');
     /export const FUNDAMENTALS_INGEST_ENABLED = false;/.test(sd));
   ok('…and the Screener still serves only SEC-sourced fundamentals',
     /r\.source === 'sec'/.test(sd));
+}
+
+// ───────────────────────────────────────────────────────────────────────────────────────────────
+L('13. A PER-SHARE FIGURE THAT CONTRADICTS THE EARNINGS IT DIVIDES');
+{
+  // ⚠️ THE FIXTURE IS THE REAL ONE. These are AOMC's stored facts on 2026-12-17, the day the defect was
+  // found, with the values exactly as sec_xbrl_facts held them. The 10-Q filed 2026-11-02 restated the
+  // September 2025 quarter for the 1-for-25 reverse split of 2026-10-28 (−0.31 → −7.86) while the
+  // annual it is subtracted from is the pre-split FY2025 10-K, so the derived Q4 came out at +7.23.
+  const F = (concept, s, e, val, accn) => ({ concept, kind: 'duration', period_start: s, period_end: e, val, accn, tag: concept });
+  const aomc = [
+    F('epsDiluted', '2025-10-01', '2025-12-31', 7.23, '0001193125-26-134584'),
+    F('epsDiluted', '2026-01-01', '2026-03-31', -0.04, '0001193125-26-219739'),
+    F('epsDiluted', '2026-04-01', '2026-06-30', -0.16, '0001193125-26-344788'),
+    F('epsDiluted', '2026-07-01', '2026-09-30', -1.98, '0001193125-26-443747'),
+    F('epsBasic', '2025-10-01', '2025-12-31', 7.16, '0001193125-26-134584'),
+    F('epsBasic', '2026-01-01', '2026-03-31', 0.01, '0001193125-26-219739'),
+    F('epsBasic', '2026-04-01', '2026-06-30', -0.16, '0001193125-26-344788'),
+    F('epsBasic', '2026-07-01', '2026-09-30', -1.98, '0001193125-26-443747'),
+    F('netIncome', '2025-10-01', '2025-12-31', -17406046, '0001193125-26-166743'),
+    F('netIncome', '2026-01-01', '2026-03-31', 347346, '0001193125-26-219739'),
+    F('netIncome', '2026-04-01', '2026-06-30', -9309787, '0001193125-26-344788'),
+    F('netIncome', '2026-07-01', '2026-09-30', -4642891, '0001193125-26-443747'),
+  ];
+
+  // First: the inputs really do produce the published artefact, so the fixture is proving the right
+  // thing. If this stops summing to 5.05 the fixture has drifted and the rest of the section is noise.
+  const rawEps = computeTtm(aomc.filter((f) => f.concept === 'epsDiluted')
+    .map((f) => ({ start: f.period_start, end: f.period_end, val: f.val })));
+  ok('⚠️ the stale inputs really do sum to the +5.05 that reached production',
+    rawEps.ok && Math.abs(rawEps.value - 5.05) < 1e-9, String(rawEps.value));
+
+  const d = deriveFundamentals(aomc, { price: 6.94, priceDate: '2026-12-16', filerType: 'domestic' });
+  ok('⚠️ the published diluted EPS is withheld, not corrected', d.epsDilutedTtm === null, String(d.epsDilutedTtm));
+  ok('⚠️ …and so is basic, which was +5.03 by the same route', d.epsBasicTtm === null, String(d.epsBasicTtm));
+  ok('⚠️ …and the P/E built on it goes with it', d.pe === null, String(d.pe));
+  ok('…with the refusal recorded by name', d.reasons?.epsDilutedTtm === 'per-share-sign-contradicts-net-income',
+    String(d.reasons?.epsDilutedTtm));
+  // ⚠️ THE DOLLAR FIGURES MUST SURVIVE. A split does not change net income, and suppressing the
+  // predecessor's real results would be destroying the record rather than correcting it.
+  ok('⚠️ the net loss is untouched — dollar facts are immune to a split',
+    d.netIncomeTtm === -31011378, String(d.netIncomeTtm));
+
+  // ── the two refusals, each on its own ──
+  ok('⚠️ a net loss with a positive EPS is refused',
+    checkPerShareAgainstEarnings(5.05, -31011378).reason === 'per-share-sign-contradicts-net-income');
+  ok('⚠️ an EPS implying fewer than 10,000 shares is refused',
+    checkPerShareAgainstEarnings(-24932.49, -12208000).reason === 'per-share-implies-impossible-share-count',
+    'XXII: 490 implied shares');
+  ok('…the floor is the same number the market-cap gate uses',
+    MIN_CREDIBLE_SHARES_IMPLIED === MIN_CREDIBLE_SHARES, `${MIN_CREDIBLE_SHARES_IMPLIED} vs ${MIN_CREDIBLE_SHARES}`);
+
+  // ── and what must NOT be refused, which is the half that protects 4,000 other symbols ──
+  ok('⚠️ an ordinary loss-maker keeps its negative EPS',
+    checkPerShareAgainstEarnings(-2.5, -31011378).ok === true);
+  ok('⚠️ an ordinary profit keeps its positive EPS',
+    checkPerShareAgainstEarnings(362.02, 1047237000).ok === true, 'NVR');
+  ok('⚠️ a PROFIT with a negative EPS is allowed — that is what a preferred dividend does',
+    checkPerShareAgainstEarnings(-0.4, 5000000).ok === true);
+  ok('⚠️ an EPS with no net income to check against is allowed, not suppressed',
+    checkPerShareAgainstEarnings(1.23, null).ok === true,
+    'absence of evidence is not evidence; refusing here would suppress figures nothing contradicts');
+  ok('an EPS that rounds to zero implies no share count and is left alone',
+    checkPerShareAgainstEarnings(0, -400000).ok === true);
+  ok('a genuinely high-priced share survives', checkPerShareAgainstEarnings(575.79, 558000000).ok === true, 'SEB');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
