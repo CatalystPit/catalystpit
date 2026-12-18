@@ -11,7 +11,7 @@
 //
 // ⚠️ AND THE SPARKLINE IS OUR OWN LICENSED CANDLES. ticker_daily_candles, restricted to the
 // licensed source list, which is the same gate every other dollar figure on this site passes.
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { getTickerBundle } from '../ticker-seo.mjs';

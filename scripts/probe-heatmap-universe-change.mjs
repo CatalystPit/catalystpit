@@ -4,7 +4,7 @@
 //
 //   node --import ./scripts/lib/server-stub-hook.mjs --env-file=.env.local scripts/probe-heatmap-universe-change.mjs
 import { sql } from 'drizzle-orm';
-import { db } from '../src/lib/db';
+import { db } from '../src/lib/db.js';
 import { heatmapUniverse } from '../src/lib/heatmap/heatmap-store.js';
 import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN } from '../src/lib/heatmap/heatmap-universe.mjs';
 

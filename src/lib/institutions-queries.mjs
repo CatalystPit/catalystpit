@@ -15,8 +15,8 @@
 //            featured 10 / 33, latest-filings 10 / 15, out of a registry of 10,013 institutions.
 //
 // ⚠️ NOTHING HERE CHANGED ITS MEANING IN THE MOVE. Same SQL, same cap, same comments.
-import { db } from './db';
-import { fundFilings } from './schema';
+import { db } from './db.js';
+import { fundFilings } from './schema.js';
 import { sql } from 'drizzle-orm';
 
 /** The Free end-of-day boundary as a RELATION, for raw SQL that selects `from fund_filings`. */

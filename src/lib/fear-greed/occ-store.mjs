@@ -10,7 +10,7 @@
 // is no path by which a ratio can exist without the two volumes that produce it.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 import { fetchEquityVolume, OCC_SOURCE } from './occ.mjs';
 
 const rows = (res) => res?.rows ?? res ?? [];

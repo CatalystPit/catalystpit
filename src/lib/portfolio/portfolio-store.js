@@ -12,7 +12,7 @@
 // a migration step that a deploy cannot perform for itself.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 import { validatePosition, mergePosition, MAX_POSITIONS_PER_PORTFOLIO, portfolioLimitFor } from './portfolio-math.mjs';
 
 let ensured = false;

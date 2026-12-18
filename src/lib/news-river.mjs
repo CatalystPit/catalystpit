@@ -12,7 +12,7 @@
 // ⚠️ NOTHING HERE RANKS, RECLASSIFIES OR FILTERS. composeRiver owns the ordering and lib/impact.js
 // owns materiality; this function owns one decision only — that a story already linking to a
 // filing document is the same event twice — and then delegates.
-import { composeRiver } from './impact';
+import { composeRiver } from './impact.js';
 
 /**
  * The composed news river: journalism (with a genuinely exceptional filing allowed to compete for

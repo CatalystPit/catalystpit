@@ -42,7 +42,7 @@
 // evidence engine through resolve.js, which is what "no second evidence engine" means.
 
 import { sql } from 'drizzle-orm';
-import { db } from './db';
+import { db } from './db.js';
 import { dailyIndexFilings, recentDays, cikTickerMap } from './sec-daily-index.mjs';
 import { parseForm144 } from './form144-parse.mjs';
 

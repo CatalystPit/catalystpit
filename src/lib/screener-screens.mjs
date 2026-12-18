@@ -28,10 +28,10 @@
 // the limit is applied — so "6 of 412 matching" costs the same round trip as the six rows. Seven
 // screens is then seven queries per revalidation window, not fourteen, and none of them per
 // request: the page is statically regenerated every five minutes.
-import { db } from './db';
-import { screenerStocks } from './schema';
+import { db } from './db.js';
+import { screenerStocks } from './schema.js';
 import { and, asc, sql } from 'drizzle-orm';
-import { buildConds, SORT_MAP } from './screener-filters';
+import { buildConds, SORT_MAP } from './screener-filters.js';
 import { isProAggregateField } from './screener-entitlement.mjs';
 import { PUBLIC_SCREENS, screenConditions } from './screener-presets.mjs';
 

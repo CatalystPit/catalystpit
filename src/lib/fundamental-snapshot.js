@@ -24,7 +24,7 @@
 //   re-run capture is visible as such rather than presented as having happened on the day.
 
 import { sql } from 'drizzle-orm';
-import { db } from './db';
+import { db } from './db.js';
 
 /**
  * THE CAPTURED COLUMNS, and why this list is short.

@@ -32,7 +32,7 @@ import { secTickerIndex } from '../src/lib/market/sec-classification.mjs';
 import { resolveFilerType, loadFilerTypes } from '../src/lib/sec/sec-filer-type.mjs';
 import { buildFilingUrl } from '../src/lib/sec-earnings.mjs';
 import { PE_EPS_BASIS_LABEL } from '../src/lib/sec/xbrl-concepts.mjs';
-import { db } from '../src/lib/db';
+import { db } from '../src/lib/db.js';
 import { sql } from 'drizzle-orm';
 
 const COHORT = ['AAPL', 'MSFT', 'NVDA', 'MU', 'JPM', 'BRK-B', 'O', 'TSM', 'SHEL', 'NVO', 'RIVN', 'SMCI'];

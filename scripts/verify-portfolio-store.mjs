@@ -14,12 +14,12 @@
 // It writes under two ids prefixed `verify_portfolio_` and deletes everything it created, including
 // on failure.
 import { sql } from 'drizzle-orm';
-import { db } from '../src/lib/db';
+import { db } from '../src/lib/db.js';
 import {
   ensurePortfolioTables, listPortfolios, ensureDefaultPortfolio, createPortfolio,
   renamePortfolio, deletePortfolio, ownsPortfolio,
   listPositions, addPosition, updatePosition, deletePosition,
-} from '../src/lib/portfolio/portfolio-store';
+} from '../src/lib/portfolio/portfolio-store.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {

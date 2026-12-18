@@ -8,7 +8,7 @@
 //
 // Default is a dry run that prints what it would write.
 import { sql } from 'drizzle-orm';
-import { db } from '../src/lib/db';
+import { db } from '../src/lib/db.js';
 import { resolveClassifications } from '../src/lib/market/sec-classification.mjs';
 import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN } from '../src/lib/heatmap/heatmap-universe.mjs';
 

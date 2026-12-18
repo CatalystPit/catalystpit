@@ -30,7 +30,7 @@
 // which CIK is the issuer, so we never guess from the feed's ordering.
 
 import { sql } from 'drizzle-orm';
-import { db } from './db';
+import { db } from './db.js';
 import { dailyIndexFilings, recentDays, cikTickerMap, SEC_HEADERS } from './sec-daily-index.mjs';
 import { parseSchedule13D, primaryPerson, groupKey, classifyItem4 } from './schedule13d-parse.mjs';
 

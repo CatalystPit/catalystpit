@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { pickSessionDates } from './session-quorum.mjs';
 

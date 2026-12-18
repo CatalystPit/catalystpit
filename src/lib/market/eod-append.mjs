@@ -36,8 +36,8 @@
 // `done: true`, and a weekend or holiday returns ok with `noSession: true`.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
-import { tickerDailyCandles } from '../schema';
+import { db } from '../db.js';
+import { tickerDailyCandles } from '../schema.js';
 import { getDailyBars } from './tiingo.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from './candles.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';

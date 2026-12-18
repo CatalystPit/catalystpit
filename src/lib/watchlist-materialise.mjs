@@ -20,8 +20,8 @@
 // A second classifier here would be a second opinion that drifts, which is the failure the Evidence
 // Engine exists to prevent.
 import { sql } from 'drizzle-orm';
-import { db } from './db';
-import { tickerEvidence } from './evidence/resolve';
+import { db } from './db.js';
+import { tickerEvidence } from './evidence/resolve.js';
 import { countNew } from './watchlist-new.mjs';
 import { isIngestableTicker } from './security-identity.mjs';
 import { ISSUER_WIRE, NEWS_DESK } from './evidence/company-events.mjs';

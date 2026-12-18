@@ -18,7 +18,7 @@
 // rather than filling storage with duplicates of one picture.
 import 'server-only';
 import { createHash } from 'node:crypto';
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 
 /** The two frames the share card exports. Anything else is not one of ours. */

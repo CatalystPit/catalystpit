@@ -1,7 +1,7 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { sql } from 'drizzle-orm';
-import { db } from './db';
+import { db } from './db.js';
 import { MIN_CORROBORATING_FILERS } from './ticker-seo-view.mjs';
 
 // DOES THE SERVER-RENDERED TICKER PAGE FOR THIS SYMBOL CONTAIN ANYTHING?

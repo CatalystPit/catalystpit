@@ -12,8 +12,8 @@
 //  - 204 No Content = that settlement date isn't published yet (FINRA's ~2-week lag).
 //  - A browser User-Agent is REQUIRED; the default fetch UA trips Cloudflare → 403.
 
-import { db } from './db';
-import { tickerFloat } from './schema';
+import { db } from './db.js';
+import { tickerFloat } from './schema.js';
 import { eq } from 'drizzle-orm';
 
 const SI_URL = 'https://api.finra.org/data/group/otcMarket/name/consolidatedShortInterest';

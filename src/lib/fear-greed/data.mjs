@@ -5,7 +5,7 @@
 // average; the two price queries return raw closes because series.mjs owns that arithmetic.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 
 const rows = (res) => res?.rows ?? res ?? [];
 

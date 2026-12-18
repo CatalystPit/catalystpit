@@ -13,10 +13,10 @@
 //
 // ⚠️ NOTHING IN THIS FILE CHANGED ITS MEANING IN THE MOVE. Same SQL, same view configs, same
 // enrichment, same comments. verify-rooms-ssr asserts the route no longer defines its own copy.
-import { db } from './db';
-import { insiderTrades } from './schema';
+import { db } from './db.js';
+import { insiderTrades } from './schema.js';
 import { and, or, eq, gt, gte, ilike, inArray, desc, sql } from 'drizzle-orm';
-import { ownershipChangePct as ownPctShared } from './insider-format';
+import { ownershipChangePct as ownPctShared } from './insider-format.js';
 // The cluster aggregate sums dollars, so it answers to the same rule the ticker pages do — one
 // threshold, imported, never retyped. See insiderClusterBuys at the foot of this file.
 import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';

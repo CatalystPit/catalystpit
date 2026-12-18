@@ -12,7 +12,7 @@
 // ⚠️ AND THE CALLER DECIDES WHAT "ALL OF IT" MEANS. A full run measured 3m26s end to end, inside the
 // 300s ceiling a Vercel cron gets but not by a wide margin, so limit/filers stay as parameters rather
 // than being fixed here.
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 import {
   fetchAllFrames, selectFacts, storeFacts, deriveFundamentals, ensureFactTables, FUNDAMENTALS_SOURCE,

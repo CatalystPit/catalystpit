@@ -14,7 +14,7 @@
 // version of this reported our own un-drained ingestion queue as managers who had not filed. The
 // query below exists to separate the two populations, because a sentence cannot distinguish what
 // the data layer never measured.
-import { db } from './db';
+import { db } from './db.js';
 import { sql } from 'drizzle-orm';
 import { currentReportQuarter } from './institutions-universe.js';
 

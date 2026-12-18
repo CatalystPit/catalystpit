@@ -20,10 +20,10 @@
 // `nulls last` in both directions, and the ticker tiebreak that keeps pagination stable. The
 // filter layer stays in the route, where it belongs: fifteen optional parameters are a property of
 // a request, not of a shared page.
-import { db } from './db';
-import { screenerStocks } from './schema';
+import { db } from './db.js';
+import { screenerStocks } from './schema.js';
 import { asc, sql } from 'drizzle-orm';
-import { SORT_MAP } from './screener-filters';
+import { SORT_MAP } from './screener-filters.js';
 
 /**
  * The sort the screener opens on.

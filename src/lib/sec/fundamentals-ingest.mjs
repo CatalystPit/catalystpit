@@ -20,7 +20,7 @@
  * not a mirror of companyfacts — storing everything would be gigabytes and would not answer the question
  * "why does the Screener say this".
  */
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 import { CONCEPTS, QUARTERLY_KEYS, INSTANT_KEYS, ANNUAL_ONLY_KEYS, PE_EPS_BASIS } from './xbrl-concepts.mjs';
 import { fetchFrame, recentQuarterFrames, recentAnnualFrame, SecThrottled } from './xbrl-frames.mjs';

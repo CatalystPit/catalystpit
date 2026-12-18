@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { db } from './db';
+import { db } from './db.js';
 
 // JOB HEARTBEATS — "did this clock actually tick", recorded where we already record it.
 //

@@ -16,7 +16,7 @@
 // payload from Postgres rather than recomputing anything.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 import { kvGetJson, kvSetJson, kvConfigured } from '../consensus/materialization.mjs';
 import { METHODOLOGY, COMPONENTS, zoneFor, comparisonsFrom } from './model.mjs';
 

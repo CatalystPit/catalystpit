@@ -19,8 +19,8 @@
 // one written by /api/chart-daily two years ago. Mixing an adjusted series with a raw one under
 // the same column names is how a trade marker ends up at the wrong price.
 
-import { db } from '../db';
-import { tickerDailyCandles } from '../schema';
+import { db } from '../db.js';
+import { tickerDailyCandles } from '../schema.js';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
 import { and, eq, gte, lte, asc, inArray } from 'drizzle-orm';
 

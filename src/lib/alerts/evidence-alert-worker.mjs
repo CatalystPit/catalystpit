@@ -27,13 +27,13 @@
 // same alerts and inserts nothing. That is deliberate: a cursor that advances past an item during
 // a partial failure loses it silently, which is the one failure mode a person cannot detect.
 
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 import { tickerEvidence } from '../evidence/resolve.js';
 import { loadBuildContext, chunkTickers, CHUNK } from '../consensus/build-context.mjs';
 import { alertsFor, LOOKBACK_DAYS } from './evidence-alerts.mjs';
 import { activeSubscriptions, insertAlerts, pruneAlerts } from './evidence-alert-store.js';
-import { resolveAccessByIds } from '../entitlements';
+import { resolveAccessByIds } from '../entitlements.js';
 
 // The tiers Evidence Alerts are sold to. Named once, matching /api/evidence-alerts.
 

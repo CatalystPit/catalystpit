@@ -3,7 +3,7 @@
 // Called by the cron. Nothing else calls it, and no read path does.
 
 import { sql } from 'drizzle-orm';
-import { db } from '../db';
+import { db } from '../db.js';
 import {
   loadPanelSeries, loadCloses, MARKET_SYMBOL, CREDIT_RISK_SYMBOL, CREDIT_SAFE_SYMBOL,
   VOL_MARKET_SYMBOL, VOL_MARKET_WARMUP_DAYS, MARKET_WARMUP_DAYS,

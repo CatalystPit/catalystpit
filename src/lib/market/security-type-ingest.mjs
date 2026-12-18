@@ -19,7 +19,7 @@
 // ⚠️ AND IT IS READ FROM A LISTING VENUE. www.nasdaqtrader.com is an approved data host, the symbol
 // directory is free and public, and it states the instrument in words plus the venue's own ETF flag.
 // See security-type.mjs for the classifier and the held-out measurement against 6,556 labels.
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 import { licensedFetch } from '../licensing/providers.mjs';
 import {

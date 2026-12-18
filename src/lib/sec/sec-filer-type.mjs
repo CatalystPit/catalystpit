@@ -25,7 +25,7 @@
  * gets a NULL market cap rather than an assumed one, so coverage grows without a single wrong number
  * being published on the way.
  */
-import { db } from '../db';
+import { db } from '../db.js';
 import { sql } from 'drizzle-orm';
 
 const UA = {
