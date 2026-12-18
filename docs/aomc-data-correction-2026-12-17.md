@@ -238,6 +238,10 @@ upsert's rank array already followed.
 ## 8. Production commits
 
 ```
+d204a69  Assert the research layer's purity by its promise, not by its import count
+cafefdf  Withhold a per-share figure that contradicts the earnings it divides
+eeedf01  Correct the CUSIP: Nasdaq recorded the change the 8-K said would not happen
+0ee7fce  Document the AOMC correction
 1a21560  Prove the precedence guard against the live row
 8f7c64a  Suppress the fourth copy of the pre-merger share count
 17e235e  Fix the second stale name path: company search
@@ -248,13 +252,152 @@ e0460c8  Bump the ticker bundle shape so the AOMC correction actually reaches re
 
 All pushed to `origin/main` and live.
 
-## 9. Adjacent, not fixed — flagged deliberately
+## 9. The +$5.05 EPS beside the −$31M net loss — investigated and resolved
 
-`screener_fundamentals` carries **`eps_ttm = +5.05` alongside `net_income_ttm = −$31,011,378`** for
-AOMC. A positive EPS beside a $31M net loss cannot both be right. No P/E is published for AOMC
-(measured: zero occurrences on the live page), so nothing wrong is currently reaching a reader through
-it, and it is **not** caused by the merger handling — it predates it. Out of scope for this brief, and
-worth a look: if the sign is a reverse-split artefact it will affect other symbols too.
+### CORRECTED: my earlier statement that no reader was affected was wrong
+
+The first version of this section said *"No P/E is published for AOMC (measured: zero occurrences on the
+live page), so nothing wrong is currently reaching a reader through it."* Both halves were wrong. The
+measurement was taken on the server-rendered HTML, where the P/E is not printed; the stat grid is
+client-rendered from `/api/ticker`, and that endpoint was answering:
+
+```
+"peTTM": 1.3743,  "peBasis": "epsDiluted",  "epsTTM": 5.05,  "epsBasicTTM": 5.03
+```
+
+And the EPS was never gated behind the P/E at all. The SSR prose put the contradiction in **one
+sentence**: *"For the twelve months ended September 30, 2026, filings report revenue of $232,012, net
+income of −$31.0M, diluted earnings per share of $5.05 and free cash flow of −$8.9M."* The research
+table printed `Diluted EPS (TTM) 5.05` and `Basic EPS (TTM) 5.03`, and the Screener answered
+`"pe": 1.3683`.
+
+### Where each figure comes from, exactly
+
+| | concept | period | source | verdict |
+|---|---|---|---|---|
+| net income | `us-gaap:NetIncomeLoss` | TTM to 2026-09-30 | four quarters, three filed + one derived | **correct** |
+| diluted EPS | `us-gaap:EarningsPerShareDiluted` | TTM to 2026-09-30 | four quarters, one of them an artefact | **artefact** |
+| basic EPS | `us-gaap:EarningsPerShareBasic` | same | same route | **artefact** |
+
+The TTM window is Q4-2025 … Q3-2026. The quarters, from `sec_xbrl_facts`:
+
+```
+epsDiluted  2025-10-01 → 2025-12-31   +7.23   sec:xbrl-derived-q4   accn 0001193125-26-134584
+epsDiluted  2026-01-01 → 2026-03-31   −0.04   sec:xbrl-frames       accn 0001193125-26-219739
+epsDiluted  2026-04-01 → 2026-06-30   −0.16   sec:xbrl-frames       accn 0001193125-26-344788
+epsDiluted  2026-07-01 → 2026-09-30   −1.98   sec:xbrl-frames       accn 0001193125-26-443747
+                                      ─────
+                                      +5.05   ← the published figure, to the last cent
+
+netIncome   2025-10-01 → 2025-12-31   −17,406,046   sec:xbrl-derived-q4
+netIncome   2026-01-01 → 2026-03-31      +347,346
+netIncome   2026-04-01 → 2026-06-30    −9,309,787
+netIncome   2026-07-01 → 2026-09-30    −4,642,891
+                                      ───────────
+                                      −31,011,378   ← also the published figure, to the dollar
+```
+
+**The +7.23 "quarter" is the whole defect.** There is no Q4 10-Q for any company, so Q4 is derived as
+`annual − (Q1+Q2+Q3)`. For AOMC:
+
+- the **1-for-25 reverse split took effect 2026-10-28**, and the 10-Q filed 2026-11-02 **restated the
+  prior per-share periods onto the new basis** — the September 2025 quarter went from **−0.31 to −7.86**;
+- the annual it is subtracted from is the **FY2025 10-K's −1.10, filed 2026-03-31 and therefore
+  pre-split**;
+- so `−1.10 − (0.01 − 0.48 − 7.86) = +7.23` — a quarter carrying the sign of the *restatement* rather
+  than of the business, large enough to swamp three real loss quarters.
+
+Basic EPS takes the identical route: `−1.10 − (0.08 − 0.48 − 7.86) = +7.16`, and `+7.16 + 0.01 − 0.16
+− 1.98 = +5.03`.
+
+**Dollar-denominated facts are immune** — a split does not change net income — which is why
+`net_income_ttm` was right throughout, and why the contradiction is detectable from stored data alone.
+
+### Predecessor versus successor
+
+Not the cause here, but worth stating because the question was asked. The accounting acquirer is Legacy
+AOM, whose statements the 8-K incorporates separately; these figures are **Odyssey's**, for a period
+ending ten weeks before closing. The reverse-acquisition presentation will replace them at the next
+annual report. The page already names the predecessor (§3). No post-merger capital structure is mixed
+into them: market cap is suppressed, so P/S, P/B and every EV multiple are withheld with it.
+
+### Reconciled? No. Suppressed.
+
+The EPS **cannot** be put on a single basis from the published facts. The 2026 Q1 and Q2 figures
+(−0.04, −0.16) are themselves pre-split, Q3 is post-split, and the FY2025 annual is pre-split. Making
+them comparable means multiplying by a split factor, and **a split factor is exactly what frames data
+does not carry** — the same wall `computeMarketCap` already refuses to climb. So, per instruction:
+**suppressed, with the source records preserved.**
+
+`sec_xbrl_facts` is untouched: 11 `epsDiluted`, 11 `epsBasic` and 11 `netIncome` rows for AOMC,
+2024-03-31 to 2026-09-30, exactly as before. The figure returns on its own when the issuer files an
+annual report on the new basis.
+
+### The fix is a guard, not a value
+
+`checkPerShareAgainstEarnings` in `lib/sec/xbrl-facts.mjs`, applied inside `deriveFundamentals` **before
+anything downstream sees the EPS** — so the published figure, the P/E built on it and the TTM growth
+pair all withhold together. Two refusals, both **arithmetic impossibilities rather than heuristics**:
+
+- **A net loss cannot produce a positive EPS.** `NetIncomeLoss` is attributable to the parent, and the
+  only adjustment between it and the EPS numerator — preferred dividends — *subtracts*. The rule is
+  asymmetric on purpose: a **profit** with a negative EPS is left alone, because that is what a
+  preferred dividend looks like.
+- **`|net income / EPS|` is the share count the pair implies.** Below `MIN_CREDIBLE_SHARES` (10,000)
+  that is not a listed company's share count, it is the split factor showing through. Same floor and
+  same reasoning as the market-capitalisation gate, and the suite asserts the two constants agree.
+
+### Verified live
+
+```
+/ticker/AOMC   SSR: "revenue of $232,012, net income of -$31.0M and free cash flow of -$8.9M"
+                    ← the EPS clause is gone from the sentence
+               'Diluted EPS (TTM)'  absent     'Basic EPS (TTM)'  absent
+               '5.05' absent / '5.03' absent   (the one '5.05' left on the page is a CSS contrast note)
+/api/ticker    epsTTM null · epsBasicTTM null · peTTM null · peBasis null
+               netIncomeTTM -31,011,378 · revenueTTM 232,012 · equity -46,207,960 · netMargin -13,366.28
+/api/screener  pe null · peg null · ps null · pb null · pCash null · evSales null · evEbitda null
+               marketCap null · sharesOut null · floatShares null · company "American Ocean Minerals Corporation"
+```
+
+**A fifth copy, found the same way as the fourth.** The ticker page and the ticker API were both clean
+while `/api/screener?ticker=AOMC` still answered `"pe": 1.3683` — `screener_stocks` computes and stores
+its own P/E as `price / eps_ttm`. Suppressing `eps_ttm` makes the nightly rebuild recompute it as null,
+but the stored value survives until that runs, so it was cleared directly. `/api/ticker` also holds a
+30-minute Upstash entry (`catalystpit:ticker:AOMC:metric`); that one key was dropped so the endpoint
+re-read the corrected row immediately rather than serving the withdrawn figure for another half hour.
+Bundle shape **v9** for the same reason v8 was needed.
+
+### ⚠️ This is not one symbol, and the rest is not yet cleared
+
+Measured market-wide on the live table:
+
+| | |
+|---|---|
+| securities publishing a **positive trailing EPS beside a trailing net loss** | **227** |
+| …of which the EPS is above $1 | 166 |
+| the largest such figure, live on `/ticker/VTIX` right now | **"Diluted EPS (TTM) 24528227.17"**, beside a $26.2M net loss |
+| derived-Q4 per-share facts in the store | 16,723 across 4,547 tickers |
+| figures the two guards withhold | **232 diluted of 4,102, 245 basic of 4,195** (~5.7%) |
+
+AOMC and OMEX were cleared directly and verified above. **The other ~230 are still live.** The guard is
+deployed, and the nightly fundamentals ingest (07:50 UTC) re-derives every row market-wide and will
+write them null without further action — that is the designed path and needs nothing run by hand. A
+bulk `UPDATE` to bring it forward was declined by this environment's permission gate; say the word and
+it takes one command.
+
+Sanity checks on the half that must *not* be suppressed: Seaboard (`SEB`, $575.79), NVR ($362.02) and
+White Mountains (`WTM`, $375.30) all survive both guards, as does any loss-maker with a negative EPS and
+any profitable company whose preferred dividends push EPS negative.
+
+### Recommended, not implemented
+
+A third test would catch the remainder: compare the implied share count against the cover-page count and
+refuse a wide divergence. `BBOT` at −$1,232.23 implies 139,205 shares, `SLXN` at −$655.78 implies 20,173
+— the sign agrees and the floor is cleared, so both pass while being wrong by a split factor. Separating
+those from a genuinely high-priced share needs **a tunable tolerance**, which is a judgement rather than
+an impossibility, and heavy dilution moves a weighted-average share count legitimately. Not smuggled in
+with the certainties.
 
 ## 10. Scope
 
@@ -262,3 +405,6 @@ worth a look: if the sign is a reverse-split artefact it will affect other symbo
 - No vendor contacted. Nothing published, nothing sent.
 - No historical filings deleted. No company duplicated.
 - The exchange-directory name source is **recommended, not implemented** — see §2.
+- The implied-versus-cover-page share count test is **recommended, not implemented** — see §9.
+- No financial calculation was rebuilt. The EPS change adds two refusals to the existing derivation;
+  no formula, selector or concept chain was altered, and no figure was restated.
