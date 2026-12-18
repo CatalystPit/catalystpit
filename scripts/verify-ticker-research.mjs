@@ -613,7 +613,26 @@ L('⚠️ the view model is the single source for head and body alike');
   const research = readFileSync(new URL('../src/lib/ticker-research.mjs', import.meta.url), 'utf8');
   ok('⚠️ the research layer touches no database and no network',
     !/\bfetch\s*\(|from '\.\/db|neon\(/.test(research));
-  ok('...and imports nothing at all', !/^import /m.test(research));
+  // ⚠️ THIS USED TO ASSERT "imports nothing at all" AND WENT RED ON CORRECT CODE. The header's promise
+  // was never a count of import statements — it is that this file stays runnable in a bare Node process
+  // with no database, no network and no environment. corporate-actions.mjs is a static list of facts
+  // plus functions that take a db handle as an argument, so importing it costs none of the three. What
+  // the rule actually forbids is reaching for a connection or a fetch, which line 614 above tests
+  // directly; this one keeps the import surface to modules that are themselves pure.
+  const PURE_IMPORTS = new Set(['./corporate-actions.mjs']);
+  const imported = [...research.matchAll(/^import .*? from '([^']+)';/gm)].map((m) => m[1]);
+  ok('...and imports only modules that are themselves pure',
+    imported.every((m) => PURE_IMPORTS.has(m)), imported.join(', ') || '(none)');
+  // ⚠️ AND IT READS THE IMPORTED MODULE RATHER THAN TRUSTING THE ALLOW-LIST. An allow-list only says
+  // which file may be imported; this says that file still opens nothing. A try/catch returning false
+  // rather than throwing is deliberate — an import this cannot even resolve is a failure to report, not
+  // a stack trace that hides the other 178 results.
+  ok('...each of which really does open nothing', imported.every((m) => {
+    try {
+      const src = readFileSync(new URL(`../src/lib/${m.replace(/^\.\//, '')}`, import.meta.url), 'utf8');
+      return !/\bfetch\s*\(|from '\.\/db'|from '\.\.\/db'|neon\(|process\.env/.test(src);
+    } catch { return false; }
+  }), imported.join(', ') || '(none)');
 
   /**
    * ⚠️ THE CACHE KEY CARRIES THE SHAPE VERSION, AND THIS IS THE ASSERTION THAT COST A DEPLOY.
