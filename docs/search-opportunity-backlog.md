@@ -1113,3 +1113,63 @@ What we hold that the thin trackers and the raw filings do not, all already buil
    That is the only way to tell whether the hub links moved crawl priority.
 3. **A Bing Webmaster Tools property** — the channel already crawling us hardest.
 4. Raise crawl demand, which is authority and external references, not markup.
+
+---
+
+## Batch of 2026-12-18 — the visibility-engine brief, audited rather than implemented
+
+A full programmatic-SEO/GEO brief was reviewed against the codebase. Most of it was already
+built; one item was genuinely absent and shipped. Recorded here because the *declines* carry
+more information than the build, and each has a measurement behind it.
+
+### Shipped
+
+**`/llms.txt` and `/llms-full.txt`** — `227485b`, live and verified on production (86/86
+assertions, all four worked examples resolving). See `lib/llms-directory.mjs`. The live counts
+at launch: 12,052 ticker pages, 3,703 insider sub-pages, 156 member profiles, 51 managers.
+
+⚠️ **It is a convention, not a standard, and it is not a ranking claim.** No crawler is known to
+require an llms.txt and none of the named AI crawlers documents reading one. The honest case is
+that it costs one static response and states our data's limits where an agent will look for
+them. Nothing in this repository should claim more than that.
+
+### ⚠️ Declined, and why — four of these would have broken something
+
+1. **Naming AI crawlers in robots.txt.** A named `User-agent` group REPLACES the `*` group for
+   that crawler rather than adding to it, so `User-agent: GPTBot` + `Allow: /` with no Disallow
+   lines would have handed GPTBot, PerplexityBot and ClaudeBot all ten directives currently
+   protecting `/api/`, `/account`, `/portfolio`, `/admin`, `/u/` and `/sign-in`. They are
+   ALREADY allowed by `User-agent: *` + `Allow: /`. **Do not revisit this.**
+2. **"Zero data behind paywalls."** Contradicts a live Pro tier and the Free end-of-day cutoff
+   (473 lines filed, 79 visible). Entitlement untouched; the boundary is now STATED in llms.txt
+   so an agent cannot claim we publish everything.
+3. **Ad-slot `min-height` to reach CLS 0.00.** The AdSense slot ids are unset in Vercel, so
+   every ad on production is an Auto ad injected outside React. A wrapper that places no ad
+   cannot reserve space for one. See `catalystpit-no-code-placed-ads-live`.
+4. **The `| CatalystPit` title suffix and a `(Month Year)` clause.** The suffix was measured and
+   removed — 38.9% of titles named nothing the page held, against zero branded queries. The date
+   clause would be a freshness claim the data does not make.
+5. **`FAQPage` JSON-LD.** Google restricted FAQ rich results to government and health sites in
+   2023, and the content would restate `researchSummary` — the per-page boilerplate
+   `relatedResearch` exists to avoid.
+6. **`Dataset` / `WebPage` JSON-LD.** No eligible rich result follows from either.
+7. **Bidirectional "link equity" cross-linking.** Links created only to move rankings. The
+   existing `relatedResearch` links only where this ticker's own data justifies one.
+
+### Queued by the owner, in this order, AFTER the Form 4 parser correction
+
+1. **`BreadcrumbList` JSON-LD** on `/ticker/[symbol]`, `/ticker/[symbol]/insiders` and
+   `/politicians/[bioguideId]`. The one structured-data type from the brief that yields an
+   eligible result. The insider sub-page is the interesting one: its parent is the ticker page,
+   so the trail states a hierarchy that already exists in the URL.
+2. **Scope only — does the Form 4 parser already capture `rptOwnerCik`?** If it does,
+   `/insider/[cik]-[slug]` can be built on the SEC's own identifier with NO fuzzy name matching,
+   which is the one thing that made `/insider/[slug]` indefensible. Decide after scoping; do not
+   build. Note that reporting-owner name spellings vary by filing agent — the same habit that
+   caused `catalystpit-form4-ticker-rejection` — so the CIK is the whole question.
+
+⚠️ **`/politicians/<SLUG>` IS A BIOGUIDE ID, NOT A NAME SLUG.** `/politicians/nancy-pelosi`
+404s; `/politicians/L000571` is Senator Cynthia M Lummis. This cost a dead worked example in a
+file written for AI agents, and every offline check passed on it — well-formed, absolute,
+canonical host, not disallowed. Only a request could tell. `verify-llms-txt.mjs` now fetches
+every example path for exactly this reason.
