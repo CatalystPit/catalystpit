@@ -63,6 +63,7 @@ export default function DeltaResearch() {
         <aside style={{ borderTop: '1px solid var(--cp-border)', paddingTop: 18 }}>
           <strong>Follow the next Delta filing</strong>
           <p>Open <a style={link} href="/watchlist">your free watchlist</a> and add DAL. You can also review <a style={link} href="/ticker/DAL">Delta’s stock history</a> or <a style={link} href="/insiders">compare recent insider trades</a>. Public filing tables can lag after-hours disclosures until the next market close.</p>
+          <a style={link} href="/research/hershey-trust-share-conversion-december-2026">Why Hershey Trust’s common share balance grew while it sold stock →</a>
         </aside>
       </article>
     </main>
