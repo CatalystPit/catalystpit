@@ -1,6 +1,8 @@
 'use client';
+import { screenQuery, readScreen, lastValidPage } from '../../lib/screener-state.mjs';
+import ChartGrid from './ChartGrid';
 import ErrorState from '../../components/ErrorState';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Skel, Dot, TopNav, Footer, BrandStyles, TickerLogo } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
@@ -41,7 +43,7 @@ const COL = {
   relVol:   { label: 'Rel Vol', fmt: num2, sort: 'relVol', align: 'right' },
   marketCap:{ label: 'Mkt Cap', fmt: cap, sort: 'marketCap', align: 'right' },
   floatShares: { label: 'Float', fmt: vol, align: 'right' },
-  shortFloat:  { label: 'Short %', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, sort: 'shortFloat', align: 'right' },
+  shortFloat:  { label: 'Short %', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
   rsi14:    { label: 'RSI', fmt: num0, sort: 'rsi14', align: 'right' },
   sma20:    { label: '20 SMA', fmt: price, align: 'right' },
   sma50:    { label: '50 SMA', fmt: price, align: 'right' },
@@ -61,6 +63,9 @@ const COL = {
   hasMaterial8k:   { label: '8-K', fmt: yesNo, align: 'center', pit: true },
   pe: { label: 'P/E', fmt: num2, sort: 'pe', align: 'right' }, ps: { label: 'P/S', fmt: num2, align: 'right' }, pb: { label: 'P/B', fmt: num2, align: 'right' },
   roe: { label: 'ROE', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
+  debtEquity: { label: 'Debt / Equity', fmt: num2, align: 'right' },
+  currentRatio: { label: 'Current ratio', fmt: num2, align: 'right' },
+  revGrowthTtm: { label: 'Sales growth', fmt: pct, align: 'right' },
   grossMargin: { label: 'Gross M', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
   netMargin: { label: 'Net M', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
   sector: { label: 'Sector', fmt: (v) => v || '—', sort: 'sector' },
@@ -68,6 +73,8 @@ const COL = {
   country: { label: 'Country', fmt: (v) => v || '—' },
 };
 
+const SORTS = ['ticker', ...Object.values(COL).map(c => c.sort).filter(Boolean)];
+const DEFAULT_QUERY = screenQuery({ filters: {}, sort: 'insiderNet90d', dir: 'desc', page: 0 }, true);
 const VIEWS = {
   Overview:    ['company', 'sector', 'industry', 'country', 'marketCap', 'pe', 'price', 'changePct', 'volume'],
   Ownership:   ['insiderBuy90d', 'insiderBuyers90d', 'insiderNet90d', 'congressBuy90d', 'fundNetQoq'],
@@ -76,6 +83,7 @@ const VIEWS = {
   Valuation:   ['price', 'marketCap', 'pe', 'ps', 'pb'],
   Financial:   ['roe', 'grossMargin', 'netMargin', 'sector'],
   News:        ['hasMaterial8k', 'insiderBuy90d', 'changePct'],
+  Charts:      [],
 };
 
 // ⚠️ DERIVED FROM THE COLUMNS, NOT A SECOND LIST TO KEEP IN STEP. A view is Pro-only exactly when it
@@ -149,7 +157,7 @@ function ScreenSection({ screen, bindHover }) {
     <section aria-labelledby={`cp-scr-${screen.slug}`} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
       <div style={{ padding: '10px 14px', borderBottom: `1px solid ${C.border}`, background: C.surface, display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
         <h3 id={`cp-scr-${screen.slug}`} style={{ fontSize: 13, fontWeight: 700, color: C.ink, margin: 0 }}>
-          {screen.heading}
+          <a href={'/research/screens/' + screen.slug} style={{color:C.green}}>{screen.heading}</a>
         </h3>
         {/* ⚠️ THE COUNT IS THE MATCHING TOTAL, NOT THE ROW COUNT. "6 of 513" tells a reader this is
             a sample and roughly how selective the screen is; printing "6" alone would imply the
@@ -346,10 +354,11 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // Default sort is a MEASURED QUANTITY, not a composite. The old default ranked the whole screener
   // by a 0-100 blend (execs*20 + value/250k*20 + members*25 + netFunds*18, times 1.6 or 2.4), so the
   // first thing every user saw was ordered by a number nobody could explain.
-  const [sort, setSort] = useState('insiderNet90d');
+  const [sort, setSortValue] = useState('insiderNet90d');
   const [dir, setDir] = useState('desc');
   const [ticker, setTicker] = useState('');
   const [page, setPage] = useState(0);
+  const setSort = (value) => { setPage(0); setSortValue(value); };
   const [view, setView] = useState('Overview');
   // null = entitlement not yet resolved. Deliberately a third state: it is never rendered as either.
   // ⚠️ THE ENTITLEMENT STATE IS GONE, AND ITS LAST EFFECT WAS A VISIBLE ONE. It survived the server
@@ -390,81 +399,94 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   const [prices, setPrices] = useState({});   // on-demand quote overlay for the visible page
   // Finviz-style ticker-hover daily-chart preview. Shared with the Dividend Calendar.
   const { hover, bind: bindHover } = useTickerHover();
-  const debTimer = useRef(null);
-
-  // Load registry + saved + initial state from URL.
-  useEffect(() => {
-    // ⚠️ THE TIER ARRIVES WITH THE FILTER REGISTRY, resolved server-side from the Clerk session. One
-    // request, no client-side tier inference, and `pro === null` means NOT YET KNOWN — a third state the
-    // gated view has to respect rather than collapsing into "not Pro".
-    fetch('/api/screener?meta=1').then((r) => r.json())
-      .then((j) => { setMeta(j.filters || {}); })
-      .catch(() => { setMeta({}); });
-    fetch('/api/screener/saved').then((r) => r.json()).then((j) => setSaved(j.saved || [])).catch(() => {});
-    // ── ⚠️ THIS READ USED TO COST THE ENTIRE PAGE ITS SERVER RENDER ───────────────────────────
-    //
-    // It was `useSearchParams()`, and that hook makes Next bail the nearest Suspense boundary out
-    // of static rendering — with `fallback={null}` around this component, the boundary emitted
-    // NOTHING. That is the whole explanation for the four words /screener served a crawler: not a
-    // missing data fetch, a dropped subtree. Server-rendering the table changed the measurement
-    // from 4 words to 0 until this line changed too, which is how it was found.
-    //
-    // The hook was never needed here. It is read ONCE, inside a mount effect, which only ever runs
-    // in a browser — so the browser's own URL is the same information with none of the cost.
-    // Behaviour is identical: same keys, same decode, same silent catch.
+  const [ready, setReady] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [needsLogin, setNeedsLogin] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const load = () => setRetry(n => n + 1);
+  const replaceNext = useRef(true);
+  const restore = useCallback((search) => {
+    let next;
     try {
-      const search = new URLSearchParams(window.location.search);
-      const f = search.get('f'); if (f) setFilters(JSON.parse(decodeURIComponent(f)) || {});
-      if (search.get('sort')) setSort(search.get('sort'));
-      if (search.get('dir')) setDir(search.get('dir'));
-      if (search.get('view')) setView(search.get('view'));
-    } catch { /* ignore */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+      next = readScreen(search, SORTS, Object.keys(VIEWS));
+      setNotice('');
+    } catch {
+      next = readScreen('', SORTS, Object.keys(VIEWS));
+      setNotice('Invalid screen link. Showing the default list.');
+    }
+    setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
+    setView(next.view); setTicker(next.ticker); setPage(next.page);
   }, []);
 
-  const qs = useMemo(() => {
-    const p = new URLSearchParams();
-    p.set('filters', JSON.stringify(filters));
-    p.set('sort', sort); p.set('dir', dir); p.set('page', String(page)); if (ticker) p.set('ticker', ticker);
-    return p.toString();
-  }, [filters, sort, dir, page, ticker]);
-
-  // ⚠️ THE FIRST RUN MUST NOT RE-ENTER THE LOADING STATE, or the server's table flashes away. This
-  // runs on mount (debounced) and on every filter, sort and page change; only the first run is
-  // special-cased, so every screen the reader actually asks for still shows that it is working.
-  const serverRendered = useRef(!!initialData);
-  const load = useCallback(() => {
-    if (serverRendered.current) serverRendered.current = false;
-    else setLoading(true);
-    fetch(`/api/screener?${qs}`, { cache: 'no-store' })
-      .then((r) => { if (!r.ok) throw new Error('bad status'); return r.json(); })
-      // ⚠️ A FAILURE ARRIVES AS HTTP 200. The route catches its own errors and answers
-      // { rows: [], total: 0, error: 'unavailable' } with a 200 status so this component can choose how
-      // to say so. Checking only `r.ok` therefore treated a database failure as a successful empty
-      // result, and the render below — which branches on rows.length === 0 — told the reader
-      // "No stocks match these filters. Widen them or clear a chip." The filters were fine; the
-      // screener was down. An empty answer and a broken one must not read the same.
-      .then((j) => { if (j?.error) throw new Error('screener unavailable'); setData(j); setLoadError(false); setLoading(false); })
-      .catch(() => { setData({ rows: [], total: 0 }); setLoadError(true); setLoading(false); });
-  }, [qs]);
-
-  // Debounced fetch + URL sync on any change.
   useEffect(() => {
-    if (debTimer.current) clearTimeout(debTimer.current);
-    debTimer.current = setTimeout(() => {
-      load();
-      const u = new URLSearchParams();
-      if (Object.keys(filters).length) u.set('f', encodeURIComponent(JSON.stringify(filters)));
-      u.set('sort', sort); u.set('dir', dir); u.set('view', view);
-      router.replace(`/screener?${u.toString()}`, { scroll: false });
+    let alive = true;
+    fetch('/api/screener?meta=1').then(r => r.json())
+      .then(j => { if (alive) setMeta(j.filters || {}); })
+      .catch(() => { if (alive) setMeta({}); });
+    fetch('/api/screener/saved').then(r => r.json())
+      .then(j => { if (alive) setSaved(prev => prev.length ? prev : j.saved || []); }).catch(() => {});
+    const sync = () => {
+      replaceNext.current = true;
+      restore(window.location.search);
+    };
+    sync();
+    setReady(true);
+    window.addEventListener('popstate', sync);
+    return () => { alive = false; window.removeEventListener('popstate', sync); };
+  }, [restore]);
+
+  const state = { filters, sort, dir, page, ticker, view };
+  const qs = screenQuery(state, true);
+  const query = screenQuery(state);
+  const href = '/screener' + (query ? '?' + query : '');
+  // Native history avoids a server navigation for a column switch. Keep campaign attribution.
+  useEffect(() => {
+    if (!ready) return;
+    const url = new URL(window.location.href);
+    for (const k of ['f','sort','dir','view','page','ticker']) url.searchParams.delete(k);
+    for (const [k, value] of new URLSearchParams(query)) url.searchParams.set(k, value);
+    const replace = replaceNext.current;
+    replaceNext.current = false;
+    if (url.href === window.location.href) return;
+    const timer = setTimeout(() => {
+      if (replace) window.history.replaceState(null, '', url);
+      else window.history.pushState(null, '', url);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [ready, query]);
+
+  const serverRendered = useRef(!!initialData);
+  useEffect(() => {
+    if (!ready) return;
+    const first = serverRendered.current;
+    serverRendered.current = false;
+    if (first && qs === DEFAULT_QUERY) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setLoading(true);
+    const timer = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/screener?${qs}`, { cache: 'no-store', signal });
+        if (!r.ok) throw Error('bad status');
+        const j = await r.json();
+        if (signal.aborted) return;
+        if (j?.error || !Array.isArray(j?.rows)) throw Error('screener unavailable');
+        const corrected = lastValidPage(page, j.total, j.pageSize || 50);
+        if (page !== corrected) { replaceNext.current = true; setPage(corrected); return; }
+        setData(j); setLoadError(false);
+      } catch {
+        if (signal.aborted) return;
+        setData({ rows: [], total: 0 }); setLoadError(true);
+      }
+      setLoading(false);
     }, 250);
-    return () => clearTimeout(debTimer.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, sort, dir, page, ticker, view]);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [ready, qs, page, retry]);
 
   const setFilter = (key, val) => { setPage(0); setFilters((prev) => { const next = { ...prev }; if (val == null || (typeof val === 'object' && Object.values(val).every((v) => v === '' || v == null))) delete next[key]; else next[key] = val; return next; }); };
-  const removeFilter = (key) => setFilters((prev) => { const n = { ...prev }; delete n[key]; return n; });
-  const clearAll = () => { setFilters({}); setTicker(''); };
+  const removeFilter = (key) => { setPage(0); setFilters((prev) => { const n = { ...prev }; delete n[key]; return n; }); };
+  const clearAll = () => { setPage(0); setFilters({}); setTicker(''); };
   // ⚠️ A PRESET IS A QUESTION, SO IT SETS THE ANSWER ORDER AND THE COLUMNS TOO — NOT ONLY FILTERS.
   //
   // This used to be `setFilters(obj); setPage(0)`, and the result was a screen that was correct and
@@ -489,14 +511,29 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     if (v?.view) setView(v.view);
     setPage(0);
   };
-  const toggleSort = (col) => { if (!col) return; if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
+  const toggleSort = (col) => { if (!col) return; setPage(0); if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
 
   const saveScreener = async () => {
-    const name = window.prompt('Name this screener:'); if (!name) return;
-    const r = await fetch('/api/screener/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, view }) });
-    const j = r.ok ? await r.json() : null; if (j?.saved) setSaved(j.saved);
+    const name = window.prompt('Name this screener')?.trim();
+    if (!name || saving) return;
+    setSaving(true); setNeedsLogin(false);
+    try {
+      const r = await fetch('/api/screener/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, view, ticker }) });
+      if (r.status === 401) { setNeedsLogin(true); setNotice('Sign in, then select Save again.'); return; }
+      const j = r.ok ? await r.json() : null;
+      if (!Array.isArray(j?.saved)) throw Error('Save failed');
+      setSaved(j.saved); setNotice('Screen saved.');
+    } catch { setNotice('Could not confirm the save. Check Saved before retrying.'); }
+    finally { setSaving(false); }
   };
-  const loadSaved = (s) => { setFilters(s.filters || {}); if (s.sortBy) setSort(s.sortBy); if (s.sortDir) setDir(s.sortDir); if (s.view) setView(s.view); setPage(0); };
+  const loadSaved = (s) => restore(screenQuery({ filters: s.filters || {}, sort: s.sortBy || 'insiderNet90d',
+    dir: s.sortDir || 'desc', view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
+  const copyLink = async () => {
+    const link = new URL(href, window.location.origin).href;
+    try { await navigator.clipboard.writeText(link); setNotice('Screen link copied.'); }
+    catch { window.prompt('Copy this screen link', link); }
+  };
   const delSaved = async (id) => { const r = await fetch(`/api/screener/saved?id=${id}`, { method: 'DELETE' }); const j = r.ok ? await r.json() : null; if (j?.saved) setSaved(j.saved); };
 
   const rows = data?.rows || [];
@@ -519,14 +556,24 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // never appear before entitlement is known.
   // Every column is public: passed as a literal so there is no state to resolve and nothing to flash.
   const cols = visibleCols(view, true);
+  const rank = data?.sortRefused ? 'marketCap' : sort;
+  if (COL[rank] && !cols.includes(rank)) cols.unshift(rank);
+  for (const key of Object.keys(filters)) {
+    const field = ({ priceVsSma200: 'sma200', near52wHigh: 'hi52', near52wLow: 'lo52' })[key] || key;
+    if (Object.hasOwn(COL, field) && !cols.includes(field)) cols.push(field);
+  }
+  const ignored = [...new Set([...(data?.droppedFilters || []), ...Object.keys(filters).filter(k => meta && !meta[k]?.available)])];
   const groupsToShow = activeCat === 'All' ? REAL_CATS : [activeCat];
 
   const chipLabel = (key, cond) => {
     const d = meta?.[key]; if (!d) return key;
     const opt = (d.opts || []).find((o) => JSON.stringify(o.cond) === JSON.stringify(cond));
     if (opt) return `${d.label}: ${opt.label}`;
+    if (cond.eq != null) return d.label + ' · ' + String(cond.eq);
+    if (cond.pct != null) return d.label + ' · ' + cond.pct + '%';
+    if (cond.op) return d.label + ' · ' + cond.op;
     const lo = cond.min != null && cond.min !== '' ? cond.min : '', hi = cond.max != null && cond.max !== '' ? cond.max : '';
-    return `${d.label}: ${lo || '−∞'}–${hi || '∞'}`;
+    return `${d.label}: ${lo === '' ? '−∞' : lo}–${hi === '' ? '∞' : hi}`;
   };
 
   return (
@@ -568,12 +615,13 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
             entitlement check gets forgotten in exactly one place.
           */}
           <a href={`/api/screener?${qs}&format=csv`} download style={{ ...selStyle, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', color: C.ink }}
-            title="Download these results as CSV (up to 1,000 rows)">Export CSV</a>
+            title="Download these results as CSV (up to 1,000 rows)">{total > 1000 ? 'Export first 1,000' : 'Export CSV'}</a>
           <span style={{ fontSize: 10, color: C.dim }}>ORDER</span>
           <select value={sort} onChange={(e) => setSort(e.target.value)} style={selStyle}>
+            <option value="ticker">Ticker</option>
             {Object.keys(COL).filter((k) => COL[k].sort).map((k) => <option key={k} value={COL[k].sort}>{COL[k].label}</option>)}
           </select>
-          <button onClick={() => setDir((d) => (d === 'asc' ? 'desc' : 'asc'))} style={{ ...selStyle, cursor: 'pointer', minWidth: 40 }}>{dir === 'asc' ? '↑' : '↓'}</button>
+          <button onClick={() => { setPage(0); setDir(d => d === 'asc' ? 'desc' : 'asc'); }} style={{ ...selStyle, cursor: 'pointer', minWidth: 40 }}>{dir === 'asc' ? '↑' : '↓'}</button>
           {/* ⚠️ THE ROUTE ALREADY SAID THIS AND NOBODY RENDERED IT. sanitizeSort() falls a non-Pro
               caller back to marketCap on a gated sort column and the response carries
               `sortRefused: true` — but this component never read the flag, so the ORDER control went
@@ -586,19 +634,27 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               ordered by Mkt Cap · <a href="/account" style={{ color: C.green, textDecoration: 'none', fontWeight: 600 }}>Pro ranks by this</a>
             </span>
           )}
-          <input value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
+          <input value={ticker} aria-label="Ticker prefix" onChange={(e) => { setPage(0); setTicker(e.target.value.trim().toUpperCase()); }} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
           <button onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
           <button onClick={clearAll} style={{ background: 'transparent', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>Reset</button>
-          <button onClick={saveScreener} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 5, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
+          <button type="button" style={{ ...selStyle, cursor: 'pointer' }} onClick={copyLink}>Copy link</button>
+          <button disabled={saving} onClick={saveScreener} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 5, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
         </div>
       </div>
+
+      {(notice || needsLogin || ignored.length > 0) && (
+        <div role="status" style={{ padding: '8px 20px', background: C.white, fontSize: 13 }}>
+          {notice} {needsLogin && <a style={{color:C.green}} href={'/sign-in?redirect_url=' + encodeURIComponent(href)}>Sign in to save this screen</a>}
+          {ignored.length > 0 && <span> Filters unavailable or skipped · {ignored.join(', ')}. Reset to remove.</span>}
+        </div>
+      )}
 
       {/* FILTER PANEL */}
       {showFilters && meta && (
         <div style={{ background: C.surface, borderBottom: `1px solid ${C.border}`, padding: '7px 20px 9px' }}>
           <div style={{ maxWidth: 1760, margin: '0 auto' }}>
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
-              {CATS.map((cat) => (
+              {CATS.filter(cat => cat === 'All' || Object.values(meta).some(d => d.available && d.category === cat)).map((cat) => (
                 // ⚠️ C.selBg / C.selFg, NOT C.ink + '#fff'. `ink` is a FOREGROUND token — near-black
                 // in light, near-WHITE in dark — so using it as a background rendered this pill
                 // white-on-white at 1.12:1 the moment the theme flipped. The selected tokens carry
@@ -607,7 +663,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               ))}
             </div>
             {groupsToShow.map((cat) => {
-              const fs = Object.entries(meta).filter(([, d]) => d.category === cat);
+              const fs = Object.entries(meta).filter(([, d]) => d.category === cat && d.available);
               if (!fs.length) return null;
               return (
                 <div key={cat} style={{ marginBottom: 8 }}>
@@ -667,6 +723,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         {/* ⚠️ data-cp-noads — a sortable table of securities is a single continuous claim, and an
             advertisement between two rows is a row that is not a security. See lib/adsense.mjs. */}
         <div {...NO_ADS} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
+          {view === 'Charts' && !loading && !loadError && rows.length > 0
+            ? <ChartGrid key={qs} rows={rows} offset={page * (data?.pageSize || 50)} rank={rank}
+                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String} />
+            : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -712,6 +772,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               </tbody>
             </table>
           </div>
+            )}
         </div>
 
         {/* PAGINATION */}

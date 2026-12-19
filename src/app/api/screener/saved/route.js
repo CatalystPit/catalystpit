@@ -7,7 +7,7 @@ import { ensureScreenerTables } from '../../../../lib/screener-data';
 export const runtime = 'nodejs';
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
-const shape = (r) => ({ id: r.id, name: r.name, filters: safe(r.filters), sortBy: r.sortBy, sortDir: r.sortDir, view: r.view, columns: safe(r.columns) });
+const shape = (r) => ({ id: r.id, name: r.name, filters: safe(r.filters), sortBy: r.sortBy, sortDir: r.sortDir, view: r.view, columns: safe(r.columns), ticker: safe(r.columns)?.screenerTicker || '' });
 const safe = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const normScope = (s) => (s === 'terminal' ? 'terminal' : 'screener');
 
@@ -41,7 +41,10 @@ export async function POST(request) {
     await db.insert(screenerSaved).values({
       userId, name, scope,
       filters: JSON.stringify(b?.filters || {}), sortBy: b?.sortBy || null, sortDir: b?.sortDir || null,
-      view: b?.view || null, columns: b?.columns ? JSON.stringify(b.columns) : null,
+      view: b?.view || null, // The full screener has no custom columns yet. Leave Terminal column arrays untouched.
+      columns: scope === 'screener' && b?.ticker && !b.columns
+        ? JSON.stringify({ screenerTicker: String(b.ticker).slice(0, 64) })
+        : b?.columns ? JSON.stringify(b.columns) : null,
     });
     return Response.json({ saved: await list(userId, scope) }, { headers: NO_STORE });
   } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
