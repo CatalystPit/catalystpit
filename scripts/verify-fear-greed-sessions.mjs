@@ -320,8 +320,18 @@ ok('...and is unaffected by the process timezone',
     Object.values(p.comparisons).filter(Boolean).every((v) => typeof v.date === 'string'));
 }
 // The renderer prints it verbatim — no Date, no locale, nothing that could add a day.
+//
+// ⚠️ THIS PINNED THE LITERAL `AS OF {asOf} · DAILY` AND WENT RED ON A STRICTLY BETTER RENDERER.
+// FearGreedMeter now reads `AS OF <DateText value={asOf} /> · DAILY`. DateText does not weaken the
+// guarantee this assertion exists for — it strengthens it: isoDay() returns a 'YYYY-MM-DD' string
+// by regex slice precisely BECAUSE new Date('2026-12-12') is midnight UTC and toISOString() on a
+// locally-constructed equivalent can land on the 11th, and it wraps the day in <time dateTime=…> so
+// a crawler gets the unambiguous value. The property is "no Date, no locale, nothing that could add
+// a day", so that is what is asserted now rather than one spelling of the markup.
 const meter = read('src/components/FearGreedMeter.jsx');
-ok('the gauge prints the session date verbatim', /AS OF \{asOf\} · DAILY/.test(meter));
+ok('the gauge prints the session date without a locale or Date conversion',
+  /AS OF <DateText value=\{asOf\} \/> · DAILY/.test(meter)
+  && !/toLocaleDateString|toLocaleString|new Date\(asOf\)/.test(meter));
 ok('...with no date arithmetic or locale conversion in the meter',
   !/new Date\(/.test(meter) && !/toLocaleDate/.test(meter));
 
