@@ -570,7 +570,36 @@ export async function buildSetupBoard(db, sql, {
   // record, on the ticker page and available to a lookback view — it is simply not a reason to
   // look at a company today, and leaving it here pushed live situations down the page.
   const qualified = built.filter((s) => s.setup.active);
-  const active = qualified.filter((s) => s.setup.current);
+
+  // ⚠️ A SETUP WITH NO CANONICAL CANNOT BE PUBLISHED — AND MUST NOT TAKE THE WHOLE BOARD DOWN.
+  //
+  // This board ran TWO engines per ticker: tickerEvidence (evidence/resolve.js) decides
+  // setup.active, and consensusRow (consensus/evidence.js) produces `canonical`. They can disagree.
+  // consensusRow returns null outright when no BOARD_FAMILIES entry is active, and buildSetup then
+  // sets `canonical = row?.canonical || null` — so a ticker whose V3 evidence qualifies while its
+  // V2.1 families do not was emitted as a row with canonical: null.
+  //
+  // validateBoardPayload then refused the ENTIRE payload, correctly: its rule is that every row must
+  // carry the deployed synthesis version, and `null?.version` is undefined. One such ticker took the
+  // whole board offline — job:consensus-board sat at 500 with `mixed-methodology:1` for 64
+  // consecutive runs and ~16 hours without publishing.
+  //
+  // ⚠️ THE GUARD WAS RIGHT; THE DEFECT WAS PRODUCING THE ROW. canonicalConsensus() has exactly one
+  // return and it always sets version: SYNTHESIS_VERSION, so a version MISMATCH is unreachable —
+  // "mixed-methodology" could only ever have meant "canonical is missing". The reject reason named
+  // the symptom and hid the cause, which is why this took a code read rather than a log read.
+  //
+  // So the row is dropped here, where a row with nothing to say is already dropped, and the count is
+  // REPORTED rather than swallowed: a board quietly shedding rows is the failure this file's own
+  // `aborted` flag exists to prevent.
+  const publishable = qualified.filter((s) => s.canonical?.version);
+  const droppedNoCanonical = qualified.length - publishable.length;
+  if (droppedNoCanonical) {
+    console.warn(`[setup-board] ${droppedNoCanonical} row(s) dropped for a missing canonical: `
+      + qualified.filter((s) => !s.canonical?.version).map((s) => s.ticker).join(','));
+  }
+
+  const active = publishable.filter((s) => s.setup.current);
 
   return {
     // ⚠️ THE CALLER MUST BE ABLE TO TELL A COMPLETE BUILD FROM A TRUNCATED ONE. Without this the
@@ -587,7 +616,10 @@ export async function buildSetupBoard(db, sql, {
     // Split so the two reasons are distinguishable in operations: nothing material to say, versus
     // material but no longer current.
     droppedNoEvidence: built.length - qualified.length,
-    droppedStale: qualified.length - active.length,
+    droppedStale: publishable.length - active.length,
+    // Surfaced separately because it is a DEFECT SIGNAL, not a qualification outcome: the two
+    // engines disagreed about a ticker. Nonzero here means look at it, not that the board is wrong.
+    droppedNoCanonical,
     universe,
     failed,
     builtAt: new Date(now).toISOString(),

@@ -170,6 +170,30 @@ L('\n=== A BOARD IS NEVER PUBLISHED UNVALIDATED ===');
     mut('mixed') ? false : !v.ok && v.reason.startsWith('mixed-methodology'), v.reason);
   ok('…and the refusal says how many rows were wrong', v.reason === 'mixed-methodology:1');
 
+  // ⚠️ THE OUTAGE THIS SECTION DID NOT CATCH, AND WHY IT DID NOT.
+  //
+  // canonicalConsensus() has exactly one return and it always sets version: SYNTHESIS_VERSION, so a
+  // genuine version MISMATCH is unreachable from the live build. The only reachable way to fail the
+  // version check is a MISSING canonical — buildSetup sets `canonical = row?.canonical || null` when
+  // consensusRow returns null, and buildSetupBoard published that row anyway.
+  //
+  // One such ticker rejected the whole payload as `mixed-methodology:1` and held job:consensus-board
+  // at 500 for 64 consecutive runs / ~16 hours. The reject reason named a methodology conflict that
+  // could not happen and hid the absence that had. The guard was right; the board assembly was not.
+  const fsSync = (await import('node:fs')).default;
+  const nullCanon = { ...base, rows: [...base.rows, { ticker: 'CCC', canonical: null }] };
+  const nv = M.validateBoardPayload(nullCanon);
+  ok('a row with NO canonical is refused, same as a mismatched one',
+    !nv.ok && nv.reason.startsWith('mixed-methodology'), nv.reason);
+  ok('…which is why the board must drop such rows BEFORE publishing',
+    /canonical\?\.version/.test(
+      fsSync.readFileSync(new URL('../src/lib/consensus/setup-board.js', import.meta.url), 'utf8')));
+  ok('…and must report how many it dropped, not swallow them',
+    /droppedNoCanonical/.test(
+      fsSync.readFileSync(new URL('../src/lib/consensus/setup-board.js', import.meta.url), 'utf8'))
+    && /droppedNoCanonical/.test(
+      fsSync.readFileSync(new URL('../src/app/api/cron/consensus-board/route.js', import.meta.url), 'utf8')));
+
   ok('a payload stamped with another materialization version is refused',
     !M.validateBoardPayload({ ...base, materializationVersion: 'x' }).ok);
   ok('a malformed row is refused',
@@ -622,8 +646,15 @@ L('\n=== INGESTION MARKS ONLY WHAT IT ACTUALLY INSERTED ===');
     ok(`${name} ingestion marks affected tickers`, /markConsensusDirty/.test(s));
     // Guarded by the insert's own RETURNING, so re-reading a feed marks nothing: dedup means
     // onConflictDoNothing returns no rows, and no rows means no recomputation work.
+    // ⚠️ THE GUARD, NOT THE VARIABLE NAME. This read `/if \((inserted|res)\.length\)/` and went red
+    // when add8efd renamed the variable to `insertedTickers` — the code was still correct and the
+    // suite still said FAIL, which is the "pins a name, not a property" failure this repo keeps
+    // hitting. What actually matters is that markConsensusDirty is reached only through a length
+    // check on something the insert returned, so that re-reading a feed marks nothing.
     ok(`${name} marks only rows that were actually inserted`,
-      /if \((inserted|res)\.length\)/.test(s));
+      /if \s*\([^)]*\.length\)[\s\S]{0,400}?markConsensusDirty/.test(s)
+      // and it is never called unguarded: every call site sits inside such a branch
+      && !/^\s*await markConsensusDirty/m.test(s.replace(/if \s*\([^)]*\.length\)[\s\S]{0,400}?markConsensusDirty\(/g, '')));
     ok(`${name} returns the ticker from the insert`, /ticker:\s*\w+\.ticker/.test(s));
   }
 }

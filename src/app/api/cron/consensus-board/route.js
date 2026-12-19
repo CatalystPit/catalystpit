@@ -153,7 +153,19 @@ export async function GET(request) {
       + ` ${r.payload.failed} failed, ${ms}ms`);
     // A 'locked' pass above is deliberately NOT a heartbeat: the drain that holds the lock is the
     // thing doing the work, and recording a tick here would credit this pass for it.
-    await recordJobRun('consensus-board', { ok: true, seen: rows, note: `${rows} rows / ${r.payload.candidates} candidates in ${Math.round(ms / 1000)}s` });
+    // ⚠️ droppedNoCanonical IS IN THE NOTE BECAUSE IT IS A DEFECT SIGNAL, NOT A QUALIFICATION COUNT.
+    // Nonzero means the two engines disagreed about a ticker: tickerEvidence called its setup active
+    // while consensusRow produced no canonical. Exactly one such ticker used to reject the entire
+    // payload as `mixed-methodology:1` and held the board at 500 for ~16 hours, with nothing in the
+    // note naming the cause. It is published now rather than refused, so this counter is the only
+    // place that disagreement is visible — silence here would be the blind spot all over again.
+    const noCanon = r.payload.droppedNoCanonical || 0;
+    await recordJobRun('consensus-board', {
+      ok: true,
+      seen: rows,
+      note: `${rows} rows / ${r.payload.candidates} candidates in ${Math.round(ms / 1000)}s`
+        + (noCanon ? ` · ${noCanon} dropped no-canonical` : ''),
+    });
     return Response.json({
       ok: true, published: true, rows, candidates: r.payload.candidates,
       failed: r.payload.failed, version: MATERIALIZATION_VERSION, ms,
