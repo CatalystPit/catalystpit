@@ -49,6 +49,24 @@ export const ROOM_SUMMARY = {
   '/insiders/ceo-cfo-buying': 'Companies whose sitting CEO or CFO bought on the open market within the last 30 days, from Form 4 filings.',
   '/scan': 'What moved in the latest completed session set against the public evidence filed around it.',
   '/filings/material-8k': 'Companies that filed a material SEC 8-K on the latest filing day, grouped by disclosure category, with event date and filing date shown separately.',
+  // ⚠️ ELEVEN ROOMS PR #11 PUT IN THE SITEMAP WITHOUT DESCRIBING. verify-llms-txt asserts this map's
+  // keys are EXACTLY the paths in INDEXABLE_ROUTES, and it has been failing on main since that merge
+  // — 22 described against 33 routes. The URLs are live and advertised to crawlers either way, so
+  // the gap does not hide them; it just leaves an agent no way to tell what is behind them. Each
+  // line below states what the page HOLDS and the screen's own published question.
+  '/research/screens/unusual-volume': 'Stocks that traded at least twice their average volume in the last completed session, from the nightly screener snapshot.',
+  '/research/screens/oversold': 'Stocks that closed the last completed session with a 14-day RSI at or below 30. A reading of exactly 0 is excluded: it means fourteen flat sessions, not an oversold stock.',
+  '/research/screens/overbought': 'Stocks that closed the last completed session with a 14-day RSI at or above 70.',
+  '/research/screens/near-52-week-high': 'Stocks within 5% of their 52-week high on above-average volume. Distinct from the new-highs table on /market-discovery, which requires the price to be AT or above the high.',
+  '/research/screens/material-8k': 'Companies that recently filed a material current report (Form 8-K) with the SEC, as a screenable list with price and volume alongside.',
+  '/research/screens/high-return-on-equity': 'Companies reporting a return on equity of at least 20%, from filed fundamentals.',
+  '/research/screens/profitable-and-growing': 'Companies that are both profitable and growing revenue by at least 10%, from filed fundamentals.',
+  '/research': 'Index of Catalyst Pit research: published screens, the Form 4 guide and dated research notes.',
+  '/pricing': 'Subscription plans and what each tier includes, including which market data freshness and which Pro-gated datasets each one reaches.',
+  '/research/hershey-trust-share-conversion-december-2026': 'Research note on the Hershey Trust share conversion of December 2026, with the filings it is built from.',
+  '/research/berkshire-delta-december-2026': 'Research note on Berkshire Hathaway\'s disclosed Delta position in December 2026, with the Form 4 and 13F filings behind it.',
+  '/filings/earnings-8k': 'Companies that filed quarterly results with the SEC in the last 14 days, from Form 8-K Item 2.02 (Results of Operations and Financial Condition), with the period reported, the filing date and a link to the filing on EDGAR. Reports already filed, not an estimated calendar.',
+  '/market-discovery': 'Fifteen ranked tables over the latest completed session: top gainers and losers, most active, unusual volume, new 52-week highs and lows, overbought and oversold by RSI, insider buying and cluster purchases, congressional buying, institutional accumulation, multiple-catalyst securities, reported earnings and upcoming ex-dividend dates. Every ranking is drawn from common stock above $1 averaging 100,000+ shares a day.',
   '/politicians': 'Members of the US House and Senate who have filed stock trade disclosures, with the securities each one disclosed.',
   '/institutions': 'Institutional managers filing SEC 13F reports, with the positions each disclosed at the most recent quarter end.',
   '/consensus': 'Securities where insider Form 4 activity and institutional 13F positioning point the same way, with the filing dates behind both.',

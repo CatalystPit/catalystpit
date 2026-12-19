@@ -340,6 +340,16 @@ export const SORT_MAP = {
   ticker: screenerStocks.ticker, price: screenerStocks.price, changePct: screenerStocks.changePct,
   volume: screenerStocks.volume, relVol: screenerStocks.relVol, marketCap: screenerStocks.marketCap,
   rsi14: screenerStocks.rsi14, consensusScore: screenerStocks.consensusScore, insiderNet90d: screenerStocks.insiderNet90d,
+  // ⚠️ THE TWO RANKINGS THE DISCOVERY BOARD COULD NOT HAND OVER. Insider Clusters ranks by distinct
+  // buyers and Institutional Accumulation by net accumulating funds, and neither was sortable here —
+  // so their "All →" could reproduce the panel's ROWS but not its ORDER, and both had to be marked
+  // orderExact:false. With these two present the destinations match the panels exactly.
+  //
+  // ⚠️ ACCESS IS UNCHANGED, AND NOT BY A NEW CHECK. Both keys are already in PRO_AGGREGATE_FIELDS,
+  // so sanitizeSort() refuses them for a non-Pro caller and re-points the request at market cap with
+  // refused:true, exactly as it already does for insiderNet90d. Adding a sort key cannot widen
+  // access to a gated column; the gate is the list, not this map.
+  insiderBuyers90d: screenerStocks.insiderBuyers90d, fundNetQoq: screenerStocks.fundNetQoq,
   perf1m: screenerStocks.perf1m, perf3m: screenerStocks.perf3m, shortFloat: screenerStocks.shortFloat,
   pe: screenerStocks.pe, sector: screenerStocks.sector,
 };

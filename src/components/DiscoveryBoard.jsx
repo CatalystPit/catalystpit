@@ -12,7 +12,6 @@
 // news, research, Top Stories or Pit Consensus sections. That is why the swap could be made without
 // modifying the component that owns the rest of the page.
 import { C } from '../lib/cp-tokens.mjs';
-import { COVERAGE } from '../lib/home-discovery.mjs';
 import { discoveryHref, DISCOVERY_ROOMS } from '../lib/discovery-links.mjs';
 
 const fmtInt = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US') : '—');
@@ -131,7 +130,15 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
       title: 'Unusual Volume',
       href: discoveryHref('unusualVolume'), id: 'unusualVolume',
       rows: d.unusualVolume || [],
-      note: `Relative volume is stored for ${fmtInt(COVERAGE.relVol)} of ${fmtInt(COVERAGE.universe)} securities, so this ranks a smaller pool than the price tables.`,
+      // ⚠️ COVERAGE IS COUNTED, NEVER WRITTEN DOWN. This read a frozen COVERAGE constant measured on
+      // 2026-12-19 (rel_vol 2,438 of 18,354) — a figure that was true once and silently decays into
+      // a false claim as the snapshot rebuilds nightly. PR #12 replaces it with a count taken from
+      // the same materialized CTE the rankings come from, and this branch adopts that shape rather
+      // than restoring the constant. Until that lands, d.relativeVolumeCount is simply absent and
+      // the note states the rule without a number. A missing count must never print as a number.
+      note: d.relativeVolumeCount != null && d.universe != null
+        ? `Daily relative volume is available for ${fmtInt(d.relativeVolumeCount)} of ${fmtInt(d.universe)} eligible stocks. Minimum 2×.`
+        : 'Daily volume at least twice its average. Stocks without a measured ratio are excluded.',
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
         { k: 'Rel Vol', num: true, get: (r) => (Number.isFinite(Number(r.relVol)) ? `${Number(r.relVol).toFixed(1)}x` : '—') },
@@ -213,7 +220,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Multiple Catalysts',
-      href: DISCOVERY_ROOMS.multipleCatalysts, id: 'multipleCatalysts',
+      href: discoveryHref('multipleCatalysts'), id: 'multipleCatalysts',
       rows: d.multipleCatalysts || [],
       note: 'Insiders buying AND institutions adding AND a material 8-K — three independent disclosures by three different parties.',
       cols: [

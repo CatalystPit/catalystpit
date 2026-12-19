@@ -12,7 +12,14 @@
 // pass while the filtered fetch returned something else entirely. The wait is on the result count
 // text settling, then a fixed settle window.
 import { browser } from './lib/cdp.mjs';
-import { DISCOVERY_LINKS } from '../src/lib/discovery-links.mjs';
+// ⚠️ PRODUCED BY verify-discovery-links.mjs AGAINST THE DATABASE, never written by hand. Run that
+// first; this refuses to run without it rather than silently degrading to a weaker assertion.
+import fs from 'node:fs';
+const EXPECTED_PATH = new URL('./.discovery-expected.json', import.meta.url);
+if (!fs.existsSync(EXPECTED_PATH)) {
+  throw new Error('missing .discovery-expected.json - run: node --env-file=.env.local --import ./scripts/real-db-register.mjs scripts/verify-discovery-links.mjs');
+}
+const EXPECTED = JSON.parse(fs.readFileSync(EXPECTED_PATH, 'utf8'));
 
 const BASE = (process.argv.find((a) => a.startsWith('--base=')) || '').slice(7);
 if (!BASE) throw new Error('--base=<url> required');
@@ -71,38 +78,41 @@ for (const p of panels) {
     destTickers = got.tickers;
   }
 
-  // ⚠️ THREE DIFFERENT CLAIMS, SO THREE DIFFERENT TESTS. Scoring all fourteen on row overlap reports
-  // failures that are not failures, and a test that cries wolf gets ignored.
+  // ⚠️ EXACT SEQUENCE, NOT OVERLAP. An overlap test passes when a destination returns the right POOL
+  // in the wrong ORDER, which is exactly the defect that survived the first round: Insider Clusters
+  // shared all ten names with its panel while ranking them by net dollars instead of by distinct
+  // buyers, so the reader saw a different table. Every screener destination now declares a
+  // reproducible order, so every one is asserted position by position.
   //
-  //  seq  — the screener reproduces the panel's exact order, so the same ten names must appear.
-  //  pool — insiderBuyers90d and fundNetQoq are not whitelisted sort columns, so the destination
-  //         ranks the SAME qualifying pool by another key and its page 1 is legitimately different
-  //         names. A browser cannot see past page 1, so what it checks is that the filters narrowed
-  //         the table; set-equality is proved in SQL by verify-discovery-links.mjs.
-  //  room — /consensus is a separate surface with its own publication criteria, not a screener view.
-  //         Overlap is expected but not required; what must hold is that the room renders rows.
-  const entry = DISCOVERY_LINKS[p.id];
+  // ⚠️ AND THE TOTAL IS COMPARED TO A COUNT TAKEN FROM THE DATABASE, NEVER A LITERAL. An earlier
+  // version passed a category when its rendered total was merely "less than 18,354" — a hardcoded
+  // universe size, which is both a figure that decays and no evidence at all that the RIGHT rows
+  // were excluded. EXPECTED is produced by verify-discovery-links against the same snapshot, so the
+  // two surfaces are checked against each other rather than against a remembered number.
+  const expect = EXPECTED[p.id];
   const overlap = p.tickers.filter((t) => destTickers.includes(t)).length;
   const totalN = total ? Number(String(total).replace(/,/g, '')) : null;
   let ok;
   let mode;
   let verdict;
-  if (!entry) {
+  if (!expect) {
+    // A non-screener room: /filings/earnings-8k and /dividends answer the panel's question on their
+    // own surface, so there is no screener total to compare. It must render rows.
     mode = 'room';
     ok = destTickers.length > 0;
     verdict = ok ? `renders ${destTickers.length} rows, ${overlap}/${p.tickers.length} shared` : 'EMPTY';
-  } else if (entry.orderExact === false) {
-    mode = 'pool';
-    ok = totalN !== null && totalN > 0 && totalN < 18354;
-    verdict = ok ? `filtered to ${total} (set proved in SQL)` : `NOT FILTERED (total ${total})`;
   } else {
     mode = 'seq ';
-    ok = p.tickers.length === 0 || overlap === p.tickers.length;
-    verdict = ok ? `${overlap}/${p.tickers.length} shared` : 'MISMATCH';
+    const seqOk = p.tickers.length === destTickers.length && p.tickers.every((t, i) => t === destTickers[i]);
+    const totalOk = expect.total == null || totalN === expect.total;
+    ok = seqOk && totalOk;
+    verdict = ok
+      ? `${p.tickers.length}/${p.tickers.length} in order, total ${totalN?.toLocaleString()} = expected`
+      : [seqOk ? '' : 'ORDER', totalOk ? '' : `TOTAL ${totalN} != ${expect.total}`].filter(Boolean).join(' ');
   }
   if (!ok) failures++;
   console.log(`  ${p.id.padEnd(26)} ${String(p.tickers.length).padStart(4)} ${String(destTickers.length).padStart(5)}`
-    + `  ${mode}  ${verdict}${total && mode === 'seq ' ? `  (total ${total})` : ''}`);
+    + `  ${mode}  ${verdict}`);
   if (!ok) {
     console.log(`      panel: ${p.tickers.join(' ')}`);
     console.log(`      dest : ${destTickers.join(' ')}`);

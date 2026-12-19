@@ -89,7 +89,7 @@ export async function loadDiscovery({ limit = DISCOVERY_LIMIT } = {}) {
       union all
       select 'institutionalAccumulation', * from (select *, row_number() over (order by fund_net_qoq desc nulls last, market_cap desc nulls last, ticker) rn from base where fund_net_qoq >= 2) t where rn <= ${limit}
       union all
-      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
+      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
     )
     -- ⚠️ THE ELIGIBLE UNIVERSE IS COUNTED, NOT ASSERTED. The surface states how many securities these
     -- rankings are drawn from, and that number changes every night as the snapshot rebuilds — so it

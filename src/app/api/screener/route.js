@@ -200,6 +200,22 @@ export async function GET(request) {
     // primary value ties, which after this change is most of the table.
     const dirSql = sp.get('dir') === 'asc' ? sql`asc` : sql`desc`;
     const orderPrimary = sql`${sortCol} ${dirSql} nulls last`;
+    // ⚠️ AN OPTIONAL SECOND KEY, BECAUSE SOME RANKINGS GENUINELY HAVE ONE. Insider Clusters ranks by
+    // distinct buyers and then by net dollars — a necessary pair, since "2 buyers" describes
+    // hundreds of tickers and the tie is the whole question. With a single key plus the ticker
+    // tiebreak the discovery link returned the panel's rows in a visibly different order (UPBD and
+    // BBT swapped, DOX and GNL displacing MPB and LFMD), so the board could not hand its own
+    // ranking over.
+    //
+    // ⚠️ IT GOES THROUGH THE SAME GATE AS THE PRIMARY, WHICH IS THE ONLY REASON IT IS SAFE.
+    // sanitizeSort() is applied to sort2 exactly as to sort, so a non-Pro caller cannot reach a
+    // gated column by passing it as a secondary key — the obvious way this kind of parameter leaks.
+    // An unknown or refused key resolves to nothing and the ordering falls back to the ticker
+    // tiebreak alone, which is the behaviour every caller already has.
+    const { sort: sort2Key, refused: sort2Refused } = sanitizeSort(sp.get('sort2'), { pro });
+    const sort2Col = sp.get('sort2') && !sort2Refused ? SORT_MAP[sort2Key] : null;
+    const dir2Sql = sp.get('dir2') === 'asc' ? sql`asc` : sql`desc`;
+    const orderSecondary = sort2Col ? [sql`${sort2Col} ${dir2Sql} nulls last`] : [];
     // ⚠️ CSV IS THE SAME QUERY, THE SAME FILTERS, THE SAME SORT AND THE SAME GATE — only the
     // serialisation differs. An export endpoint that built its own query is an export endpoint that
     // drifts from the board the user is looking at, and worse, one where an entitlement check can be
@@ -221,7 +237,7 @@ export async function GET(request) {
     let cntQ = db.select({ n: sql`count(*)`.mapWith(Number) }).from(screenerStocks);
     if (where) { rowsQ = rowsQ.where(where); cntQ = cntQ.where(where); }
     const [rows, [{ n }]] = await Promise.all([
-      rowsQ.orderBy(orderPrimary, asc(screenerStocks.ticker)).limit(pageSize).offset(page * pageSize),
+      rowsQ.orderBy(orderPrimary, ...orderSecondary, asc(screenerStocks.ticker)).limit(pageSize).offset(page * pageSize),
       cntQ,
     ]);
 

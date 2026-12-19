@@ -80,13 +80,17 @@ export const DISCOVERY_LINKS = Object.freeze({
   // CEO & CFO purchases, a different question. The obvious correction — the cluster-buys room — is
   // ALSO wrong: that page is "three or more insiders ... in the last 30 days" while this panel is
   // two or more over 90. Linking it would swap the criteria and the timeframe at once.
-  // ⚠️ ORDER: the panel sorts by insider_buyers_90d then insider_net_90d; only the second is a
-  // whitelisted sort column, so the set matches exactly and the sequence within it does not.
+  // ⚠️ NOW EXACT. The panel sorts by insider_buyers_90d then insider_net_90d; insiderBuyers90d was
+  // not a whitelisted sort column, so this carried orderExact:false and matched only as a set.
+  // SORT_MAP now carries it (still Pro-gated by PRO_AGGREGATE_FIELDS), so the destination reproduces
+  // the panel's ranking — primary key and all.
+  // ⚠️ TWO KEYS, BECAUSE "2 BUYERS" DESCRIBES HUNDREDS OF TICKERS AND THE TIE IS THE QUESTION.
   insiderClusters: {
     filters: { ...DISCOVERY_BASE, insiderBuy90d: { eq: true }, insiderBuyers90d: { min: 2 } },
-    sort: 'insiderNet90d',
+    sort: 'insiderBuyers90d',
     dir: 'desc',
-    orderExact: false,
+    sort2: 'insiderNet90d',
+    dir2: 'desc',
   },
   // base where congress_buy_90d is true order by market_cap desc
   congressBuying: {
@@ -95,12 +99,30 @@ export const DISCOVERY_LINKS = Object.freeze({
     dir: 'desc',
   },
   // base where fund_net_qoq >= 2 order by fund_net_qoq desc, market_cap desc
-  // ⚠️ ORDER: fundNetQoq is not a whitelisted sort column; marketCap is the panel's secondary key.
+  // ⚠️ NOW EXACT, for the same reason as insiderClusters: fundNetQoq is a sort column now, and
+  // marketCap is the panel's declared secondary key rather than an incidental tiebreak.
   institutionalAccumulation: {
     filters: { ...DISCOVERY_BASE, fundNetQoq: { min: 2 } },
-    sort: 'marketCap',
+    sort: 'fundNetQoq',
     dir: 'desc',
-    orderExact: false,
+    sort2: 'marketCap',
+    dir2: 'desc',
+  },
+
+  // ⚠️ NOT /consensus. The panel is three conditions on the screener snapshot — insider buying, at
+  // least one net accumulating fund, and a material 8-K — ranked by 90-day insider net. The Pit
+  // Consensus board is a different surface with its own publication criteria (a canonical setup, a
+  // confidence floor, an editorial state machine), so it answers a different question and returned
+  // only 2 of the panel's 10 names when measured. These filters are the panel's own.
+  multipleCatalysts: {
+    filters: {
+      ...DISCOVERY_BASE,
+      insiderBuy90d: { eq: true },
+      fundNetQoq: { min: 1 },
+      hasMaterial8k: { eq: true },
+    },
+    sort: 'insiderNet90d',
+    dir: 'desc',
   },
 });
 
@@ -116,6 +138,9 @@ export function discoveryHref(category) {
   p.set('f', encodeURIComponent(JSON.stringify(entry.filters)));
   p.set('sort', entry.sort);
   p.set('dir', entry.dir);
+  // Only two categories declare a second key; the parameter is absent for the rest rather than
+  // being sent empty, so the link stays the shortest thing that reproduces the panel.
+  if (entry.sort2) { p.set('sort2', entry.sort2); p.set('dir2', entry.dir2 || 'desc'); }
   return `/screener?${p.toString()}`;
 }
 
@@ -125,8 +150,6 @@ export function discoveryHref(category) {
  * ⚠️ EACH IS A ROOM WHOSE QUESTION MATCHES THE PANEL'S, not merely a plausible neighbour.
  */
 export const DISCOVERY_ROOMS = Object.freeze({
-  // The published consensus board IS the multi-catalyst surface; the panel is its top slice.
-  multipleCatalysts: '/consensus',
   // ⚠️ ITEM 2.02, NOT ALL FILINGS. The panel reads `eightk_filings where items like '%2.02%'`; the
   // old link went to /filings, which is every 8-K item and a far larger set. /filings/material-8k
   // takes no item parameter, so this points at the Item 2.02 room added beside it.

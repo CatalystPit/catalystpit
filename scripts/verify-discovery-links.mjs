@@ -13,6 +13,7 @@
 // different names. For them the test is that every row the panel shows QUALIFIES at the destination
 // — if one did not, the link would be hiding a row the panel had just promised. The distinction is
 // declared per entry as orderExact: false, not decided here.
+import fs from 'node:fs';
 import { sql, asc } from 'drizzle-orm';
 import { db } from '../src/lib/db.js';
 import { screenerStocks } from '../src/lib/schema.js';
@@ -27,7 +28,8 @@ let failures = 0;
 // ships rather than the object it was built from — the mistake verify-screener-screens records.
 function filtersFromHref(href) {
   const q = new URLSearchParams(href.slice(href.indexOf('?') + 1));
-  return { f: JSON.parse(decodeURIComponent(q.get('f'))), sort: q.get('sort'), dir: q.get('dir') };
+  return { f: JSON.parse(decodeURIComponent(q.get('f'))), sort: q.get('sort'), dir: q.get('dir'),
+    sort2: q.get('sort2'), dir2: q.get('dir2') };
 }
 
 function whereOf(f) {
@@ -38,14 +40,18 @@ function whereOf(f) {
 // ⚠️ THE API'S ORDER BY, TIEBREAK INCLUDED. api/screener/route.js orders
 // `<col> <dir> nulls last, ticker asc`; without the tiebreak a tie reorders the rows and this
 // reports a mismatch no reader would ever see.
-async function destinationRows({ f, sort, dir }) {
+async function destinationRows({ f, sort, dir, sort2, dir2 }) {
   const col = SORT_MAP[sort];
   if (!col) throw new Error(`sort column not whitelisted: ${sort}`);
   const rows = await db
     .select({ ticker: screenerStocks.ticker })
     .from(screenerStocks)
     .where(whereOf(f))
-    .orderBy(dir === 'asc' ? sql`${col} asc nulls last` : sql`${col} desc nulls last`, asc(screenerStocks.ticker))
+    .orderBy(...[
+      dir === 'asc' ? sql`${col} asc nulls last` : sql`${col} desc nulls last`,
+      ...(sort2 && SORT_MAP[sort2] ? [dir2 === 'asc' ? sql`${SORT_MAP[sort2]} asc nulls last` : sql`${SORT_MAP[sort2]} desc nulls last`] : []),
+      asc(screenerStocks.ticker),
+    ])
     .limit(N);
   return rows.map((r) => r.ticker);
 }
@@ -56,6 +62,7 @@ async function destinationPool(f) {
 }
 
 const panels = await loadDiscovery();
+const expected = {};
 
 console.log(`\n  ${'category'.padEnd(26)} ${'panel'.padStart(5)} ${'dest'.padStart(5)}  test  verdict`);
 console.log(`  ${'-'.repeat(26)} ${'-'.repeat(5)} ${'-'.repeat(5)}  ----  -------`);
@@ -73,6 +80,7 @@ for (const [cat, entry] of Object.entries(DISCOVERY_LINKS)) {
       const destRows = await destinationRows(parsed);
       destCount = destRows.length;
       ok = panelRows.length === destRows.length && panelRows.every((t, i) => t === destRows[i]);
+      expected[cat] = { tickers: panelRows, total: (await destinationPool(parsed.f)).size };
       if (!ok) detail = `\n      panel: ${panelRows.join(' ')}\n      dest : ${destRows.join(' ')}`;
     } else {
       const pool = await destinationPool(parsed.f);
@@ -100,5 +108,7 @@ for (const [cat, entry] of Object.entries(DISCOVERY_LINKS)) {
 console.log('\n  non-screener destinations (existence checked over HTTP against the preview):');
 for (const [cat, path] of Object.entries(DISCOVERY_ROOMS)) console.log(`    ${cat.padEnd(20)} ${path}`);
 
+fs.writeFileSync(new URL('./.discovery-expected.json', import.meta.url), JSON.stringify(expected, null, 2));
+console.log('  wrote .discovery-expected.json for the browser verifier');
 console.log(failures ? `\n  ${failures} MISMATCH(ES)\n` : '\n  every destination returns its panel\'s rows\n');
 process.exit(failures ? 1 : 0);

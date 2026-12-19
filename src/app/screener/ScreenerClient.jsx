@@ -356,9 +356,14 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // first thing every user saw was ordered by a number nobody could explain.
   const [sort, setSortValue] = useState('insiderNet90d');
   const [dir, setDir] = useState('desc');
+  // ⚠️ A SECONDARY SORT KEY, PRESENT ONLY WHEN A LINK ASKS FOR ONE. Two discovery rankings have a
+  // genuine second key (Insider Clusters is buyers then net dollars); everything else leaves these
+  // null and behaves exactly as before.
+  const [sort2, setSort2] = useState(null);
+  const [dir2, setDir2] = useState(null);
   const [ticker, setTicker] = useState('');
   const [page, setPage] = useState(0);
-  const setSort = (value) => { setPage(0); setSortValue(value); };
+  const setSort = (value) => { setPage(0); setSort2(null); setDir2(null); setSortValue(value); };
   const [view, setView] = useState('Overview');
   // null = entitlement not yet resolved. Deliberately a third state: it is never rendered as either.
   // ⚠️ THE ENTITLEMENT STATE IS GONE, AND ITS LAST EFFECT WAS A VISIBLE ONE. It survived the server
@@ -416,6 +421,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
       setNotice('Invalid screen link. Showing the default list.');
     }
     setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
+    setSort2(next.sort2 ?? null); setDir2(next.dir2 ?? null);
     setView(next.view); setTicker(next.ticker); setPage(next.page);
   }, []);
 
@@ -436,7 +442,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     return () => { alive = false; window.removeEventListener('popstate', sync); };
   }, [restore]);
 
-  const state = { filters, sort, dir, page, ticker, view };
+  const state = { filters, sort, dir, sort2, dir2, page, ticker, view };
   const qs = screenQuery(state, true);
   const query = screenQuery(state);
   const href = '/screener' + (query ? '?' + query : '');
@@ -511,7 +517,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     if (v?.view) setView(v.view);
     setPage(0);
   };
-  const toggleSort = (col) => { if (!col) return; setPage(0); if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
+  const toggleSort = (col) => { if (!col) return; setPage(0); setSort2(null); setDir2(null); if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
 
   const saveScreener = async () => {
     const name = window.prompt('Name this screener')?.trim();
