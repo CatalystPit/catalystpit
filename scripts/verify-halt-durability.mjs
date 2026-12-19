@@ -49,11 +49,15 @@ const haltRow = ({ symbol = SYM, haltDate = '09/30/2026', haltTime = '10:31:00',
   ({ symbol, haltDate, haltTime, reasonCode, reason, resumeTrade });
 
 try {
-  L('⚠️ 1 — the cron budget: 40 or fewer, and halts have no slot of their own');
+  L('⚠️ 1 — the cron budget: within the limit, and halts have no slot of their own');
   {
     const v = JSON.parse(read('vercel.json'));
-    ok('⚠️ vercel.json holds no more than 40 crons', v.crons.length <= 40, `${v.crons.length}`);
-    ok('…and it is exactly at the cap, which is why the piggyback exists', v.crons.length === 40);
+    // ⚠️ THE CEILING IS 100, NOT 40. Vercel raised the per-project cron limit to 100 on every plan;
+    // see the note in verify-eod-append.mjs. The assertion that the project sat EXACTLY at 40 — the
+    // old justification for the halts piggyback — was removed with it, because it is no longer true
+    // and was never the point. The piggyback itself stays: the next assertion is the one that matters,
+    // and nothing is to be split onto its own schedule on the strength of a raised limit.
+    ok('⚠️ vercel.json holds no more than 100 crons', v.crons.length <= 100, `${v.crons.length}`);
     ok('⚠️ no cron was added for halts', !v.crons.some((c) => /halt/i.test(c.path)));
     // ⚠️ AND NOTHING WAS DELETED TO MAKE ROOM. The routes every cron points at must all still exist —
     // "freeing a slot" by pointing a cron at a deleted route would pass a count check and break a job.

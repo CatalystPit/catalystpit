@@ -285,7 +285,8 @@ L('⚠️ the things these three changes must not have broken');
   ok('Pro ad-free still gated', /adsEligibleTier\(tier\)/.test(code('src/lib/adsense.mjs')));
   ok('dividends still display one licensed source', /d\.source = \$\{calendarSource\(\)\}/.test(code('src/lib/dividends/dividend-store.js')));
   const v = JSON.parse(read('vercel.json'));
-  ok('⚠️ still 40 crons or fewer', v.crons.length <= 40, String(v.crons.length));
+  // ⚠️ 100, NOT 40 — Vercel raised the per-project limit on every plan. See verify-eod-append.mjs.
+  ok('⚠️ still 100 crons or fewer', v.crons.length <= 100, String(v.crons.length));
   ok('⚠️ and no new market-data provider was introduced',
     !/twelvedata|twelve_data/i.test(read('src/lib/market/tiingo.mjs') + read('src/lib/entitlements.js')));
 }

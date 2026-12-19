@@ -48,10 +48,36 @@ const mine = crons.filter((c) => c.path === '/api/cron/eod-append');
 
 ok('the append has exactly one cron entry', mine.length === 1, `found ${mine.length}`);
 
-// ⚠️ THE CAP IS WHY THIS MATTERS. Vercel Pro allows 40 cron jobs and vercel.json was at 40, so this
-// job could only exist by merging two entries that pointed at the same path. An entry over the cap
-// does not fail loudly — the deploy drops crons — so the count is asserted, not assumed.
-ok('vercel.json is within the Vercel Pro cap of 40 crons', crons.length <= 40, `${crons.length} entries`);
+// ⚠️ THE CEILING MOVED, AND THIS ASSERTION WAS THE LAST THING STILL BELIEVING THE OLD ONE.
+//
+// Vercel raised the per-project cron limit to 100 on every plan (changelog "Cron jobs now support
+// 100 per project on every plan"; the Pro row on vercel.com/docs/limits now reads 100). The old
+// figure was 40, and this file asserted it, so when /api/cron/form4-reconcile became the 41st entry
+// on 2026-12-15 the suite went red over a limit that no longer exists. All 41 entries were observed
+// firing in production at the time, which was the first clue the cap was not the one asserted here.
+//
+// Some comments elsewhere in the tree still explain a ride-along ("no cron of its own — vercel.json
+// is at the Pro cap of 40"): job-heartbeat.js, the facebook / screener-meta / screener-technicals
+// routes, verify-pipelines.mjs. Those arrangements WORK and are deliberately left alone; the comment
+// is now historical rather than a live constraint. Nothing is to be split out on the strength of
+// this edit.
+//
+// The count is still asserted rather than assumed, for the original reason: going over does not fail
+// loudly, the deploy silently drops crons. 100 is the documented ceiling as of 2026-12-18.
+const CRON_LIMIT = 100;
+ok(`vercel.json is within the Vercel cron limit of ${CRON_LIMIT}`,
+  crons.length <= CRON_LIMIT, `${crons.length} entries`);
+
+// ⚠️ AND WITH THE COUNT NO LONGER CLOSE TO ITS CEILING, SHAPE IS WHAT'S LEFT TO GET WRONG. An entry
+// missing a path or carrying a malformed expression is accepted by the JSON and dropped by the
+// deploy, which looks exactly like a job that never ran. Five whitespace-separated fields is the
+// shape Vercel accepts; this does not try to validate the field contents.
+const malformed = crons.filter((c) => typeof c?.path !== 'string'
+  || !c.path.startsWith('/')
+  || typeof c?.schedule !== 'string'
+  || c.schedule.trim().split(/\s+/).length !== 5);
+ok('every cron entry has a rooted path and a 5-field schedule', malformed.length === 0,
+  malformed.map((c) => `${c?.path ?? '(no path)'} :: ${c?.schedule ?? '(no schedule)'}`).join(' | '));
 ok('no path has two cron entries where one expression would do',
   new Set(crons.map((c) => c.path)).size === crons.length
   // /api/refresh is the documented exception: ?form4=1 is a different job on the same route.
