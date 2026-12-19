@@ -69,6 +69,8 @@ export const canonical = (path = '/') => {
 //
 // /dividends is the single best-indexable page we have. It was reachable only by crawling links.
 export const INDEXABLE_ROUTES = [
+  { path: '/research', priority: 0.8, changeFrequency: 'weekly' },
+  { path: '/pricing', priority: 0.6, changeFrequency: 'monthly' },
   { path: '/research/hershey-trust-share-conversion-december-2026', priority: 0.7, changeFrequency: 'yearly' },
   { path: '/research/berkshire-delta-december-2026', priority: 0.7, changeFrequency: 'yearly' },
   { path: '/', priority: 1.0, changeFrequency: 'hourly' },
@@ -147,7 +149,7 @@ export function pageMeta({ title, description, path, ogType = 'website', robots 
     description,
     alternates: {
       canonical: url,
-      ...(path === '/' || path?.startsWith('/research/') ? { types: { 'application/rss+xml': canonical('/research/feed.xml') } } : {}),
+      ...(path === '/' || path === '/research' || path?.startsWith('/research/') ? { types: { 'application/rss+xml': canonical('/research/feed.xml') } } : {}),
     },
     openGraph: { title, description, url, siteName: SITE_NAME, type: ogType, images: [OG_IMAGE] },
     twitter: { card: 'summary_large_image', title, description, images: [OG_IMAGE.url] },
