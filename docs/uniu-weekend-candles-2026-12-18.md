@@ -1,125 +1,127 @@
-# UNIU weekend candles — scoped, not yet corrected
+# UNIU — scoped twice, and the second scoping overturned the first
 
-Written 2026-12-18, after the owner asked for this to be recorded as a targeted data-quality
-correction with the instruction: **"Confirm its security type and applicable trading calendar before
-filtering. Preserve legitimate weekend bars for instruments that trade on weekends."**
+Written 2026-12-18. **Revised 2026-12-19 after the owner's instruction to "verify their meaning"
+before deleting or filtering anything. Verifying it broke three claims in the first version of this
+document, including the one the whole thing was built on.**
 
-That instruction was the right one, and following it changed the conclusion. **The calendar filter I
-proposed must not be built.** It would have been the wrong fix for the wrong diagnosis, and the two
-figures I reported alongside it were both wrong.
+The first version said UNIU was a NAV-priced fund that does not trade on an exchange, and concluded
+that its weekend bars were a vendor artifact on a non-traded instrument. **That premise is wrong.**
 
 ---
 
-## 1. What I reported, and what is actually true
+## 1. Every claim this document has made, and which survived
 
-| | Reported earlier today | Measured |
+| Claim | Version | Status |
 |---|---|---|
-| Rows affected | "~20 bogus rows" | **73 rows** |
-| Earliest | "at least 2026-09-26" | **2026-03-21** |
-| Pattern | "one bogus bar every Saturday and Sunday" | Both days, but **not weekly** — 73 rows across ~39 weekends |
-| Characterisation | a weekend bar bleeding into an equity's history | a **NAV-style mark on a non-exchange-traded fund** |
+| "~20 bogus rows since at least 2026-09-26" | 1st report | ❌ wrong — 264 bars from **2026-03-18**, 73 on weekends |
+| "one bogus bar every Saturday and Sunday" | 1st report | ❌ wrong — both days, not weekly |
+| "a NAV-style mark on a non-exchange-traded fund" | 1st doc | ❌ **wrong — UNIU is listed on the NYSE** |
+| "weekend pricing is not a property of its security type" | 1st doc | ✅ holds, but for a different reason |
+| "the volume figures are not share counts" | 1st doc | ✅ holds |
+| "48 of 276,993 rows are fractional, essentially all UNIU's" | 1st doc | ❌ **wrong — 1,208 symbols have fractional volume, AAPL among them** |
+| "UNIU is the only symbol with a weekend bar" | 1st doc | ✅ holds — 1 of ~14,100 |
 
-The row count and the start date came from a short sample window, stated as if it were the whole
-table. The characterisation was a guess dressed as a finding.
+Two of those were measured over a 30-day window and reported as if they described the table. That is
+the same error as the first report's row count, made a second time.
 
-## 2. Security type: confirmed, and it is not a stock
+## 2. What UNIU actually is
 
-```
-security_identity:  UNIU  "RiverNorth Long Prime Unicorn Fund I, Inc."  source = sec_ticker
-screener_stocks:    company = "RiverNorth Long Prime Unicorn Fund I, Inc."
-                    asset_type = NULL
-                    exchange   = NULL
-```
+RiverNorth announced the **RiverNorth Long Prime Unicorn Fund I, Inc. (UNIU)** in July 2026, paired
+with a short counterpart **UNID**. Both are closed-end funds tracking the Prime Unicorn 30 Index,
+**offered at $20.00 per share** with a 100-share minimum, and reported as trading **on the NYSE**.
 
-UNIU is a **registered fund holding pre-IPO ("unicorn") positions**, not listed common stock. Its
-symbol reached us from SEC's ticker file, which is why we have a name and nothing else: **we hold no
-asset type and no exchange for it at all.** Both columns are NULL, so no part of this codebase can
-currently tell a fund of this kind apart from an operating company.
+So it is an exchange-listed closed-end fund, not a non-traded NAV vehicle. Its bars having real
+intraday ranges — 261 of 264 have a genuine high/low spread — is consistent with that and
+inconsistent with the first version of this document.
 
-That NULL is the actual defect. Everything below is a symptom of it.
+**The correct classification is CEF.** It is absent from `security_asset_type` because it is absent
+from `nasdaqtraded.txt`, so `classifyFromName` was asked instead, and that function requires the
+literal phrase "closed-end fund" — which the registrant name "RiverNorth Long Prime Unicorn Fund I,
+Inc." does not contain. It returned null, correctly, by its own documented rule that a name with no
+instrument word yields silence rather than a guess. 4,990 symbols in `screener_stocks` are in that
+state. **The classifier is not the defect.**
 
-## 3. Trading calendar: the weekend rows are NOT a property of its security type
+## 3. ⚠️ THE SERIES WE HOLD CANNOT BE THIS FUND'S
 
-This is the assertion that had to be checked before any filter, and it fails.
+This is the finding that replaces the first diagnosis, and it is a provenance question, not a
+calendar one.
 
-If weekend pricing followed from "prices by NAV rather than by trade", the other NAV-priced funds in
-the same table would show it too. They do not:
+| | RiverNorth's UNIU | The series in `ticker_daily_candles` |
+|---|---|---|
+| Exists from | announced July 2026 | **first bar 2026-03-18** — four months earlier |
+| Share price | **offered at $20.00** | ranges **$2.398 – $10.225**, never near $20 |
+| Trading days | NYSE sessions | **73 weekend bars**, plus 2026-07-04 and 07-05 |
+| Paired fund UNID | launched alongside it | **no bars at all** |
 
-| Symbol | Name | Bars | Weekend bars |
-|---|---|---|---|
-| **UNIU** | RiverNorth Long Prime Unicorn Fund I, Inc. | 264 | **73** |
-| ABNFX | Bond Fund of America Class F-2 | 1,245 | 0 |
-| ACMVX | Mid Cap Value Fund Investor Class | 1,270 | 0 |
-| AEF | abrdn Emerging Markets ex-China Fund, Inc. | 2,254 | 0 |
-| ACP | abrdn Income Credit Strategies Fund | 1,302 | 0 |
-| ADX | Adams Diversified Equity Fund, Inc. | 328 | 0 |
-| *(10 more funds sampled)* | | | 0 |
+A series that began four months before the fund was announced, never trades within a factor of two
+of its offering price, prints on Saturdays, Sundays and Independence Day, and has no counterpart for
+the sibling fund, is not that fund's price history.
 
-**UNIU is the only symbol in `ticker_daily_candles` with a weekend row. Not the only fund — the only
-symbol.** 73 weekend rows in the table; all 73 are UNIU's.
+What it *is* remains unidentified. A UNIU crypto token was searched for and not found, so that
+hypothesis is unsupported rather than confirmed. The honest statement is that **the prices and the
+company name reach this row from two different sources with nothing checking they describe the same
+instrument** — `company` comes from SEC's ticker file via `security_identity`, the bars come from the
+market-data vendor, and the only thing joining them is the four characters `UNIU`.
 
-So these are not legitimate weekend bars for a weekend-trading instrument, and they are not a general
-property of funds. They are a vendor artifact on exactly one symbol.
+That is the same failure class as the Form 4 note in `/api/refresh`: *"a well-formed symbol can still
+belong to somebody else."*
 
-## 4. Why a trading-calendar filter is still the wrong correction
+## 4. What is reaching users
 
-Two reasons, either one sufficient.
-
-**It would not be a narrow filter.** UNIU's weekday coverage is just as irregular as its weekend
-coverage — 60 days to 2026-12-18:
-
-```
-Sun 7   Mon 8   Tue 6   Wed 9   Thu 6   Fri 8   Sat 5      (and gaps: no Tue 12-08, Thu 12-10,
-                                                             Thu 12-17, Fri 12-18)
-```
-
-A seven-days-a-week symbol with holes on weekdays is not a symbol with a weekend bug. Dropping
-Saturday and Sunday leaves 41 marks spread unevenly across the week and calls the result a daily
-candle series.
-
-**The volume figures are not share counts.** UNIU's volume is fractional — `5303.52`, `7116.16`,
-`361.04`. In the last 30 days, 48 of 276,993 rows in the whole table have a fractional volume, and
-essentially all of them are UNIU's. A share count cannot be fractional. Whatever this column holds for
-UNIU, it is not shares traded, and a date filter does not touch it.
-
-## 5. What is actually reaching users
-
-`screener_stocks` carries a **complete technical profile** for UNIU, rebuilt nightly (`updated_at
-2026-12-18T08:30:11Z`):
+`screener_stocks` carries a full technical profile for UNIU, rebuilt nightly
+(`updated_at 2026-12-18T08:30:11Z`):
 
 ```
-rsi14 33.73   sma20 4.3857   sma50 5.7409   sma200 5.0535   atr14 0.3316
-volatility 77.22   beta -0.0353   candlestick "Hammer"   pattern "Channel Down"
-perf_3m -57.73   all_time_high -62.44
+price 3.84   rsi14 33.73   atr14 0.3316   volatility 77.22
+candlestick "Hammer"   pattern "Channel Down"
+company "RiverNorth Long Prime Unicorn Fund I, Inc."
 ```
 
-RSI, moving averages, ATR, a candlestick name and a chart pattern, all computed over a series that
-mixes weekday marks, weekend marks and fractional volumes on a non-exchange-traded fund. **"Hammer"
-is a statement about intraday trading that did not occur.**
+RSI, ATR, a candlestick name and a chart pattern, computed over a series whose subject is unknown,
+printed beside the name of a fund it probably does not describe. UNIU is in `screener_stocks` but
+**not** in `screener_meta` (0 rows), which is itself a sign it never passed through the tradeable
+universe the rest of the pipeline uses.
 
-Impact is small but not zero: every reader of this table is session-quorum gated, so 73 rows on one
-symbol never moved an aggregate. The exposure is the **ticker page and the screener row for UNIU
-itself**, which present fund NAV marks with the furniture of an equity.
+Impact is bounded: every aggregate reader is session-quorum gated, so 264 rows on one symbol never
+moved a total. The exposure is the ticker page and the screener row for UNIU itself.
 
-## 6. The correction, as scoped — needs an owner decision, nothing is built
+## 5. ⚠️ WHAT MUST NOT BE BUILT, AND WHY IT CHANGED
 
-Not a calendar filter. The ordered options, narrowest first:
+**Still not a calendar filter.** Dropping Saturday and Sunday would leave a series that still begins
+before the fund existed and still trades at a fifth of its offer price. It would make the row look
+correct without making it correct, which is worse than leaving it visibly odd.
 
-1. **Classify it.** Populate `asset_type` / `exchange` for SEC-ticker-sourced symbols that no exchange
-   directory confirms. This is the root cause and it is shared with the share-class and exchange-
-   directory work already open in the backlog. Nothing else can be decided cleanly before it.
-2. **Decide whether UNIU belongs in an equities screener at all.** If it does not, it leaves the
-   universe and items 3 and 4 become moot. This is the owner's call, not a code question.
-3. **If it stays: suppress derived technicals where the series cannot support them** — pattern,
-   candlestick, ATR, and the moving averages — rather than deleting source rows. The marks are what
-   the vendor sent; the inferences drawn from them are ours, and ours are the wrong ones.
-4. **Only then, if anything remains:** consider the 73 rows. Deleting vendor data is the last step,
-   not the first, and on this evidence it may not be warranted at all.
+**And not the indicator suppression as first scoped, either.** The first version proposed suppressing
+derived technicals "where the series cannot support them", on the theory that these were NAV marks
+with no intraday range. They have an intraday range. A gate built on that premise would not fire.
+
+**Nor a gate on the missing asset type.** 4,990 symbols have no classification, most of them
+legitimately — gating technicals on a known equity type would blank thousands of real stocks to fix
+one row.
+
+## 6. The correction, as scoped — an owner decision, nothing built
+
+Ordered, narrowest first:
+
+1. **Decide what the series is.** This is the only question that matters and it is a provenance
+   question about the market-data vendor, which standing instructions put off-limits without
+   approval. The cheapest test: ask the vendor's ticker-details endpoint what IT thinks UNIU is, and
+   compare to SEC's registrant. If they disagree, the join is wrong and so are ~4,990 others
+   potentially.
+2. **If the series is not this fund's: the row leaves, it is not patched.** Deleting bars is
+   warranted here in a way no calendar filter ever was — but only once step 1 answers, and only with
+   the owner's say-so.
+3. **If the series IS this fund's** (which the evidence above argues against): classify it CEF, and
+   suppress candlestick and pattern, which are claims about intraday trading that a weekend bar
+   contradicts. The bars themselves stay.
+4. **Independently of UNIU: one symbol in ~14,100 has a weekend bar at all.** That is a cheap,
+   general integrity check worth having as an assertion, because it fires on exactly this shape of
+   contamination and nothing else.
 
 **Explicitly not doing:** adding a trading-day test to `src/lib/market/eod-append.mjs:152`. That line
 filters `String(b.time).slice(0, 10) <= through` and is correct for what it is asked to do. A
-trading-calendar gate there would apply to all ~14,100 symbols to address 73 rows on one, and would
-silently discard genuine weekend data the first time a weekend-trading instrument is added.
+calendar gate there would apply to ~14,100 symbols to address one, and would discard genuine weekend
+data the first time a weekend-trading instrument is added.
 
 ## 7. Verification trail
 
@@ -129,12 +131,19 @@ select ticker, count(*), min(date), max(date) from ticker_daily_candles
  where extract(dow from date) in (0,6) group by 1 order by 2 desc;
 -- -> UNIU, 73, 2026-03-21, 2026-12-13.  One row returned.
 
--- fractional volume across the table
-select count(*) filter (where volume <> floor(volume)), count(*)
-  from ticker_daily_candles where date > current_date - 30;
--- -> 48 of 276,993
+-- ⚠️ THE CLAIM THIS REFUTED, which the first version of this document asserted
+select count(distinct ticker) from ticker_daily_candles where volume <> floor(volume);
+-- -> 1208, including AAPL (8,416 fractional bars) and NVDA (2,168).
+--    Fractional volume is a property of the vendor's whole feed, NOT a UNIU tell.
+
+-- intraday range: the premise the first version got wrong
+select count(*) filter (where open=high and high=low and low=close), count(*)
+  from ticker_daily_candles where ticker = 'UNIU';
+-- -> 3 of 264 flat.  These are not NAV marks.
+
+-- the sibling fund
+select count(*) from ticker_daily_candles where ticker = 'UNID';   -- -> 0
 ```
 
-Nothing was written, deleted or scheduled. No cron was changed. The EOD pipeline itself is healthy and
-was not touched: `ticker_daily_candles` held 14,098 rows for 2026-12-17 and the `eod-append` heartbeat
-read status 200 with 0 consecutive failures at the time of this investigation.
+Nothing was written, deleted or scheduled. No cron was changed. The EOD pipeline is healthy and was
+not touched.
