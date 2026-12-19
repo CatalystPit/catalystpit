@@ -29,6 +29,15 @@ const COLS = [
   'filing_url', 'rule_10b5_1', 'footnotes', 'issuer_cik', 'owner_cik', 'period_of_report', 'form_type',
   'is_amendment', 'amends_accession', 'acquired_disposed', 'ownership_type', 'ownership_nature',
   'is_derivative', 'is_officer', 'is_director', 'is_ten_pct_owner', 'is_other_relation',
+  // ── ⚠️ THE TWO LINEAGE COLUMNS THIS LIST WAS MISSING ───────────────────────
+  //
+  // Both exist on insider_trades and both were written by the drizzle insert in /api/refresh, which
+  // is the path being retired in favour of this one. Leaving them out would have moved the live
+  // stream onto a write that silently drops them — the same class of loss this module exists to
+  // stop, just in the other direction. orig_submission_date is the only lineage fact a 4/A states
+  // about itself; amend_link_basis is how the link was decided (EXPLICIT | DETERMINISTIC |
+  // UNRESOLVED), and without it nothing downstream can tell a resolved lineage from a missing one.
+  'orig_submission_date', 'amend_link_basis',
   'inserted_at', 'recovered_at', 'recovery_source',
 ];
 
@@ -39,7 +48,11 @@ const toTuple = (r, recoveredAt, source) => [
   r.periodOfReport, r.formType, r.isAmendment, r.amendsAccession, r.acquiredDisposed,
   r.ownershipType, r.ownershipNature, r.isDerivative, r.isOfficer, r.isDirector,
   r.isTenPctOwner, r.isOtherRelation,
-  r.disseminatedAt, recoveredAt, source,
+  // ?? null rather than a bare read: a caller that predates these two columns leaves them
+  // undefined, and an undefined parameter is not a null — it is a serialisation question the
+  // driver answers differently from a null, so it is answered here instead.
+  r.origSubmissionDate ?? null, r.amendLinkBasis ?? null,
+  r.disseminatedAt, recoveredAt ?? null, source ?? null,
 ];
 
 /**
@@ -61,10 +74,10 @@ const keyOf = (r) => [r.accession, r.transactionDate, r.transactionCode, r.secur
  * @param {string} o.source      recovery_source for rows this call creates, e.g. 'form4-reconcile'
  * @param {string} [o.recoveredAt]  one timestamp for the whole run; defaults to now
  * @param {number} [o.chunk]
- * @returns {Promise<{written:number, enriched:number, missingTimestamp:number}>}
+ * @returns {Promise<{written:number, enriched:number, missingTimestamp:number, insertedTickers:string[]}>}
  */
 export async function insertTradeRows(query, rows, { source, recoveredAt = new Date().toISOString(), chunk = 200 } = {}) {
-  if (!rows?.length) return { written: 0, enriched: 0, missingTimestamp: 0 };
+  if (!rows?.length) return { written: 0, enriched: 0, missingTimestamp: 0, insertedTickers: [] };
 
   // ⚠️ FAIL LOUD RATHER THAN DEFAULT. A row without a dissemination instant is the exact bug this
   // module was written to make impossible, so it is refused here instead of silently becoming now().
@@ -76,6 +89,7 @@ export async function insertTradeRows(query, rows, { source, recoveredAt = new D
 
   const deduped = [...new Map(rows.map((r) => [keyOf(r), r])).values()];
   let written = 0, enriched = 0;
+  const insertedTickers = [];
 
   for (let i = 0; i < deduped.length; i += chunk) {
     const batch = deduped.slice(i, i + chunk);
@@ -118,14 +132,23 @@ export async function insertTradeRows(query, rows, { source, recoveredAt = new D
          is_other_relation = COALESCE(insider_trades.is_other_relation, EXCLUDED.is_other_relation),
          rule_10b5_1       = COALESCE(insider_trades.rule_10b5_1,       EXCLUDED.rule_10b5_1),
          footnotes         = COALESCE(insider_trades.footnotes,         EXCLUDED.footnotes),
+         orig_submission_date = COALESCE(insider_trades.orig_submission_date, EXCLUDED.orig_submission_date),
+         -- COALESCE, so a link already decided is never downgraded by a later ingest that could not
+         -- decide it. No caller writes 'UNRESOLVED' — /api/refresh holds an unresolvable amendment
+         -- back rather than storing one — so this cannot pin a stale negative verdict in place.
+         amend_link_basis  = COALESCE(insider_trades.amend_link_basis,  EXCLUDED.amend_link_basis),
          inserted_at       = LEAST(insider_trades.inserted_at,          EXCLUDED.inserted_at)
-       RETURNING (xmax = 0) AS inserted`, params,
+       RETURNING (xmax = 0) AS inserted, ticker`, params,
     );
     const ins = res.filter((r) => r.inserted).length;
     written += ins;
     enriched += res.length - ins;
+    // The tickers of rows this call actually CREATED. /api/refresh marks these for consensus
+    // recomputation, and marking an enriched row would generate work for a filing nothing changed
+    // about — which is the property its old onConflictDoNothing insert relied on and must keep.
+    for (const r of res) if (r.inserted) insertedTickers.push(r.ticker);
   }
-  return { written, enriched, missingTimestamp: 0 };
+  return { written, enriched, missingTimestamp: 0, insertedTickers };
 }
 
 /**

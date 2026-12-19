@@ -4,10 +4,31 @@ import { insiderTrades as insiderTradesTable } from '../../../lib/schema';
 import { inArray, sql } from 'drizzle-orm';
 import { recordJobRun } from '../../../lib/job-heartbeat';
 import { isIngestableTicker } from '../../../lib/security-identity.mjs';
+import { neon } from '@neondatabase/serverless';
+// ⚠️ ONE PARSER NOW. This file carried its own copy of parseForm4 for the per-minute cron, and the
+// two drifted in BOTH directions: the local copy read <nonDerivativeTable> only, so 194 of 207
+// code-C conversions were stored holding one leg of two, while the shared parser took the FIRST
+// <rptOwnerCik> and stapled owner A's identifier to owner B's transactions on every joint filing.
+// The corrections went the other way too — the ticker gate, the joint-owner refusal and the
+// hand-typed accession reference lived only here. form4.mjs now holds all of it, and this route
+// composes it instead of re-implementing it.
+import { parseForm4, validateRow, normalizeDate } from '../../../lib/form4.mjs';
+import { insertTradeRows, writeQuarantine } from '../../../lib/form4-write.mjs';
+import { parseAcceptanceDatetime } from '../../../lib/sec-acceptance.mjs';
 
 // How many rows the last insert refused for an unusable ticker, surfaced in the form4 heartbeat
 // so a parser regression is visible in /api/health rather than only in the logs.
 let lastInsiderReject = 0;
+// How many filings in the last run carried no readable <ACCEPTANCE-DATETIME>. A day where this is
+// large means the fetch is returning something other than a full submission, which would otherwise
+// look exactly like a healthy run.
+let acceptanceFallbacks = 0;
+
+// The raw parameterised runner form4-write.mjs composes against. drizzle's `db` is still the client
+// for everything else in this file; insertTradeRows is deliberately driver-level SQL so the backfill
+// scripts, the reconciler and this route all issue the SAME statement.
+let _neonClient;
+const rawQuery = (q, p) => (_neonClient ??= neon(process.env.DATABASE_URL)).query(q, p);
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -137,32 +158,12 @@ async function fetchCrypto() {
 }
 
 // ─── Form 4 helpers ─────────────────────────────────────────────────────────
-const extractFormValue = (xml, tag) =>
-  xml.match(new RegExp(`<${tag}>\\s*<value>([\\s\\S]*?)</value>`))?.[1]?.trim();
-
-const extractFormText = (xml, tag) =>
-  xml.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1]?.trim();
-
-// SEC dates sometimes carry a timezone tail (e.g. "2026-03-02-05:00") that
-// Postgres rejects as type date. Keep only the leading YYYY-MM-DD, else null.
-const normalizeDate = (d) => {
-  if (!d) return null;
-  const m = d.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : null;
-};
-
-const decodeEntities = (s) => {
-  if (typeof s !== 'string') return s;
-  return s
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#39;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(parseInt(n, 10)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
-};
+//
+// ⚠️ extractFormValue, extractFormText and decodeEntities USED TO LIVE HERE, as a second copy of
+// the four helpers in form4.mjs. They went with the parser that used them. normalizeDate is now
+// imported from form4.mjs rather than redefined, because the two copies differed: this one did
+// `d.match(...)` and threw on a non-string, the shared one does `String(d).match(...)`. It is
+// imported at the top of this file with the parser.
 
 async function throttledBatch(items, concurrency, gapMs, worker) {
   const out = [];
@@ -271,193 +272,32 @@ async function resolveLineageForRows(rows) {
   }
 }
 
-function parseForm4(xml, filing) {
-  // ── ⚠️ THE LIVE PATH HAD NEVER INGESTED A SINGLE AMENDMENT ─────────────────
-  //
-  // This read `!== '4'`, so every Form 4/A the per-minute cron ever saw was dropped on the floor.
-  // The 2,027 amendments in the table all arrived through the backfill scripts, which use
-  // lib/form4.mjs and do accept them. That is the two parsers drifting again, on the document type
-  // this time rather than on the ticker gate — and it meant a filer correcting a price, a share
-  // count or a transaction code was invisible to production from the moment the backfills stopped.
-  const documentType = extractFormText(xml, 'documentType');
-  if (documentType !== '4' && documentType !== '4/A') return [];
-  const isAmendment = documentType === '4/A';
-
-  // The SEC's own statement of WHEN the amended filing was submitted. There is no element naming
-  // the accession — across all 901 distinct 4/A filings in our corpus exactly one states it, and
-  // that one typed it into <remarks> by hand — so this date, the issuer, the owners and the period
-  // are effectively the whole of the lineage a Form 4/A makes available. Resolving it into an
-  // accession happens at the write, where the corpus is in reach; see form4-lineage.mjs, which
-  // refuses when more than one filing fits.
-  const origSubmissionDate = normalizeDate(extractFormText(xml, 'dateOfOriginalSubmission'));
-  // ...but when a filer DOES name one, it is better evidence than the date, so it is carried through
-  // rather than thrown away here and rediscovered only by the backfill.
-  const accessionRefs = isAmendment
-    ? [...new Set([...String(xml).matchAll(/\b\d{10}-\d{2}-\d{6}\b/g)].map((m) => m[0]))] : [];
-
-  const ticker  = extractFormText(xml, 'issuerTradingSymbol')?.toUpperCase();
-  const company = decodeEntities(extractFormText(xml, 'issuerName'));
-  // ⚠️ THE SYMBOL MUST BE A SYMBOL, AND THIS IS THE PARSER THAT ACTUALLY RUNS.
-  //
-  // There are two Form 4 parsers. lib/form4.mjs validates its ticker against a placeholder list
-  // and quarantines what fails — but only the backfill scripts use it. THIS one, local to the
-  // per-minute cron, is the live path, and its only test was `if (!ticker)`. So every string a
-  // filer typed into issuerTradingSymbol was stored verbatim: NONE, N/A, "Z AND ZG",
-  // "NYSE: VTEX", "(CALX)". 1,220 such rows accumulated, 51 of them in the last seven days.
-  // Public surfaces gate them at render, which is why this stayed invisible — the dirt was real,
-  // it was just downstream of the last place anyone looked.
-  //
-  // isIngestableTicker is the shared gate, so the two parsers cannot drift apart again. It is
-  // looser than the card rule on purpose (see its comment): rejecting on the card rule would have
-  // thrown away 391 legitimate AXIA3 rows along with BRK.A and NYT.A.
-  if (!isIngestableTicker(ticker)) return [];
-
-  // ── ⚠️ THE TWO IDENTIFIERS THIS PARSER WAS SILENTLY DROPPING ───────────────
-  //
-  // lib/form4.mjs extracts both and always has. THIS parser — the one the per-minute cron
-  // actually runs — never did, so every row the live path wrote carried NULL for both. It stayed
-  // invisible while the manual backfill scripts were still running over history and filling them
-  // in behind it; the moment those stopped, CIK coverage on new filings went to 0% and took the
-  // conviction context pipeline down with it, because build-insider-context requires
-  // owner_cik IS NOT NULL.
-  //
-  // ⚠️ TAKEN FROM THE FILING, NEVER INFERRED. These are the SEC's own identifiers for the issuer
-  // and the reporting person; deriving them from a ticker or a name would be a guess wearing an
-  // identifier's clothes. Absent in the XML means null here.
-  //
-  // The leading-zero strip matches lib/form4.mjs exactly, so the two parsers cannot write the
-  // same company's CIK in two different shapes.
-  const issuerCik = extractFormText(xml, 'issuerCik')?.replace(/^0+/, '') || null;
-
-  // ⚠️ ONE ROW HOLDS ONE OWNER, BUT A FORM 4 MAY REPORT SEVERAL. A joint filing carries repeated
-  // <rptOwnerCik> blocks, and taking the first would staple owner A's identifier to owner B's
-  // transactions. Only an unambiguous filing — exactly one reporting owner — yields an owner_cik
-  // here. Anything else stays null, which is the same answer the row had before and is honest,
-  // rather than an identity we cannot stand behind.
-  const ownerCiks = [...xml.matchAll(/<rptOwnerCik>([\s\S]*?)<\/rptOwnerCik>/g)]
-    .map((m) => m[1].trim().replace(/^0+/, ''))
-    .filter(Boolean);
-  const ownerCik = new Set(ownerCiks).size === 1 ? ownerCiks[0] : null;
-
-  const executive = decodeEntities(extractFormText(xml, 'rptOwnerName') || '');
-  const isDirector   = ['true','1'].includes(extractFormText(xml, 'isDirector'));
-  const isOfficer    = ['true','1'].includes(extractFormText(xml, 'isOfficer'));
-  const isTenPercent = ['true','1'].includes(extractFormText(xml, 'isTenPercentOwner'));
-  const isOther      = ['true','1'].includes(extractFormText(xml, 'isOther'));
-  const officerTitle = decodeEntities(extractFormText(xml, 'officerTitle') || '');
-  let title;
-  if (isOfficer && officerTitle) title = officerTitle;
-  else if (isOfficer)            title = 'Officer';
-  else if (isDirector)           title = 'Director';
-  else if (isTenPercent)         title = '10% Owner';
-  else                           title = 'Other';
-
-  // Footnotes (form-level) — kept for traceability + as a 10b5-1 fallback signal.
-  const fnBlock = xml.match(/<footnotes>([\s\S]*?)<\/footnotes>/i)?.[1] || '';
-  const footnoteTexts = [...fnBlock.matchAll(/<footnote[^>]*>([\s\S]*?)<\/footnote>/gi)].map(m => decodeEntities(m[1].replace(/\s+/g, ' ').trim()));
-  const footnotes = footnoteTexts.join('  |  ') || null;
-  const footnotesMention10b5 = /10b5-?1/i.test(fnBlock);
-  // Rule 10b5-1 (amended Form 4 checkbox element). true=disclosed plan, false=explicitly NOT, null=not disclosed.
-  const affDoc = extractFormText(xml, 'aff10b5One');
-
-  // Only parse <nonDerivativeTable> — derivatives belong to /options-flow, not /insiders
-  const ndtMatch = xml.match(/<nonDerivativeTable>([\s\S]*?)<\/nonDerivativeTable>/);
-  if (!ndtMatch) return [];
-  const txns = [...ndtMatch[1].matchAll(/<nonDerivativeTransaction>([\s\S]*?)<\/nonDerivativeTransaction>/g)]
-    .map(m => m[1]);
-
-  return txns.map(txn => {
-    const transactionCode = extractFormText(txn, 'transactionCode') || '';
-    const affTxn = extractFormText(txn, 'aff10b5One') ?? affDoc;
-    let rule10b5_1 = null;
-    if (affTxn != null && affTxn !== '') rule10b5_1 = ['1', 'true'].includes(String(affTxn).toLowerCase());
-    else if (footnotesMention10b5) rule10b5_1 = true;
-    const transactionDate = extractFormValue(txn, 'transactionDate') || '';
-    const shares          = parseFloat(extractFormValue(txn, 'transactionShares'))        || 0;
-    const pricePerShare   = parseFloat(extractFormValue(txn, 'transactionPricePerShare')) || 0;
-    const securityTitle   = decodeEntities(extractFormValue(txn, 'securityTitle') || '');
-    const rawSOA          = extractFormValue(txn, 'sharesOwnedFollowingTransaction');
-    const sharesOwnedAfter = rawSOA ? parseFloat(rawSOA) : null;
-    // ⚠️ THE RAW STRINGS, CARRIED FORWARD FOR THE VALIDATOR AT THE WRITE. validateRow in
-    // lib/form4.mjs needs them for two things that cannot be recovered after the fact: a failure
-    // detail naming what the filer actually wrote, and the distinction between a price the filer
-    // DISCLOSED as zero (a data error) and one they footnoted instead (a real transaction whose price
-    // we simply do not hold as a number). Both land as 0 here, and only the first should be refused.
-    const rawSharesStr = extractFormValue(txn, 'transactionShares');
-    const rawPriceStr  = extractFormValue(txn, 'transactionPricePerShare');
-
-    let action;
-    if      (transactionCode === 'P') action = 'BUY';
-    else if (transactionCode === 'S') action = 'SELL';
-    else                              action = 'OTHER';
-
-    return {
-      ticker, company, executive, title,
-      // The SEC's own identifiers, carried through so the context and conviction pipelines
-      // downstream have the keys they partition on.
-      issuerCik, ownerCik,
-      // ── ⚠️ THE FOUR RELATION FLAGS, WHICH THIS PATH HAS NEVER WRITTEN ──────
-      //
-      // All four are parsed above and were used for ONE thing: deriving `title`. They were never
-      // put in this object, so this path has written NULL to all four columns on every row it has
-      // ever inserted. Measured: is_officer, is_director, is_ten_pct_owner and is_other_relation
-      // are NULL on all 36,872 rows dated on or after 2026-10-01, and partially populated before
-      // that only because the BACKFILL path (lib/form4.mjs, which does set them) had reached those
-      // filings. The last backfill ran through September, so the live stream has been the only
-      // writer since, and the four columns have been silently dead for three months.
-      //
-      // ⚠️ IT IS NOT A COSMETIC GAP, BECAUSE FIVE MODULES READ THEM. conviction.server.js resolves
-      // a filer's role with `if (row.is_officer) return 'OFFICER'`, and consensus/build-context,
-      // consensus/evidence, evidence/resolve and evidence/timeline each read
-      // `coalesce(is_officer, false) as officer` — a coalesce that cannot tell "the filer said no"
-      // from "nobody wrote anything", so every officer who filed since October has been read as a
-      // non-officer by the evidence engine.
-      //
-      // ⚠️ is_derivative IS NOT IN THIS LIST AND IS NOT BROKEN. This path parses
-      // <nonDerivativeTable> only (see the comment at the top of the transaction loop), so every
-      // row it writes genuinely is non-derivative and the column's schema default of false is the
-      // right answer. deriv_true = 0 since October is an absence of derivative rows, not a
-      // misclassification of them — which is why `is_derivative is not true` is still a sound
-      // filter on the pages that depend on it.
-      //
-      // ⚠️ THIS FIXES NEW ROWS ONLY. The 36,872 existing NULLs are recoverable without re-fetching
-      // anything, because `title` was derived FROM isOfficer here: a title that is not one of
-      // 'Director', '10% Owner' or 'Other' can only have come from the isOfficer branch. That is a
-      // data migration over a live table, so it is written up as a follow-up rather than run as a
-      // side effect of a parser fix.
-      isOfficer, isDirector, isTenPctOwner: isTenPercent, isOtherRelation: isOther,
-      // Provenance the amendment lineage needs. The live path wrote none of it, so even once it
-      // accepted a 4/A there would have been nothing to resolve a lineage from.
-      periodOfReport: normalizeDate(extractFormText(xml, 'periodOfReport')),
-      formType: documentType,
-      isAmendment,
-      origSubmissionDate: isAmendment ? origSubmissionDate : null,
-      // ⚠️ NOT COLUMNS — lineage inputs, stripped before the insert. ownerCiks is every reporting
-      // owner on the filing (ownerCik above is null on a joint filing, which would leave the
-      // resolver with nothing to match), and accessionRefs is the rare hand-typed reference.
-      lineage: isAmendment ? { ownerCiks: [...new Set(ownerCiks)], accessionRefs } : null,
-      transactionCode, action,
-      shares, pricePerShare,
-      totalValue: shares * pricePerShare,
-      // Validator inputs, stripped before the insert alongside `lineage` — not columns.
-      rawShares: rawSharesStr, rawPrice: rawPriceStr,
-      priceDisclosed: rawPriceStr != null && rawPriceStr !== '',
-      sharesOwnedAfter,
-      securityTitle,
-      transactionDate,
-      filingDate: filing.filingDate,
-      accession:  filing.accession,
-      filingUrl:  filing.indexUrl,
-      rule10b5_1,
-      footnotes,
-    };
-  });
-}
+// ⚠️ THE INLINE parseForm4 THAT USED TO SIT HERE IS GONE — 182 lines of it.
+//
+// It was the live path, and the shared parser in lib/form4.mjs was the backfill path, and the two
+// disagreed about what a Form 4 contains. The headline difference: this copy read
+// <nonDerivativeTable> ONLY, on the stated reasoning that "derivatives belong to /options-flow,
+// not /insiders". The consequence was not a missing page — it was 194 of 207 code-C conversions
+// stored holding one leg of a two-leg transaction, a filing PRESENT but half empty, which the
+// reconciler cannot heal because it only looks for absent accessions.
+//
+// Everything this copy did better than the shared parser moved INTO the shared parser first, so
+// nothing was traded away for the derivative table:
+//   • the isIngestableTicker gate            → form4.mjs reports it; enforced at the write below
+//   • the joint-filing ownerCik refusal      → form4.mjs now refuses too (it took the FIRST one)
+//   • the hand-typed accessionRefs lineage   → form4.mjs now carries it
+//
+// The four relation flags and acquired_disposed this copy also parsed could never be written from
+// here at all: they are columns on insider_trades that src/lib/schema.js does not declare, so
+// drizzle dropped them silently on every insert. Measured on October 2026 — 14,307 rows, is_officer
+// set on 0 of them. form4-write.mjs writes them by name, which is the other half of why the write
+// moved there too.
 
 const FORM4_PAGES = 4;   // getcurrent pages (start 0,100,200,300) → ~200 unique filings/run
 const SEEN_KEY = 'catalystpit:insider:seen_accessions';
 
 async function fetchForm4Trades() {
+  acceptanceFallbacks = 0;   // module state on a warm instance; a stale count is worse than none
   try {
     // Scan several pages of SEC's live Form 4 stream so post-close bursts aren't missed.
     // Each filing appears 2x (Issuer + reporting-owner views) — de-dupe to Issuer.
@@ -479,8 +319,17 @@ async function fetchForm4Trades() {
         if (!lm) continue;
         const [, cik, accessionNoDashes, accessionWithDashes] = lm;
         if (filings.has(accessionWithDashes)) continue;
-        const filingDate = entry.match(/<updated>(.*?)<\/updated>/)?.[1]?.split('T')[0] || '';
-        filings.set(accessionWithDashes, { accession: accessionWithDashes, cik, accessionNoDashes, indexUrl: link, filingDate });
+        // ⚠️ <updated> IS THE ACCEPTANCE INSTANT, AND THIS LINE USED TO THROW AWAY THE TIME.
+        //
+        // getcurrent stamps each entry with the moment SEC accepted the submission, offset and all:
+        // "2026-12-18T20:21:54-05:00". Checked against the <ACCEPTANCE-DATETIME> header of the same
+        // three filings' full submissions — 20261218202154, to the second. So the dissemination
+        // instant insider_trades.inserted_at is supposed to hold was already in hand on this path,
+        // and `.split('T')[0]` discarded it. It is kept now as the fallback for a submission whose
+        // header is unreadable; see the fetch worker below for the precedence.
+        const updatedRaw = entry.match(/<updated>(.*?)<\/updated>/)?.[1] || '';
+        const filingDate = updatedRaw.split('T')[0] || '';
+        filings.set(accessionWithDashes, { accession: accessionWithDashes, cik, accessionNoDashes, indexUrl: link, filingDate, updatedRaw });
         added++;
       }
       if (added === 0 && p > 0) break;                 // nothing new on this page → stop paging
@@ -502,27 +351,57 @@ async function fetchForm4Trades() {
     candidates = candidates.filter(f => !seenSet.has(f.accession));
     console.log(`📋 SEC: ${scanned} unique Form 4 scanned · ${scanned - candidates.length} skipped (seen) · ${candidates.length} new`);
 
-    // Two requests per filing (index.json + ownership xml) throttled to stay under SEC's 10 req/sec.
+    // ── ⚠️ ONE REQUEST PER FILING NOW, NOT TWO, AND IT CARRIES THE ACCEPTANCE STAMP ──
+    //
+    // This used to fetch index.json to discover the ownership document's filename, then fetch that
+    // document. The FULL SUBMISSION text file is a fixed URL — no discovery needed — and it contains
+    // both the ownership XML and the <ACCEPTANCE-DATETIME> header. So the SEC request budget per
+    // filing HALVES while the path gains the one field it was missing. This is the same document,
+    // read the same way, as form4-reconcile.mjs and every repair script: one definition of the
+    // dissemination instant across every path that writes this table.
     const results = await throttledBatch(candidates, 5, 600, async (f) => {
+      const docUrl = `https://www.sec.gov/Archives/edgar/data/${f.cik}/${f.accession}.txt`;
+      const empty = { rows: [], quarantine: [] };
       try {
-        const idxRes = await fetch(
-          `https://www.sec.gov/Archives/edgar/data/${f.cik}/${f.accessionNoDashes}/index.json`,
-          { headers: SEC_HEADERS }
-        );
-        if (!idxRes.ok) return [];
-        const idx = await idxRes.json();
-        const xmlFile = idx.directory?.item?.find(i => i.name.endsWith('.xml'));
-        if (!xmlFile) return [];
+        const res = await fetch(docUrl, { headers: SEC_HEADERS });
+        if (!res.ok) return empty;
+        const body = await res.text();
 
-        const xmlRes = await fetch(
-          `https://www.sec.gov/Archives/edgar/data/${f.cik}/${f.accessionNoDashes}/${xmlFile.name}`,
-          { headers: SEC_HEADERS }
-        );
-        if (!xmlRes.ok) return [];
-        return parseForm4(await xmlRes.text(), f);
+        // ── ⚠️ THE PRECEDENCE, AND WHY THE LAST RESORT IS now() AND NOT END-OF-DAY ──
+        //
+        //   1. <ACCEPTANCE-DATETIME> from the submission header — the SEC's own statement, and the
+        //      field sec-acceptance.mjs exists to interpret (it is Eastern wall-clock with no
+        //      offset, and both DST zones occur).
+        //   2. the atom <updated> stamp — the same instant, with an explicit offset, already held.
+        //   3. now().
+        //
+        // filingDayFallback() — 17:30 ET on the filing date, which the RECONCILER uses — is wrong
+        // here and is deliberately not called. The reconciler only ever works on past days, so
+        // 17:30 is in the past for it. On this path the filing day is TODAY, so 17:30 ET would be a
+        // FUTURE timestamp, and /api/cron/insider-alerts selects `inserted_at > watermark AND
+        // inserted_at <= runStart` before advancing the watermark to runStart: a future stamp falls
+        // outside this run's window and is then stepped over by the next one. The row would never
+        // alert at all. now() is what this path already effectively wrote and is never more than a
+        // few minutes after the true instant, so it is the honest floor.
+        const accepted = parseAcceptanceDatetime(body);
+        const fromAtom = f.updatedRaw ? new Date(f.updatedRaw) : null;
+        const disseminatedAt = (accepted
+          ?? (fromAtom && !Number.isNaN(+fromAtom) ? fromAtom : null)
+          ?? new Date()).toISOString();
+        if (!accepted) acceptanceFallbacks++;
+
+        const xml = body.match(/<\?xml[\s\S]*?<\/ownershipDocument>/)?.[0] || body;
+        const out = parseForm4(xml, { ...f, docUrl });
+        return {
+          rows: out.rows.map((r) => ({ ...r, disseminatedAt })),
+          // A refusal the parser already made — a filing with no trading symbol at all. It is
+          // carried to the write so it lands in insider_quarantine with its accession, rather than
+          // being counted and forgotten. `parsed` is not re-stamped: it is the parser's record.
+          quarantine: out.quarantine.map((q) => ({ ...q, filingDate: q.filingDate ?? f.filingDate })),
+        };
       } catch (e) {
         console.log(`⚠️ Filing ${f.accession}: ${e.message}`);
-        return [];
+        return empty;
       }
     });
 
@@ -532,16 +411,23 @@ async function fetchForm4Trades() {
       try { await kvSet(SEEN_KEY, JSON.stringify([...processed, ...seen].slice(0, 600))); } catch { /* ignore */ }
     }
 
-    const flat = results.flat();
-    const codeCounts = flat.reduce((acc, t) => {
+    const rows = results.flatMap((r) => r?.rows ?? []);
+    const quarantine = results.flatMap((r) => r?.quarantine ?? []);
+    const codeCounts = rows.reduce((acc, t) => {
       acc[t.transactionCode || '?'] = (acc[t.transactionCode || '?'] || 0) + 1;
       return acc;
     }, {});
-    console.log(`📊 Form 4 transactions: ${flat.length} total · codes=${JSON.stringify(codeCounts)}`);
-    return flat;
+    const deriv = rows.filter((r) => r.isDerivative).length;
+    // ⚠️ THE DERIVATIVE COUNT IS LOGGED BECAUSE ITS ABSENCE WAS THE DEFECT. A run that reports 0
+    // derivative rows against a normal transaction count is the old behaviour returning, and that
+    // is invisible in every other signal — the filings are PRESENT, just half empty.
+    console.log(`📊 Form 4 transactions: ${rows.length} total (${deriv} derivative, ${rows.length - deriv} non-derivative)`
+      + ` · ${quarantine.length} quarantined · codes=${JSON.stringify(codeCounts)}`
+      + (acceptanceFallbacks ? ` · ⚠️ ${acceptanceFallbacks} without an acceptance stamp` : ''));
+    return { rows, quarantine };
   } catch (e) {
     console.log(`❌ fetchForm4Trades: ${e.message}`);
-    return [];
+    return { rows: [], quarantine: [] };
   }
 }
 
@@ -791,27 +677,57 @@ function mergeNews(...sources) {
 }
 
 // Insert parsed Form 4 trades (dedup on the natural key). Shared by the full refresh + the fast path.
-async function insertInsiderTrades(insiderTrades) {
+//
+// @param {object[]} insiderTrades  rows from fetchForm4Trades, each carrying `disseminatedAt`
+// @param {object[]} [parseQuarantine]  refusals the parser already made, carried through to the
+//   same quarantine write so a filing refused at parse is as recoverable as one refused here.
+async function insertInsiderTrades(insiderTrades, parseQuarantine = []) {
   // Reset FIRST. This is module state on a warm serverless instance, so leaving it untouched on
   // the early return would let a previous run's reject count be reported against a later run that
   // refused nothing — a stale number in a health note is worse than no number.
   lastInsiderReject = 0;
-  if (!insiderTrades?.length) return 0;
+  const quarantine = [...parseQuarantine];
+  // ⚠️ IDEMPOTENT, AND CALLED BEFORE THE INSERT. insider_quarantine has no unique index, so writing
+  // the same batch twice would duplicate every refusal — hence the splice. And the refusals are
+  // written BEFORE the trade rows, not after: if the insert throws, the record of what was refused
+  // is the one thing that must survive, because it is the only trace a dropped filing leaves.
+  const flushQuarantine = async () => {
+    if (!quarantine.length) return;
+    const batch = quarantine.splice(0, quarantine.length);
+    await writeQuarantine(rawQuery, batch);
+  };
+  if (!insiderTrades?.length) { await flushQuarantine(); return 0; }
   const mapped = insiderTrades
     .map(r => ({ ...r, transactionCode: r.transactionCode || null, transactionDate: normalizeDate(r.transactionDate), filingDate: normalizeDate(r.filingDate) }))
     .filter(r => r.filingDate);
 
-  // ⚠️ THE SAME GATE AGAIN, AT THE WRITE. parseForm4 above already refuses an unusable symbol, so
-  // in normal operation this rejects nothing. It is here because this function is the ONLY door
-  // into insider_trades from the live path, and a table is protected by its last gate, not its
-  // first — the original defect was precisely that every gate sat downstream of the write, at
-  // render time. Counted rather than silent, so a parser regression shows up as a number instead
-  // of as a slow drift in how many rows nobody can click.
-  const tickered = mapped.filter(r => isIngestableTicker(r.ticker));
+  // ── ⚠️ THE TICKER GATE, AND IT IS NOW THE ONLY ONE ON THIS PATH ────────────
+  //
+  // It used to be enforced twice: once in the route's own parser and again here. The shared parser
+  // deliberately does NOT enforce it (see the note in form4.mjs — form4-reconcile.mjs has to see an
+  // unreadable symbol to resolve the filing by its issuer CIK instead), so this is where the live
+  // path refuses. That is the right place anyway: a table is protected by its last gate, not its
+  // first, and the original defect was precisely that every gate sat downstream of the write, at
+  // render time.
+  //
+  // ⚠️ AND A REFUSAL IS NOW RECORDED, NOT JUST COUNTED. These rows used to be dropped on the floor
+  // with a log line, which is how three years of discarded filings left no trace to find them by.
+  // The accession and the issuer CIK are both intact here, so each refusal lands in
+  // insider_quarantine and the reconciler can still resolve the issuer later.
+  const tickered = [];
+  for (const r of mapped) {
+    if (isIngestableTicker(r.ticker)) { tickered.push(r); continue; }
+    quarantine.push({
+      accession: r.accession, issuerCik: r.issuerCik, ownerCik: r.ownerCik, ticker: r.ticker,
+      filingDate: r.filingDate, reason: 'SYMBOL_UNREADABLE',
+      detail: `issuerTradingSymbol "${r.ticker ?? ''}" is not one storable symbol`,
+      parsed: r, rawUrl: r.filingUrl ?? '',
+    });
+  }
   const rejected = mapped.length - tickered.length;
   if (rejected) console.log(`[form4] rejected ${rejected} row(s) with an unusable ticker`);
   lastInsiderReject = rejected;
-  if (!tickered.length) return 0;
+  if (!tickered.length) { await flushQuarantine(); return 0; }
 
   // ── ⚠️ THE NUMERIC VALIDATOR, AT THE SAME DOOR, AND THE DEFECT THAT PUT IT HERE ──────────
   //
@@ -835,7 +751,12 @@ async function insertInsiderTrades(insiderTrades) {
   // So the two paths now agree, at the place this function already calls the last gate. The bounds are
   // not re-litigated here and are not lowered: a $500,000 share price and a $400B transaction both
   // still pass, because legitimate extremes exist and refusing them would be a worse bug than this one.
-  const { validateRow } = await import('../../../lib/form4.mjs');
+  //
+  // ⚠️ THE SHARED PARSER ALREADY RAN validateRow ON EVERY ROW IT RETURNED, so in normal operation
+  // this second pass refuses nothing. It stays for the same reason the ticker gate does: this is the
+  // last door, and the rows have been mutated since the parse — relocateMisfiledTickers can change
+  // the ticker and the lineage resolver can set amendsAccession. Running it again costs nothing and
+  // means no future edit between here and the parse can slip a row past the bounds.
   const rows = [];
   const invalid = [];
   for (const r of tickered) {
@@ -846,23 +767,18 @@ async function insertInsiderTrades(insiderTrades) {
     // QUARANTINED, NOT DROPPED. insider_quarantine exists for exactly this and already holds the
     // parsed row and its source URL, so a refusal is something a human can open the filing and judge —
     // which matters when the cause is the filer rather than us, because the row is evidence of a real
-    // event whose price we cannot trust. Best effort, and one statement per row: a quarantine write
-    // that fails must not take the good rows down with it.
+    // event whose price we cannot trust.
     console.log(`[form4] quarantined ${invalid.length} row(s): `
       + invalid.map(({ row, bad }) => `${row.ticker} ${bad.reason}`).join(', '));
     for (const { row, bad } of invalid) {
-      try {
-        await db.execute(sql`insert into insider_quarantine
-          (accession, issuer_cik, owner_cik, ticker, filing_date, reason, detail, parsed, raw_url)
-          values (${row.accession ?? null}, ${row.issuerCik ?? null}, ${row.ownerCik ?? null},
-                  ${row.ticker ?? null}, ${row.filingDate ?? null}, ${bad.reason},
-                  ${String(bad.detail ?? "").slice(0, 500)},
-                  ${JSON.stringify(row)}::jsonb, ${row.filingUrl ?? null})`);
-      } catch (e) {
-        console.error(`[form4] quarantine write failed: ${String(e?.message || e).slice(0, 160)}`);
-      }
+      quarantine.push({
+        accession: row.accession, issuerCik: row.issuerCik, ownerCik: row.ownerCik,
+        ticker: row.ticker, filingDate: row.filingDate, reason: bad.reason, detail: bad.detail,
+        parsed: row, rawUrl: row.filingUrl ?? '',
+      });
     }
   }
+  await flushQuarantine();
   if (!rows.length) return 0;
   // ── ⚠️ AMENDMENT LINEAGE, RESOLVED BEFORE THE WRITE ────────────────────────
   //
@@ -900,9 +816,30 @@ async function insertInsiderTrades(insiderTrades) {
   if (droppedAmendments) console.log(`[form4] held back ${droppedAmendments} row(s) from unresolvable amendments`);
   if (!placeable.length) return 0;
 
-  const inserted = await db.insert(insiderTradesTable).values(placeable)
-    .onConflictDoNothing({ target: [insiderTradesTable.accession, insiderTradesTable.transactionDate, insiderTradesTable.transactionCode, insiderTradesTable.securityTitle, insiderTradesTable.shares, insiderTradesTable.pricePerShare, insiderTradesTable.sharesOwnedAfter] })
-    .returning({ id: insiderTradesTable.id, ticker: insiderTradesTable.ticker });
+  // ── ⚠️ THE WRITE MOVED TO form4-write.mjs, AND NOT ONLY TO SHARE A STATEMENT ──
+  //
+  // The drizzle insert that stood here wrote the columns src/lib/schema.js declares. insider_trades
+  // has six it does NOT declare — acquired_disposed, ownership_nature, is_officer, is_director,
+  // is_ten_pct_owner, is_other_relation — so drizzle built its statement from the table definition,
+  // found no column for those keys, and dropped them without a word. The rows carried
+  // `isOfficer` all along; October 2026 holds 14,307 of them with is_officer NULL on every one.
+  // insertTradeRows names its columns in SQL, so what the parser extracted is what lands.
+  //
+  // ⚠️ source AND recoveredAt ARE EXPLICITLY NULL. They are the audit trail of a REPAIR. A live
+  // ingest is not a recovery, and stamping one would make every row this cron writes look like a
+  // backfill wrote it — which is exactly the signal used to tell the two apart when diagnosing
+  // which path populated a column.
+  //
+  // ⚠️ ON CONFLICT NOW ENRICHES INSTEAD OF DOING NOTHING, and that is what makes a derivative leg
+  // safe to add. A conflict touches provenance only — never shares, price, value, dates or code —
+  // and is_derivative is OR'd rather than overwritten, so re-reading a filing whose non-derivative
+  // leg we already hold cannot flip a stored row's classification. inserted_at takes the EARLIER of
+  // the two, which can only make a row more visible to Free and less likely to cross the alert
+  // watermark.
+  const { written, enriched, insertedTickers } = await insertTradeRows(rawQuery, placeable, {
+    source: null, recoveredAt: null,
+  });
+  if (enriched) console.log(`[form4] ${written} written · ${enriched} already held (provenance enriched)`);
 
   // MARK THE AFFECTED TICKERS FOR CONSENSUS RECOMPUTATION.
   //
@@ -912,13 +849,15 @@ async function insertInsiderTrades(insiderTrades) {
   // ingest would be trading real data for a convenience. If this mark is lost, the reconciliation
   // cron repairs it within 30 minutes; if the insert were lost, nothing repairs it.
   //
-  // Only ACTUALLY-INSERTED rows are marked. onConflictDoNothing means a re-parse of the same filing
-  // returns nothing, so re-reading a feed cannot generate recomputation work.
-  if (inserted.length) {
+  // ⚠️ ONLY ACTUALLY-INSERTED ROWS, WHICH NOW HAS TO BE ASKED FOR. onConflictDoNothing returned
+  // nothing for a row it skipped, so the old `.returning()` answered this question for free. A
+  // DO UPDATE returns the enriched rows too, so insertTradeRows reads `xmax = 0` to tell them
+  // apart — without that, re-reading the same feed would generate recomputation work every minute.
+  if (insertedTickers.length) {
     const { markConsensusDirty } = await import('../../../lib/consensus/materialization.mjs');
-    await markConsensusDirty(inserted.map((r) => r.ticker));
+    await markConsensusDirty([...new Set(insertedTickers)]);
   }
-  return inserted.length;
+  return written;
 }
 
 export async function GET(request) {
@@ -931,13 +870,18 @@ export async function GET(request) {
   if (new URL(request.url).searchParams.get('form4') === '1') {
     try {
       const insider = await fetchForm4Trades();
-      const inserted = await insertInsiderTrades(insider);
+      const inserted = await insertInsiderTrades(insider.rows, insider.quarantine);
       // `inserted: 0` is the normal answer overnight and at weekends — EDGAR publishes nothing,
       // so the heartbeat records that we ASKED. That is the fact no amount of inspecting
       // insider_trades afterwards can recover.
       await recordJobRun('form4', { ok: true, seen: inserted,
-        note: `parsed ${insider.length}` + (lastInsiderReject ? `, rejected ${lastInsiderReject}` : '') });
-      return Response.json({ form4: true, parsed: insider.length, inserted, ts: new Date().toISOString() });
+        note: `parsed ${insider.rows.length} (${insider.rows.filter((r) => r.isDerivative).length} deriv)`
+          + (lastInsiderReject ? `, rejected ${lastInsiderReject}` : '')
+          + (insider.quarantine.length ? `, quarantined ${insider.quarantine.length}` : '')
+          + (acceptanceFallbacks ? `, ${acceptanceFallbacks} no acceptance stamp` : '') });
+      return Response.json({ form4: true, parsed: insider.rows.length,
+        derivative: insider.rows.filter((r) => r.isDerivative).length,
+        inserted, ts: new Date().toISOString() });
     } catch (e) {
       // ⚠️ THIS PATH RETURNS 200 ON PURPOSE — a per-minute cron must not page on a single bad SEC
       // response. Which means a permanently broken Form 4 ingest has looked identical, from
@@ -992,35 +936,27 @@ export async function GET(request) {
   } catch(e) { fail('prices', e); }
 
   try {
-    const insiderTrades = insiderRaw.status === 'fulfilled' ? insiderRaw.value : [];
+    const insider = insiderRaw.status === 'fulfilled' ? insiderRaw.value : { rows: [], quarantine: [] };
 
-    // Postgres is the source of truth for insider trades.
-    if (insiderTrades.length > 0) {
+    // ── ⚠️ THIS WAS A THIRD WRITE INTO insider_trades, AND IT BYPASSED EVERY GATE ──
+    //
+    // insertInsiderTrades calls itself "the ONLY door into insider_trades from the live path". It
+    // was not. This branch — the 5-minute full refresh — built its own drizzle insert against the
+    // same conflict key and went straight in: no validateRow, so the numeric bounds that exist
+    // because of the $10.3 TRILLION SLBT row were not applied here at all; no quarantine, so a
+    // refusal left no trace; no lineage resolution, so a 4/A arriving on this pass could be stored
+    // with nothing marking what it corrects; and no markConsensusDirty, so a filing that arrived on
+    // the 5-minute pass rather than the per-minute one left the derived consensus stale until the
+    // reconciliation cron happened to notice.
+    //
+    // It is now the same call the fast path makes. The conflict key is unchanged, so the two passes
+    // still dedupe against each other exactly as before — no filing can double-count because one
+    // pass found it first.
+    if (insider.rows.length > 0 || insider.quarantine.length > 0) {
       try {
-        const rows = insiderTrades
-          .map(r => ({
-            ...r,
-            transactionCode: r.transactionCode || null,
-            transactionDate: normalizeDate(r.transactionDate),
-            filingDate:      normalizeDate(r.filingDate),
-          }))
-          .filter(r => r.filingDate);
-        const skipped = insiderTrades.length - rows.length;
-        const inserted = await db.insert(insiderTradesTable)
-          .values(rows)
-          .onConflictDoNothing({
-            target: [
-              insiderTradesTable.accession,
-              insiderTradesTable.transactionDate,
-              insiderTradesTable.transactionCode,
-              insiderTradesTable.securityTitle,
-              insiderTradesTable.shares,
-              insiderTradesTable.pricePerShare,
-              insiderTradesTable.sharesOwnedAfter,
-            ],
-          })
-          .returning({ id: insiderTradesTable.id });
-        console.log(`[insider_pg] ${inserted.length} new · ${rows.length - inserted.length} dupes${skipped ? ` · ${skipped} skipped (missing filingDate)` : ''}`);
+        const inserted = await insertInsiderTrades(insider.rows, insider.quarantine);
+        console.log(`[insider_pg] ${inserted} new of ${insider.rows.length} parsed`
+          + (lastInsiderReject ? ` · ${lastInsiderReject} rejected` : ''));
         results.refreshed.push('catalystpit:postgres:insider_trades');
       } catch (e) {
         console.log(`[insider_pg] insert failed: ${e.message}`);

@@ -13,6 +13,8 @@
 //    quarantine record carrying its raw source URL so it can be investigated.
 //  - No network calls here; callers own fetching and rate limiting.
 
+import { isIngestableTicker } from './security-identity.mjs';
+
 const extractValue = (xml, tag) =>
   xml.match(new RegExp(`<${tag}>\\s*<value>([\\s\\S]*?)</value>`))?.[1]?.trim();
 
@@ -165,7 +167,36 @@ export function parseForm4(xml, filing) {
   const ticker = PLACEHOLDER_SYMBOLS.has(rawSymbol) ? null : rawSymbol;
   const company = decodeEntities(extractText(xml, 'issuerName'));
   const issuerCik = extractText(xml, 'issuerCik')?.replace(/^0+/, '') || null;
-  const ownerCik = extractText(xml, 'rptOwnerCik')?.replace(/^0+/, '') || null;
+
+  // ── ⚠️ THE INGEST GATE IS REPORTED HERE AND ENFORCED BY THE CALLER, ON PURPOSE ──
+  //
+  // isIngestableTicker is the shared verdict on whether a string may be stored as a ticker at all
+  // (security-identity.mjs). /api/refresh has always enforced it; this parser never knew about it,
+  // which is one half of the drift between them. The verdict now travels with the parse.
+  //
+  // It is NOT enforced here, and that is a deliberate asymmetry rather than a half-measure.
+  // form4-reconcile.mjs depends on receiving the rows of a filing whose symbol field is UNREADABLE
+  // ("Z AND ZG", "NYSE: VTEX", "(CALX)"), because resolveIssuerSymbol then resolves that filing by
+  // its issuer CIK instead — the recovery that gave 18+ real companies an insider record at all.
+  // Refusing those rows inside the parser would delete the only input that recovery has. So the
+  // parser states the verdict and every caller decides: /api/refresh refuses (and quarantines),
+  // the reconciler tries to resolve first.
+  const tickerIngestable = isIngestableTicker(ticker);
+
+  // ── ⚠️ ONE ROW HOLDS ONE OWNER, BUT A FORM 4 MAY REPORT SEVERAL ────────────
+  //
+  // This read `extractText(xml, 'rptOwnerCik')`, which takes the FIRST <rptOwnerCik> in the
+  // document. On a joint filing — two or more reporting owners on one submission — that staples
+  // owner A's identifier to owner B's transactions, and nothing downstream can detect it: every row
+  // of the accession carries the same confident, wrong CIK, so a query for "accessions with more
+  // than one owner_cik" returns zero by construction.
+  //
+  // /api/refresh refuses the ambiguous case and has all along; 2,154 of its 52,057 rows since
+  // 2026-10-01 carry a NULL owner_cik for exactly this reason, against 0 of the reconciler's. A
+  // null is the same answer the row had before any of this and is honest. A guessed identity is not.
+  const ownerCiks = [...new Set((xml.match(/<rptOwnerCik>([^<]*)<\/rptOwnerCik>/gi) || [])
+    .map((m) => m.replace(/<\/?rptOwnerCik>/gi, '').trim().replace(/^0+/, '')).filter(Boolean))];
+  const ownerCik = ownerCiks.length === 1 ? ownerCiks[0] : null;
 
   const periodOfReport = normalizeDate(extractText(xml, 'periodOfReport'));
 
@@ -182,13 +213,26 @@ export function parseForm4(xml, filing) {
   // refuses to guess when more than one filing fits.
   const origSubmissionDate = normalizeDate(extractText(xml, 'dateOfOriginalSubmission'));
 
+  // ...but the paragraph above is about the SCHEMA, and a filer can still type one by hand. Across
+  // 901 distinct 4/A filings exactly one did, in <remarks> — and that one reference is better
+  // evidence than the date, because it names a filing outright instead of a day that may hold
+  // several. /api/refresh has been scraping it; the shared parser was throwing it away and leaving
+  // the backfill to rediscover it. Any accession-shaped string anywhere in the document counts,
+  // which is why this is a lineage CANDIDATE and not a conclusion: form4-lineage.mjs still has to
+  // find the filing and still refuses when more than one fits.
+  const accessionRefs = isAmendment
+    ? [...new Set([...String(xml).matchAll(/\b\d{10}-\d{2}-\d{6}\b/g)].map((m) => m[0]))] : [];
+
   out.meta = {
     documentType, isAmendment, ticker, company, issuerCik, ownerCik, periodOfReport,
+    // The ingest verdict on the symbol field, for a caller that gates on it. See the comment above.
+    rawSymbol: rawSymbol ?? null, tickerIngestable,
     // The lineage facts, carried to the ingest layer, which is the only place that can look up the
     // filing they point at. The parser stays pure.
-    origSubmissionDate,
-    ownerCiks: [...new Set((xml.match(/<rptOwnerCik>([^<]*)<\/rptOwnerCik>/gi) || [])
-      .map((m) => m.replace(/<\/?rptOwnerCik>/gi, '').trim().replace(/^0+/, '')).filter(Boolean))],
+    origSubmissionDate, accessionRefs,
+    // Every reporting owner, deduped. `ownerCik` above is null on a joint filing, so this is the
+    // only thing a lineage resolver can match such a filing by.
+    ownerCiks,
   };
 
   if (!ticker) {
@@ -275,6 +319,10 @@ export function parseForm4(xml, filing) {
         // than one filing fits.
         origSubmissionDate: isAmendment ? origSubmissionDate : null,
         amendsAccession: null,
+        // ⚠️ NOT A COLUMN — the lineage inputs, carried on the row because the resolver runs per row
+        // and needs them with the accession in hand. The ingest layer strips it before the insert
+        // (form4-write.mjs builds an explicit tuple, so an extra key there is inert either way).
+        lineage: isAmendment ? { ownerCiks, accessionRefs } : null,
         ownershipType: extractValueOrText(txn, 'directOrIndirectOwnership') || null,
         ownershipNature: decodeEntities(extractValueOrText(txn, 'natureOfOwnership') || '') || null,
         isDerivative: derivative,

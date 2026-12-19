@@ -100,16 +100,40 @@ L('⚠️ identity is the SEC identifier, never the name string');
   const pipeline = read('src/lib/insider/conviction-pipeline.mjs');
   ok('⚠️ the canonical cluster count is DISTINCT owner_cik', /COUNT\(DISTINCT x\.owner_cik\)/.test(pipeline));
   ok('…and insider_people is keyed on owner_cik', /insider_people \(owner_cik/.test(pipeline));
+  // ⚠️ THESE TWO USED TO MATCH THE INLINE PARSER IN /api/refresh, DELETED 2026-12-18 when the live
+  // path was routed through lib/form4.mjs. Asserted against the one parser now, and by parsing it
+  // rather than reading it — see verify-form4-ciks.mjs for the joint-filing case in full.
+  const { parseForm4: parse } = await import('../src/lib/form4.mjs');
+  const owners = (list) => parse(`<?xml version="1.0"?><ownershipDocument><documentType>4</documentType>
+    <issuer><issuerCik>0000123456</issuerCik><issuerTradingSymbol>TEST</issuerTradingSymbol></issuer>
+    ${list.map((c) => `<reportingOwner><reportingOwnerId><rptOwnerCik>${c}</rptOwnerCik></reportingOwnerId></reportingOwner>`).join('')}
+    <nonDerivativeTable><nonDerivativeTransaction>
+      <securityTitle><value>Common Stock</value></securityTitle>
+      <transactionDate><value>2026-12-15</value></transactionDate>
+      <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+      <transactionAmounts><transactionShares><value>1</value></transactionShares>
+        <transactionPricePerShare><value>1</value></transactionPricePerShare></transactionAmounts>
+    </nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>`,
+  { accession: 'a', filingDate: '2026-12-16' }).rows[0];
   ok('the ingest takes both CIKs from the filing, never infers them',
-    /issuerCik = extractFormText\(xml, 'issuerCik'\)/.test(read('src/app/api/refresh/route.js')));
+    owners(['0000999001'])?.issuerCik === '123456' && owners(['0000999001'])?.ownerCik === '999001');
   // ⚠️ A JOINT FILING YIELDS NO owner_cik RATHER THAN THE WRONG ONE.
   ok('⚠️ a filing with several reporting owners stores no owner_cik',
-    /new Set\(ownerCiks\)\.size === 1 \? ownerCiks\[0\] : null/.test(read('src/app/api/refresh/route.js')));
+    owners(['0000999001', '0000999002'])?.ownerCik === null);
 }
 
 L('⚠️ a symbol that is not a symbol reaches neither the table nor the page');
 {
-  ok('the ingest gate is the shared one', /isIngestableTicker\(ticker\)/.test(read('src/app/api/refresh/route.js')));
+  // ⚠️ THE GATE MOVED FROM THE PARSE TO THE WRITE, which is its last door. form4.mjs reports the
+  // verdict and does not enforce it, because form4-reconcile.mjs must see an unreadable symbol to
+  // resolve that filing by its issuer CIK instead. So this asserts the gate is applied to the rows
+  // on their way into the table, not that a particular line still reads `isIngestableTicker(ticker)`.
+  ok('the ingest gate is the shared one',
+    /isIngestableTicker\(r\.ticker\)/.test(read('src/app/api/refresh/route.js'))
+    && /import \{ isIngestableTicker \} from '\.\.\/\.\.\/\.\.\/lib\/security-identity\.mjs'/
+      .test(read('src/app/api/refresh/route.js')));
+  ok('⚠️ …and a row it refuses is recorded, not dropped on the floor',
+    /reason: 'SYMBOL_UNREADABLE'/.test(read('src/app/api/refresh/route.js')));
   ok('…and it refuses rather than repairing', /IT REJECTS, IT DOES NOT REPAIR/.test(read('src/lib/security-identity.mjs')));
   ok('⚠️ the read has its own guard, because rows outlive the ingest gate',
     /TICKER_IS_A_SYMBOL/.test(read('src/app/api/insiders/route.js')));

@@ -176,22 +176,39 @@ L('\n=== 3. LEGITIMATE EXTREMES ARE NOT REFUSED ===');
 L('\n=== 4. THE LIVE PATH APPLIES THE VALIDATOR AT ITS ONLY DOOR ===');
 {
   const route = strip(await read('../src/app/api/refresh/route.js'));
-  ok('⚠️ the live route imports the canonical validator',
-    /const \{ validateRow \} = await import\('\.\.\/\.\.\/\.\.\/lib\/form4\.mjs'\)/.test(route),
+  // ── ⚠️ FIVE OF THESE PINNED THE INLINE PARSER /api/refresh USED TO CARRY ────
+  //
+  // It was deleted on 2026-12-18 and the route now calls lib/form4.mjs, which validates every row
+  // inside the parse. So the validator is applied TWICE on this path, and these assertions check
+  // both places rather than one deleted line. The second pass is not redundant: the rows are
+  // mutated between parse and write (relocateMisfiledTickers rewrites a misfiled ticker, the
+  // lineage resolver sets amendsAccession), and this is the last door before the insert.
+  const form4src = strip(await read('../src/lib/form4.mjs'));
+  ok('⚠️ the one parser validates every row it returns',
+    /const bad = validateRow\(row\);/.test(form4src) && /out\.quarantine\.push/.test(form4src),
     'this is the whole fix: the live path had its own parser and no numeric validation');
-  ok('⚠️ …inside insertInsiderTrades, the documented single door',
-    route.indexOf('async function insertInsiderTrades') < route.indexOf('validateRow')
-    && route.indexOf('validateRow') < route.indexOf('db.insert(insiderTradesTable)'));
+  ok('⚠️ …and the live route validates again at its only door',
+    /import \{ parseForm4, validateRow/.test(route)
+    && route.indexOf('async function insertInsiderTrades') < route.indexOf('const bad = validateRow(r)')
+    && route.indexOf('const bad = validateRow(r)') < route.indexOf('insertTradeRows(rawQuery'));
   ok('⚠️ every row is validated, not a sample', /for \(const r of tickered\) \{\s*const bad = validateRow\(r\);/.test(route));
   ok('⚠️ a failing row does not reach the insert',
     /if \(bad\) invalid\.push\(\{ row: r, bad \}\); else rows\.push\(r\);/.test(route));
+  // ⚠️ THE QUARANTINE WRITE MOVED TO form4-write.mjs TOO, for the reason stated there: raw_url is
+  // NOT NULL, and passing null threw inside a swallowed try/catch, so the refusal this table exists
+  // to record was silently not recorded. One writer, one coalesce.
   ok('⚠️ failures are quarantined, so a refusal is auditable',
-    /insert into insider_quarantine/.test(route));
+    /await writeQuarantine\(rawQuery, /.test(route)
+    && /INSERT INTO insider_quarantine/i.test(strip(await read('../src/lib/form4-write.mjs'))));
+  // ⚠️ BEFORE THE INSERT, NOT AFTER. If the trade insert throws, the record of what was refused is
+  // the only trace a dropped filing leaves, so it must already be committed.
+  ok('⚠️ …and written before the trade rows, so a failed insert cannot lose it',
+    route.lastIndexOf('await flushQuarantine()') < route.indexOf('insertTradeRows(rawQuery'));
   ok('the quarantine write cannot take the good rows down with it',
-    /catch \(e\) \{[\s\S]{0,180}quarantine write failed/.test(route));
+    /catch \(e\) \{[\s\S]{0,200}quarantine write failed/.test(strip(await read('../src/lib/form4-write.mjs'))));
   ok('the raw strings are carried so the validator is fully informed',
-    /rawShares: rawSharesStr, rawPrice: rawPriceStr,/.test(route)
-    && /priceDisclosed: rawPriceStr != null/.test(route));
+    /const rawShares = extractValueOrText\(txn, 'transactionShares'\)/.test(form4src)
+    && /const priceDisclosed = rawPrice != null && rawPrice !== ''/.test(form4src));
   ok('⚠️ …and stripped before the insert, so they are not treated as columns',
     /\.map\(\(\{ lineage, rawShares, rawPrice, priceDisclosed, \.\.\.row \}\) => row\)/.test(route));
   ok('the ticker gate it sits beside is untouched', /isIngestableTicker\(r\.ticker\)/.test(route));

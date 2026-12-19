@@ -16,7 +16,42 @@
 //
 // Run: node scripts/verify-form4-ciks.mjs
 
+// ── ⚠️ UPDATED 2026-12-18: THE TWO PARSERS BECAME ONE ───────────────────────
+//
+// The premise above — "two parsers, one of them quietly less complete" — was resolved by deleting
+// the inline parser in /api/refresh and routing it through lib/form4.mjs. Ten assertions here were
+// regexes against that deleted code and went red on correct behaviour, which is the failure mode
+// of an assertion that pins an implementation instead of a property.
+//
+// They are not merely re-pointed at the new file. Where the property can be CHECKED, it is now
+// checked by parsing XML and reading the result, which no amount of moving code around can fake.
 import { readFileSync } from 'node:fs';
+import { parseForm4 } from '../src/lib/form4.mjs';
+
+// A minimal but real-shaped ownership document. `owners` is a list of [cik, name].
+const form4Xml = ({ owners, symbol = 'TEST', issuerCik = '0000123456', type = '4', extra = '' }) => `<?xml version="1.0"?>
+<ownershipDocument>
+  <documentType>${type}</documentType>
+  <periodOfReport>2026-12-15</periodOfReport>
+  <issuer><issuerCik>${issuerCik}</issuerCik><issuerName>Test Co</issuerName>
+    <issuerTradingSymbol>${symbol}</issuerTradingSymbol></issuer>
+  ${owners.map(([cik, name]) => `<reportingOwner><reportingOwnerId><rptOwnerCik>${cik}</rptOwnerCik>
+    <rptOwnerName>${name}</rptOwnerName></reportingOwnerId>
+    <reportingOwnerRelationship><isOfficer>1</isOfficer><officerTitle>CFO</officerTitle>
+    </reportingOwnerRelationship></reportingOwner>`).join('\n  ')}
+  <nonDerivativeTable><nonDerivativeTransaction>
+    <securityTitle><value>Common Stock</value></securityTitle>
+    <transactionDate><value>2026-12-15</value></transactionDate>
+    <transactionCoding><transactionCode>P</transactionCode></transactionCoding>
+    <transactionAmounts><transactionShares><value>100</value></transactionShares>
+      <transactionPricePerShare><value>10</value></transactionPricePerShare>
+      <transactionAcquiredDisposedCode><value>A</value></transactionAcquiredDisposedCode></transactionAmounts>
+    <postTransactionAmounts><sharesOwnedFollowingTransaction><value>1000</value>
+      </sharesOwnedFollowingTransaction></postTransactionAmounts>
+    <ownershipNature><directOrIndirectOwnership><value>D</value></directOrIndirectOwnership></ownershipNature>
+  </nonDerivativeTransaction></nonDerivativeTable>${extra}
+</ownershipDocument>`;
+const FILING = { accession: '0000123456-26-000001', filingDate: '2026-12-16', indexUrl: 'http://x/i', docUrl: 'http://x/d' };
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
@@ -30,50 +65,104 @@ const repair = read('../scripts/repair-form4-ciks.mjs');
 const backfill = read('../scripts/backfill-insiders.mjs');
 const schema = read('../src/lib/schema.js');
 
-L('⚠️ THE LIVE PARSER NOW CARRIES BOTH IDENTIFIERS');
+L('⚠️ THERE IS ONE PARSER, AND IT CARRIES BOTH IDENTIFIERS');
 {
-  // ⚠️ THE ROOT CAUSE, ASSERTED AS A FIELD LIST. The returned row simply did not mention them.
-  ok('⚠️ the live parser extracts issuerCik',
-    /const issuerCik = extractFormText\(xml, 'issuerCik'\)\?\.replace\(\/\^0\+\/, ''\) \|\| null;/.test(refresh));
-  ok('⚠️ …and rptOwnerCik', /rptOwnerCik>\(\[\\s\\S\]\*\?\)<\\\/rptOwnerCik>/.test(refresh) || /rptOwnerCik/.test(refresh));
-  ok('⚠️ …and the row it returns includes both', /issuerCik, ownerCik,/.test(code(refresh)));
-  // ⚠️ THE SAME SHAPE AS THE OTHER PARSER, or the same company gets two different CIK spellings.
-  ok('⚠️ leading zeros are stripped the same way lib/form4.mjs strips them',
-    /replace\(\/\^0\+\/, ''\)/.test(code(form4)) && (code(refresh).match(/replace\(\/\^0\+\/, ''\)/g) || []).length >= 2);
-  ok('lib/form4.mjs is unchanged in how it reads them',
-    /const issuerCik = extractText\(xml, 'issuerCik'\)\?\.replace\(\/\^0\+\/, ''\) \|\| null;/.test(form4)
-    && /const ownerCik = extractText\(xml, 'rptOwnerCik'\)\?\.replace\(\/\^0\+\/, ''\) \|\| null;/.test(form4));
+  // ⚠️ THE ROOT CAUSE WAS TWO PARSERS. The strongest form of this assertion is that the second one
+  // no longer exists: a drift bug cannot recur between a module and itself.
+  ok('⚠️ /api/refresh no longer defines a Form 4 parser of its own',
+    !/^function parseForm4\(/m.test(refresh) && !/const extractFormText\s*=/.test(refresh));
+  ok('⚠️ …it imports the shared one instead',
+    /import \{[^}]*parseForm4[^}]*\} from '\.\.\/\.\.\/\.\.\/lib\/form4\.mjs'/.test(refresh));
+
+  // ⚠️ AND THE SHARED PARSER REALLY RETURNS THEM — parsed, not grepped.
+  const single = parseForm4(form4Xml({ owners: [['0000999001', 'Solo Filer']] }), FILING);
+  ok('⚠️ the shared parser extracts issuerCik', single.rows[0]?.issuerCik === '123456',
+    String(single.rows[0]?.issuerCik));
+  ok('⚠️ …and the reporting owner CIK', single.rows[0]?.ownerCik === '999001',
+    String(single.rows[0]?.ownerCik));
+  // ⚠️ THE SAME SHAPE EVERYWHERE, or the same company gets two different CIK spellings.
+  ok('⚠️ leading zeros are stripped from both', !/^0/.test(single.rows[0]?.issuerCik ?? '0')
+    && !/^0/.test(single.rows[0]?.ownerCik ?? '0'));
+  ok('…absent in the XML means null, not a fallback',
+    parseForm4(form4Xml({ owners: [['', 'No Cik']] }), FILING).rows[0]?.ownerCik === null);
 
   // ⚠️ FROM THE FILING, NEVER INFERRED.
   ok('⚠️ no CIK is derived from a ticker, a name or a lookup table',
-    !/cikFor|cikFromTicker|tickerToCik|lookupCik/i.test(code(refresh)));
-  ok('…absent in the XML means null, not a fallback', /\|\| null;/.test(code(refresh)));
+    !/cikFor|cikFromTicker|tickerToCik|lookupCik/i.test(code(refresh))
+    && !/cikFor|cikFromTicker|tickerToCik|lookupCik/i.test(code(form4)));
 
-  // ⚠️ A JOINT FILING MUST NOT STAPLE ONE PERSON'S ID TO ANOTHER'S TRADES.
-  ok('⚠️ a filing reporting several owners yields no owner_cik on the live path',
-    /new Set\(ownerCiks\)\.size === 1 \? ownerCiks\[0\] : null/.test(code(refresh)));
+  // ── ⚠️ A JOINT FILING MUST NOT STAPLE ONE PERSON'S ID TO ANOTHER'S TRADES ──
+  //
+  // This is the defect that ran the OTHER way. /api/refresh refused the ambiguous case; the shared
+  // parser took the FIRST <rptOwnerCik> and gave every row of the filing that one owner's identity.
+  // Unifying on the shared parser without fixing this would have traded the derivative gap for
+  // misattributed identities on every joint filing — and it is undetectable after the fact, because
+  // all rows then agree on one wrong CIK.
+  const joint = parseForm4(form4Xml({ owners: [['0000999001', 'Owner A'], ['0000999002', 'Owner B']] }), FILING);
+  ok('⚠️ a filing reporting several owners yields NO owner_cik', joint.rows[0]?.ownerCik === null,
+    String(joint.rows[0]?.ownerCik));
+  ok('⚠️ …and it is not merely the first one', joint.rows[0]?.ownerCik !== '999001');
+  ok('⚠️ …while every reporting owner is still carried, for the lineage resolver',
+    joint.meta.ownerCiks.length === 2 && joint.meta.ownerCiks.join() === '999001,999002',
+    joint.meta.ownerCiks.join());
+  ok('⚠️ …and a repeated owner block is one owner, not two',
+    parseForm4(form4Xml({ owners: [['0000999001', 'A'], ['999001', 'A']] }), FILING).rows[0]?.ownerCik === '999001');
 
   // ⚠️ AND NOTHING ELSE ABOUT THE PARSE MOVED.
-  ok('transaction parsing is untouched',
-    /transactionCode === 'P'\) action = 'BUY'/.test(code(refresh))
-    && /totalValue: shares \* pricePerShare/.test(code(refresh)));
-  ok('the ticker gate is untouched', /if \(!isIngestableTicker\(ticker\)\) return \[\];/.test(code(refresh)));
+  ok('transaction parsing is untouched: P is a BUY and the code is verbatim',
+    single.rows[0]?.action === 'BUY' && single.rows[0]?.transactionCode === 'P');
+  ok('…and total value is still derived from its own parts', single.rows[0]?.totalValue === 1000);
+  // ⚠️ THE GATE MOVED TO THE WRITE, DELIBERATELY. form4.mjs reports the verdict but does not
+  // enforce it, because form4-reconcile.mjs has to see an unreadable symbol to resolve the filing
+  // by its issuer CIK instead. The live path's refusal is therefore at its last door.
+  ok('the ticker gate is still enforced on the live path',
+    /isIngestableTicker\(r\.ticker\)/.test(code(refresh)) && /insertInsiderTrades/.test(code(refresh)));
+  ok('⚠️ …and the shared parser reports the verdict so no caller has to re-derive it',
+    parseForm4(form4Xml({ owners: [['1', 'A']], symbol: 'Z AND ZG' }), FILING).meta.tickerIngestable === false
+    && single.meta.tickerIngestable === true);
 }
 
 L('⚠️ NO WRITE PATH CAN ERASE A VALID IDENTIFIER');
 {
-  // ⚠️ THE FAILURE THIS FORBIDS: a later, less complete path re-touching a row and nulling a CIK
-  // that an earlier, complete path had written.
-  const conflicts = code(refresh).match(/onConflict\w+/g) || [];
-  ok('⚠️ every live insert conflicts to DO NOTHING, never DO UPDATE',
-    conflicts.length >= 2 && conflicts.every((c) => c === 'onConflictDoNothing'), conflicts.join(','));
-  ok('…and the backfill script does the same',
+  // ── ⚠️ THE RULE IS "NEVER ERASE", AND BANNING DO UPDATE WAS ONLY A PROXY FOR IT ──
+  //
+  // This used to assert that every live insert used onConflictDoNothing. That was a stand-in for
+  // the real invariant — a later, less complete path must not null a CIK an earlier, complete path
+  // wrote — and it went red when /api/refresh adopted form4-write.mjs, whose conflict clause DOES
+  // update. It updates to COALESCE(existing, excluded), which can only FILL a null and can never
+  // erase a value, so the invariant held the whole time the assertion was failing.
+  //
+  // So the property is asserted directly now, which is strictly stronger: a bare `= EXCLUDED.x` on
+  // an identifier would pass the old test if it were spelled as a DO NOTHING insert elsewhere, and
+  // fails this one wherever it is written.
+  const write = read('../src/lib/form4-write.mjs');
+  const setClauses = (code(write).match(/^\s*(issuer_cik|owner_cik)\s*=\s*.*$/gm) || []);
+  ok('⚠️ the shared write path assigns both identifiers only through COALESCE',
+    setClauses.length === 2 && setClauses.every((c) => /COALESCE\(insider_trades\.\w+,\s*EXCLUDED\.\w+\)/.test(c)),
+    setClauses.join(' | ').trim());
+  ok('⚠️ …so no identifier can be overwritten by a bare EXCLUDED value',
+    !/(issuer_cik|owner_cik)\s*=\s*EXCLUDED\./.test(code(write)));
+  ok('⚠️ …and the trade economics are not in the conflict SET list at all',
+    !/^\s*(shares|price_per_share|total_value|transaction_date|transaction_code|security_title)\s*=/m.test(code(write)));
+  ok('…and the backfill script still refuses to update on conflict',
     /onConflictDoNothing/.test(code(backfill)) && !/onConflictDoUpdate/.test(code(backfill)));
+  // ⚠️ THE SET LIST, NOT THE WHOLE STATEMENT. The old form of this read 200 characters past
+  // "UPDATE insider_trades" and would have failed applyAmendments, which names both identifiers in
+  // a WHERE clause to find the filing being superseded and sets only superseded_by. Reading an
+  // identifier to locate a row is the opposite of overwriting one, so the test reads the SET list.
+  const setLists = [refresh, backfill, write]
+    .flatMap((src) => code(src).match(/UPDATE insider_trades\s+SET[\s\S]*?(?=WHERE|RETURNING|`|$)/gi) || []);
   ok('⚠️ no ingest path UPDATEs insider_trades identifiers at all',
-    !/UPDATE insider_trades[\s\S]{0,200}(owner_cik|issuer_cik)/i.test(code(refresh))
-    && !/UPDATE insider_trades[\s\S]{0,200}(owner_cik|issuer_cik)/i.test(code(backfill)));
+    setLists.length > 0 && !setLists.some((s) => /(owner_cik|issuer_cik)\s*=/i.test(s)),
+    `${setLists.length} UPDATE statement(s) inspected`);
+  // ⚠️ THE DEDUPE KEY, which is what actually stops a filing counting twice when the per-minute
+  // pass and the 5-minute pass both see it. It must stay the seven columns of uq_insider_txn.
   ok('the duplicate/accession conflict target is unchanged',
-    /insiderTradesTable\.accession, insiderTradesTable\.transactionDate, insiderTradesTable\.transactionCode/.test(refresh));
+    /ON CONFLICT \(accession, transaction_date, transaction_code, security_title, shares, price_per_share, shares_owned_after\)/
+      .test(code(write)));
+  ok('⚠️ …and the in-memory key mirrors it exactly, so one statement cannot touch a row twice',
+    /r\.accession, r\.transactionDate, r\.transactionCode, r\.securityTitle,\s*\n?\s*r\.shares, r\.pricePerShare, r\.sharesOwnedAfter/
+      .test(code(write)));
   ok('the schema still declares both columns', /ownerCik:\s+text\('owner_cik'\)/.test(schema) && /issuerCik:\s+text\('issuer_cik'\)/.test(schema));
 }
 

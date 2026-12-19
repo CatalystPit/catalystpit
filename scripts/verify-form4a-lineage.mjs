@@ -13,6 +13,7 @@
 // before it becomes a link — a hand-typed key with no schema behind it is a typo risk.
 import { readFileSync } from 'node:fs';
 import { amendmentSource, resolveAmendment, resolveChains, filingDay, LINK_BASIS } from '../src/lib/form4-lineage.mjs';
+import { parseForm4 } from '../src/lib/form4.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
@@ -177,15 +178,43 @@ L('the parsers no longer read a field that does not exist');
   const live = readFileSync(new URL('../src/app/api/refresh/route.js', import.meta.url), 'utf8');
   ok('⚠️ lib/form4.mjs no longer looks for <accessionNumber>', !/extractText\(xml, 'accessionNumber'\)/.test(lib));
   ok('⚠️ ...and reads dateOfOriginalSubmission instead', /dateOfOriginalSubmission/.test(lib));
-  ok('⚠️ the LIVE parser accepts 4/A at last',
-    /documentType !== '4' && documentType !== '4\/A'/.test(live));
+  // ── ⚠️ THESE THREE USED TO READ THE LIVE ROUTE'S OWN PARSER, WHICH NO LONGER EXISTS ──
+  //
+  // /api/refresh was routed through lib/form4.mjs on 2026-12-18, so the inline copy these regexes
+  // matched is gone and they went red on correct behaviour. The properties they guard are
+  // unchanged, so they are asserted against the shared parser — and by PARSING, which a later
+  // refactor cannot quietly satisfy by moving a string around.
+  const AMEND_XML = `<?xml version="1.0"?><ownershipDocument>
+    <documentType>4/A</documentType><periodOfReport>2026-12-01</periodOfReport>
+    <dateOfOriginalSubmission>2026-12-02</dateOfOriginalSubmission>
+    <remarks>Amends accession 0001234567-26-000111.</remarks>
+    <issuer><issuerCik>0000123456</issuerCik><issuerTradingSymbol>TEST</issuerTradingSymbol></issuer>
+    <reportingOwner><reportingOwnerId><rptOwnerCik>0000999001</rptOwnerCik></reportingOwnerId></reportingOwner>
+    <reportingOwner><reportingOwnerId><rptOwnerCik>0000999002</rptOwnerCik></reportingOwnerId></reportingOwner>
+    <nonDerivativeTable><nonDerivativeTransaction>
+      <securityTitle><value>Common Stock</value></securityTitle>
+      <transactionDate><value>2026-12-01</value></transactionDate>
+      <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts><transactionShares><value>10</value></transactionShares>
+        <transactionPricePerShare><value>5</value></transactionPricePerShare></transactionAmounts>
+    </nonDerivativeTransaction></nonDerivativeTable></ownershipDocument>`;
+  const amended = parseForm4(AMEND_XML, { accession: '0001234567-26-000222', filingDate: '2026-12-03' });
+  ok('⚠️ the one parser accepts 4/A', amended.meta.isAmendment === true && amended.rows.length === 1);
   ok('⚠️ ...and carries the provenance the lineage needs',
-    /periodOfReport: normalizeDate\(extractFormText\(xml, 'periodOfReport'\)\)/.test(live)
-    && /origSubmissionDate: isAmendment \? origSubmissionDate : null/.test(live));
+    amended.rows[0]?.origSubmissionDate === '2026-12-02' && amended.rows[0]?.periodOfReport === '2026-12-01');
+  ok('⚠️ ...and a plain Form 4 carries no origSubmissionDate at all',
+    parseForm4(AMEND_XML.replace('<documentType>4/A<', '<documentType>4<'), { accession: 'x', filingDate: 'y' })
+      .rows[0]?.origSubmissionDate === null);
   ok('⚠️ ...and resolves lineage before the write', /await resolveLineageForRows\(rows\)/.test(live));
   ok('⚠️ ...and gives the resolver EVERY reporting owner, not this row\'s',
-    /ownerCiks: \[\.\.\.new Set\(ownerCiks\)\]/.test(live),
+    amended.rows[0]?.lineage?.ownerCiks?.join() === '999001,999002' && amended.rows[0]?.ownerCik === null,
     'owner_cik is null on a joint filing, so a single-owner input resolves nothing');
+  ok('⚠️ ...and picks up an accession the filer typed by hand, wherever in the document it sits',
+    amended.rows[0]?.lineage?.accessionRefs?.includes('0001234567-26-000111'),
+    JSON.stringify(amended.rows[0]?.lineage?.accessionRefs));
+  ok('⚠️ ...and a non-amendment is given no lineage to resolve',
+    parseForm4(AMEND_XML.replace('<documentType>4/A<', '<documentType>4<'), { accession: 'x', filingDate: 'y' })
+      .rows[0]?.lineage === null);
   ok('⚠️ ...and carries a stated accession through instead of discarding it',
     /accessionRefs: r\.lineage\?\.accessionRefs \?\? \[\]/.test(live));
   ok('⚠️ ...and looks the named filing up even when it was filed on another date',
