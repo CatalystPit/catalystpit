@@ -87,6 +87,23 @@ export const PANEL_MAX_STALE_DAYS = 7;
 
 /** Sessions of 52-week high/low lookback. */
 export const HIGH_LOW_LOOKBACK = 252;
+
+/**
+ * ⚠️ HOW MANY RECENT SESSIONS THE CACHED PANEL RECOMPUTES ON EVERY RUN.
+ *
+ * Deliberately the same number as store.mjs REWRITE_TAIL, and for the same reason, which that file
+ * states: a past session's panel row does not drift, but its INPUTS can be corrected — a vendor can
+ * restate a close, and a bar can arrive late enough to be missing when the panel first ran. Ten
+ * sessions is comfortably longer than any correction window this project has seen.
+ *
+ * ⚠️ IT IS NOT IMPORTED FROM store.mjs ON PURPOSE: store imports the model, and a data -> store edge
+ * would close a cycle. verify-fear-greed asserts the two constants are equal instead, so they cannot
+ * drift apart silently.
+ *
+ * ticker_daily_candles carries no inserted_at or updated_at, so a correction genuinely cannot be
+ * detected by query — this window IS the correction policy, not a shortcut around one.
+ */
+export const PANEL_REFRESH_TAIL = 10;
 /** Sessions in the breadth moving average. */
 export const BREADTH_MA = 50;
 
@@ -98,7 +115,13 @@ export const BREADTH_MA = 50;
  *
  * @returns {Promise<Array<{date,eligible,breadth,strength}>>} oldest first
  */
-export async function loadPanelSeries(dbc = db, sqlc = sql, { sinceDays = 1500 } = {}) {
+/**
+ * ⚠️ THE CANONICAL PANEL COMPUTATION, UNBOUNDED AND UNCHANGED. Every optimisation is validated
+ * against THIS, and it remains the path taken whenever the cache is empty or a caller asks for
+ * `full`. An optimisation that also seeds its own baseline proves nothing, so this function is
+ * deliberately left exactly as it was — 287,622ms and all.
+ */
+export async function loadPanelSeriesFull(dbc = db, sqlc = sql, { sinceDays = 1500 } = {}) {
   const res = await dbc.execute(sqlc`
     with panel as (
       select ticker from ticker_daily_candles
@@ -135,6 +158,177 @@ export async function loadPanelSeries(dbc = db, sqlc = sql, { sinceDays = 1500 }
     breadth: Number(r.breadth),
     strength: Number(r.strength),
   }));
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  THE CACHED PANEL SERIES — fear_greed_panel_daily
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// loadPanelSeriesFull above is 287,622ms of a 293,946ms build, against maxDuration = 300. The panel
+// grew from the "~1,000 tickers" its route comment describes to 5,203, and the build with it; the
+// job was returning intermittent 500s with six seconds of headroom. It is also pure waste — the
+// build computed ~1,033 sessions a day so the store could discard 1,020 of them.
+//
+// ── ⚠️ WHY THE OBVIOUS FIX IS WRONG, AND HOW THAT WAS ESTABLISHED ───────────
+//
+// Bounding the window input by CALENDAR DAYS looks correct and is not. Measured against the stored
+// canonical rows at three depths:
+//
+//     420d    20,099ms   15/15 sessions wrong, worst Δeligible 13
+//     730d    70,614ms   15/15 wrong, worst Δ 4
+//    1095d   134,959ms   15/15 wrong, worst Δ 1
+//
+// It converges and never arrives. The frame is `rows between 251 preceding`, so a ticker's 252-row
+// window reaches back as far as THAT TICKER's history is sparse — for some securities, years. No
+// number of calendar days is simultaneously correct for 5,203 tickers. A first attempt at this
+// shipped-quality mistake changed 251 of 1,033 rows, each by exactly one ticker.
+//
+// ROWS is the unit the frame uses, so the bound is expressed in rows: take each panel ticker's most
+// recent (HIGH_LOW_LOOKBACK + tail) sessions through the (ticker, date) unique index, and the frame
+// sees precisely the rows it would have seen unbounded. Exact by construction, not by margin.
+//
+// Measured, versus the 285,999ms unbounded baseline, with ZERO mismatches at every size:
+//     tail=1    11,671ms  24.5x      tail=30   16,839ms  17.0x
+//     tail=10   13,372ms  21.4x      tail=60   43,843ms   6.5x
+
+const panelRow = (r) => ({
+  date: String(r.date),
+  eligible: Number(r.eligible),
+  breadth: Number(r.breadth),
+  strength: r.strength == null ? null : Number(r.strength),
+});
+
+/** Cached sessions within the requested reach, oldest first. */
+async function readPanelCache(dbc, sqlc, sinceDays) {
+  const res = await dbc.execute(sqlc`
+    select date::text as date, eligible, breadth, strength
+      from fear_greed_panel_daily
+     where date >= (current_date - make_interval(days => ${sinceDays}))
+     order by date asc`);
+  return rows(res).map(panelRow);
+}
+
+/**
+ * Recompute the most recent `tail` sessions exactly, bounded by rows per ticker.
+ *
+ * ⚠️ THE SLICE IS HIGH_LOW_LOOKBACK + tail, NOT HIGH_LOW_LOOKBACK. The oldest session in the tail
+ * still needs 251 rows beneath it, so the per-ticker slice carries the tail on top of a full frame.
+ * Taking only 252 would silently truncate the oldest tail rows' windows.
+ */
+export async function computePanelTail(dbc = db, sqlc = sql, { tail = PANEL_REFRESH_TAIL } = {}) {
+  const perTicker = HIGH_LOW_LOOKBACK + tail;
+  const res = await dbc.execute(sqlc`
+    with panel as (
+      select ticker from ticker_daily_candles
+       where close > 0
+       group by ticker
+      having count(*) >= ${PANEL_MIN_SESSIONS}
+         and max(date) >= (current_date - make_interval(days => ${PANEL_MAX_STALE_DAYS}))),
+    recent as (
+      select p.ticker, c.date, c.close
+        from panel p
+        cross join lateral (
+          select c2.date, c2.close
+            from ticker_daily_candles c2
+           where c2.ticker = p.ticker and c2.close > 0
+           order by c2.date desc
+           limit ${perTicker}
+        ) c),
+    w as (
+      select ticker, date, close,
+             avg(close) over (partition by ticker order by date
+                              rows between ${BREADTH_MA - 1} preceding and current row) sma,
+             count(*)   over (partition by ticker order by date
+                              rows between ${HIGH_LOW_LOOKBACK - 1} preceding and current row) n,
+             max(close) over (partition by ticker order by date
+                              rows between ${HIGH_LOW_LOOKBACK - 1} preceding and current row) hi,
+             min(close) over (partition by ticker order by date
+                              rows between ${HIGH_LOW_LOOKBACK - 1} preceding and current row) lo
+        from recent)
+    select date::text as date,
+           count(*)::int as eligible,
+           avg(case when close > sma then 1.0 else 0.0 end)::float8 as breadth,
+           ((count(*) filter (where close >= hi) - count(*) filter (where close <= lo))::float8
+             / nullif(count(*), 0)) as strength
+      from w
+     where n >= ${HIGH_LOW_LOOKBACK}
+     group by date
+     order by date desc
+     limit ${tail}`);
+  return rows(res).map(panelRow).sort((a, b) => (a.date < b.date ? -1 : 1));
+}
+
+/**
+ * Upsert computed sessions.
+ *
+ * ⚠️ CONCURRENCY IS HANDLED BY THE SHAPE, NOT BY A LOCK HELD ACROSS THE COMPUTE. Each row is an
+ * independent function of stored candles, the primary key is the session, and the upsert writes only
+ * where a value actually differs — so two overlapping runs converge on identical rows and neither
+ * can leave a partial session behind. There is nothing a second writer could interleave into.
+ */
+async function savePanelRows(dbc, sqlc, series) {
+  if (!series.length) return 0;
+  let n = 0;
+  for (const r of series) {
+    const res = await dbc.execute(sqlc`
+      insert into fear_greed_panel_daily (date, eligible, breadth, strength, computed_at)
+      values (${r.date}::date, ${r.eligible}, ${r.breadth}, ${r.strength}, now())
+      on conflict (date) do update
+         set eligible = excluded.eligible, breadth = excluded.breadth,
+             strength = excluded.strength, computed_at = now()
+       where fear_greed_panel_daily.eligible is distinct from excluded.eligible
+          or fear_greed_panel_daily.breadth  is distinct from excluded.breadth
+          or fear_greed_panel_daily.strength is distinct from excluded.strength
+      returning 1`);
+    n += rows(res).length;
+  }
+  return n;
+}
+
+/**
+ * The panel series, served from cache with a freshly recomputed tail.
+ *
+ * ⚠️ IT FALLS BACK TO THE CANONICAL COMPUTATION, NEVER TO A GAP. An empty cache (a fresh database, or
+ * the table dropped as a rollback) takes the full path, so removing the table restores the previous
+ * behaviour with no code change. A FAILED tail recompute returns the cache unchanged rather than
+ * throwing: build.mjs publishes only what it can compute and leaves the previous index in place, and
+ * serving yesterday's panel is strictly better than failing the run — which is the behaviour
+ * requirement this replaced.
+ */
+export async function loadPanelSeries(dbc = db, sqlc = sql, { sinceDays = 1500, tail = PANEL_REFRESH_TAIL, full = false } = {}) {
+  if (full) return loadPanelSeriesFull(dbc, sqlc, { sinceDays });
+
+  let cached = [];
+  try {
+    cached = await readPanelCache(dbc, sqlc, sinceDays);
+  } catch (e) {
+    console.warn(`[fear-greed] panel cache unreadable, computing in full: ${e.message}`);
+    return loadPanelSeriesFull(dbc, sqlc, { sinceDays });
+  }
+  if (!cached.length) {
+    console.log('[fear-greed] panel cache empty — computing in full and seeding it');
+    const fullSeries = await loadPanelSeriesFull(dbc, sqlc, { sinceDays });
+    try { await savePanelRows(dbc, sqlc, fullSeries); } catch (e) {
+      console.warn(`[fear-greed] panel cache seed failed: ${e.message}`);
+    }
+    return fullSeries;
+  }
+
+  let fresh = [];
+  try {
+    fresh = await computePanelTail(dbc, sqlc, { tail });
+    await savePanelRows(dbc, sqlc, fresh);
+  } catch (e) {
+    // The cache is a complete, previously-canonical series; serving it is a correct answer.
+    console.warn(`[fear-greed] panel tail recompute failed, serving cache: ${e.message}`);
+    return cached;
+  }
+
+  // The tail wins wherever the two overlap — it is the newer computation of the same sessions.
+  const merged = new Map(cached.map((r) => [r.date, r]));
+  for (const r of fresh) merged.set(r.date, r);
+  return [...merged.values()].sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 /** Daily closes for one symbol, oldest first. */
