@@ -27,7 +27,7 @@ import { computeConfluence } from './confluence';
 import { isSicDescription } from './sic-descriptions.mjs';
 import { resolveClassifications, secTickerIndex } from './market/sec-classification.mjs';
 import { sessionVolume } from './market/session-volume.mjs';
-import { classifyStaleness, resolveVolume } from './market/volume-staleness.mjs';
+import { classifyStaleness, resolveSessionFacts, summariseStaleness } from './market/volume-staleness.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
@@ -969,6 +969,10 @@ function eightkCategory(itemsCsv) {
 // A "clean" common-stock symbol: 1–5 letters, no suffix (drops warrants/units/preferred/rights).
 const CLEAN_SYM = /^[A-Z]{1,5}$/;
 const MIN_LIQUID_VOL = 50000;   // FINRA breadth floor: skip dead/thin names (signal tickers bypass)
+// ⚠️ NOT MIN_LIQUID_VOL. This is the Market Discovery board's own `avg_vol >= 100000` — the figure
+// that decides whether a reader can expect to find a security at all — and it is twice the breadth
+// floor above. Keeping them as one constant would silently widen or narrow one of the two.
+const DISCOVERY_MIN_AVG_VOL = 100000;
 
 // CANONICAL COMPANY IDENTITY — now read from the security master, not derived here.
 //
@@ -1482,42 +1486,143 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   mark('enrich');
   // Market-wide licensed closes and daily volume statistics.
   const poly = await licensedEod();
+
+  // Every ticker that has ever had a candle, from any source. This read is not new — it has always
+  // been here to widen the universe — and it is now ALSO what bounds the staleness lookup below.
+  const candleTickers = (await db.selectDistinct({ ticker: tickerDailyCandles.ticker }).from(tickerDailyCandles)).map((r) => r.ticker);
+  candleTickers.forEach((t) => addTicker(t));
+
   // ⚠️ ONE BOUNDED QUERY, AND ONLY FOR THE SECURITIES THAT NEED JUDGING. Securities WITH a current bar
-  // need no staleness signal at all, so this covers only those without one — 424 rows on 2026-12-18,
+  // need no staleness signal at all, so this covers only those without one — 421 rows on 2026-12-19,
   // not 18,354. It reads tables we already maintain (ticker_daily_candles, eightk_filings,
   // insider_trades): no vendor call, no new table, no new job.
+  //
+  // ⚠️ AND THE CANDIDATE LIST IS COMPUTED HERE, IN JAVASCRIPT, BECAUSE ASKING SQL FOR IT COST 962 MB.
+  // The first version opened with `group by c.ticker having max(c.date) < latest` over the whole
+  // table, and the benchmark this change was asked to produce is what caught it: a parallel
+  // sequential scan of 9.55 million rows across 1,445 MB, 123,088 buffer reads against 3,183 hits,
+  // 1,270 ms — every rebuild, to find 421 tickers. The two sets that answer the same question were
+  // already in memory: every ticker with a candle, minus every ticker the snapshot priced. Handing
+  // the 421 names back to Postgres turns the scan into 421 primary-key lookups, measured at 86 ms.
   //
   // ⚠️ gap_sessions COUNTS LICENSED SESSIONS, NOT CALENDAR DAYS. A Friday bar missing on Monday is a
   // one-session gap; counting days would make every weekend look like a three-day outage and a
   // Thanksgiving week worse still.
   const staleByT = new Map();
   const prevVol = new Map();
-  if (poly) {
+  const staleCandidates = poly ? candleTickers.filter((t) => !poly.map.has(t)) : [];
+  if (poly && staleCandidates.length) {
     const staleRows = await db.execute(sql`
       with sessions as (
-        select date from ticker_daily_candles
-         where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date <= ${poly.date}::date
-         group by date order by date desc limit 400),
+        select date, (row_number() over (order by date desc)) - 1 as gap
+          from (select date from ticker_daily_candles
+                 where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date <= ${poly.date}::date
+                 group by date order by date desc limit 400) d),
+      -- The candidate list is passed in, so this is 421 primary-key lookups and not a scan of 9.55
+      -- million rows. The HAVING still stands: a ticker whose only candles are unlicensed has no
+      -- licensed max(date) at all and must not be judged as if it had one.
       last_bar as (
         select c.ticker, max(c.date) as d
           from ticker_daily_candles c
-         where c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+         where c.ticker = any(${sql.raw(textArrayLiteral(staleCandidates))})
+           and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
          group by c.ticker
-        having max(c.date) < ${poly.date}::date)
+        having max(c.date) < ${poly.date}::date),
+      -- ⚠️ THE CIK BEHIND THE TICKER TODAY, so a reassigned symbol cannot inherit the previous
+      -- issuer's delisting. A ticker's filing history is not the security's history.
+      cik_now as (
+        select distinct on (e.ticker) e.ticker, e.cik from eightk_filings e
+         join last_bar l on l.ticker = e.ticker order by e.ticker, e.filed_at desc),
+      -- ⚠️ ONE PASS PER ITEM CODE, DATED. The items column is a CSV, so the comma-wrapped match is
+      -- what distinguishes item 3.01 from 13.01 or 3.012; the IN test picks up the Form 25 row the
+      -- ingester writes with the form type in place of items.
+      f25 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
+               join last_bar l on l.ticker = e.ticker where e.items in ('25','25-NSE') group by e.ticker),
+      i301 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
+                join last_bar l on l.ticker = e.ticker
+                where ',' || e.items || ',' like '%,3.01,%' group by e.ticker),
+      i201 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
+                join last_bar l on l.ticker = e.ticker
+                where ',' || e.items || ',' like '%,2.01,%' group by e.ticker),
+      i501 as (select e.ticker, min(e.filed_at)::date d from eightk_filings e
+                join last_bar l on l.ticker = e.ticker
+                where ',' || e.items || ',' like '%,5.01,%' group by e.ticker),
+      -- ⚠️ HAS THIS SYMBOL BEEN REPLACED? The same CIK filing under a DIFFERENT ticker after this
+      -- ticker's last bar is a symbol change: FULC continues as SLTE, TGL as TSGB, INDV as SUPN. 33
+      -- of the stale securities on 2026-12-19, and the single largest root cause behind what used to
+      -- be called an "ingestion failure".
+      --
+      -- ⚠️ A SHARE CLASS IS NOT A SUCCESSOR, and that is the whole guard below. One CIK covers the
+      -- common, the warrants and the preferreds — LUCY/LUCYW, DGICA/DGICB, CHSCL/CHSCP, nine such
+      -- pairs trading today — so without it a warrant's 8-K would retire the common over a two-day
+      -- vendor gap. A prefix relationship or a shared four-character stem is therefore refused.
+      -- It costs precision on bankruptcy and foreign re-tickers (KPTI→KPTIQ, YHNA→YHNAF), which keep
+      -- the same stem; those reach the same published outcome through the gap test, under a less
+      -- specific reason. Measured: zero of the 14,097 securities trading today match this rule.
+      succ as (
+        select distinct cn.ticker from cik_now cn
+          join last_bar l on l.ticker = cn.ticker
+          join eightk_filings e2 on e2.cik = cn.cik and e2.ticker <> cn.ticker
+         where e2.filed_at::date > l.d
+           and not (length(cn.ticker) >= 3 and e2.ticker like cn.ticker || '%')
+           and not (length(e2.ticker) >= 3 and cn.ticker like e2.ticker || '%')
+           and not (length(cn.ticker) >= 4 and length(e2.ticker) >= 4
+                    and left(cn.ticker, 4) = left(e2.ticker, 4))),
+      f8k as (select e.ticker from eightk_filings e join last_bar l on l.ticker = e.ticker
+               where e.filed_at > now() - interval '120 days' group by e.ticker),
+      f4 as (select i.ticker from insider_trades i join last_bar l on l.ticker = i.ticker
+              where i.filing_date > current_date - 120 group by i.ticker)
+      -- ⚠️ LIQUIDITY JUDGED FROM THE SECURITY'S OWN BARS, NOT FROM screener_stocks. The policy below
+      -- nulls avg_vol for exactly these securities, so reading liquidity back out of the table would
+      -- make each one invisible to the alarm on the run AFTER the first run flagged it. Its own last
+      -- close and its own 30-session average cannot be cleared by anything this code does.
+      own as (
+        select l.ticker, b.last_close, b.avg30
+          from last_bar l
+          cross join lateral (
+            select max(close) filter (where date = l.d) as last_close, avg(volume)::float8 as avg30
+              from (select date, close, volume from ticker_daily_candles
+                     where ticker = l.ticker and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+                     order by date desc limit 30) r) b)
       select l.ticker,
-             (select count(*) from sessions s where s.date > l.d)::int as gap_sessions,
-             exists (select 1 from eightk_filings e where e.ticker = l.ticker
-                      and (e.items like '%25-NSE%' or e.items like '%3.01%' or e.items like '%2.01%')) as delist_signal,
-             (exists (select 1 from eightk_filings e where e.ticker = l.ticker
-                       and e.filed_at > now() - interval '120 days')
-              or exists (select 1 from insider_trades i where i.ticker = l.ticker
-                          and i.filing_date > current_date - 120)) as issuer_filing
-        from last_bar l`);
+             coalesce(sg.gap, 999)::int as gap_sessions,
+             own.last_close, own.avg30,
+             -- ⚠️ EVIDENCE OF REMOVAL, NOT THE PRESENCE OF AN ITEM CODE. Every branch needs a DATE and
+             -- the security's bars must have stopped around it: bars continuing more than twenty days
+             -- past a 3.01 ARE a cured deficiency or an exchange transfer, and bars continuing past a
+             -- 2.01 are the signature of the acquirer rather than the target. 2.01 alone is never
+             -- enough — it covers selling a factory. Measured: the undated LIKE rule called 99
+             -- securities delisted where 88 could be evidenced.
+             (
+                  (f25.d is not null and (cn.cik is null or f25.cik is null or f25.cik = cn.cik)
+                   and l.d <= f25.d + 20)
+               or (i201.d is not null and (i301.d is not null or i501.d is not null or f25.d is not null)
+                   and (cn.cik is null or i201.cik is null or i201.cik = cn.cik)
+                   and l.d <= i201.d + 20)
+               or (i301.d is not null and (cn.cik is null or i301.cik is null or i301.cik = cn.cik)
+                   and l.d <= i301.d + 20)
+             ) as delist_signal,
+             (sc.ticker is not null) as symbol_changed,
+             (f8k.ticker is not null or f4.ticker is not null) as issuer_filing
+        from last_bar l
+        left join succ sc on sc.ticker = l.ticker
+        left join own on own.ticker = l.ticker
+        left join sessions sg on sg.date = l.d
+        left join cik_now cn on cn.ticker = l.ticker
+        left join f25 on f25.ticker = l.ticker
+        left join i301 on i301.ticker = l.ticker
+        left join i201 on i201.ticker = l.ticker
+        left join i501 on i501.ticker = l.ticker
+        left join f8k on f8k.ticker = l.ticker
+        left join f4 on f4.ticker = l.ticker`);
     for (const r of (staleRows.rows ?? staleRows)) {
       staleByT.set(r.ticker, {
         gapSessions: Number(r.gap_sessions),
         delistSignal: r.delist_signal === true,
+        symbolChanged: r.symbol_changed === true,
         issuerFiling: r.issuer_filing === true,
+        lastClose: r.last_close == null ? null : Number(r.last_close),
+        avg30: r.avg30 == null ? null : Number(r.avg30),
       });
     }
     // ⚠️ THE AVERAGE THAT MAY BE PRESERVED IS THE ONE ALREADY STORED, never a recomputed one:
@@ -1535,8 +1640,6 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const insByT = new Map(insRows.map((r) => [r.ticker, r]));
   const conByT = new Map(conRows.map((r) => [r.ticker, r]));
 
-  const candleTickers = (await db.selectDistinct({ ticker: tickerDailyCandles.ticker }).from(tickerDailyCandles)).map((r) => r.ticker);
-  candleTickers.forEach((t) => addTicker(t));
   mark('eod');
 
   // 3) Technicals from candles (chunked). Only for tickers we have candles for.
@@ -1668,6 +1771,11 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
 
   // 4) Insert the universe FIRST (fast, no network) so stocks always land even if the later quote
   // pass is slow/times out.
+  // ⚠️ THE MONITOR RIDES THIS LOOP RATHER THAN RE-ASKING THE DATABASE. Every security with no current
+  // bar is classified here anyway, so the alarm costs nothing: no second query, no new cron (and
+  // vercel.json is at the Pro cap of 40 regardless), no new table. The verdict leaves through the
+  // return value and is recorded as its own heartbeat by the cron route — see TRACKED_JOBS.
+  const staleSeen = [];
   const rowsOut = tickers.map((t) => {
     const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), s = siByT.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
     const floatShares = f?.floatShares ?? null;   // always null: see the ticker_float note above
@@ -1679,19 +1787,49 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
     // eligible discovery universe were affected, of which 9 are genuinely delisted and 2 (FULC, TGL)
     // are ingestion failures that should NOT have lost their average.
     const stale = staleByT.get(t);
-    const resolved = resolveVolume({
-      session: pg ? { volume: pg.volume, avgVol: pg.avgVol, relVol: pg.relVol } : {},
-      previousAvgVol: prevVol.get(t) ?? null,
+    const resolved = resolveSessionFacts({
+      session: pg
+        ? { volume: pg.volume, avgVol: pg.avgVol, relVol: pg.relVol,
+            // The candle-derived price wins over the snapshot's for the same reason it always has:
+            // both describe `poly.date`, and tech reads the bar itself. Either way it is CURRENT.
+            price: tk?.price ?? pg.price ?? priceMap.get(t)?.price ?? null,
+            changePct: tk?.changePct ?? pg.changePct ?? priceMap.get(t)?.changePct ?? null,
+            changeFromOpen: pg.changeFromOpen, gap: pg.gap }
+        // No snapshot at all (the `!poly` run): the KV quote cache is the only live source, and the
+        // upsert below keeps the previous row's figures rather than publishing nulls market-wide.
+        : { price: tk?.price ?? priceMap.get(t)?.price ?? null,
+            changePct: tk?.changePct ?? priceMap.get(t)?.changePct ?? null },
+      previous: { avgVol: prevVol.get(t) ?? null },
       staleness: classifyStaleness({
-        hasCurrentBar: !!pg,
+        // ⚠️ WITHOUT A SNAPSHOT NOTHING IS STALE, because nothing was measured. A `!poly` run must not
+        // reclassify the whole market as missing its bar; see the upsert's conditional set clause.
+        hasCurrentBar: poly ? !!pg : true,
         gapSessions: stale?.gapSessions ?? null,
         delistSignal: !!stale?.delistSignal,
+        symbolChanged: !!stale?.symbolChanged,
         issuerFiling: !!stale?.issuerFiling,
-        baselineComplete: pg ? pg.avgVol != null : false,
+        baselineComplete: poly ? (pg ? pg.avgVol != null : false) : true,
       }),
     });
     const vol = resolved.volume;
-    const px = tk?.price ?? pg?.price ?? priceMap.get(t)?.price ?? null;
+    // ⚠️ NO FALLBACK CHAIN HERE ANY MORE. `price` used to read
+    // `tk?.price ?? pg?.price ?? priceMap…`, which produced null for a stale security and then met
+    // `coalesce(excluded.price, screener_stocks.price)` in the upsert — so the previous price was
+    // republished unchanged, every run, for as long as the security stayed missing. Measured on
+    // production: 238 securities with no current bar were publishing a change_pct, and IPXG (Form 25
+    // filed 2026-12-02) was in the New 52-Week Lows panel at a price fourteen sessions old.
+    const px = resolved.price;
+    const pvt = resolved.carryTechnicals ? pv : null;
+    if (poly && !pg && stale) {
+      // Eligibility is the discovery universe's own test — common stock, a dollar, 100k shares —
+      // applied to the security's LAST TRADED SESSION, because that is what "was actively traded" can
+      // still mean once this run has refused to publish its current figures.
+      const liquid = (stale.avg30 ?? 0) >= DISCOVERY_MIN_AVG_VOL;
+      staleSeen.push({
+        ticker: t, staleness: resolved.staleness, gapSessions: stale.gapSessions, liquid,
+        eligible: liquid && typeByT.get(t) === 'Stock' && (stale.lastClose ?? 0) >= 1,
+      });
+    }
     const mcap = m?.marketCap ?? null;
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
     return {
@@ -1699,8 +1837,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       // answer when no SEC filing has told us who this issuer is.
       ticker: t, company: nameByT.get(t) ?? null,
       exchange: m?.exchange ?? null, sector: m?.sector ?? null, industry: m?.industry ?? null, sicCode: m?.sicCode ?? null, country: m?.country ?? null, assetType: typeByT.get(t) ?? null, marketCap: mcap, ipoDate: m?.ipoDate ?? null,
-      price: px, changePct: tk?.changePct ?? pg?.changePct ?? priceMap.get(t)?.changePct ?? null,
-      changeFromOpen: pg?.changeFromOpen ?? null, gap: pg?.gap ?? null,
+      price: px, changePct: resolved.changePct,
+      changeFromOpen: resolved.changeFromOpen, gap: resolved.gap,
       dividendYield: (m?.annualDividend && px > 0) ? (m.annualDividend / px) * 100 : null,
       volume: vol, avgVol: resolved.avgVol, relVol: resolved.relVol,
       // fundamentals — price-dependent ratios computed here with fresh price; rest copied from the table
@@ -1745,17 +1883,23 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       sharesOut: m?.sharesOut ?? null,
       shortFloat: (s?.shares && floatShares) ? (s.shares / floatShares) * 100 : null, daysToCover: s?.dtc ?? null,
       // This run's candle-derived value if it has one, else whatever the technicals job last wrote.
-      // pv supplies the twenty-two columns outright where this run computes nothing.
-      rsi14: tk?.rsi14 ?? pv?.rsi14 ?? null, sma20: tk?.sma20 ?? pv?.sma20 ?? null,
-      sma50: tk?.sma50 ?? pv?.sma50 ?? null, sma200: tk?.sma200 ?? pv?.sma200 ?? null,
-      hi52: tk?.hi52 ?? pv?.hi52 ?? null, lo52: tk?.lo52 ?? pv?.lo52 ?? null, atr14: tk?.atr14 ?? pv?.atr14 ?? null,
-      perf1w: tk?.perf1w ?? pv?.perf1w ?? null, perf1m: tk?.perf1m ?? pv?.perf1m ?? null,
-      perf3m: tk?.perf3m ?? pv?.perf3m ?? null, perf6m: tk?.perf6m ?? pv?.perf6m ?? null,
-      perf1y: tk?.perf1y ?? pv?.perf1y ?? null,
-      perfYtd: pv?.perfYtd ?? null, perf3y: pv?.perf3y ?? null, perf5y: pv?.perf5y ?? null,
-      volatility: pv?.volatility ?? null, beta: pv?.beta ?? null,
-      high20d: pv?.high20d ?? null, high50d: pv?.high50d ?? null, allTimeHigh: pv?.allTimeHigh ?? null,
-      candlestick: pv?.candlestick ?? null, pattern: pv?.pattern ?? null,
+      // pvt supplies the twenty-two columns outright where this run computes nothing.
+      //
+      // ⚠️ CARRY-FORWARD IS FOR A SECURITY OUTSIDE THIS RUN'S CANDLE CHUNK, NOT FOR ONE WHOSE BARS HAVE
+      // STOPPED. The two were the same code path, so a delisted shell kept republishing the RSI, the
+      // moving averages and the 52-week extremes it had on its last trading day — and the 52-week
+      // extremes are themselves a ranking (`price >= hi52`). `pvt` is null for every class that has no
+      // current bar beyond a short vendor gap; see market/volume-staleness.mjs.
+      rsi14: tk?.rsi14 ?? pvt?.rsi14 ?? null, sma20: tk?.sma20 ?? pvt?.sma20 ?? null,
+      sma50: tk?.sma50 ?? pvt?.sma50 ?? null, sma200: tk?.sma200 ?? pvt?.sma200 ?? null,
+      hi52: tk?.hi52 ?? pvt?.hi52 ?? null, lo52: tk?.lo52 ?? pvt?.lo52 ?? null, atr14: tk?.atr14 ?? pvt?.atr14 ?? null,
+      perf1w: tk?.perf1w ?? pvt?.perf1w ?? null, perf1m: tk?.perf1m ?? pvt?.perf1m ?? null,
+      perf3m: tk?.perf3m ?? pvt?.perf3m ?? null, perf6m: tk?.perf6m ?? pvt?.perf6m ?? null,
+      perf1y: tk?.perf1y ?? pvt?.perf1y ?? null,
+      perfYtd: pvt?.perfYtd ?? null, perf3y: pvt?.perf3y ?? null, perf5y: pvt?.perf5y ?? null,
+      volatility: pvt?.volatility ?? null, beta: pvt?.beta ?? null,
+      high20d: pvt?.high20d ?? null, high50d: pvt?.high50d ?? null, allTimeHigh: pvt?.allTimeHigh ?? null,
+      candlestick: pvt?.candlestick ?? null, pattern: pvt?.pattern ?? null,
       insiderNet90d: i?.net ?? null, insiderBuyers90d: i?.buyers ?? null, insiderBuy90d: !!i?.buy, insiderSell90d: !!i?.sell,
       congressNet90d: c?.net ?? null, congressBuy90d: !!c?.buy,
       instOwnPct: ownPctByT.get(t) ?? null,
@@ -1794,14 +1938,26 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         epsGrowth3y: sql`excluded.eps_growth_3y`, salesGrowth3y: sql`excluded.sales_growth_3y`,
         epsGrowth5y: sql`excluded.eps_growth_5y`, salesGrowth5y: sql`excluded.sales_growth_5y`, epsGrowthThisYr: sql`excluded.eps_growth_this_yr`, roic: sql`excluded.roic`, payoutRatio: sql`excluded.payout_ratio`,
         changeFromOpen: sql`excluded.change_from_open`, gap: sql`excluded.gap`, dividendYield: sql`excluded.dividend_yield`,
-        price: sql`coalesce(excluded.price, screener_stocks.price)`, changePct: sql`coalesce(excluded.change_pct, screener_stocks.change_pct)`,
-        // A missing market snapshot preserves the last complete volume set. Within a
-        // real snapshot a missing bar must clear all three values together.
-        // ⚠️ excluded, NOT coalesce, AND THE DECISION IS ALREADY MADE. rowsOut resolved each of the
-        // three per security through volume-staleness, so a preserved average arrives here as a real
-        // value and a cleared one arrives as null. A coalesce here would override that and keep a
-        // delisted security's average forever, which is the contamination being fixed.
-        ...(poly ? { volume: sql`excluded.volume`, avgVol: sql`excluded.avg_vol`, relVol: sql`excluded.rel_vol` } : {}),
+        // ⚠️ `coalesce(excluded.price, screener_stocks.price)` STOOD HERE AND WAS THE WHOLE DEFECT.
+        //
+        // It was written for the run that gets no market snapshot at all, where publishing nulls would
+        // blank every price on the site — a real hazard, and still handled, in the `else` below. But
+        // the clause did not distinguish that run from a normal one, so within a healthy snapshot a
+        // security with no bar also produced a null price, met this coalesce, and had its LAST price
+        // and LAST percentage change rewritten as today's. Every run. For as long as it stayed
+        // missing. Measured on production 2026-12-19: 238 such securities carried a change_pct, and
+        // IPXG — Form 25 filed 2026-12-02 — was ranked in New 52-Week Lows at $6.70 and -7.2%.
+        //
+        // ⚠️ excluded, NOT coalesce, AND THE DECISION IS ALREADY MADE. rowsOut resolved all six figures
+        // per security through market/volume-staleness.mjs, so a preserved average arrives here as a
+        // real value and a cleared price arrives as null. A coalesce would override that and keep a
+        // delisted security's price and average forever, which is the contamination being fixed.
+        ...(poly
+          ? { price: sql`excluded.price`, changePct: sql`excluded.change_pct`,
+              volume: sql`excluded.volume`, avgVol: sql`excluded.avg_vol`, relVol: sql`excluded.rel_vol` }
+          // No snapshot: this run measured nothing, so it overwrites nothing.
+          : { price: sql`coalesce(excluded.price, screener_stocks.price)`,
+              changePct: sql`coalesce(excluded.change_pct, screener_stocks.change_pct)` }),
         floatShares: sql`excluded.float_shares`, sharesOut: sql`excluded.shares_out`, shortFloat: sql`excluded.short_float`, daysToCover: sql`excluded.days_to_cover`,
         rsi14: sql`excluded.rsi14`, sma20: sql`excluded.sma20`, sma50: sql`excluded.sma50`, sma200: sql`excluded.sma200`,
         hi52: sql`excluded.hi52`, lo52: sql`excluded.lo52`, atr14: sql`excluded.atr14`,
@@ -1915,10 +2071,16 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // /api/health is where a kill has to be legible without a local experiment, so the shape of the
   // run travels with its result: same fix the 13F pass needed, same reason.
   mark('tail');
+  // ⚠️ THE STALENESS VERDICT TRAVELS WITH THE RESULT, for the same reason `phase` and `skipped` do:
+  // the alarm has to be legible from /api/health without a local experiment. The cron route records
+  // it as its own heartbeat so "the rebuild ran" and "nothing it published is stale" stay separate
+  // facts — a rebuild can succeed completely and still be publishing a security that stopped trading.
+  const staleness = summariseStaleness(staleSeen);
+  if (!staleness.ok) console.log(`[screener] STALE SECURITIES: ${staleness.note}`);
   return {
     universe: tickers.length, upserts, pruned, technicals: tech.size, metaWithheld, fundWithheld,
     relativeVolumeRows: poly ? rowsOut.filter(r => r.relVol != null).length : null,
     licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot,
-    phase, skipped, ms: elapsed(),
+    staleness, phase, skipped, ms: elapsed(),
   };
 }
