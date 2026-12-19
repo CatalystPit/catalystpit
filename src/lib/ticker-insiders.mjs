@@ -133,8 +133,31 @@ export const INSIDER_PAGE_SQL = `
      where ticker = any($1::text[])
        -- The amendment rule and the free end-of-day boundary, from the one shared definition.
        and ${visibleRowPredicate(2)}
+  ),
+  -- ⚠️ WHAT THE CUTOFF IS HOLDING BACK, SO THE PAGE CAN SAY SO INSTEAD OF LOOKING STALE.
+  --
+  -- The cutoff filtered newer filings out silently, and on 2026-12-19 that produced a page our own
+  -- research contradicted: six Berkshire purchases of DAL were filed on the 18th and ingested at
+  -- 01:55Z on the 19th — after Friday's close — so a signed-out reader's table stopped at 13
+  -- November while the homepage and a published article discussed the December buying. The gate was
+  -- working exactly as designed; the page just had no way to mention it.
+  --
+  -- Worse over a weekend: the next Free visibility is the NEXT session close, so Friday-evening
+  -- filings stay hidden until Monday 21:00Z — about 68 hours of looking like we have no data.
+  --
+  -- ⚠️ IT COUNTS, IT DOES NOT LEAK. Only a count and the newest filing DATE cross this boundary —
+  -- never an executive, a size or a dollar figure. "Six filings are held until Monday" is the
+  -- disclosure; the filings themselves stay Pro until the session closes, exactly as before. Same
+  -- table, same alias group, same index, so this is one more aggregate on a read already happening.
+  withheld as (
+    select count(*)::int as n, max(filing_date)::text as newest
+      from insider_trades
+     where ticker = any($1::text[])
+       and $2::timestamptz is not null
+       and inserted_at > $2::timestamptz
   )
   select
+    (select to_jsonb(w) from withheld w) as withheld,
     (select to_jsonb(r) from (
         select count(*)::int                                                  as filings,
                -- ⚠️ A TRANSACTION ROW IS NOT A FILING, AND THE TITLES SAID IT WAS. One Form 4
@@ -392,6 +415,11 @@ export async function getTickerInsiderPage(symbol, cutoff) {
       symbol: sym,
       name: str(ident.name),
       exchange: str(ident.exchange),
+      // ⚠️ DISCLOSED, NOT SUPPRESSED. Null when nothing is held (and always for Pro, which has no
+      // cutoff), so the surface renders the line only when there is something true to say.
+      withheld: (int(row.withheld?.n) ?? 0) > 0
+        ? { count: int(row.withheld.n), newestFiling: str(row.withheld.newest) }
+        : null,
       totals: {
         filings,
         // How many distinct Form 4 documents those transaction rows came from. Always <= filings.

@@ -489,6 +489,34 @@ L('a transaction row is not a filing, and the title said it was');
     mut('stalev2') ? false : Number(shape2[2] || 0) >= 3, shape2[1] || 'none');
 }
 
+L('the free cutoff is DISCLOSED, not silently applied');
+{
+  // ⚠️ THE INCONSISTENCY THIS PINS. On 2026-12-19 a signed-out reader's DAL table stopped at 13
+  // November while the homepage and a published Catalyst Pit article discussed Berkshire's December
+  // buying. Both were right: six Form 4s were filed on the 18th and ingested 01:55Z on the 19th,
+  // after Friday's close, so the free end-of-day boundary withheld them — and the 19th being a
+  // Saturday, the next release was Monday. ~68 hours of a page that read as "we have no data".
+  ok('the page query counts what the cutoff is holding back', /withheld as \(/.test(DATA));
+  ok('⚠️ …bounded by the same cutoff parameter, so Pro (null cutoff) withholds nothing',
+    /\$2::timestamptz is not null/.test(DATA) && /inserted_at > \$2::timestamptz/.test(DATA));
+  // ⚠️ A COUNT MAY CROSS THE BOUNDARY; A FILING MAY NOT. If this ever selects an executive, a size
+  // or a dollar figure, the disclosure has become a leak and the gate is worthless.
+  const wBlk = (DATA.match(/withheld as \(([\s\S]*?)\n  \)/) || [])[1] || '';
+  ok('⚠️ …and only a count and a DATE cross it — never an executive, size or dollar figure',
+    wBlk.length > 0 && !/executive|total_value|shares|price_per_share/.test(wBlk),
+    wBlk.slice(0, 120));
+  ok('null when nothing is held, so the surface says nothing untrue',
+    /withheld: \(int\(row\.withheld\?\.n\) \?\? 0\) > 0/.test(DATA) || /\? \{ count:/.test(DATA));
+  const vc = code(VIEW);
+  ok('the view renders the disclosure only when there is something to disclose',
+    /\{view\.withheld && \(/.test(vc));
+  ok('…and tells the reader when it becomes visible rather than only that it is missing',
+    /after the next close/.test(vc));
+  const shapeNow = (SERVER.match(/INSIDER_PAGE_SHAPE = '(v(\d+))'/) || []);
+  ok('⚠️ the cache shape moved to v4, or a cached v3 page keeps looking stale for six hours',
+    Number(shapeNow[2] || 0) >= 4, shapeNow[1] || 'none');
+}
+
 if (MUT) {
   const HOOKS = new Set(['revalidateident', 'nostaticparams', 'permanentonunresolved', 'noredirect',
     'thinoncatch', 'protier', 'gateonfilingdate', 'nocutoffinkey', 'noshapeinkey', 'amendonly',

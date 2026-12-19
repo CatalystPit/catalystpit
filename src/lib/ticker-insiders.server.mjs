@@ -36,8 +36,15 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
  *         transaction-row count. The titles and snippets of all 3,565 pages said "N Form 4 Filings"
  *         over the row count, which overstated HSY by 5.8x and DELL by 12x. A cached v2 entry has
  *         no documents field, so it would keep serving the overstated title for six more hours.
+ *   v4  + withheld — { count, newestFiling } for the filings the FREE end-of-day boundary is holding
+ *         back, or null when it is holding nothing. A cached v3 entry has no withheld field, so the
+ *         page would go on looking stale for the rest of its window: on 2026-12-19 a signed-out
+ *         reader's DAL table stopped at 13 November while our own homepage and a published article
+ *         discussed six December purchases, filed on the 18th and ingested at 01:55Z on the 19th —
+ *         after Friday's close, and so correctly withheld until Monday's. The gate is unchanged;
+ *         this is the page finally able to say what it is withholding.
  */
-export const INSIDER_PAGE_SHAPE = 'v3';
+export const INSIDER_PAGE_SHAPE = 'v4';
 
 const cached = unstable_cache(
   async (symbol, cutoff) => getTickerInsiderPage(symbol, cutoff),

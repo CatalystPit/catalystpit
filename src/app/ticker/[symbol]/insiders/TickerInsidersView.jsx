@@ -136,6 +136,32 @@ export default function TickerInsidersView({ view }) {
           {t.lastFiling ? ` · most recent ${t.lastFiling}` : ''}
         </p>
 
+        {/* ⚠️ SAY WHAT THE CUTOFF IS HOLDING, RATHER THAN LOOKING LIKE WE HAVE NO DATA.
+            On 2026-12-19 this page showed a signed-out reader nothing newer than 13 November while
+            the homepage and a published Catalyst Pit article discussed Berkshire's December buying
+            of DAL. Both were correct: six Form 4s were filed on the 18th and ingested at 01:55Z on
+            the 19th, after Friday's close, so the free end-of-day boundary legitimately withheld
+            them — and because the 19th was a Saturday the next release was Monday, roughly 68 hours
+            of a page that read as stale.
+            The boundary is unchanged and is not weakened here. Only a COUNT and the newest filing
+            DATE are disclosed; no executive, size or dollar figure crosses it. A reader who can see
+            that six filings exist and when they arrive is being told the truth, which is also the
+            only honest reason to mention Pro on this page. */}
+        {view.withheld && (
+          <p style={{ fontSize: 12.5, lineHeight: 1.6, color: C.muted, margin: '0 0 14px', maxWidth: 860,
+            background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: '9px 13px' }}>
+            <strong style={{ color: C.ink }}>{fmtInt(view.withheld.count)} newer{' '}
+              {view.withheld.count === 1 ? 'filing is' : 'filings are'} not shown here.</strong>{' '}
+            Catalyst Pit publishes Form 4s to everyone once the trading session they arrived in has
+            closed{view.withheld.newestFiling ? `; the newest was filed ${view.withheld.newestFiling}` : ''}.
+            They appear on this page after the next close.{' '}
+            <a href="/account" style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>
+              Catalyst Pit Pro
+            </a>{' '}
+            reads them as they are filed.
+          </p>
+        )}
+
         <p style={{ fontSize: 15, lineHeight: 1.65, color: C.text, margin: '0 0 22px', maxWidth: 860 }}>{lead}</p>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 1, background: C.border, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', marginBottom: 22 }}>
