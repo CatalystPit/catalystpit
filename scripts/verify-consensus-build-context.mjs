@@ -28,6 +28,8 @@ import { CONSTANTS } from '../src/lib/consensus/consensus-v1.mjs';
 import { HISTORY_WINDOW_DAYS, DISPLAY_WINDOW_DAYS } from '../src/lib/evidence/resolve.js';
 import { MAX_RELEVANCE_DAYS } from '../src/lib/evidence/company-events.mjs';
 import { HISTORY_DAYS } from '../src/lib/structure/structure-data.js';
+import { BAR_DAYS } from '../src/lib/consensus/market-facts.js';
+import { ANCHOR_PAD_DAYS } from '../src/lib/evidence/reaction-data.js';
 import fs from 'node:fs';
 
 let pass = 0, fail = 0;
@@ -54,7 +56,21 @@ check('evidence history window is the resolver constant',
 check('evidence display window is the resolver constant',
   WINDOWS.resolveDisplayDays === DISPLAY_WINDOW_DAYS);
 check('press window is the taxonomy constant', WINDOWS.pressDays === MAX_RELEVANCE_DAYS);
-check('candle window is the structure constant', WINDOWS.candleDays === HISTORY_DAYS);
+// ⚠️ THE CANDLE WINDOW IS SIZED BY ITS READERS, AND THIS IS THE ASSERTION THAT KEEPS IT HONEST.
+// It used to be HISTORY_DAYS (365*12) because structure-data.js owns the deepest window — but
+// tickerStructure() never runs on the batch path, so twelve years were loaded for a reader that
+// was not there: 10,218,240,879 rows over 19 days, the largest single source of Neon egress.
+// These two checks are the ones that must hold: it covers every reader that DOES run, and it is
+// not silently back at the structure window.
+check('candle window covers market facts (BAR_DAYS)',
+  WINDOWS.candleDays >= BAR_DAYS, `${WINDOWS.candleDays} < ${BAR_DAYS}`);
+check('candle window covers the deepest reaction anchor (history + pad)',
+  WINDOWS.candleDays >= HISTORY_WINDOW_DAYS + ANCHOR_PAD_DAYS,
+  `${WINDOWS.candleDays} < ${HISTORY_WINDOW_DAYS + ANCHOR_PAD_DAYS}`);
+check('candle window is its readers requirement plus a boundary margin, not the structure window',
+  WINDOWS.candleDays > HISTORY_WINDOW_DAYS + ANCHOR_PAD_DAYS
+  && WINDOWS.candleDays < HISTORY_DAYS,
+  `candleDays=${WINDOWS.candleDays} HISTORY_DAYS=${HISTORY_DAYS}`);
 
 const src = fs.readFileSync('src/lib/consensus/build-context.mjs', 'utf8');
 check('⚠️ no window is written as a bare number in a query',

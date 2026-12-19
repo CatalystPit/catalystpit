@@ -46,7 +46,7 @@ const MAX_HORIZON = Math.max(...HORIZONS);
 // about 91 calendar days; the margin covers holidays and long weekends.
 const HORIZON_PAD_DAYS = Math.ceil(MAX_HORIZON * 1.6) + 10;
 // Sessions before the earliest event, so its anchor (the close BEFORE it) is always in range.
-const ANCHOR_PAD_DAYS = 12;
+export const ANCHOR_PAD_DAYS = 12;
 
 // ── the benchmark, held once per process ─────────────────────────────────────
 // SPY is the same series for every ticker and every viewer. Refetching it per request would be the
@@ -99,7 +99,7 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
     .toISOString().slice(0, 10);
 
   try {
-    // ⚠️ THE CONTEXT HOLDS TWELVE YEARS; THIS WINDOW IS A SUBSET OF IT. Evidence is at most
+    // ⚠️ THIS WINDOW IS A SUBSET OF WHAT THE CONTEXT HOLDS, AND IT IS WHAT SIZES IT. Evidence is at most
     // HISTORY_WINDOW_DAYS old and the anchor pad is 12 days, so [fromISO, toISO] always falls
     // inside the preloaded range. Filtering in memory reproduces this query's rows exactly.
     const preCandles = ctx?.rows('price.candles', ticker);

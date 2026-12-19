@@ -37,6 +37,8 @@
 
 import { CONSTANTS } from './consensus-v1.mjs';
 import { HISTORY_WINDOW_DAYS, DISPLAY_WINDOW_DAYS } from '../evidence/resolve.js';
+import { BAR_DAYS } from './market-facts.js';
+import { ANCHOR_PAD_DAYS } from '../evidence/reaction-data.js';
 import { MAX_RELEVANCE_DAYS } from '../evidence/company-events.mjs';
 import { HISTORY_DAYS as CANDLE_DAYS } from '../structure/structure-data.js';
 
@@ -62,6 +64,13 @@ export const CHUNK = 400;
  * MIXED to NEGATIVE because its congress family saw 5 events instead of 8 and a catalyst appeared
  * that the real window excludes. A duplicated constant here is a silent methodology change.
  */
+/**
+ * ⚠️ A STRICT margin over the deepest anchor, not a round-up. reaction-data computes fromISO from a
+ * JS timestamp (toISOString) while the candle query bounds on Postgres current_date, so the two can
+ * disagree by a day either side of midnight UTC. verify-consensus-build-context asserts STRICTLY
+ * greater than resolveHistoryDays + 12 for that reason, and it is right to.
+ */
+const CANDLE_BOUNDARY_MARGIN_DAYS = 3;
 export const WINDOWS = Object.freeze({
   consensusInsiderDays: CONSTANTS.activationWindowDays.insiders,
   consensusCongressDays: CONSTANTS.activationWindowDays.congress,
@@ -71,7 +80,32 @@ export const WINDOWS = Object.freeze({
   resolveDisplayDays: DISPLAY_WINDOW_DAYS,
   /** the press-release query's own bound */
   pressDays: MAX_RELEVANCE_DAYS,
-  candleDays: CANDLE_DAYS,
+  /**
+   * ⚠️ SIZED FOR THE READERS THAT ACTUALLY RUN HERE, NOT FOR tickerStructure.
+   *
+   * This was CANDLE_DAYS — HISTORY_DAYS from structure-data.js, 365*12 = 4,380 days. But
+   * tickerStructure() is imported in exactly two places: /api/structure/route.js, and this file,
+   * which imports only the CONSTANT and never the function. Structure does not execute on the
+   * batch path at all, so every chunk was loading twelve years of candles for a reader that was
+   * not there. /api/structure keeps its own per-ticker full-history load (ctx is null there), so
+   * its window is untouched.
+   *
+   * The two readers that DO run here are strict subsets, exactly as loadDailyHistory says:
+   *   market-facts.js      BAR_DAYS                          = 400
+   *   reaction-data.js     HISTORY_WINDOW_DAYS + ANCHOR_PAD   = 1460 + 12 = 1472
+   * reaction-data anchors no earlier than HISTORY_WINDOW_DAYS and pads 12 days behind it, which
+   * is the bound its own comment records, so 1,472 is the deepest row either can read.
+   *
+   * ⚠️ DERIVED, NOT A LITERAL. The WINDOWS doc above warns that a duplicated constant here is a
+   * silent methodology change; the same applies to a hand-copied 1472. If either reader widens
+   * its window this follows automatically, and verify-consensus-windows.mjs asserts the identity.
+   *
+   * Measured 2026-12-19 on a real 400-ticker chunk: 338,183 rows at 4,380 days vs 219,650 at
+   * 1,472 — 1.54x, 118,533 fewer rows per call. pg_stat_statements had this query at 31,246
+   * calls returning 10,218,240,879 rows (327,025/call) and 18.8 hours of execution over 19 days,
+   * the largest single source of Neon egress on the account.
+   */
+  candleDays: Math.max(BAR_DAYS, HISTORY_WINDOW_DAYS + ANCHOR_PAD_DAYS + CANDLE_BOUNDARY_MARGIN_DAYS),
   /** evidence/resolve.js institutionEvidence BREADTH_LOOKBACK_DAYS / BREADTH_QUARTERS */
   breadthDays: 900,
   breadthQuarters: 9,

@@ -37,7 +37,7 @@ import { structureFacts, structureLines as linesForStructure } from './structure
 export const MARKET_FACTS_VERSION = 'consensus_v3_market_facts';
 
 /** Roughly 52 weeks of sessions plus padding, which is all any level below needs. */
-const BAR_DAYS = 400;
+export const BAR_DAYS = 400;
 const SESSIONS_20D = 20;
 const SESSIONS_52W = 252;
 
