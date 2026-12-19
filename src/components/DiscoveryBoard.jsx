@@ -12,7 +12,6 @@
 // news, research, Top Stories or Pit Consensus sections. That is why the swap could be made without
 // modifying the component that owns the rest of the page.
 import { C } from '../lib/cp-tokens.mjs';
-import { COVERAGE } from '../lib/home-discovery.mjs';
 
 const fmtInt = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US') : '—');
 const fmtPrice = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—');
@@ -128,7 +127,9 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
       title: 'Unusual Volume',
       href: '/research/screens/unusual-volume',
       rows: d.unusualVolume || [],
-      note: `Relative volume is stored for ${fmtInt(COVERAGE.relVol)} of ${fmtInt(COVERAGE.universe)} securities, so this ranks a smaller pool than the price tables.`,
+      note: d.relativeVolumeCount != null && d.universe != null
+        ? `Daily relative volume is available for ${fmtInt(d.relativeVolumeCount)} of ${fmtInt(d.universe)} eligible stocks. Minimum 2×.`
+        : 'Daily volume at least twice its average. Stocks without a measured ratio are excluded.',
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
         { k: 'Rel Vol', num: true, get: (r) => (Number.isFinite(Number(r.relVol)) ? `${Number(r.relVol).toFixed(1)}x` : '—') },
