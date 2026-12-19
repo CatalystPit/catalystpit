@@ -2120,14 +2120,10 @@ const FOOTER_RESEARCH = [
 ];
 
 export function Footer() {
-  // Features and Pricing have NO destination — there is no /features or /pricing route and no
-  // anchor on the homepage to point at. They were still rendered with cursor:pointer and a hover
-  // colour change, so they looked exactly like the four working links beside them and did nothing
-  // when clicked. Until a real page exists they render as plain, non-interactive labels: no hover,
-  // no pointer, dimmer than the links, and marked so the state is honest rather than broken.
   const links = [
-    {label:"Features", href:null, note:"Coming soon"},
-    {label:"Pricing",  href:null, note:"Coming soon"},
+    {label:"Form 4 guide", href:"/research"},
+    {label:"Features", href:"/pricing#features"},
+    {label:"Pricing", href:"/pricing"},
     {label:"Privacy",  href:"/privacy"},
     {label:"Terms",    href:"/terms"},
     {label:"Disclaimer", href:"/disclaimer"},
