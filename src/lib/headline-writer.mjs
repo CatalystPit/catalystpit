@@ -16,8 +16,9 @@ import { valuesIn, validateBullet } from './grounding.mjs';
 import { validatePredicate } from './predicate-grounding.mjs';
 import { validateModality } from './modality.mjs';
 import { classifyAnthropicFailure, describeFailure, usageOf } from './anthropic-errors.mjs';
+import { MODEL, buildBody, textOf } from './anthropic-model.mjs';
 
-export const MODEL = 'claude-haiku-4-5-20251001';   // same model the rest of the app uses
+export { MODEL };   // re-exported: callers and verify suites import it from here
 const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 export const BATCH_SIZE = 15;
 export const MAX_HEADLINE = 90;
@@ -179,16 +180,12 @@ export async function generateBatch(items, { apiKey = process.env.ANTHROPIC_API_
       method: 'POST',
       signal: combined,
       headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: MODEL,
-        max_tokens: 2048,
-        temperature: 0.2,               // low temp → fewer confabulations, same as bulls/bears
-        system: SYSTEM,
-        messages: [
-          { role: 'user', content: buildUserMessage(items) },
-          { role: 'assistant', content: '[' },   // prefill: forces a bare JSON array
-        ],
-      }),
+      // The prefill is still requested; buildBody sends it only to a model that accepts one, and
+      // textOf re-attaches it only when it was actually sent. See anthropic-model.mjs.
+      body: JSON.stringify(buildBody({
+        maxTokens: 2048, temperature: 0.2, system: SYSTEM,
+        user: buildUserMessage(items), prefill: '[',
+      })),
     });
     status = r.status;
     if (!r.ok) {
@@ -198,7 +195,7 @@ export async function generateBatch(items, { apiKey = process.env.ANTHROPIC_API_
     }
     const data = await r.json();
     usage = usageOf(data);
-    text = '[' + (data?.content?.[0]?.text || '');
+    text = textOf(data, { prefill: '[' });
   } catch (e) {
     const errorClass = classifyAnthropicFailure({ error: e });
     return unavailable(describeFailure(errorClass, status, e?.message), errorClass, status);

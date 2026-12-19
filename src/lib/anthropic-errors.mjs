@@ -7,6 +7,10 @@
 export const MODEL_PRICES_PER_MTOK = {
   // First-party API rates, USD per million tokens. Cache writes are the 5-minute TTL rate.
   'claude-haiku-4-5-20251001': { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+  // 5.5 at or below a 100K prompt. This product averages ~2.8K, so the cheap tier is the right
+  // one; above 100K it is 0.50/2.50 and costOf would understate a long prompt. Nothing here
+  // sends one, and the batch size is fixed at 15, so there is no path to that tier today.
+  'claude-haiku-5-5': { input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
 };
 

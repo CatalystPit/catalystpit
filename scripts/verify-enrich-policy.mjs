@@ -16,6 +16,7 @@ import {
 } from '../src/lib/enrich-policy.mjs';
 import { classifyAnthropicFailure, usageOf, costOf, BLOCKING_CLASSES } from '../src/lib/anthropic-errors.mjs';
 import { generateBatch, CALL_TIMEOUT_MS } from '../src/lib/headline-writer.mjs';
+import { MODEL, isLegacyHaiku } from '../src/lib/anthropic-model.mjs';
 import { claimSql, releaseSql, backlogSql, eligibleWhere } from '../src/lib/enrich-claim.mjs';
 
 let pass = 0, fail = 0;
@@ -92,7 +93,14 @@ section('4. generateBatch reports outcome, usage and class — never content');
   const resp = (status, body) => async () => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   const credit = await generateBatch(items, { apiKey: 'k', fetchImpl: resp(400, { error: { type: 'invalid_request_error', message: 'Your credit balance is too low to access the Anthropic API.' } }) });
   ok('credit exhaustion: unavailable, classified, no usage', credit.available === false && credit.errorClass === 'insufficient_credits' && credit.status === 400 && credit.usage === null, JSON.stringify({ ...credit, results: undefined }));
-  const good = await generateBatch(items, { apiKey: 'k', fetchImpl: resp(200, { content: [{ type: 'text', text: '{"i":0,"headline":"Acme lifts dividend 10%","facts":null}]' }], usage: { input_tokens: 500, output_tokens: 40 } }) });
+  // ⚠️ THE FAKE MUST RETURN WHAT THE CONFIGURED MODEL REALLY RETURNS. This fixture used to omit the
+  // opening '[' because generateBatch prepended the prefill character itself — a 4.5-only contract.
+  // Haiku 5.5 rejects assistant prefill outright, so it emits the whole array and nothing is
+  // prepended. Deriving the fake from isLegacyHaiku keeps this assertion true under BOTH models,
+  // which is the point: a rollback must not turn the suite red, and pinning either shape would.
+  const row = '{"i":0,"headline":"Acme lifts dividend 10%","facts":null}';
+  const modelText = isLegacyHaiku(MODEL) ? row + ']' : '[' + row + ']';
+  const good = await generateBatch(items, { apiKey: 'k', fetchImpl: resp(200, { content: [{ type: 'text', text: modelText }], usage: { input_tokens: 500, output_tokens: 40 } }) });
   ok('success: available, parsed, usage carried', good.available === true && good.errorClass === null && good.results.get(0)?.headline === 'Acme lifts dividend 10%' && good.usage.input_tokens === 500, JSON.stringify({ ...good, results: [...good.results] }));
   const junk = await generateBatch(items, { apiKey: 'k', fetchImpl: resp(200, { content: [{ type: 'text', text: 'I cannot help with that' }], usage: { input_tokens: 500, output_tokens: 9 } }) });
   ok('a billed but unparseable reply is NOT an outage (it would be re-sent and re-billed forever)', junk.available === true && junk.errorClass === 'unparseable' && junk.results.size === 0 && junk.usage.output_tokens === 9, JSON.stringify({ ...junk, results: undefined }));

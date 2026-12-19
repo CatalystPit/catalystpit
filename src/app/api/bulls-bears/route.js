@@ -5,13 +5,14 @@
 // its real date so the model never improvises one. 8-K is not wired anywhere yet → passed empty.
 
 // The tier lookup and the free-visible cap are both gone: the full set is public now.
-import { recordUsage, recordModelState } from '../../../lib/anthropic-usage';
+import { recordUsage, recordModelState, modelCircuit } from '../../../lib/anthropic-usage';
 import { classifyAnthropicFailure, usageOf } from '../../../lib/anthropic-errors.mjs';
+import { MODEL, buildBody, textOf } from '../../../lib/anthropic-model.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
 
-const MODEL = 'claude-haiku-4-5-20251001';      // same as refresh-content + the probe
+// MODEL now comes from anthropic-model.mjs, with the request shape that model accepts.
 const ANTHROPIC_API_KEY = process.env.ANTHROPIC_API_KEY;
 const KV_URL = process.env.KV_REST_API_URL;
 const KV_TOKEN = process.env.KV_REST_API_TOKEN;
@@ -239,19 +240,27 @@ async function generate(origin, ticker) {
   if (!ANTHROPIC_API_KEY) return { error: 'synthesis_unavailable', reason: 'no_api_key' };
 
   const userMessage = buildUserMessage(ctx);
+
+  // ⚠️ THIS ROUTE NEVER CONSULTED THE CIRCUIT, so while credits were exhausted it kept issuing
+  // doomed calls on a user-facing request path and paid ~200ms of latency for each 400. The
+  // unavailable return below is the SAME one an HTTP failure produces, so nothing downstream
+  // changes shape — the caller already renders this state. A probe is still let through on
+  // schedule, so recovery is noticed here too rather than only via news enrichment.
+  const circuit = await modelCircuit();
+  if (circuit.open) {
+    console.log(`[bulls_bears] ${ticker} circuit open (${circuit.errorClass}, retry in ${circuit.retryInSeconds}s)`);
+    return { error: 'synthesis_unavailable', reason: `circuit_${circuit.errorClass}` };
+  }
   let text = '';
   const t0 = Date.now();
   try {
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({
-        model: MODEL, max_tokens: 1024, temperature: 0.2, system: SYSTEM,   // low temp → fewer confabulations
-        messages: [
-          { role: 'user', content: userMessage },
-          { role: 'assistant', content: '{' },          // PREFILL — can't open a ```json fence
-        ],
-      }),
+      body: JSON.stringify(buildBody({
+        maxTokens: 1024, temperature: 0.2, system: SYSTEM,   // low temp -> fewer confabulations, on 4.5 only
+        user: userMessage, prefill: '{',                     // PREFILL - can't open a ```json fence
+      })),
     });
     if (!res.ok) {
       const body = await res.json().catch(() => null);
@@ -265,8 +274,7 @@ async function generate(origin, ticker) {
     // Accounting only: token counts, never content.
     await recordUsage({ feature: 'bulls-bears', model: MODEL, ok: true, status: res.status, usage: usageOf(data), items: 1, ms: Date.now() - t0 });
     await recordModelState({ feature: 'bulls-bears', reachable: true });
-    text = (data.content || []).map((b) => (b.type === 'text' ? b.text : '')).join('');
-    text = '{' + text;                                   // prepend the prefilled '{'
+    text = textOf(data, { prefill: '{' });
   } catch (e) {
     console.log(`[bulls_bears] ${ticker} anthropic call threw: ${e.message}`);
     return { error: 'synthesis_unavailable', reason: 'fetch_failed' };

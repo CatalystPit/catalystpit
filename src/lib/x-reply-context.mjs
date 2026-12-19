@@ -5,11 +5,12 @@
 // be built from: the validator rejects any number that is not in it.
 
 import { neon } from '@neondatabase/serverless';
+import { MODEL, buildBody, textOf } from './anthropic-model.mjs';
 
 let client = null;
 const conn = () => (client ||= neon(process.env.DATABASE_URL));
 
-export const MODEL = 'claude-haiku-4-5-20251001';
+export { MODEL };
 const ENDPOINT = 'https://api.anthropic.com/v1/messages';
 
 /**
@@ -117,15 +118,10 @@ const SYSTEM = [
 export async function generateReply(ev, facts, { apiKey = process.env.ANTHROPIC_API_KEY, fetchImpl = fetch } = {}) {
   if (!apiKey) return { text: null, reason: 'no api key' };
   const post = String(ev.source_headline || ev.headline || '').slice(0, 900);
-  const body = {
-    model: MODEL,
-    max_tokens: 300,
-    system: SYSTEM,
-    messages: [{
-      role: 'user',
-      content: `ORIGINAL POST:\n${post}\n\nCONTEXT (the only facts you may use):\n${JSON.stringify(facts, null, 1).slice(0, 3500)}`,
-    }],
-  };
+  const body = buildBody({
+    maxTokens: 300, temperature: null, system: SYSTEM,
+    user: `ORIGINAL POST:\n${post}\n\nCONTEXT (the only facts you may use):\n${JSON.stringify(facts, null, 1).slice(0, 3500)}`,
+  });
   try {
     const r = await fetchImpl(ENDPOINT, {
       method: 'POST',
@@ -134,7 +130,7 @@ export async function generateReply(ev, facts, { apiKey = process.env.ANTHROPIC_
     });
     if (!r.ok) return { text: null, reason: `model HTTP ${r.status}` };
     const out = await r.json();
-    const raw = String(out?.content?.[0]?.text ?? '').trim();
+    const raw = textOf(out).trim();
     if (!raw || /^SKIP\b/i.test(raw)) return { text: null, reason: 'model declined (nothing to add)' };
     return { text: raw.replace(/^["'`]+|["'`]+$/g, '').trim(), reason: null };
   } catch (e) {

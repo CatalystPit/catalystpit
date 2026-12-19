@@ -79,10 +79,29 @@ export async function recordModelState(s) {
 }
 
 /**
- * Whether callers should skip the model right now. After a BLOCKING failure (credits, auth,
- * permission) only one probe a minute is let through; after a transient one, one every 15 seconds.
- * Refused calls are not billed, so this is not about cost: it keeps an outage from turning into a
- * stream of doomed requests and log lines, while still noticing recovery within a minute.
+ * Whether callers should skip the model right now.
+ *
+ * ⚠️ A FLAT RETRY INTERVAL IS WRONG FOR A FAILURE ONLY A HUMAN CAN CLEAR. The previous rule let one
+ * probe through every 60 seconds for a BLOCKING class, which is the right instinct and the wrong
+ * number: an exhausted credit balance is cleared by someone topping it up, which took ten hours on
+ * 2026-12-18, and 60-second probing turned that into 369 recorded 400s across three features. The
+ * calls are not billed, so this was never about spend — it is about a log nobody can read and a
+ * rate-limit budget spent on requests that cannot succeed.
+ *
+ * So the wait DOUBLES with each consecutive failure and is capped:
+ *
+ *   blocking (credits, auth, permission)   60s → 120 → 240 → 480 → 600 (cap)
+ *   transient (rate limit, overload, 5xx)  15s → 30 → 60 → 120 (cap)
+ *
+ * Over a ten-hour credit outage that is about 60 probes instead of 600, and the cap is what keeps
+ * the recovery bounded rather than exponential forever: once credits are added, the next probe fires
+ * within ten minutes at worst, resets consecutive_failures to 0 on success, and normal processing
+ * resumes with no deploy and no human step. Today it recovered in under two minutes.
+ *
+ * The backoff is driven by consecutive_failures, which recordModelState already increments on every
+ * failure and zeroes on every success — so a single success anywhere across the three features
+ * collapses the wait back to zero for all of them. That shared key is deliberate: all three draw on
+ * ONE credit balance, so a credit failure in any of them is a true statement about the others.
  */
 export async function modelCircuit() {
   try {
@@ -90,11 +109,19 @@ export async function modelCircuit() {
       select consecutive_failures, note, extract(epoch from (now() - last_polled_at)) as age_s
         from feed_state where feed_key = ${MODEL_STATE_KEY}`);
     const row = (res.rows ?? res)[0];
-    if (!row || !(Number(row.consecutive_failures) > 0)) return { open: false };
+    const failures = Number(row?.consecutive_failures) || 0;
+    if (!row || failures <= 0) return { open: false };
     const cls = String(row.note || '').split(/[:( ]/)[0];
-    const wait = BLOCKING_CLASSES.has(cls) ? 60 : 15;
-    return Number(row.age_s) < wait ? { open: true, errorClass: cls, retryInSeconds: Math.ceil(wait - Number(row.age_s)) } : { open: false, probing: true, errorClass: cls };
+    const blocking = BLOCKING_CLASSES.has(cls);
+    const base = blocking ? 60 : 15;
+    const cap = blocking ? 600 : 120;
+    // Math.min on the exponent first, so 2 ** failures cannot overflow on a long outage.
+    const wait = Math.min(base * 2 ** Math.min(failures - 1, 12), cap);
+    const age = Number(row.age_s);
+    if (age < wait) return { open: true, errorClass: cls, failures, retryInSeconds: Math.ceil(wait - age) };
+    return { open: false, probing: true, errorClass: cls, failures, waitedSeconds: Math.round(age) };
   } catch {
+    // A circuit that cannot read its own state must not be the thing that stops the product.
     return { open: false };
   }
 }
