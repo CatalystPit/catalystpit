@@ -321,6 +321,12 @@ export function buildConds(active) {
         else conds.push(sql`${p} <= ${c} * ${1 - lo} and ${p} >= ${c} * ${1 - hi} and ${c} is not null`);
       }
     } else if (f.type === 'near') {
+      // ⚠️ ?? NOT ||. A pct of 0 is the meaningful request "AT the extreme, not near it", and
+      // `0 || 5` is 5 — so near52wHigh:{pct:0} silently asked for within-5%, the opposite of what it
+      // says. PR #11 and this branch found it independently and fixed it the same way; the evidence
+      // is kept because the symptom was subtle. Caught by verify-discovery-links: the New 52-Week
+      // Highs link returned FEAM, BLNK, WWB and BOOM, none of which the panel held, because all four
+      // were merely approaching their high. verify-near-zero-distance.mjs now pins pct: 0 exactly.
       const pct = Number(cond.pct ?? 5) / 100;
       if (f.col === 'hi52') conds.push(sql`${screenerStocks.price} >= ${screenerStocks.hi52} * ${1 - pct} and ${screenerStocks.hi52} is not null`);
       if (f.col === 'lo52') conds.push(sql`${screenerStocks.price} <= ${screenerStocks.lo52} * ${1 + pct} and ${screenerStocks.lo52} is not null`);

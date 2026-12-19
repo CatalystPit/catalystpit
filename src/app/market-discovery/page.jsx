@@ -15,7 +15,7 @@
 import { pageMeta } from '../../lib/seo';
 import { readDiscoveryBundle } from '../../lib/home-discovery.server.mjs';
 import DiscoveryBoard from '../../components/DiscoveryBoard';
-import MarketDiscoveryChrome from './MarketDiscoveryChrome';
+import RoomChrome from '../../components/RoomChrome';
 
 export const metadata = pageMeta({
   title: 'Market Discovery — Gainers, Losers, Unusual Volume, Insider & Congressional Buying',
@@ -38,12 +38,12 @@ export default async function Page() {
   // or a failing 8-K table costs its own panel rather than the page.
   const discovery = await readDiscoveryBundle();
   return (
-    <MarketDiscoveryChrome>
+    <RoomChrome active="Market Discovery">
       <DiscoveryBoard
         data={discovery.data}
         earnings={discovery.earnings}
         dividends={discovery.dividends}
       />
-    </MarketDiscoveryChrome>
+    </RoomChrome>
   );
 }

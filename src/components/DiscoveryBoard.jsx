@@ -13,6 +13,7 @@
 // modifying the component that owns the rest of the page.
 import { C } from '../lib/cp-tokens.mjs';
 import { COVERAGE } from '../lib/home-discovery.mjs';
+import { discoveryHref, DISCOVERY_ROOMS } from '../lib/discovery-links.mjs';
 
 const fmtInt = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US') : '—');
 const fmtPrice = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—');
@@ -77,9 +78,11 @@ function Tkr({ row }) {
  * volume covers 2,438 of 18,354 rows — the table says so. A ranking presented as market-wide when it
  * is not is the kind of quiet overstatement this codebase keeps having to undo.
  */
-function Panel({ title, href, rows, cols, note, empty = 'No rows today.' }) {
+function Panel({ title, href, rows, cols, note, id, empty = 'No rows today.' }) {
+  // ⚠️ scrollMarginTop KEEPS THE HEADING CLEAR OF THE STICKY NAV: without it an in-page jump scrolls
+  // the title under TopNav and the reader lands on an unlabelled table.
   return (
-    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <section id={id} style={{ scrollMarginTop: 76, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${C.border}`, background: C.surface }}>
         <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
         <a href={href} style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
@@ -121,12 +124,12 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
   const asOf = d.asOf ? new Date(d.asOf) : null;
 
   const panels = [
-    { title: 'Top Gainers', href: '/screener?sort=changePct&dir=desc', rows: d.gainers || [], cols: PRICE_COLS },
-    { title: 'Top Losers', href: '/screener?sort=changePct&dir=asc', rows: d.losers || [], cols: PRICE_COLS },
-    { title: 'Most Active', href: '/screener?sort=volume&dir=desc', rows: d.mostActive || [], cols: PRICE_COLS },
+    { title: 'Top Gainers', href: discoveryHref('gainers'), id: 'gainers', rows: d.gainers || [], cols: PRICE_COLS },
+    { title: 'Top Losers', href: discoveryHref('losers'), id: 'losers', rows: d.losers || [], cols: PRICE_COLS },
+    { title: 'Most Active', href: discoveryHref('mostActive'), id: 'mostActive', rows: d.mostActive || [], cols: PRICE_COLS },
     {
       title: 'Unusual Volume',
-      href: '/research/screens/unusual-volume',
+      href: discoveryHref('unusualVolume'), id: 'unusualVolume',
       rows: d.unusualVolume || [],
       note: `Relative volume is stored for ${fmtInt(COVERAGE.relVol)} of ${fmtInt(COVERAGE.universe)} securities, so this ranks a smaller pool than the price tables.`,
       cols: [
@@ -136,11 +139,11 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
         { k: 'Chg', num: true, get: (r) => <Chg v={r.changePct} /> },
       ],
     },
-    { title: 'New 52-Week Highs', href: '/research/screens/near-52-week-high', rows: d.high52 || [], cols: PRICE_COLS },
-    { title: 'New 52-Week Lows', href: '/screener?sort=changePct&dir=asc', rows: d.low52 || [], cols: PRICE_COLS },
+    { title: 'New 52-Week Highs', href: discoveryHref('high52'), id: 'high52', rows: d.high52 || [], cols: PRICE_COLS },
+    { title: 'New 52-Week Lows', href: discoveryHref('low52'), id: 'low52', rows: d.low52 || [], cols: PRICE_COLS },
     {
       title: 'Overbought (RSI ≥ 70)',
-      href: '/research/screens/overbought',
+      href: discoveryHref('overbought'), id: 'overbought',
       rows: d.overbought || [],
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
@@ -151,7 +154,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Oversold (RSI ≤ 30)',
-      href: '/research/screens/oversold',
+      href: discoveryHref('oversold'), id: 'oversold',
       rows: d.oversold || [],
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
@@ -162,7 +165,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Insider Buying',
-      href: '/insiders',
+      href: discoveryHref('insiderBuying'), id: 'insiderBuying',
       rows: d.insiderBuying || [],
       note: 'Open-market purchases reported on SEC Form 4 in the last 90 days. Net dollar value, not share count.',
       cols: [
@@ -174,7 +177,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Insider Cluster Buying',
-      href: '/insiders/ceo-cfo-buying',
+      href: discoveryHref('insiderClusters'), id: 'insiderClusters',
       rows: d.insiderClusters || [],
       note: 'Two or more distinct insiders buying the same company — several people, not one.',
       cols: [
@@ -186,7 +189,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Congressional Buying',
-      href: '/politicians',
+      href: discoveryHref('congressBuying'), id: 'congressBuying',
       rows: d.congressBuying || [],
       note: 'Purchases disclosed under the STOCK Act in the last 90 days. Disclosure can lag the trade by up to 45 days.',
       cols: [
@@ -198,7 +201,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Institutional Accumulation',
-      href: '/institutions',
+      href: discoveryHref('institutionalAccumulation'), id: 'institutionalAccumulation',
       rows: d.institutionalAccumulation || [],
       note: 'Net 13F adds minus trims across the most recent reported quarter. 13F is quarterly and filed up to 45 days after quarter end.',
       cols: [
@@ -210,7 +213,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Multiple Catalysts',
-      href: '/consensus',
+      href: DISCOVERY_ROOMS.multipleCatalysts, id: 'multipleCatalysts',
       rows: d.multipleCatalysts || [],
       note: 'Insiders buying AND institutions adding AND a material 8-K — three independent disclosures by three different parties.',
       cols: [
@@ -220,6 +223,16 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
         { k: 'Chg', num: true, get: (r) => <Chg v={r.changePct} /> },
       ],
     },
+  ];
+
+  // ⚠️ THE JUMP LIST IS DERIVED FROM `panels`, NOT WRITTEN OUT BESIDE IT. A hand-kept second list is
+  // a second source of truth that drifts the first time a category is added or renamed — and the
+  // board's own "All →" links just demonstrated what a stale parallel list costs. `short` trims the
+  // parenthetical from titles like "Overbought (RSI ≥ 70)" so the chips stay one line on a phone.
+  const jumpTargets = [
+    ...panels.filter((p) => p.id).map((p) => ({ id: p.id, short: p.title.replace(/\s*\(.*\)$/, '') })),
+    { id: 'earnings', short: 'Earnings' },
+    ...(dividends.length > 0 ? [{ id: 'dividends', short: 'Ex-Dividend' }] : []),
   ];
 
   return (
@@ -261,12 +274,55 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
             full-width column with no media query and no horizontal page scroll; at 1760 it lays out
             four. The brief asked for both viewports to get real attention, and one rule that is
             correct at every width beats two that disagree in the middle. */}
+        {/* ══ CATEGORY JUMP NAV ═══════════════════════════════════════════════════════════════════
+            ⚠️ THE PAGE IS 6,156px TALL ON A 390px PHONE — fifteen stacked tables is over sixteen
+            screens, and a reader after congressional buying should not scroll past nine price tables
+            to reach it.
+
+            ⚠️ PLAIN ANCHORS, NO SCRIPT. These are href="#id" links to the section ids Panel renders,
+            so jumping costs no JavaScript and the board stays a server component with zero client
+            bundle — the property that made it free to add in the first place. scroll-margin-top on
+            each section keeps the heading clear of the sticky nav.
+
+            ⚠️ SHOWN AT EVERY WIDTH, NOT HIDDEN BEHIND A BREAKPOINT. It wraps to one line on desktop,
+            where it reads as a contents strip, and to several on a phone, where it is navigation.
+            Hiding it above a breakpoint would need a media query and a second list to feed it. */}
+        <nav
+          aria-label="Jump to category"
+          style={{
+            display: 'flex', flexWrap: 'wrap', gap: 6, margin: '0 0 12px', padding: '8px 10px',
+            background: C.white, border: `1px solid ${C.border}`, borderRadius: 8,
+          }}
+        >
+          <span style={{
+            fontSize: 10, fontWeight: 700, color: C.muted, textTransform: 'uppercase',
+            letterSpacing: '0.4px', alignSelf: 'center', marginRight: 2,
+          }}
+          >
+            Jump to
+          </span>
+          {jumpTargets.map((t) => (
+            <a
+              key={t.id}
+              href={`#${t.id}`}
+              style={{
+                fontSize: 11.5, fontWeight: 600, color: C.ink, textDecoration: 'none',
+                padding: '3px 8px', borderRadius: 999, background: C.surface,
+                border: `1px solid ${C.border}`, whiteSpace: 'nowrap',
+              }}
+            >
+              {t.short}
+            </a>
+          ))}
+        </nav>
+
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12, alignItems: 'start' }}>
           {panels.map((p) => <Panel key={p.title} {...p} />)}
 
           <Panel
             title="Reported Earnings"
-            href="/filings"
+            href={DISCOVERY_ROOMS.earnings}
+            id="earnings"
             rows={earnings.map((e) => ({ ...e, ticker: e.ticker }))}
             note="Companies that have FILED results on SEC Form 8-K, Item 2.02. Catalyst Pit does not license a forward earnings calendar, so this reports what has happened rather than estimating what will."
             empty="No Item 2.02 filings in the last 14 days."
@@ -284,7 +340,8 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
           {dividends.length > 0 && (
             <Panel
               title="Upcoming Ex-Dividend"
-              href="/dividends"
+              href={DISCOVERY_ROOMS.dividends}
+              id="dividends"
               rows={dividends}
               note="Ex-dividend dates in the next 14 days. Buy before the ex-date to receive the payment. Amounts are per share, as declared."
               cols={[
