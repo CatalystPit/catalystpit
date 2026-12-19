@@ -54,4 +54,8 @@ research/.vendor-cache/
 placeholder-rows-removed-*.json
 scripts/tmp/
 scripts/tmp-*
+# ⚠️ GENERATED EXPECTATIONS, NOT SOURCE. verify-discovery-links.mjs writes this from the live
+# database and verify-discovery-destinations-browser.mjs reads it back in the SAME run. A committed
+# copy is a snapshot of one afternoon's market that the next run silently disagrees with — and one
+# did reach a branch it had nothing to do with. Regenerate it; never review it.
 .discovery-expected.json
