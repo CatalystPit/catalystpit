@@ -48,9 +48,9 @@ const fmtMoney = (v) => {
 // padding, no zebra striping. The brief asked for compact professional tables, and the thing that
 // makes a financial table readable is column alignment and consistent numeric formatting, not
 // decoration.
-const TD = { padding: '4px 7px', fontSize: 11, color: C.text, whiteSpace: 'nowrap' };
+const TD = { padding: '6px 10px', fontSize: 12.5, color: C.text, whiteSpace: 'nowrap' };
 const NUM = { ...TD, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
-const TH = { padding: '4px 7px', fontSize: 9, letterSpacing: '0.5px', color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', fontWeight: 700 };
+const TH = { padding: '6px 10px', fontSize: 10, letterSpacing: '0.5px', color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', fontWeight: 700 };
 const THNUM = { ...TH, textAlign: 'right' };
 
 function Chg({ v }) {
@@ -63,7 +63,7 @@ function Chg({ v }) {
 function Tkr({ row }) {
   return (
     <a href={`/ticker/${encodeURIComponent(row.ticker)}`}
-      style={{ color: C.ink, fontWeight: 700, textDecoration: 'none', fontSize: 11.5 }}
+      style={{ color: C.ink, fontWeight: 700, textDecoration: 'none', fontSize: 13 }}
       title={row.company || row.ticker}>
       {row.ticker}
     </a>
@@ -81,13 +81,13 @@ function Panel({ title, href, rows, cols, note, empty = 'No rows today.' }) {
   return (
     <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${C.border}`, background: C.surface }}>
-        <h2 style={{ margin: 0, fontSize: 11.5, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
-        <a href={href} style={{ marginLeft: 'auto', fontSize: 10, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
+        <a href={href} style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
       </header>
-      {note && <p style={{ margin: 0, padding: '4px 10px', fontSize: 9.5, color: C.dim, borderBottom: `1px solid ${C.border}`, lineHeight: 1.4 }}>{note}</p>}
+      {note && <p style={{ margin: 0, padding: '5px 10px', fontSize: 11, color: C.dim, borderBottom: `1px solid ${C.border}`, lineHeight: 1.4 }}>{note}</p>}
       <div style={{ overflowX: 'auto' }}>
         {rows.length === 0
-          ? <p style={{ margin: 0, padding: '10px', fontSize: 11, color: C.dim }}>{empty}</p>
+          ? <p style={{ margin: 0, padding: '10px', fontSize: 12.5, color: C.dim }}>{empty}</p>
           : (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -223,13 +223,13 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
   ];
 
   return (
-    <main style={{ background: C.bg, minHeight: '100vh', padding: '12px 0 40px' }}>
-      <div style={{ maxWidth: 1760, margin: '0 auto', padding: '0 14px' }}>
+    <main style={{ background: C.bg, padding: '0 0 28px' }}>
+      <div style={{ maxWidth: 1380, margin: '0 auto', padding: '16px 24px' }}>
 
         {/* ⚠️ FRESHNESS IS STATED, NOT IMPLIED. The snapshot is rebuilt nightly, so a visitor at
             14:00 is reading the morning's figures and the header says which. "Live" would be a lie. */}
         <header style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: C.ink, letterSpacing: '-0.3px' }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.ink, letterSpacing: '-0.4px' }}>
             Market Discovery
           </h1>
           {/* ⚠️ THE UNIVERSE IS STATED ON THE PAGE, NOT LEFT TO BE INFERRED. Every ranking here is
@@ -237,7 +237,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
               filter the published screens use, so a reader clicking through gets the list they were
               shown. The count comes from the query itself because it changes with every nightly
               rebuild; a number written into this file would be true once. */}
-          <span style={{ fontSize: 10.5, color: C.muted }}>
+          <span style={{ fontSize: 12, color: C.muted }}>
             End-of-day snapshot{asOf ? ` · built ${asOf.toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
             {d.universe ? ` · ranked from ${fmtInt(d.universe)} eligible securities` : ''}
             {' · '}common stock above $1, averaging 100,000+ shares a day
@@ -261,7 +261,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
             full-width column with no media query and no horizontal page scroll; at 1760 it lays out
             four. The brief asked for both viewports to get real attention, and one rule that is
             correct at every width beats two that disagree in the middle. */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 10, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12, alignItems: 'start' }}>
           {panels.map((p) => <Panel key={p.title} {...p} />)}
 
           <Panel
