@@ -1,5 +1,6 @@
 'use client';
 import { screenQuery, readScreen, lastValidPage } from '../../lib/screener-state.mjs';
+import ChartGrid from './ChartGrid';
 import ErrorState from '../../components/ErrorState';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -82,6 +83,7 @@ const VIEWS = {
   Valuation:   ['price', 'marketCap', 'pe', 'ps', 'pb'],
   Financial:   ['roe', 'grossMargin', 'netMargin', 'sector'],
   News:        ['hasMaterial8k', 'insiderBuy90d', 'changePct'],
+  Charts:      [],
 };
 
 // ⚠️ DERIVED FROM THE COLUMNS, NOT A SECOND LIST TO KEEP IN STEP. A view is Pro-only exactly when it
@@ -721,6 +723,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         {/* ⚠️ data-cp-noads — a sortable table of securities is a single continuous claim, and an
             advertisement between two rows is a row that is not a security. See lib/adsense.mjs. */}
         <div {...NO_ADS} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
+          {view === 'Charts' && !loading && !loadError && rows.length > 0
+            ? <ChartGrid key={qs} rows={rows} offset={page * (data?.pageSize || 50)} rank={rank}
+                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String} />
+            : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -766,6 +772,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               </tbody>
             </table>
           </div>
+            )}
         </div>
 
         {/* PAGINATION */}

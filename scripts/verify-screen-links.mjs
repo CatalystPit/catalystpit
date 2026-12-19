@@ -33,3 +33,14 @@ assert.equal(lastValidPage(4,100,50),1);
 assert.equal(lastValidPage(2,0,50),0);
 assert.equal(lastValidPage(1,51,50),1);
 console.log(Object.keys(PRESETS).length, 'preset round trips,', PUBLIC_SCREENS.length, 'research routes, malformed links and pagination passed');
+
+const { chartSymbols, priceLine } = await import('../src/lib/screener-charts.mjs');
+assert.deepEqual(chartSymbols('voo,BRK.B,VOO'),['VOO','BRK.B']);
+for (const bad of ['', 'A/B', 'TEST,A%', 'A,,B', Array(13).fill('A').join(',')]) assert.deepEqual(chartSymbols(bad),[]);
+assert.equal(priceLine([{close:7}]), null);
+const line = priceLine([{close:15},{close:10}]);
+assert.equal(line.change,50);
+assert.equal(line.path,'2.00,82.00 278.00,8.00');
+assert.equal(priceLine([{close:7},{close:7}]).change,0);
+assert.equal(readScreen('?view=Charts',sorts,['Charts']).view,'Charts');
+console.log('Chart bounds, chronology, returns and unchanged prices passed');
