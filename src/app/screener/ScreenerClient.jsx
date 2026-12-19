@@ -547,7 +547,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     setSaving(true); setNeedsLogin(false);
     try {
       const r = await fetch('/api/screener/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, view, ticker }) });
+        // ⚠️ A SAVED SCREEN MUST CARRY THE RANKING IT WAS SAVED WITH. Omitting these stored an
+        // Insider Clusters screen that reloaded ranked by distinct buyers alone — the same rows in a
+        // different order, with nothing to tell the user their saved screen had been reordered.
+        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, sort2, dir2, view, ticker }) });
       if (r.status === 401) { setNeedsLogin(true); setNotice('Sign in, then select Save again.'); return; }
       const j = r.ok ? await r.json() : null;
       if (!Array.isArray(j?.saved)) throw Error('Save failed');
@@ -555,8 +558,13 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     } catch { setNotice('Could not confirm the save. Check Saved before retrying.'); }
     finally { setSaving(false); }
   };
+  // ⚠️ sort2/dir2 ARRIVE AS null FOR EVERY SCREEN SAVED BEFORE THEY EXISTED, and that is the whole
+  // backward-compatibility contract: screenQuery omits the parameters entirely when they are null,
+  // so an older saved screen produces byte for byte the link it always produced. A secondary sort is
+  // never invented for a screen that never had one.
   const loadSaved = (s) => restore(screenQuery({ filters: s.filters || {}, sort: s.sortBy || 'insiderNet90d',
-    dir: s.sortDir || 'desc', view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
+    dir: s.sortDir || 'desc', sort2: s.sort2 || null, dir2: s.dir2 || null,
+    view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
   const copyLink = async () => {
     const link = new URL(href, window.location.origin).href;
     try { await navigator.clipboard.writeText(link); setNotice('Screen link copied.'); }
