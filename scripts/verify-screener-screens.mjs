@@ -265,7 +265,16 @@ ok('⚠️ the server still reads no searchParams',
 ok('the presets are imported rather than duplicated',
   /from '\.\.\/\.\.\/lib\/screener-presets\.mjs'/.test(client)
   && !/const PRESETS = \{/.test(client));
-ok('…and the dropdown still applies them', /applyPreset\(PRESETS\[e\.target\.value\]\)/.test(client));
+// ⚠️ ASSERT THE BEHAVIOUR, NOT THE CALL SHAPE. This pinned the exact expression
+// `applyPreset(PRESETS[e.target.value])`, so when applyPreset was changed to take a preset NAME —
+// which is what let it set the preset's sort and columns, not just its filters — the suite went red
+// on correct code and stayed red on main. What must hold is that the dropdown's change handler
+// applies the selected preset and that applyPreset resolves it against the imported PRESETS; how
+// the value is threaded is an implementation detail the test has no business fixing.
+ok('…and the dropdown still applies them',
+  /onChange=\{\(e\) =>[^}]*applyPreset\(/.test(client)
+  && /const applyPreset = \(/.test(client)
+  && /PRESETS\[/.test(client));
 ok('each screen is a real table under a heading',
   (client.match(/<h3 /g) || []).length >= 2 && /<thead>/.test(client) && /<tbody>/.test(client));
 ok('…and each row links to the company with a real anchor',

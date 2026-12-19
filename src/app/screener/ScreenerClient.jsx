@@ -56,10 +56,10 @@ const COL = {
   perf6m:   { label: '6M', fmt: pct, align: 'right', color: true },
   perf1y:   { label: '1Y', fmt: pct, align: 'right', color: true },
   insiderBuy90d:   { label: 'Insider Buy', fmt: yesNo, align: 'center', pit: true },
-  insiderBuyers90d:{ label: 'Buyers', fmt: (v) => v || '—', align: 'right' },
+  insiderBuyers90d:{ label: 'Buyers', fmt: (v) => v || '—', sort: 'insiderBuyers90d', align: 'right', pit: true },
   insiderNet90d:   { label: 'Insider $', fmt: money, sort: 'insiderNet90d', align: 'right', pit: true },
   congressBuy90d:  { label: 'Congress', fmt: yesNo, align: 'center', pit: true },
-  fundNetQoq:      { label: '13F Net', fmt: (v) => v == null ? '—' : (v > 0 ? `+${v}` : String(v)), align: 'right', pit: true },
+  fundNetQoq:      { label: '13F Net', fmt: (v) => v == null ? '—' : (v > 0 ? `+${v}` : String(v)), sort: 'fundNetQoq', align: 'right', pit: true },
   hasMaterial8k:   { label: '8-K', fmt: yesNo, align: 'center', pit: true },
   pe: { label: 'P/E', fmt: num2, sort: 'pe', align: 'right' }, ps: { label: 'P/S', fmt: num2, align: 'right' }, pb: { label: 'P/B', fmt: num2, align: 'right' },
   roe: { label: 'ROE', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
@@ -423,6 +423,11 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
     setSort2(next.sort2 ?? null); setDir2(next.dir2 ?? null);
     setView(next.view); setTicker(next.ticker); setPage(next.page);
+    // ⚠️ SAY SO, BUT KEEP THE FILTERS. readScreen now clamps unusable settings instead of throwing,
+    // so the reader keeps the screen they asked for and loses only the arrangement. The old path
+    // caught the throw and restored the DEFAULT screen — which silently dropped every filter and
+    // showed all 18,354 rows.
+    if (next.settingsRefused) setNotice('Part of that link was not recognised. Showing your filters with the default sort.');
   }, []);
 
   useEffect(() => {

@@ -29,7 +29,32 @@ export function readScreen(search, sorts, views) {
   const dir2 = p.get('dir2') || 'desc';
   if (!sorts.includes(sort) || !views.includes(view) || !['asc','desc'].includes(dir) ||
       (sort2 != null && !sorts.includes(sort2)) || !['asc','desc'].includes(dir2) ||
-      !Number.isSafeInteger(page) || page < 0 || page > 100000) throw Error('Invalid screen settings');
+      !Number.isSafeInteger(page) || page < 0 || page > 100000) {
+    // ⚠️ A BAD SORT MUST NOT UNFILTER THE MARKET. This threw, and the only caller catches by
+    // restoring the DEFAULT screen — so an unrecognised sort key silently discarded every filter in
+    // the link and rendered all 18,354 rows. Measured on the preview: two discovery links whose
+    // sort key the client did not yet know returned the whole table, the same unfiltered surface
+    // that put a bankrupt shell at +999,900% in front of the owner.
+    //
+    // A filter is the reader's INTENT; a sort is only how the result is arranged. Losing the
+    // arrangement is a small, visible inconvenience, while losing the filters silently widens the
+    // result to everything. So invalid SETTINGS now fall back field by field and the filters
+    // survive — while invalid FILTERS still throw below, because those cannot be honoured at all
+    // and narrowing to a default is the safe direction.
+    const okSort = sorts.includes(sort) ? sort : 'insiderNet90d';
+    const okPage = Number.isSafeInteger(page) && page >= 0 && page <= 100000 ? page : 0;
+    return {
+      filters: decodeFilters(p.get('f')),
+      sort: okSort,
+      dir: ['asc', 'desc'].includes(dir) ? dir : 'desc',
+      view: views.includes(view) ? view : 'Overview',
+      page: okPage,
+      sort2: null,
+      dir2: null,
+      ticker: (p.get('ticker') || '').trim().toUpperCase(),
+      settingsRefused: true,
+    };
+  }
   return { filters: decodeFilters(p.get('f')), sort, dir, view, page,
     sort2: sort2 || null, dir2: sort2 ? dir2 : null,
     ticker: (p.get('ticker') || '').trim().toUpperCase() };
