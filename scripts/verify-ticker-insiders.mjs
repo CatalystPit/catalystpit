@@ -496,6 +496,7 @@ L('the free cutoff is DISCLOSED, not silently applied');
   // buying. Both were right: six Form 4s were filed on the 18th and ingested 01:55Z on the 19th,
   // after Friday's close, so the free end-of-day boundary withheld them — and the 19th being a
   // Saturday, the next release was Monday. ~68 hours of a page that read as "we have no data".
+  const vcRaw = VIEW;   // uncommented source: these assertions read JSX expressions, not prose
   ok('the page query counts what the cutoff is holding back', /withheld as \(/.test(DATA));
   ok('⚠️ …bounded by the same cutoff parameter, so Pro (null cutoff) withholds nothing',
     /\$2::timestamptz is not null/.test(DATA) && /inserted_at > \$2::timestamptz/.test(DATA));
@@ -506,15 +507,25 @@ L('the free cutoff is DISCLOSED, not silently applied');
     wBlk.length > 0 && !/executive|total_value|shares|price_per_share/.test(wBlk),
     wBlk.slice(0, 120));
   ok('null when nothing is held, so the surface says nothing untrue',
-    /withheld: \(int\(row\.withheld\?\.n\) \?\? 0\) > 0/.test(DATA) || /\? \{ count:/.test(DATA));
+    /withheld: \(int\(row\.withheld\?\.filings\) \?\? 0\) > 0/.test(DATA));
+  // ⚠️ A TRANSACTION ROW IS NOT A FILING — THE SECOND TIME THIS FILE HAS HAD TO SAY SO. The first
+  // version counted rows and announced "6 newer filings" for DAL, where all six carry one accession
+  // (0001193125-26-503585): one Form 4, six transactions. Identical to the v3 defect.
+  ok('⚠️ withheld counts DISTINCT ACCESSIONS, not transaction rows',
+    /count\(distinct accession\)::int\s+as filings/.test(DATA) && !/count\(\*\)::int as n,/.test(DATA));
+  ok('…and carries the transaction count separately rather than conflating them',
+    /count\(\*\)::int\s+as transactions/.test(DATA));
+  ok('…and the surface says "filing" of the filing count, never of the row count',
+    /withheld\.filings === 1 \? 'filing is' : 'filings are'/.test(vcRaw)
+    && /\(\$\{fmtInt\(view\.withheld\.transactions\)\} transactions\)/.test(vcRaw));
   const vc = code(VIEW);
   ok('the view renders the disclosure only when there is something to disclose',
     /\{view\.withheld && \(/.test(vc));
   ok('…and tells the reader when it becomes visible rather than only that it is missing',
     /after the next close/.test(vc));
   const shapeNow = (SERVER.match(/INSIDER_PAGE_SHAPE = '(v(\d+))'/) || []);
-  ok('⚠️ the cache shape moved to v4, or a cached v3 page keeps looking stale for six hours',
-    Number(shapeNow[2] || 0) >= 4, shapeNow[1] || 'none');
+  ok('⚠️ the cache shape moved to v5, or a cached v4 page keeps serving "6 filings" for six hours',
+    Number(shapeNow[2] || 0) >= 5, shapeNow[1] || 'none');
 }
 
 if (MUT) {

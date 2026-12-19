@@ -150,8 +150,14 @@ export default function TickerInsidersView({ view }) {
         {view.withheld && (
           <p style={{ fontSize: 12.5, lineHeight: 1.6, color: C.muted, margin: '0 0 14px', maxWidth: 860,
             background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: '9px 13px' }}>
-            <strong style={{ color: C.ink }}>{fmtInt(view.withheld.count)} newer{' '}
-              {view.withheld.count === 1 ? 'filing is' : 'filings are'} not shown here.</strong>{' '}
+            {/* ⚠️ FILINGS, NOT TRANSACTION ROWS. This said "6 newer filings" for DAL when the six
+                rows were one Form 4 (accession 0001193125-26-503585) reporting six transactions —
+                the same conflation totals.documents exists to prevent. Both numbers are stated,
+                and the transaction count only appears when it differs from the filing count. */}
+            <strong style={{ color: C.ink }}>{fmtInt(view.withheld.filings)} newer{' '}
+              {view.withheld.filings === 1 ? 'filing is' : 'filings are'} not shown here
+              {view.withheld.transactions > view.withheld.filings
+                ? ` (${fmtInt(view.withheld.transactions)} transactions)` : ''}.</strong>{' '}
             Catalyst Pit publishes Form 4s to everyone once the trading session they arrived in has
             closed{view.withheld.newestFiling ? `; the newest was filed ${view.withheld.newestFiling}` : ''}.
             They appear on this page after the next close.{' '}

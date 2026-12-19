@@ -149,8 +149,17 @@ export const INSIDER_PAGE_SQL = `
   -- never an executive, a size or a dollar figure. "Six filings are held until Monday" is the
   -- disclosure; the filings themselves stay Pro until the session closes, exactly as before. Same
   -- table, same alias group, same index, so this is one more aggregate on a read already happening.
+  --
+  -- ⚠️ A TRANSACTION ROW IS NOT A FILING, AND THIS COUNTED ROWS. The first version of this said
+  -- "6 newer filings are not shown here" for DAL. All six rows carry ONE accession,
+  -- 0001193125-26-503585 — a single Form 4 reporting six transactions across 2026-12-16..18. That
+  -- is the identical error totals.documents was added in v3 to fix, where every title said
+  -- "N Form 4 Filings" over a row count and overstated HSY by 5.8x. Made twice now, so both numbers
+  -- are carried and the surface states which is which.
   withheld as (
-    select count(*)::int as n, max(filing_date)::text as newest
+    select count(distinct accession)::int as filings,
+           count(*)::int                  as transactions,
+           max(filing_date)::text         as newest
       from insider_trades
      where ticker = any($1::text[])
        and $2::timestamptz is not null
@@ -417,8 +426,14 @@ export async function getTickerInsiderPage(symbol, cutoff) {
       exchange: str(ident.exchange),
       // ⚠️ DISCLOSED, NOT SUPPRESSED. Null when nothing is held (and always for Pro, which has no
       // cutoff), so the surface renders the line only when there is something true to say.
-      withheld: (int(row.withheld?.n) ?? 0) > 0
-        ? { count: int(row.withheld.n), newestFiling: str(row.withheld.newest) }
+      withheld: (int(row.withheld?.filings) ?? 0) > 0
+        ? {
+          // Form 4 DOCUMENTS, the number a reader means by "filings".
+          filings: int(row.withheld.filings),
+          // The transaction rows inside them. Always >= filings, and the two are not interchangeable.
+          transactions: int(row.withheld.transactions) ?? 0,
+          newestFiling: str(row.withheld.newest),
+        }
         : null,
       totals: {
         filings,

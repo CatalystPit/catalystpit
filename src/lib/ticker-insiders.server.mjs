@@ -43,8 +43,12 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
  *         discussed six December purchases, filed on the 18th and ingested at 01:55Z on the 19th —
  *         after Friday's close, and so correctly withheld until Monday's. The gate is unchanged;
  *         this is the page finally able to say what it is withholding.
+ *   v5    withheld counts DISTINCT ACCESSIONS, not rows. v4 said "6 newer filings" for DAL when the
+ *         six rows were ONE Form 4 (0001193125-26-503585) reporting six transactions — the same
+ *         conflation v3 existed to fix, repeated. A cached v4 entry carries withheld.count and no
+ *         withheld.filings, so the line would vanish rather than correct itself.
  */
-export const INSIDER_PAGE_SHAPE = 'v4';
+export const INSIDER_PAGE_SHAPE = 'v5';
 
 const cached = unstable_cache(
   async (symbol, cutoff) => getTickerInsiderPage(symbol, cutoff),
