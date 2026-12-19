@@ -321,7 +321,7 @@ export function buildConds(active) {
         else conds.push(sql`${p} <= ${c} * ${1 - lo} and ${p} >= ${c} * ${1 - hi} and ${c} is not null`);
       }
     } else if (f.type === 'near') {
-      const pct = Number(cond.pct || 5) / 100;
+      const pct = Number(cond.pct ?? 5) / 100;
       if (f.col === 'hi52') conds.push(sql`${screenerStocks.price} >= ${screenerStocks.hi52} * ${1 - pct} and ${screenerStocks.hi52} is not null`);
       if (f.col === 'lo52') conds.push(sql`${screenerStocks.price} <= ${screenerStocks.lo52} * ${1 + pct} and ${screenerStocks.lo52} is not null`);
     }

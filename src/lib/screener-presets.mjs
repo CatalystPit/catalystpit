@@ -181,7 +181,7 @@ export const PUBLIC_SCREENS = [
     name: 'Unusual Volume',
     heading: 'Stocks trading on unusual volume',
     question: 'Which stocks traded at least twice their average volume in the last completed session?',
-    criteria: 'Common stock whose volume in the last completed session was at least 2x its own average volume, ranked by that multiple. Limited to securities averaging at least 100,000 shares a day and trading above $1. Warrants, units and rights are excluded: they are the instruments that top a relative-volume sort on almost no actual trading.',
+    criteria: 'Common stock whose volume in the last completed session was at least 2x its own average volume, ranked by that multiple. Limited to securities averaging at least 100,000 shares a day and trading at $1 or more. Warrants, units and rights are excluded: they are the instruments that top a relative-volume sort on almost no actual trading.',
     extra: TRADABLE,
     sort: 'relVol',
     dir: 'desc',
@@ -192,7 +192,7 @@ export const PUBLIC_SCREENS = [
     name: 'Oversold (RSI < 30)',
     heading: 'Oversold stocks by RSI',
     question: 'Which stocks closed the last session with a 14-day RSI at or below 30?',
-    criteria: 'Common stock with a 14-day Relative Strength Index at or below 30 as of the last completed session, ranked from the lowest RSI upward. Limited to securities averaging at least 100,000 shares a day and trading above $1, and excluding readings of exactly 0 — a reading of 0 requires fourteen sessions without a single up-close, which describes a security that barely trades rather than one that has fallen. RSI is computed from our own licensed daily closes. A low RSI measures recent price behaviour; it is not a recommendation and carries no view on the company.',
+    criteria: 'Common stock with a 14-day Relative Strength Index at or below 30 as of the last completed session, ranked from the lowest RSI upward. Limited to securities averaging at least 100,000 shares a day and trading at $1 or more, and excluding readings of exactly 0. RSI is computed from our own licensed daily closes. A low RSI measures recent price behaviour; it is not a recommendation and carries no view on the company.',
     extra: { ...TRADABLE, rsi14: { min: 0.01, max: 30 } },
     sort: 'rsi14',
     dir: 'asc',
@@ -203,7 +203,7 @@ export const PUBLIC_SCREENS = [
     name: 'Overbought (RSI > 70)',
     heading: 'Overbought stocks by RSI',
     question: 'Which stocks closed the last session with a 14-day RSI at or above 70?',
-    criteria: 'Common stock with a 14-day Relative Strength Index at or above 70 as of the last completed session, ranked from the highest RSI downward. Limited to securities averaging at least 100,000 shares a day and trading above $1, and excluding readings of exactly 100 — a reading of 100 requires fourteen sessions without a single down-close, which describes an accreting trust rather than a stock that has run.',
+    criteria: 'Common stock with a 14-day Relative Strength Index at or above 70 as of the last completed session, ranked from the highest RSI downward. Limited to securities averaging at least 100,000 shares a day and trading at $1 or more, and excluding readings of exactly 100.',
     extra: { ...TRADABLE, rsi14: { min: 70, max: 99.99 } },
     sort: 'rsi14',
     dir: 'desc',
@@ -214,7 +214,7 @@ export const PUBLIC_SCREENS = [
     name: 'Breakout (near 52w high)',
     heading: 'Stocks near their 52-week high',
     question: 'Which stocks are within 5% of their 52-week high on above-average volume?',
-    criteria: 'Common stock whose last close sits within 5% of its own 52-week high, with volume at least 1.5x its average, averaging at least 100,000 shares a day and trading above $1. Both the high and the average are computed from our own licensed daily bars, so the 52-week high is a measured close rather than an intraday print.',
+    criteria: 'Common stock whose last close sits within 5% of its own 52-week high, with volume at least 1.5x its average, averaging at least 100,000 shares a day and trading at $1 or more. Both the high and the average are computed from our own licensed daily bars, so the 52-week high is a measured close rather than an intraday print.',
     extra: TRADABLE,
     sort: 'perf3m',
     dir: 'desc',
@@ -237,7 +237,7 @@ export const PUBLIC_SCREENS = [
     slug: 'high-return-on-equity',
     name: 'High Return on Equity',
     heading: 'Stocks with a high return on equity',
-    question: 'Which companies report a return on equity above 20%?',
+    question: 'Which companies report a return on equity of at least 20%?',
     criteria: 'Common stock reporting a return on equity of 20% or more, ranked by market capitalization. Return on equity is derived from SEC XBRL company facts — the figures in the companies’ own filings — not from a vendor estimate.',
     sort: 'marketCap',
     dir: 'desc',
@@ -247,8 +247,8 @@ export const PUBLIC_SCREENS = [
     slug: 'profitable-and-growing',
     name: 'Profitable & Growing',
     heading: 'Profitable companies with growing revenue',
-    question: 'Which companies are both profitable and growing revenue by more than 10%?',
-    criteria: 'Common stock with a net margin of 5% or more and trailing-twelve-month revenue growth above 10%, ranked by market capitalization. Both figures come from SEC XBRL company facts.',
+    question: 'Which companies are both profitable and growing revenue by at least 10%?',
+    criteria: 'Common stock with a net margin of 5% or more and trailing-twelve-month revenue growth of at least 10%, ranked by market capitalization. Both figures come from SEC XBRL company facts.',
     sort: 'marketCap',
     dir: 'desc',
     columns: ['netMargin', 'revGrowthTtm', 'marketCap'],
@@ -315,6 +315,7 @@ export function screenHref(screen) {
   p.set('f', encodeURIComponent(JSON.stringify(f)));
   p.set('sort', screen.sort);
   p.set('dir', screen.dir);
+  if (PRESET_VIEW[screen.name]) p.set('view', PRESET_VIEW[screen.name].view);
   return `/screener?${p.toString()}`;
 }
 
