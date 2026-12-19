@@ -596,6 +596,13 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             Berkshire bought $308.4M of Delta stock. See the three days of purchases →
           </a>
 
+          <div style={{display:"flex", alignItems:"center", gap:12, flexWrap:"wrap", fontSize:14}}>
+            <a href="/research/hershey-trust-share-conversion-december-2026" style={{flex:"1 1 240px", color:C.green, fontWeight:600}}>
+              Why Hershey Trust added 2 million common shares while selling HSY →
+            </a>
+            <a href="/research/feed.xml" style={{color:C.muted, fontSize:12}}>Research RSS</a>
+          </div>
+
           {/* TOP STORIES */}
           <div style={{background:C.white, border:`1px solid ${C.border}`, borderRadius:8, overflow:"hidden"}}>
             <div style={{padding:"10px 16px", borderBottom:`1px solid ${C.border}`,
