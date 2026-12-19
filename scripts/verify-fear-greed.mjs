@@ -1416,5 +1416,56 @@ sec('⚠️ THE PUBLIC SURFACE DOES NOT CARRY THE RECIPE');
     && route.indexOf("note: 'started'") < route.indexOf('await buildFearGreed()'));
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+//  THE CACHED PANEL SERIES, AND THE UNIT ITS BOUND IS EXPRESSED IN
+//
+// ⚠️ THE BUDGET ASSERTION ABOVE STOPPED BEING ENOUGH. 280s of headroom over a 212s build became six
+// seconds over a 294s one, because the panel grew from "~1,000 tickers" to 5,203 and nothing
+// re-measured. job:fear-greed returned intermittent 500s. Measured: loadPanelSeriesFull was
+// 287,622ms of 293,946ms — 99.4%.
+{
+  const fs = await import('node:fs');
+  const data = fs.readFileSync(new URL('../src/lib/fear-greed/data.mjs', import.meta.url), 'utf8');
+  const store = fs.readFileSync(new URL('../src/lib/fear-greed/store.mjs', import.meta.url), 'utf8');
+
+  check('the canonical unbounded computation is still present and exported',
+    /export async function loadPanelSeriesFull/.test(data));
+  check('⚠️ …and is still what an empty cache falls back to, so dropping the table is a rollback',
+    /if \(!cached\.length\)/.test(data) && /computing in full and seeding it/.test(data));
+  check('…and what a caller can still demand explicitly',
+    /if \(full\) return loadPanelSeriesFull/.test(data));
+
+  // ⚠️ ROWS, NOT DAYS — THE WHOLE CORRECTNESS ARGUMENT. The frame is `rows between 251 preceding`,
+  // so a sparse ticker's window reaches back as far as its own gaps. Measured against the stored
+  // canonical rows, a CALENDAR bound converges and never arrives: 420d wrong by 13 tickers, 730d by
+  // 4, 1095d still by 1. A per-ticker row slice is exact by construction.
+  check('⚠️ the tail is bounded by rows per ticker, not by calendar days',
+    /limit \$\{perTicker\}/.test(data) && /cross join lateral/.test(data));
+  check('⚠️ …and the slice carries the tail ON TOP OF a full frame',
+    /const perTicker = HIGH_LOW_LOOKBACK \+ tail;/.test(data));
+  check('…so no calendar bound was reintroduced into the window input',
+    !/and c\.date >= \(current_date - make_interval\(days => \$\{sinceDays \+/.test(data));
+
+  // ⚠️ ONE CORRECTION WINDOW, NOT TWO. ticker_daily_candles has no inserted_at or updated_at, so a
+  // restated close cannot be detected by query; REWRITE_TAIL *is* the policy. The panel cache reuses
+  // the same number and these two must not drift apart.
+  const rt = /export const REWRITE_TAIL = (\d+)/.exec(store);
+  const pt = /export const PANEL_REFRESH_TAIL = (\d+)/.exec(data);
+  check('the panel cache declares a correction window', !!pt);
+  check('⚠️ …equal to the store’s REWRITE_TAIL, so corrections have one policy',
+    !!rt && !!pt && Number(rt[1]) === Number(pt[1]), rt && pt ? `${rt[1]} vs ${pt[1]}` : 'absent');
+
+  // Requirement: a failed recompute preserves the last valid published index rather than failing.
+  check('⚠️ a failed tail recompute serves the cache instead of throwing',
+    /panel tail recompute failed, serving cache/.test(data));
+  check('…and an unreadable cache computes in full rather than returning a gap',
+    /panel cache unreadable, computing in full/.test(data));
+
+  // Requirement: concurrent runs cannot duplicate or half-write a session.
+  check('⚠️ the write is keyed by session and conditional, so overlapping runs converge',
+    /on conflict \(date\) do update/.test(data)
+    && /fear_greed_panel_daily\.eligible is distinct from excluded\.eligible/.test(data));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
