@@ -14,7 +14,7 @@
  * not of content arriving. The homepage's five entries alone were 0.3167 + 0.1808 + 0.1656 +
  * 0.0306 + 0.0097 = 0.6934 of its 0.8032.
  *
- * The cause: both the Tape dock and the Pit dock DEFAULT TO OPEN ON DESKTOP (XTapeDock and PitDock
+ * The original cause: both the Tape dock and the Pit dock DEFAULT TO OPEN ON DESKTOP (XTapeDock and PitDock
  * both resolve `saved == null ? !mq.matches : saved === '1'`). Each reserves 330px by setting a CSS
  * variable from a mount effect, and the shell's margin carried `transition: margin 0.25s ease`. So
  * on a first desktop visit the shell animated from full width to 660px narrower — 46% of a 1440px
@@ -44,7 +44,7 @@
  * them, and XTapeDock, PitDock and WatchlistDock import them rather than declaring their own.
  */
 
-/** Panel width reserved by the Tape (left) and Pit (right) docks on desktop. */
+/** Panel width reserved by the Tape (left) and Watchlist (right) docks on desktop. */
 export const DOCK_PANEL_W = 330;
 
 /** Below this width the docks are overlay sheets and reserve nothing. */
@@ -109,11 +109,8 @@ export function dockReservesWidth({ mobile, onTerminal, saved }) {
  * ⚠️ THE ONLY PLACE --cp-watch IS DELIBERATELY NOT RESOLVED PRE-PAINT.
  *
  * The Watchlist dock also defaults open on desktop, but only for a SIGNED-IN visitor, and that is
- * not knowable from a synchronous script without reading a session cookie. It costs nothing in
- * practice: the shell's right margin is `max(--cp-pit, --cp-watch)` and both docks reserve the same
- * 330px, so a late --cp-watch cannot change the maximum while the Pit dock is open — which is its
- * own default. The residual case is a reader who has closed the Pit dock but not the Watchlist, and
- * for them the margin animates once, which is what the transition is for.
+ * not knowable from a synchronous script without reading a session cookie. Only the signed-in
+ * Watchlist can reserve the right edge after authentication.
  */
 export const WATCH_IS_RESOLVED_AFTER_PAINT = true;
 
@@ -148,7 +145,7 @@ export const WATCH_IS_RESOLVED_AFTER_PAINT = true;
  * appears in this literal, and asserts against the BUILD OUTPUT that the script survives the build
  * intact, which is the assertion this incident was missing.
  */
-export const SHELL_PRE_PAINT_SCRIPT = "(function(){try{var d=document.documentElement;var m=window.matchMedia('(max-width: 860px)').matches;var t=location.pathname.lastIndexOf('/terminal',0)===0;var g=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};var o=function(k){var s=g(k);if(m||t)return false;if(s==null)return true;return s==='1';};var w='330px';d.style.setProperty('--cp-tape',o('cp_tape_open')?w:'0px');d.style.setProperty('--cp-pit',o('cp_pit_open')?w:'0px');requestAnimationFrame(function(){requestAnimationFrame(function(){d.setAttribute('data-cp-docks-armed','1');});});setTimeout(function(){if(!d.hasAttribute('data-cp-docks-mounted')){d.style.setProperty('--cp-tape','0px');d.style.setProperty('--cp-pit','0px');}},6000);}catch(e){}})();";
+export const SHELL_PRE_PAINT_SCRIPT = "(function(){try{var d=document.documentElement;var m=window.matchMedia('(max-width: 860px)').matches;var t=location.pathname.lastIndexOf('/terminal',0)===0;var g=function(k){try{return localStorage.getItem(k);}catch(e){return null;}};var o=function(k){var s=g(k);if(m||t)return false;if(s==null)return true;return s==='1';};var w='330px';d.style.setProperty('--cp-tape',o('cp_tape_open')?w:'0px');requestAnimationFrame(function(){requestAnimationFrame(function(){d.setAttribute('data-cp-docks-armed','1');});});setTimeout(function(){if(!d.hasAttribute('data-cp-docks-mounted')){d.style.setProperty('--cp-tape','0px');}},6000);}catch(e){}})();";
 
 export function shellPrePaintScript() {
   return SHELL_PRE_PAINT_SCRIPT;
