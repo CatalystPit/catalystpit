@@ -357,6 +357,50 @@ function SkeletonRow() {
 // Nothing about the gate changed: the route's own words are "First-party evidence intelligence is
 // free for all visitors" (rows = full, lockedCount = 0, no auth() call anywhere in it), which is
 // what makes one shared copy correct rather than a leak. See lib/rooms-server.mjs.
+// Keep the board cache and canonical URL independent of the active view.
+// Only public control keys travel. Results always use the recipient's own access.
+function readBoardView(hash) {
+  const p = new URLSearchParams(hash.slice(1));
+  return {
+    filter: FILTERS.find(x => x.key === p.get('filter'))?.key || 'all',
+    sort: SORTS.find(x => x.key === p.get('sort'))?.key || 'default',
+  };
+}
+
+function boardLink(origin, filter, sort) {
+  const url = new URL('/consensus', origin);
+  url.search = 'utm_source=reader&utm_medium=share&utm_campaign=pit_consensus';
+  url.hash = new URLSearchParams({ filter, sort }).toString();
+  return url.href;
+}
+
+function CopyBoardView({ filter, sort }) {
+  const [message, setMessage] = useState('');
+  const [manual, setManual] = useState('');
+  async function copy() {
+    const link = boardLink(window.location.origin, filter, sort);
+    try {
+      await navigator.clipboard.writeText(link);
+      setManual('');
+      setMessage('Link copied');
+    } catch {
+      setManual(link);
+      setMessage('Select and copy the link below');
+    }
+  }
+  return (
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 10 }}>
+      <button type="button" onClick={copy}
+        style={{ background: C.white, border: `1px solid ${C.green}`, borderRadius: 6, padding: '7px 12px', color: C.green, font: 'inherit', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+        Copy view link
+      </button>
+      <span role="status" style={{ fontSize: 12, color: C.muted }}>{message || 'Shares your filters and order. Results update with new filings.'}</span>
+      {manual && <input readOnly value={manual} aria-label="View link" onFocus={e => e.target.select()} onClick={e => e.target.select()}
+        style={{ width: '100%', minWidth: 0, boxSizing: 'border-box', padding: 8 }} />}
+    </div>
+  );
+}
+
 export default function ConsensusClient({ initialBoard = null }) {
   const [data, setData] = useState(initialBoard);
   // ⚠️ NOT `useState(true)` WHEN THE SERVER ALREADY ANSWERED. Starting in the loading state with a
@@ -373,6 +417,20 @@ export default function ConsensusClient({ initialBoard = null }) {
   const { hover, bind } = useTickerHover();
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('default');
+  const controls = useRef(null);
+  useEffect(() => {
+    function restore() {
+      const hash = window.location.hash;
+      if (hash && !hash.startsWith('#filter=')) return;
+      const view = readBoardView(hash);
+      setFilter(view.filter);
+      setSort(view.sort);
+      if (hash) controls.current?.scrollIntoView({ block: 'start' });
+    }
+    restore();
+    window.addEventListener('hashchange', restore);
+    return () => window.removeEventListener('hashchange', restore);
+  }, []);
 
   // ⚠️ THE FIRST RUN MUST NOT RE-ENTER THE LOADING STATE, OR THE SERVER RENDER FLASHES AWAY.
   // This effect refreshes the board on mount and on every manual reload, and it used to announce
@@ -511,14 +569,14 @@ export default function ConsensusClient({ initialBoard = null }) {
         {/* DISCOVERY CONTROLS. Every filter maps to canonical states, so a filter can never show a
             row whose own label contradicts it. None of these ranks securities by expected return. */}
         {!loading && !loadError && !degraded && all.length > 0 && (
-          <div style={{ marginBottom: 14 }}>
+          <div ref={controls} style={{ marginBottom: 14, scrollMarginTop: 110 }}>
           {/* ⚠️ ONE LINE, NOT A METHODOLOGY ESSAY. It exists to stop "Positive 50" being read as
               "there are 50 positive stocks in the market", and to say the evidence windows are
               source-specific rather than one arbitrary lookback. Both numbers are computed. */}
           {scope && <div style={{ fontSize: 10.5, color: C.dim, marginBottom: 8 }}>{scope}</div>}
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            {FILTERS.filter((x) => x.key === 'all' || counts[x.key] > 0).map((x) => (
-              <button key={x.key} type="button" onClick={() => setFilter(x.key)}
+            {FILTERS.filter((x) => x.key === 'all' || x.key === filter || counts[x.key] > 0).map((x) => (
+              <button key={x.key} type="button" aria-pressed={filter === x.key} onClick={() => setFilter(x.key)}
                 style={{
                   fontSize: 11, fontWeight: filter === x.key ? 700 : 500, cursor: 'pointer',
                   padding: '4px 10px', borderRadius: 999, fontFamily: 'inherit',
@@ -537,6 +595,7 @@ export default function ConsensusClient({ initialBoard = null }) {
               </select>
             </span>
           </div>
+          <CopyBoardView key={filter + sort} filter={filter} sort={sort} />
           </div>
         )}
 
