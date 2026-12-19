@@ -1,6 +1,7 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { runInstitutionsUniverse, ingestFiler, setSecPassDeadline } from '../../../../lib/institutions-universe';
 import { recordJobRun, recordJobProgress } from '../../../../lib/job-heartbeat';
+import { refreshBreadth } from '../../../../lib/fund-breadth.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -78,6 +79,38 @@ export async function GET(request) {
       onPhase: (note) => recordJobProgress('institutions', note),
     });
     console.log(`[institutions-universe] ${JSON.stringify(res)}`);
+
+    // ⚠️ THE BREADTH SUMMARY IS REFRESHED HERE BECAUSE THIS IS THE ONLY WRITER TO fund_holdings.
+    // Three readers now read fund_holdings_breadth instead of aggregating count(distinct cik),
+    // which was 120.7 hours of execution over 19 days across two queryids. Refreshing anywhere
+    // else would let the summary lag the data it summarises.
+    //
+    // ⚠️ GATED ON THE INGEST HAVING WRITTEN SOMETHING, because the fingerprint scan is itself as
+    // expensive as the thing it protects: MEASURED at 134,836ms against an unchanged database, since
+    // deciding "nothing changed" still aggregates all 20.6M rows. Hourly, that would spend ~54
+    // minutes of compute a day to discover — almost every time — that quarterly data is unchanged.
+    // That would have cancelled out a good part of what this optimisation just saved.
+    //
+    // institutions-universe is the ONLY writer to fund_holdings, so storedNow is an exact signal for
+    // new rows and costs nothing to read. A correction or deletion made OUTSIDE this job would not
+    // set it, which is what the daily full recompute is for: once a day the fingerprint is bypassed
+    // entirely and every quarter is rebuilt, so correctness never depends on the fast path.
+    //
+    // ⚠️ IT CANNOT FAIL THE INGEST THAT FEEDS IT. The filings are already committed by this point;
+    // a summary that is an hour stale is a far smaller problem than a 500 on the job that writes
+    // the underlying data, so this swallows its own error and reports it in the note.
+    let breadthNote = '';
+    try {
+      const fullHour = new Date().getUTCHours() === 8;
+      const wrote = Number(res?.storedNow ?? 0) > 0;
+      if (wrote || fullHour) {
+        const b = await refreshBreadth({ full: fullHour });
+        if (b.quarters) breadthNote = ` · breadth ${b.quarters}q/${b.pairs}p${b.pruned ? '/-' + b.pruned : ''}`;
+      }
+    } catch (e) {
+      console.error('[institutions-universe] breadth refresh failed:', String(e?.message || e).slice(0, 120));
+      breadthNote = ' · breadth REFRESH FAILED';
+    }
     // 13F is quarterly by nature: outside a filing window this legitimately ingests nothing for
     // weeks, which is exactly why the tick has to be recorded separately from the data.
     await recordJobRun('institutions', {
@@ -93,7 +126,7 @@ export async function GET(request) {
         + ` · ${res?.filersRemaining ?? '?'} outstanding`
         + (res?.phase ? ` · ${Object.entries(res.phase).map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' ')}` : '')
         + (res?.skipped?.length ? ` · skipped ${res.skipped.join(',')}` : '')
-        + ` · ${Math.round((res?.ms ?? 0) / 1000)}s`,
+        + ` · ${Math.round((res?.ms ?? 0) / 1000)}s` + breadthNote,
     });
     return Response.json({ ok: true, ...res });
   } catch (e) {

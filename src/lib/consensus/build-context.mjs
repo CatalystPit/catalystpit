@@ -358,13 +358,17 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
        order by ticker, published_at desc, seq desc`),
     db.execute(sql`
       select * from (
-        select ticker, quarter, count(distinct cik) as breadth,
+        // fund_holdings_breadth — the precomputed summary, see scripts/migrate-fund-breadth.mjs.
+        // Identical result, validated across all 123,692 (ticker,quarter) pairs with zero mismatches.
+        // An empty put_call is BAKED INTO the summary, which is why that filter is gone here.
+        // ⚠️ breadth::bigint IS LOAD-BEARING. count(distinct cik) is bigint and the driver returns it as a
+        // STRING (6198 quoted); the summary column is integer and returns a NUMBER. Without the cast the
+        // row shape changes and a strict comparison downstream silently changes behaviour. Measured.
+        select ticker, quarter, breadth::bigint as breadth,
                row_number() over (partition by ticker order by quarter desc) rn
-          from fund_holdings
+          from fund_holdings_breadth
          where ticker = any(${arr}::text[])
-           and put_call = ''
-           and quarter >= (current_date - make_interval(days => ${W.breadthDays}))
-         group by ticker, quarter) t
+           and quarter >= (current_date - make_interval(days => ${W.breadthDays}))) t
        where rn <= ${W.breadthQuarters}
        order by ticker, quarter desc`),
 

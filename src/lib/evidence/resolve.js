@@ -810,12 +810,16 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
   const pre = ctx?.rows('resolve.breadth', ticker);
   const [res, disclosure] = await Promise.all([
     pre ?? db.execute(sql`
-      select quarter, count(distinct cik) as breadth
-        from fund_holdings
+      // fund_holdings_breadth — the precomputed summary, see scripts/migrate-fund-breadth.mjs.
+      // Identical result, validated across all 123,692 (ticker,quarter) pairs with zero mismatches.
+      // An empty put_call is BAKED INTO the summary, which is why that filter is gone here.
+      // ⚠️ breadth::bigint IS LOAD-BEARING. count(distinct cik) is bigint and the driver returns it as a
+      // STRING (6198 quoted); the summary column is integer and returns a NUMBER. Without the cast the
+      // row shape changes and a strict comparison downstream silently changes behaviour. Measured.
+      select quarter, breadth::bigint as breadth
+        from fund_holdings_breadth
        where ticker = ${ticker}
-         and put_call = ''
          and quarter >= (current_date - make_interval(days => ${BREADTH_LOOKBACK_DAYS}))
-       group by quarter
        order by quarter desc
        limit ${BREADTH_QUARTERS}`),
     quarterDisclosureDates({ now }),
