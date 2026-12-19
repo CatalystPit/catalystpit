@@ -113,7 +113,7 @@ const PRICE_COLS = [
   { k: 'Vol', num: true, get: (r) => fmtVol(r.volume) },
 ];
 
-export default function DiscoveryBoard({ data, earnings = [], breadth = null }) {
+export default function DiscoveryBoard({ data, earnings = [], dividends = [], breadth = null }) {
   const d = data || {};
   const asOf = d.asOf ? new Date(d.asOf) : null;
 
@@ -229,9 +229,15 @@ export default function DiscoveryBoard({ data, earnings = [], breadth = null }) 
           <h1 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: C.ink, letterSpacing: '-0.3px' }}>
             Market Discovery
           </h1>
+          {/* ⚠️ THE UNIVERSE IS STATED ON THE PAGE, NOT LEFT TO BE INFERRED. Every ranking here is
+              drawn from common stock above $1 averaging 100,000+ shares a day — the same TRADABLE
+              filter the published screens use, so a reader clicking through gets the list they were
+              shown. The count comes from the query itself because it changes with every nightly
+              rebuild; a number written into this file would be true once. */}
           <span style={{ fontSize: 10.5, color: C.muted }}>
             End-of-day snapshot{asOf ? ` · built ${asOf.toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
-            {' · '}common stock above $1 averaging 100,000+ shares a day
+            {d.universe ? ` · ranked from ${fmtInt(d.universe)} eligible securities` : ''}
+            {' · '}common stock above $1, averaging 100,000+ shares a day
           </span>
           <a href="/screener" style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>
             Full screener →
@@ -267,6 +273,24 @@ export default function DiscoveryBoard({ data, earnings = [], breadth = null }) 
               { k: 'Filed', get: (r) => (r.filedAt ? r.filedAt.slice(0, 10) : '—') },
             ]}
           />
+
+          {/* ⚠️ RENDERED ONLY WHERE THE CALENDAR IS PUBLIC. loadUpcomingDividends returns [] when
+              dividendsVisible() is false, and that flag is per-environment — production has it on,
+              a local env may not. An empty panel here would advertise a room the visitor cannot
+              enter, so the panel is absent rather than empty. */}
+          {dividends.length > 0 && (
+            <Panel
+              title="Upcoming Ex-Dividend"
+              href="/dividends"
+              rows={dividends}
+              note="Ex-dividend dates in the next 14 days. Buy before the ex-date to receive the payment. Amounts are per share, as declared."
+              cols={[
+                { k: 'Ticker', get: (r) => <Tkr row={r} /> },
+                { k: 'Ex-Date', get: (r) => (r.exDate || '—') },
+                { k: 'Amount', num: true, get: (r) => (Number.isFinite(Number(r.amount)) ? `$${Number(r.amount).toFixed(4).replace(/0+$/, '').replace(/\.$/, '')}` : '—') },
+              ]}
+            />
+          )}
         </div>
 
         <p style={{ fontSize: 10, color: C.dim, lineHeight: 1.6, marginTop: 14, maxWidth: 900 }}>
