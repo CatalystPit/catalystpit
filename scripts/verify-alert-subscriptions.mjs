@@ -120,20 +120,45 @@ try {
     ok('the limit is a refusal the user can read', MAX_SUBS_PER_USER === 200);
   }
 
-  L('⚠️ Free cannot create a Pro subscription, and the server is what says so');
+  // ⚠️ THIS SECTION ASSERTED A CONTRACT THE PRODUCT NO LONGER HAS, AND WENT RED WITHOUT A BUG.
+  //
+  // It required `requirePro()`, `403 pro_required`, and `PRO_TIERS = ['pro','elite']`. The route
+  // removed that tier check when Evidence Alerts became a free-member feature — its own comment
+  // records the deletion and warns that the name requirePro was kept over a gate that no longer
+  // requires pro. So four assertions here described the OLD design and failed against correct code,
+  // which is the same "pins a name, not a property" failure this repo keeps hitting.
+  //
+  // The real contract, read from the route: GET answers `const pro = true` for any signed-in caller,
+  // POST is gated on userId alone, and MAX_SUBS_PER_USER = 200 is flat for everyone rather than a
+  // Pro upsell. Evidence Alerts are therefore FREE-MEMBER, gated on AUTHENTICATION. That is what is
+  // asserted below.
+  L('⚠️ Evidence Alerts are a free-member feature, gated on AUTHENTICATION, and the server says so');
   {
     const route = code('src/app/api/evidence-alerts/route.js');
-    ok('the POST resolves entitlement server-side before writing', /const gate = await requirePro\(\);/.test(route));
-    ok('…and answers 403 rather than writing', /status: 403/.test(route) && /pro_required/.test(route));
-    ok('⚠️ …and an entitlement lookup FAILURE denies rather than grants', /catch \{ tier = 'free'; \}/.test(route));
-    ok('⚠️ the gate runs before the body is even parsed',
-      route.indexOf('await requirePro()') < route.indexOf('await request.json()'));
-    ok('only pro and elite pass', /PRO_TIERS = new Set\(\['pro', 'elite'\]\)/.test(route));
+    ok('the POST is gated before it writes', /const gate = await requireMember\(\);/.test(route));
+    ok('⚠️ …on authentication, not on tier', /if \(!userId\) return \{ error: 'unauthorized', status: 401 \};/.test(route));
     ok('an unauthenticated caller is refused', /status: 401/.test(route));
+    ok('⚠️ the gate runs before the body is even parsed',
+      route.indexOf('await requireMember()') < route.indexOf('await request.json()'));
+    ok('…and no tier gate has crept back in',
+      !/PRO_TIERS = new Set/.test(route) && !/pro_required/.test(route));
+    ok('the cap is flat for every member, not a Pro upsell', MAX_SUBS_PER_USER === 200);
+
     // ⚠️ AND THE UI IS NOT THE GATE. The control renders for everyone; the server declines.
-    ok('the control is not hidden from non-Pro users', !/if \(!pro\) return null/.test(code('src/components/AlertToggle.jsx')));
-    ok('…and the client surfaces the refusal verbatim',
-      /j\?\.error === 'pro_required' \? 'Evidence Alerts are a Pit Pro feature'/.test(read('src/lib/alerts/alert-subs-client.js')));
+    const toggle = code('src/components/AlertToggle.jsx');
+    ok('the control is not hidden from signed-out users', !/if \(!pro\) return null/.test(toggle));
+    // ⚠️ THE DEFECT THIS NOW PINS. AlertToggle gated on `subs.pro` and labelled the control
+    // "Alerts · Pro" — for a capability every signed-in member already has, while its own tooltip
+    // said "need a free Catalyst Pit account". Worse, alert-subs-client turns ANY failed lookup into
+    // `{ pro: false }`, so a momentary API blip asked an already-entitled member for money.
+    ok('⚠️ the control gates on sign-in, not on a tier flag a network failure can clear',
+      /if \(!isSignedIn\) \{/.test(toggle) && !/if \(!subs\.pro\) \{/.test(toggle));
+    ok('⚠️ …so a FAILED SUBSCRIPTION LOOKUP can never open checkout', !/startCheckout/.test(
+      toggle.replace(/\/\/[^\n]*/g, '')));
+    ok('…and a signed-out visitor is invited to create a free account',
+      /\/sign-up/.test(toggle) && /· Free/.test(toggle) && !/· Pro/.test(toggle.replace(/\/\/[^\n]*/g, '')));
+    ok('…and the client message names the free account, not a Pro feature',
+      /need a free Catalyst Pit account/.test(read('src/lib/alerts/alert-subs-client.js')));
     ok('…and does not optimistically flip the control',
       /THE SERVER'S ANSWER IS WHAT LANDS IN THE SET/.test(read('src/lib/alerts/alert-subs-client.js')));
   }

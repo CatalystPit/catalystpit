@@ -317,3 +317,65 @@ export function screenHref(screen) {
   p.set('dir', screen.dir);
   return `/screener?${p.toString()}`;
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  PRESET PRESENTATION — THE SORT AND THE COLUMNS A PRESET IMPLIES
+// ═══════════════════════════════════════════════════════════════════════════
+//
+// A preset is a QUESTION, and a question has an answer order. Until now PRESETS carried only the
+// filters, and applyPreset() set only the filters — so "Unusual Volume" filtered relVol >= 2 and
+// then handed back 268 rows ranked by insiderNet90d descending in the Overview table, which does
+// not contain a relative-volume column at all. The screen was correct and unreadable: the user
+// asked which stocks traded unusually, and the answer was ordered by something else entirely and
+// did not show the number they asked about.
+//
+// ⚠️ THE SORT IS INHERITED FROM PUBLIC_SCREENS WHERE ONE EXISTS, AND THAT IS THE WHOLE POINT.
+// Seven of these presets are also published as crawlable research, and those pages STATE their
+// ranking in prose — "ranked by that multiple", "ranked from the lowest RSI upward". If the
+// dropdown applied a different order, the research page and the screener it links to would
+// disagree about the same named screen, which is the second-copy problem this file's header exists
+// to prevent. So the published screen is the authority; only presets with no published counterpart
+// define their own.
+//
+// ⚠️ EVERY SORT KEY HERE MUST EXIST IN SORT_MAP (lib/screener-filters.js). The client dropdown
+// offers 11 of them and the server accepts 14; anything else is silently ignored and the request
+// falls back, so an invented key would reproduce the very bug this fixes. fundNetQoq,
+// congressBuy90d, insiderBuyers90d, roe and netMargin are NOT sortable on either side — where a
+// preset's defining metric cannot be sorted, it is ranked by marketCap (the neutral ordering the
+// entitlement layer already uses as its fallback) and the VIEW is what surfaces the metric.
+const SCREEN_ORDER = Object.fromEntries(
+  PUBLIC_SCREENS.map((s) => [s.name, { sort: s.sort, dir: s.dir }]),
+);
+
+/** Presentation for a preset name: { sort, dir, view }. */
+export const PRESET_VIEW = Object.fromEntries(Object.entries({
+  // ── evidence presets: the Ownership view is what carries insider, congress and 13F columns ──
+  // ⚠️ insiderNet90d IS A GATED SORT. sanitizeSort() falls a non-Pro caller back to marketCap, so
+  // the screener must SAY so rather than claim an order it did not apply — ScreenerClient reads the
+  // route's `sortRefused` flag for exactly this. Ranking insider buying by dollars committed is the
+  // correct answer for the tier that can have it; silently mislabelling it was the defect.
+  'Insider Buying':             { sort: 'insiderNet90d', dir: 'desc', view: 'Ownership' },
+  'Insider Accumulation':       { sort: 'insiderNet90d', dir: 'desc', view: 'Ownership' },
+  'Congress Buying':            { sort: 'marketCap',     dir: 'desc', view: 'Ownership' },
+  'Institutional Accumulation': { sort: 'marketCap',     dir: 'desc', view: 'Ownership' },
+  'Multiple Catalysts':         { sort: 'insiderNet90d', dir: 'desc', view: 'Ownership' },
+  'Material 8-K Filed':         { sort: 'marketCap',     dir: 'desc', view: 'News' },
+
+  // ── technical ──
+  'Unusual Volume':             { sort: 'relVol', dir: 'desc', view: 'Technical' },
+  'Oversold (RSI < 30)':        { sort: 'rsi14',  dir: 'asc',  view: 'Technical' },
+  'Overbought (RSI > 70)':      { sort: 'rsi14',  dir: 'desc', view: 'Technical' },
+  'Momentum (above 200-day)':   { sort: 'perf3m', dir: 'desc', view: 'Performance' },
+  'Breakout (near 52w high)':   { sort: 'relVol', dir: 'desc', view: 'Technical' },
+
+  // ── fundamental. netMargin, roe and debtEquity are not sortable and debtEquity is not even a
+  //    column, so these rank by size and let the Financial/Valuation columns carry the metric. ──
+  'Profitable & Growing':       { sort: 'marketCap', dir: 'desc', view: 'Financial' },
+  'High Return on Equity':      { sort: 'marketCap', dir: 'desc', view: 'Financial' },
+  'Low Leverage':               { sort: 'marketCap', dir: 'desc', view: 'Valuation' },
+
+  // ── the instruments the equity presets exclude ──
+  'Warrants & Rights':          { sort: 'relVol',    dir: 'desc', view: 'Overview' },
+  ETFs:                         { sort: 'marketCap', dir: 'desc', view: 'Overview' },
+  // The published screen wins on sort and direction wherever one exists.
+}).map(([name, own]) => [name, { ...own, ...(SCREEN_ORDER[name] || {}) }]));

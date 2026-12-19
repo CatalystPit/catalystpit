@@ -11,7 +11,7 @@ import DateText from '../../lib/date-text.mjs';
 // a screen's conditions is the one thing that must not exist: the page would state criteria in
 // prose that this dropdown does not apply, and a reader clicking through would land on a different
 // list from the one they were shown. See lib/screener-presets.mjs.
-import { PRESETS, PUBLIC_SCREENS, screenHref } from '../../lib/screener-presets.mjs';
+import { PRESETS, PRESET_VIEW, PUBLIC_SCREENS, screenHref } from '../../lib/screener-presets.mjs';
 
 // Stock Screener — composable filters over our screener_stocks universe (/api/screener). Proprietary
 // evidence filters are live now; descriptive/fundamental filters render "coming soon" until a
@@ -465,7 +465,30 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   const setFilter = (key, val) => { setPage(0); setFilters((prev) => { const next = { ...prev }; if (val == null || (typeof val === 'object' && Object.values(val).every((v) => v === '' || v == null))) delete next[key]; else next[key] = val; return next; }); };
   const removeFilter = (key) => setFilters((prev) => { const n = { ...prev }; delete n[key]; return n; });
   const clearAll = () => { setFilters({}); setTicker(''); };
-  const applyPreset = (obj) => { setFilters(obj || {}); setPage(0); };
+  // ⚠️ A PRESET IS A QUESTION, SO IT SETS THE ANSWER ORDER AND THE COLUMNS TOO — NOT ONLY FILTERS.
+  //
+  // This used to be `setFilters(obj); setPage(0)`, and the result was a screen that was correct and
+  // unreadable: "Unusual Volume" filtered relVol >= 2 and then returned 268 rows ranked by
+  // insiderNet90d descending in the Overview table, which has no relative-volume column at all. The
+  // user asked which stocks traded unusually and got an answer ordered by something else, without
+  // the number they asked about anywhere on screen.
+  //
+  // ⚠️ IT TAKES THE NAME, NOT THE FILTER OBJECT. The old signature received PRESETS[name] and the
+  // name was discarded at the call site, so there was nothing left to look the presentation up by.
+  //
+  // ⚠️ MANUAL SORTING IS NOT TOUCHED. This sets the sort only when a preset is chosen; the ORDER
+  // control, the sortable headers and loadSaved() all still win afterwards, because a preset is a
+  // starting point and the user's next click is an instruction.
+  const applyPreset = (name) => {
+    const cond = PRESETS[name];
+    if (!cond) return;
+    const v = PRESET_VIEW[name];
+    setFilters(cond);
+    if (v?.sort) setSort(v.sort);
+    if (v?.dir) setDir(v.dir);
+    if (v?.view) setView(v.view);
+    setPage(0);
+  };
   const toggleSort = (col) => { if (!col) return; if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
 
   const saveScreener = async () => {
@@ -528,7 +551,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               color: C.dim, border: `1px solid ${C.border2}`, borderRadius: 3, padding: '1px 6px', marginRight: 4 }}>
             END OF DAY
           </span>
-          <select onChange={(e) => { if (e.target.value) applyPreset(PRESETS[e.target.value]); e.target.value = ''; }} style={selStyle} defaultValue="">
+          <select onChange={(e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ''; }} style={selStyle} defaultValue="">
             <option value="">Presets…</option>
             {Object.keys(PRESETS).map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
@@ -551,6 +574,18 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
             {Object.keys(COL).filter((k) => COL[k].sort).map((k) => <option key={k} value={COL[k].sort}>{COL[k].label}</option>)}
           </select>
           <button onClick={() => setDir((d) => (d === 'asc' ? 'desc' : 'asc'))} style={{ ...selStyle, cursor: 'pointer', minWidth: 40 }}>{dir === 'asc' ? '↑' : '↓'}</button>
+          {/* ⚠️ THE ROUTE ALREADY SAID THIS AND NOBODY RENDERED IT. sanitizeSort() falls a non-Pro
+              caller back to marketCap on a gated sort column and the response carries
+              `sortRefused: true` — but this component never read the flag, so the ORDER control went
+              on naming a column the server had not sorted by. The rows were right for market cap and
+              the label was wrong, which is indistinguishable from the data being wrong. Now the
+              control says which order was actually applied. */}
+          {data?.sortRefused && (
+            <span title="Ranking by this column is a Pro feature. These results are ordered by market cap."
+              style={{ fontSize: 10, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 4, padding: '3px 7px', whiteSpace: 'nowrap' }}>
+              ordered by Mkt Cap · <a href="/account" style={{ color: C.green, textDecoration: 'none', fontWeight: 600 }}>Pro ranks by this</a>
+            </span>
+          )}
           <input value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
           <button onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
           <button onClick={clearAll} style={{ background: 'transparent', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>Reset</button>

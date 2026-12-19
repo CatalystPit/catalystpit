@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { loadAlertSubs, onAlertSubsChange, toggleAlert, UNKNOWN_SUBS } from '../lib/alerts/alert-subs-client';
-import { C, startCheckout } from '../lib/cp-shared';
+import { C } from '../lib/cp-shared';
 
 export default function AlertToggle({ symbol, variant = 'text', onNotice = null }) {
   const sym = String(symbol || '').toUpperCase();
@@ -78,23 +78,39 @@ export default function AlertToggle({ symbol, variant = 'text', onNotice = null 
   // avoid; these rows are dense and the control is one word. The window is one request.
   if (!subs.ready || !authLoaded) return null;
 
-  // ⚠️ A NON-PRO VISITOR GETS A LINK TO THE PRO PAGE, NOT A DEAD TOGGLE. The route refuses them
-  // server-side whatever is rendered — hiding a control was never the access control, and still is not
-  // — so this is purely about not offering an action that cannot succeed. It is deliberately the same
-  // affordance the rest of the product uses for a Pro capability, and deliberately not a modal, a
-  // banner, or a second upgrade prompt on a row that may already sit next to one.
-  if (!subs.pro) {
-    const proTitle = `Evidence Alerts need a free Catalyst Pit account.
+  // ⚠️ THE GATE IS SIGN-IN, NOT PRO — BECAUSE THAT IS WHAT THE SERVER ENFORCES.
+  //
+  // /api/evidence-alerts returns `const pro = true` for every signed-in caller, and its POST gate is
+  // `if (!userId) return 401` with no tier check at all (its own comment records that the tier check
+  // was deleted while the name requirePro was kept). The cap, MAX_SUBS_PER_USER = 200, is flat for
+  // everyone and is not a Pro upsell. So Evidence Alerts are a FREE MEMBER feature, and this control
+  // spent that whole time advertising them as Pro.
+  //
+  // Three things were wrong and all three came from gating on `subs.pro`:
+  //
+  //   · the label said "Alerts · Pro" for a capability every signed-in member already has — while the
+  //     tooltip two lines below it correctly said "need a free Catalyst Pit account". The control
+  //     contradicted itself.
+  //   · a signed-in FREE member was shown an upgrade button for something they could already use.
+  //   · ⚠️ A FAILED LOOKUP SENT THEM TO CHECKOUT. alert-subs-client turns any non-ok response or
+  //     thrown fetch into `{ pro: false }`, which is indistinguishable here from "not entitled" — so a
+  //     momentary API blip asked a paying-eligible member for money. That is the worst of the three
+  //     and it is why this now keys on isSignedIn, which no network failure can flip.
+  //
+  // A signed-in member therefore falls through to the real control below even when the lookup failed:
+  // the POST is the authority and it will succeed. The set may be empty in that case, so the button
+  // shows "Alert" rather than "Alert On" — which keeps the existing rule that an unconfirmed
+  // subscription is never rendered as confirmed.
+  if (!isSignedIn) {
+    const freeAccountTitle = `Evidence Alerts need a free Catalyst Pit account.
 ${caveat}`;
-    // ⚠️ THE PRODUCT'S OWN UPGRADE PATH, NOT A URL I MADE UP. The first version of this linked to
-    // /pro, which does not exist — there is no pricing page in this app. LockedCta is the existing
-    // pattern for a Pro capability: /sign-up when signed out, startCheckout() when signed in. Same
-    // two destinations here, in a form that fits a dense row.
-    const go = (e) => { e.preventDefault(); e.stopPropagation(); if (isSignedIn) startCheckout(); else { window.location.href = '/sign-up'; } };
+    // Signed out, so there is one destination and no checkout: create the free account. startCheckout
+    // is deliberately NOT called from this control any more — nothing it gates is purchasable.
+    const go = (e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/sign-up'; };
     if (variant === 'icon') {
       // The dense watchlist row: the bell stays, dimmed, and offers the upgrade instead of posting.
       return (
-        <button type="button" onClick={go} title={proTitle} aria-label={`Evidence Alerts for ${sym} need a free account`}
+        <button type="button" onClick={go} title={freeAccountTitle} aria-label={`Create a free account to set Evidence Alerts for ${sym}`}
           style={{ background: 'none', border: 'none', padding: '0 2px', cursor: 'pointer', lineHeight: 0, flexShrink: 0, opacity: 0.45 }}>
           <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke={C.dim}
             strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -106,7 +122,7 @@ ${caveat}`;
     }
     if (variant === 'button') {
       return (
-        <button type="button" onClick={go} title={proTitle}
+        <button type="button" onClick={go} title={freeAccountTitle}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 12, fontWeight: 700,
             fontFamily: "'DM Sans',sans-serif", padding: '6px 11px', borderRadius: 7, cursor: 'pointer',
             background: C.white, color: C.muted, border: `1px solid ${C.border}` }}>
@@ -115,16 +131,16 @@ ${caveat}`;
             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
-          Alerts · Pro
+          Alerts · Free
         </button>
       );
     }
     // Pit Scan: the same bare text slot, so the row's four actions keep their spacing.
     return (
-      <button type="button" onClick={go} title={proTitle} className="cp-scan-act"
+      <button type="button" onClick={go} title={freeAccountTitle} className="cp-scan-act"
         style={{ fontSize: 10.5, fontWeight: 700, color: C.dim, background: 'none', border: 'none',
           cursor: 'pointer', fontFamily: 'inherit' }}>
-        Alert · Pro
+        Alert · Free
       </button>
     );
   }

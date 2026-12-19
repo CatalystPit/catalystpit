@@ -20,11 +20,24 @@ import { readFileSync } from 'node:fs';
 import { FILTERS } from '../src/lib/screener-filters.js';
 import { SECURITY_TYPES } from '../src/lib/market/security-type.mjs';
 import { csvCell, toCsv } from '../src/lib/csv.mjs';
-import { PRESETS } from '../src/lib/screener-presets.mjs';
+import { PRESETS, PRESET_VIEW, PUBLIC_SCREENS } from '../src/lib/screener-presets.mjs';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
+
+// Read from the real sources rather than restated here: a second copy of either list is the thing
+// screener-presets.mjs warns about, and a stale copy would make this suite pass while production
+// fell back to a default sort.
+const CLIENT_SRC = readFileSync(new URL('../src/app/screener/ScreenerClient.jsx', import.meta.url), 'utf8');
+const FILTERS_SRC = readFileSync(new URL('../src/lib/screener-filters.js', import.meta.url), 'utf8');
+const sortBlk = FILTERS_SRC.slice(FILTERS_SRC.indexOf('SORT_MAP = {'), FILTERS_SRC.indexOf('};', FILTERS_SRC.indexOf('SORT_MAP = {')));
+const SORTABLE = new Set([...sortBlk.matchAll(/([A-Za-z0-9_]+):\s*screenerStocks\./g)].map((m) => m[1]));
+const viewBlk = CLIENT_SRC.slice(CLIENT_SRC.indexOf('const VIEWS = {'), CLIENT_SRC.indexOf('\n};', CLIENT_SRC.indexOf('const VIEWS = {')));
+const VIEWS_FROM_CLIENT = Object.fromEntries(
+  [...viewBlk.matchAll(/^\s{2}([A-Za-z]+):\s*\[([^\]]*)\]/gm)]
+    .map((m) => [m[1], m[2].split(',').map((x) => x.trim().replace(/^'|'$/g, '')).filter(Boolean)]),
+);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate=')) || '').split('=')[1] || '';
 
 // ⚠️ THE PRESETS ARE IMPORTED NOW, NOT REGEX-PARSED, AND THAT IS A STRICT IMPROVEMENT TO THIS SUITE.
@@ -154,6 +167,68 @@ L('5. THE CSV EXPORT IS BOTH SAFE AND USABLE');
   ok('⚠️ the export is bounded rather than a full-table extract', /CSV_MAX_ROWS = 1000/.test(route));
   ok('⚠️ …and runs the same filters and gate as the JSON path',
     !/format === 'csv'[\s\S]{0,400}db\.select\(/.test(route));
+}
+
+
+L('6. A PRESET SETS ITS ANSWER ORDER, NOT ONLY ITS FILTERS');
+{
+  // ⚠️ THE DEFECT THIS PINS. applyPreset() was setFilters + setPage, so every preset inherited the
+  // component defaults: insiderNet90d / desc / Overview. "Unusual Volume" returned 268 correct rows
+  // ranked by insider dollars in a table with no relative-volume column at all — the right stocks,
+  // ordered by the wrong question, without the number the user asked for anywhere on screen.
+  const views = new Set(Object.keys(VIEWS_FROM_CLIENT));
+  const names = Object.keys(PRESETS);
+
+  ok('every preset has a presentation', names.every((n) => PRESET_VIEW[n]),
+    names.filter((n) => !PRESET_VIEW[n]).join(','));
+  ok('…and no presentation names a preset that does not exist',
+    Object.keys(PRESET_VIEW).every((n) => PRESETS[n]),
+    Object.keys(PRESET_VIEW).filter((n) => !PRESETS[n]).join(','));
+
+  // ⚠️ AN INVALID SORT KEY IS SILENTLY IGNORED AND THE REQUEST FALLS BACK, which would reproduce
+  // this exact bug while every test about filters still passed. fundNetQoq, congressBuy90d,
+  // insiderBuyers90d, roe and netMargin are NOT in SORT_MAP on either side.
+  const badSort = Object.entries(PRESET_VIEW).filter(([, v]) => !SORTABLE.has(v.sort));
+  ok('⚠️ every preset sort exists in the server SORT_MAP', badSort.length === 0,
+    badSort.map(([n, v]) => `${n}:${v.sort}`).join(','));
+
+  const badView = Object.entries(PRESET_VIEW).filter(([, v]) => !views.has(v.view));
+  ok('every preset view is a real column set', badView.length === 0,
+    badView.map(([n, v]) => `${n}:${v.view}`).join(','));
+
+  // The three the brief named explicitly.
+  ok('Unusual Volume ranks by relative volume, descending',
+    PRESET_VIEW['Unusual Volume'].sort === 'relVol' && PRESET_VIEW['Unusual Volume'].dir === 'desc');
+  ok('…and the view it selects actually contains relVol',
+    (VIEWS_FROM_CLIENT[PRESET_VIEW['Unusual Volume'].view] || []).includes('relVol'));
+  ok('Oversold ranks by RSI ascending',
+    PRESET_VIEW['Oversold (RSI < 30)'].sort === 'rsi14' && PRESET_VIEW['Oversold (RSI < 30)'].dir === 'asc');
+  ok('Overbought ranks by RSI descending',
+    PRESET_VIEW['Overbought (RSI > 70)'].sort === 'rsi14' && PRESET_VIEW['Overbought (RSI > 70)'].dir === 'desc');
+  ok('the ownership presets surface the ownership columns',
+    ['Insider Buying', 'Congress Buying', 'Institutional Accumulation']
+      .every((n) => PRESET_VIEW[n].view === 'Ownership'));
+  ok('…and that view carries insider, congress and 13F columns',
+    ['insiderNet90d', 'congressBuy90d', 'fundNetQoq'].every((c) => VIEWS_FROM_CLIENT.Ownership.includes(c)));
+
+  // ⚠️ THE PUBLISHED SCREEN IS THE AUTHORITY ON ORDER. Its page states the ranking in prose —
+  // "ranked by that multiple", "ranked from the lowest RSI upward" — so a dropdown applying a
+  // different order would make the research page and the screener it links to disagree about the
+  // same named screen. That is the second-copy problem screener-presets.mjs exists to prevent.
+  const clash = PUBLIC_SCREENS.filter((sc) => PRESET_VIEW[sc.name]
+    && (PRESET_VIEW[sc.name].sort !== sc.sort || PRESET_VIEW[sc.name].dir !== sc.dir));
+  ok('⚠️ no preset contradicts the published screen of the same name', clash.length === 0,
+    clash.map((sc) => `${sc.name}: preset ${PRESET_VIEW[sc.name].sort}/${PRESET_VIEW[sc.name].dir} vs screen ${sc.sort}/${sc.dir}`).join(' · '));
+
+  // And the wiring, without which none of the above reaches a reader.
+  ok('applyPreset applies sort, direction and view',
+    /setSort\(v\.sort\)/.test(CLIENT_SRC) && /setDir\(v\.dir\)/.test(CLIENT_SRC) && /setView\(v\.view\)/.test(CLIENT_SRC));
+  ok('…and the dropdown passes the preset NAME, not just its filter object',
+    /applyPreset\(e\.target\.value\)/.test(CLIENT_SRC));
+  ok('…and manual sorting still overrides it afterwards',
+    /const toggleSort = /.test(CLIENT_SRC) && /onChange=\{\(e\) => setSort\(e\.target\.value\)\}/.test(CLIENT_SRC));
+  ok('a refused (gated) sort is disclosed rather than silently mislabelled',
+    /data\?\.sortRefused/.test(CLIENT_SRC));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
