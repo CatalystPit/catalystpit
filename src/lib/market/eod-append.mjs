@@ -152,7 +152,47 @@ export async function extendTicker({ ticker, lastBar, through, write = true }) {
   const bars = res.bars.filter((b) => String(b.time).slice(0, 10) <= through);
   if (!bars.length) return { outcome: 'current', rows: 0 };
 
-  const rows = tiingoDailyToCanonical(bars.map((b) => ({ ...b, date: b.time })), { ticker });
+  // ── ⚠️ A SPLIT INVALIDATES EVERY ROW BEFORE IT, AND APPENDING CANNOT FIX THAT ──
+  //
+  // This function asks for `from = dayAfter(lastBar)`, which is right for an ordinary session and
+  // WRONG for a split. ticker_daily_candles is SPLIT_ADJUSTED by contract; a split re-bases the
+  // whole series, so the new bar lands correctly on the new basis while every stored row stays on
+  // the old one. candles.mjs named this as an open follow-up — "when a split occurs, every
+  // previously-written row for that ticker becomes stale until refetched" — and on 2026-12-18 three
+  // reverse splits made it visible on the homepage:
+  //
+  //   RUBI 1-for-84.9  0.0230 -> 1.90   published as +8,160.87%
+  //   AZI  1-for-50    0.0815 -> 4.02   published as +4,832.52%
+  //   ZNB  1-for-8     0.1416 -> 1.26   published as   +789.83%
+  //
+  // change_pct was only the visible symptom: hi52, lo52, rsi14 and rel_vol are all computed across
+  // the unrestated boundary, so RUBI also published a 52-week high of 2812.5 against a 1.90 close.
+  //
+  // ⚠️ THE VENDOR RESTATES; THIS WRITES. Tiingo returns the full series already adjusted onto the
+  // new basis, so nothing here multiplies a price by a factor it inferred. A ratio test would have
+  // been the wrong instrument — a >=4x step finds 297 tickers in 20 sessions and most are sub-penny
+  // names oscillating against the vendor's price floor, which splits do not do. splitFactor is
+  // provenance; a ratio is a guess. See price-semantics.mjs on exactly this distinction.
+  const splitBar = bars.find((b) => {
+    const sf = Number(b.splitFactor);
+    return Number.isFinite(sf) && sf > 0 && sf !== 1;
+  });
+  let effective = bars;
+  if (splitBar) {
+    const full = await getDailyBars(ticker, { from: '1990-01-01', to: through });
+    if (full.ok && full.bars?.length) {
+      effective = full.bars.filter((b) => String(b.time).slice(0, 10) <= through);
+      console.log(`[eod-append] ${ticker} split on ${String(splitBar.time).slice(0, 10)}`
+        + ` (splitFactor ${splitBar.splitFactor}) — re-basing ${effective.length} stored rows`);
+    } else {
+      // ⚠️ A FAILED REFETCH MUST NOT LEAVE A HALF-RESTATED SERIES. Writing just the new bar would
+      // publish the discontinuity this branch exists to prevent, so the whole ticker is skipped and
+      // reported: stale-but-consistent history beats a 8,160% move on the homepage.
+      return { outcome: 'failed', reason: `split re-base refetch failed: ${full.reason || 'no bars'}`, rows: 0 };
+    }
+  }
+
+  const rows = tiingoDailyToCanonical(effective.map((b) => ({ ...b, date: b.time })), { ticker });
   if (!rows.length) return { outcome: 'nobars', rows: 0 };
 
   // ⚠️ THE SAME WRITE CONTRACT THE REST OF THE TABLE IS HELD TO — it throws rather than returning.
