@@ -72,14 +72,18 @@ try {
   await b.goto(BASE + LINK, { settleMs: 6000 });
   await b.waitFor('document.querySelectorAll("tbody tr").length > 0', { timeoutMs: 30_000 }).catch(() => {});
   // The sort dropdown is the control a reader reaches for; changing it is an explicit new ranking.
+  // ⚠️ A CONTROLLED <select> IGNORES A DIRECTLY ASSIGNED .value. React installs its own value setter
+  // and reverts the DOM to state on the next render, so `sel.value = x; dispatchEvent('change')`
+  // fires a handler that reads the OLD value — the first run of this test reported sort2 surviving a
+  // change the component never actually saw. Going through the prototype's native setter is what
+  // makes React's onChange observe the new value.
   const changed = await b.eval(`(() => {
-    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => /ticker/i.test(o.value)));
+    const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'changePct'));
     if (!sel) return 'no-select';
-    const opt = [...sel.options].find((o) => o.value === 'changePct') || [...sel.options].find((o) => o.value === 'ticker');
-    if (!opt) return 'no-option';
-    sel.value = opt.value;
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set;
+    setter.call(sel, 'changePct');
     sel.dispatchEvent(new Event('change', { bubbles: true }));
-    return opt.value;
+    return 'changePct';
   })()`);
   await new Promise((r) => { setTimeout(r, 6000); });
   const afterSort = await readState();

@@ -60,6 +60,20 @@ export function readScreen(search, sorts, views) {
     ticker: (p.get('ticker') || '').trim().toUpperCase() };
 }
 
+/**
+ * Every query parameter screenQuery owns, in the address-bar form.
+ *
+ * ⚠️ DERIVED, BECAUSE THE HANDWRITTEN COPY OF THIS LIST WENT STALE THE DAY sort2 SHIPPED. The
+ * screener's history effect clears the parameters it owns before writing the current state, and it
+ * carried its own literal `['f','sort','dir','view','page','ticker']`. sort2 and dir2 were missing
+ * from it, so clearing the secondary sort removed it from the state and left it in the URL — where
+ * the next refresh or Back read it straight back in. The ranking the reader had just replaced by
+ * hand returned, with nothing on screen to explain it.
+ *
+ * Exported from here so the list cannot disagree with the function that writes those parameters.
+ */
+export const SCREEN_PARAMS = Object.freeze(['f', 'sort', 'dir', 'sort2', 'dir2', 'view', 'page', 'ticker']);
+
 export function screenQuery({ filters, sort, dir, sort2, dir2, page, ticker, view }, api = false) {
   const p = new URLSearchParams();
   if (api || Object.keys(filters).length) p.set(api ? 'filters' : 'f', JSON.stringify(filters));

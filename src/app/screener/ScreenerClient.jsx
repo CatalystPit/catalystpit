@@ -1,5 +1,5 @@
 'use client';
-import { screenQuery, readScreen, lastValidPage } from '../../lib/screener-state.mjs';
+import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
 import ChartGrid from './ChartGrid';
 import ErrorState from '../../components/ErrorState';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -468,7 +468,11 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   useEffect(() => {
     if (!ready) return;
     const url = new URL(window.location.href);
-    for (const k of ['f','sort','dir','view','page','ticker']) url.searchParams.delete(k);
+    // ⚠️ SCREEN_PARAMS, NOT A LITERAL. This list was written out here and went stale the day sort2
+    // shipped: clearing the secondary sort dropped it from the state and LEFT IT IN THE URL, so the
+    // next refresh or Back read it straight back in and the ranking the reader had just replaced by
+    // hand came back. Any parameter screenQuery can write, this must be able to clear.
+    for (const k of SCREEN_PARAMS) url.searchParams.delete(k);
     for (const [k, value] of new URLSearchParams(query)) url.searchParams.set(k, value);
     const replace = replaceNext.current;
     replaceNext.current = false;
