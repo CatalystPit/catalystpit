@@ -1,8 +1,6 @@
 import { pageMeta } from '../lib/seo';
 import { buildHomeModel } from '../lib/home-model.mjs';
 import { readPitSnapshot, readConsensusTop, readHomeFilings } from '../lib/home-server.mjs';
-import { readDiscoveryBundle } from '../lib/home-discovery.server.mjs';
-import DiscoveryBoard from '../components/DiscoveryBoard';
 import HomeClient from './HomeClient';
 
 // Server wrapper: a 'use client' file cannot export metadata, so the page's own title,
@@ -42,20 +40,10 @@ export default async function Page() {
   // null on any problem and are settled independently, so a missing consensus board still ships a
   // page full of insider and congressional research, and a total cache outage degrades to exactly
   // the behaviour that shipped before this change: the shell, filled in by the client's own fetch.
-  // ⚠️ THE DISCOVERY READS ARE CACHED FOR SIX HOURS, NOT FOR THIS ROUTE'S 300 SECONDS, AND THE
-  // DIFFERENCE IS THE WHOLE COST ARGUMENT. revalidate above is set against /api/cron/pit-snapshot,
-  // which rebuilds every ~15 minutes. screener_stocks rebuilds ONCE A NIGHT. Reading it on every
-  // regeneration would be 288 queries a day against a table that changes once — handing back a good
-  // part of what the ticker-ISR and ingest work saved. readDiscoveryBundle wraps its three reads in
-  // unstable_cache, which is independent of ISR, so this page may regenerate every five minutes
-  // while those reads happen four times a day. See lib/home-discovery.server.mjs.
-  const [snap, consensus, filings, discovery] = await Promise.all([
+  const [snap, consensus, filings] = await Promise.all([
     readPitSnapshot().catch(() => null),
     readConsensusTop(3).catch(() => null),
     readHomeFilings(12).catch(() => []),
-    // Already settles its own three reads internally and never rejects, so it needs no catch here:
-    // a gated dividend calendar costs its own panel, not the board, and not the page.
-    readDiscoveryBundle(),
   ]);
 
   // ⚠️ THE SAME buildHomeModel THE BROWSER RUNS, AGAINST THE SAME BLOB. Not a server-side
@@ -76,16 +64,5 @@ export default async function Page() {
     }, { now: Date.now() })
     : null;
 
-  return (
-    <>
-      {/* ⚠️ ABOVE THE EXISTING PAGE, AND BESIDE IT RATHER THAN INSIDE IT. CatalystPit is one large
-          client component; rendering the board as a sibling puts market data in the first viewport
-          without touching a line of it, so news, research, Top Stories and Pit Consensus are
-          unchanged by this. It is server-rendered, so the 140 rows and 122 ticker links it adds are
-          read by a crawler without executing anything — measured: the bundle did not move, 163 B
-          route / 218 kB first load before and after. */}
-      <DiscoveryBoard data={discovery.data} earnings={discovery.earnings} dividends={discovery.dividends} />
-      <HomeClient initialData={initialData} initialConsensus={consensus} />
-    </>
-  );
+  return <HomeClient initialData={initialData} initialConsensus={consensus} />;
 }
