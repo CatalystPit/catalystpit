@@ -406,6 +406,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   const { hover, bind: bindHover } = useTickerHover();
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState('');
+  // ⚠️ A LINK WHOSE FILTERS CANNOT BE PARSED RENDERS NO LIST AT ALL — see restore() below.
+  const [linkError, setLinkError] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -415,10 +417,21 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     let next;
     try {
       next = readScreen(search, SORTS, Object.keys(VIEWS));
-      setNotice('');
+      setNotice(''); setLinkError(false);
     } catch {
-      next = readScreen('', SORTS, Object.keys(VIEWS));
-      setNotice('Invalid screen link. Showing the default list.');
+      // ⚠️ UNPARSEABLE FILTERS MUST NOT BECOME "HERE IS THE WHOLE MARKET". This restored the DEFAULT
+      // screen and rendered all 18,354 rows under a one-line notice — rows that look exactly like a
+      // result, ranked and sorted, answering a question the reader never asked. It is the same
+      // unfiltered surface that put a bankrupt shell at +999,900% in front of the owner, reached
+      // through a different door. Clamping cannot help here the way it helps a bad sort: a filter
+      // that will not parse has no safe interpretation at all.
+      //
+      // So nothing is loaded and nothing is ranked. The reader is told the link is broken and given
+      // an explicit control to open the default screener, which makes showing the whole market their
+      // decision rather than ours.
+      setLinkError(true);
+      setNotice('');
+      return;
     }
     setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
     setSort2(next.sort2 ?? null); setDir2(next.dir2 ?? null);
@@ -653,7 +666,34 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         </div>
       </div>
 
-      {(notice || needsLogin || ignored.length > 0) && (
+      {/* ⚠️ THE RECOVERY PANEL, AND IT REPLACES THE TABLE RATHER THAN SITTING ABOVE IT. A broken
+          link used to show this message over a full market-wide list, so the message read as a
+          footnote to results the reader then acted on. Opening the whole screener is offered as a
+          button because it is a choice, not a fallback. */}
+      {linkError && (
+        <div role="alert" style={{ padding: '20px', background: C.white, borderBottom: `1px solid ${C.border}` }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: C.ink, marginBottom: 6 }}>
+            This screen link could not be read
+          </div>
+          <div style={{ fontSize: 13, color: C.dim, maxWidth: 620, lineHeight: 1.5, marginBottom: 12 }}>
+            Its filters are malformed, so we cannot show the screen it was meant to describe. No
+            results are shown rather than a list that would answer a different question. The link may
+            have been truncated when it was copied.
+          </div>
+          <button
+            type="button"
+            onClick={() => { setLinkError(false); restore(''); replaceNext.current = true; }}
+            style={{
+              padding: '7px 14px', fontSize: 13, fontWeight: 700, color: C.white,
+              background: C.green, border: 'none', borderRadius: 5, cursor: 'pointer',
+            }}
+          >
+            Open the default screener
+          </button>
+        </div>
+      )}
+
+      {!linkError && (notice || needsLogin || ignored.length > 0) && (
         <div role="status" style={{ padding: '8px 20px', background: C.white, fontSize: 13 }}>
           {notice} {needsLogin && <a style={{color:C.green}} href={'/sign-in?redirect_url=' + encodeURIComponent(href)}>Sign in to save this screen</a>}
           {ignored.length > 0 && <span> Filters unavailable or skipped · {ignored.join(', ')}. Reset to remove.</span>}
@@ -729,7 +769,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         })}
       </div>
 
-      {/* RESULTS */}
+      {/* RESULTS — absent entirely while a link's filters are unreadable, because a ranked list is
+          a claim and we have no screen to make one about. */}
+      {!linkError && (
       <div style={{ maxWidth: 1760, margin: '8px auto', padding: '0 20px 40px' }}>
         {/* ⚠️ data-cp-noads — a sortable table of securities is a single continuous claim, and an
             advertisement between two rows is a row that is not a security. See lib/adsense.mjs. */}
@@ -825,6 +867,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         <PublishedScreens data={initialScreens} bindHover={bindHover} />
 
       </div>
+      )}
 
       {/* Hovering a ticker pops a little daily chart. Non-interactive (pointer-events none) so the
           row click still navigates to the stock page. Shared with the Dividend Calendar. */}
