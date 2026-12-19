@@ -1,7 +1,6 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import { SITE_URL, SITE_NAME } from '../lib/seo';
 import XTapeDock from '../components/XTapeDock';
-import PitDock from '../components/PitDock';
 import WatchlistDock from '../components/WatchlistDock';
 import { Analytics } from '@vercel/analytics/next';
 import AdSenseLoader from '../components/AdSenseLoader';
@@ -131,12 +130,7 @@ export default function RootLayout({ children }) {
           {/* Apply the saved theme before first paint to avoid a flash of light. */}
           <script dangerouslySetInnerHTML={{ __html: "try{if(localStorage.getItem('cp_theme')==='dark')document.documentElement.setAttribute('data-theme','dark');}catch(e){}" }} />
           {/* ⚠️ AND THE SHELL'S MARGIN, FOR THE SAME REASON THE THEME IS HERE.
-              The Tape and Pit docks both default to OPEN on desktop and each reserves 330px by
-              setting a CSS variable from a mount effect. With the margin transition unscoped, a
-              first desktop visit animated the whole shell 660px narrower after first paint, one
-              counted layout shift per frame — measured as 0.69 of the homepage's 0.80 CLS, and
-              still there with the entire ad stack blocked. Resolving the same decision before paint
-              makes the dock effects a no-op instead of an animation. See lib/dock-shell.mjs. */}
+              Reserve the desktop Tape width before paint. Watchlist resolves after sign-in. */}
           <script dangerouslySetInnerHTML={{ __html: shellPrePaintScript() }} />
           {/* The old <link rel="icon" href="/favicon.ico"> pointed at a 404 — there is no public/
               directory in this repo at all. Next now generates the icon from app/icon.jsx and emits
@@ -160,10 +154,8 @@ export default function RootLayout({ children }) {
           <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
           <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,500;0,600;1,600;1,700&family=DM+Sans:wght@300;400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" />
           <style>{`
-            /* App shell shifts inward to make room for the open docks: --cp-tape (left Tape)
-               and --cp-pit (right Pit chat), each set by its dock (= panel width when open on
-               desktop, 0px otherwise). Block element, so it just shrinks — no horizontal scroll. */
-            #cp-shell { margin-left: var(--cp-tape, 0px); margin-right: max(var(--cp-pit, 0px), var(--cp-watch, 0px)); }
+            /* Only the Tape and signed-in Watchlist can reserve desktop space. */
+            #cp-shell { margin-left: var(--cp-tape, 0px); margin-right: var(--cp-watch, 0px); }
             /* ⚠️ THE TRANSITION IS SCOPED, AND THAT SCOPE IS THE FIX. Animating a MARGIN animates
                layout, so every frame of it is a layout-shift entry. That is correct and wanted when
                a reader toggles a dock, and it was the single largest CLS term on every desktop page
@@ -299,7 +291,6 @@ export default function RootLayout({ children }) {
             <AdSlot placement="bottom" minHeight={90} />
           </div>
           <XTapeDock/>
-          <PitDock/>
           <WatchlistDock/>
           {/* ⚠️ TRAFFIC ANALYTICS, AND DELIBERATELY THE COOKIELESS KIND. Vercel Web Analytics gives
               page views, referrers, landing pages, device type and country without setting a cookie,
