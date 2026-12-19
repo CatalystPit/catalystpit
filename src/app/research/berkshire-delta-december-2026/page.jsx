@@ -1,3 +1,4 @@
+import ResearchShare from '../ResearchShare';
 import { BrandStyles, TopNav, Footer } from '../../../lib/cp-shared';
 import { canonical, pageMeta, SITE_NAME } from '../../../lib/seo';
 
@@ -5,7 +6,13 @@ const path = '/research/berkshire-delta-december-2026';
 const source = 'https://www.sec.gov/Archives/edgar/data/27904/000119312526503585/xslF345X06/ownership.xml';
 const title = 'Berkshire bought $308.4M of Delta stock. When did it buy?';
 const description = 'Friday accounted for 63.7% of Berkshire Hathaway’s Delta Air Lines purchases in its December 18 Form 4. See the day-by-day totals and how to read the filing.';
-export const metadata = pageMeta({ title, description, path, ogType: 'article' });
+const image = canonical('/research/cards/DAL');
+const meta = pageMeta({ title, description, path, ogType: 'article' });
+export const metadata = {
+  ...meta,
+  openGraph: { ...meta.openGraph, images: [{ url: image, width: 1200, height: 630, alt: 'Berkshire bought $308.4 million of Delta shares over three days.' }] },
+  twitter: { ...meta.twitter, images: [image] },
+};
 
 // Table I, code P. Use the four-decimal weighted prices in the filing data.
 // Keep this dated analysis independent of live quotes and member feeds.
@@ -24,7 +31,7 @@ const shares = days.reduce((sum, d) => sum + d.shares, 0);
 const millions = value => '$' + (value / 1e6).toFixed(2) + 'M';
 const article = {
   '@context': 'https://schema.org', '@type': 'Article', headline: title,
-  description, datePublished: '2026-12-19', mainEntityOfPage: canonical(path),
+  description, datePublished: '2026-12-19', image, mainEntityOfPage: canonical(path),
   author: { '@type': 'Organization', name: SITE_NAME, url: canonical('/') }, citation: source,
 };
 const link = { color: 'var(--cp-green)', textDecoration: 'underline', textUnderlineOffset: 3 };
@@ -41,6 +48,7 @@ export default function DeltaResearch() {
         </div>
         <h1 style={{ color: 'var(--cp-ink)', fontSize: 'clamp(30px,5vw,48px)', lineHeight: 1.1, margin: '16px 0' }}>{title}</h1>
         <p>Berkshire Hathaway bought more Delta Air Lines stock on Friday than on Wednesday and Thursday combined. Friday’s purchases totaled about {millions(days[2].value)}, or <strong>{(100 * days[2].value / total).toFixed(1)}%</strong> of the three days’ spending.</p>
+        <ResearchShare title={title} url={canonical(path)} />
         <figure style={{ background: 'var(--cp-white)', margin: '24px 0', padding: '20px 16px', borderRadius: 10, border: '1px solid var(--cp-border)' }}>
           <figcaption style={{ fontWeight: 700 }}>Delta Air Lines (DAL) purchases by trade date</figcaption>
           {days.map(d => <div key={d.date} style={{ marginTop: 16, fontVariantNumeric: 'tabular-nums' }}>

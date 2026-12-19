@@ -2086,6 +2086,17 @@ function ResearchNext({ symbol }) {
   );
 }
 
+function FilingStory({ symbol }) {
+  const isDelta = symbol === 'DAL';
+  if (!isDelta && symbol !== 'HSY') return null;
+  return <a href={isDelta ? '/research/berkshire-delta-december-2026' : '/research/hershey-trust-share-conversion-december-2026'}
+    style={{ display: 'block', marginBottom: 14, padding: '12px 16px', borderRadius: 8,
+      background: C.surface, color: C.green, fontSize: 14, lineHeight: 1.5, fontWeight: 600 }}>
+    <span style={{ fontSize: 11, letterSpacing: 0.6 }}>RESEARCH · DEC 19, 2026</span><br />
+    {isDelta ? 'Inside Berkshire’s $308.4 million Delta purchase' : 'Why Hershey Trust’s common shares rose while it sold stock'} →
+  </a>;
+}
+
 export default function TickerPage({ symbol, ssr = null, insidersPage = false }) {
   const fut = resolveFutures(symbol);
   return (
@@ -2097,6 +2108,7 @@ export default function TickerPage({ symbol, ssr = null, insidersPage = false })
           <FuturesView fut={fut} />
         ) : (
           <>
+            <FilingStory symbol={symbol} />
             <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} />}>
               <TickerBody symbol={symbol} ssr={ssr} />
             </Suspense>

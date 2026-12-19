@@ -1,3 +1,4 @@
+import ResearchShare from '../ResearchShare';
 import { BrandStyles, TopNav, Footer } from '../../../lib/cp-shared';
 import { canonical, pageMeta, SITE_NAME } from '../../../lib/seo';
 
@@ -6,10 +7,16 @@ const conversion = 'https://www.sec.gov/Archives/edgar/data/47111/00009501422600
 const sales = 'https://www.sec.gov/Archives/edgar/data/47111/000095014226003303/0000950142-26-003303-index.html';
 const title = 'Why Hershey Trust added 2 million common shares while selling HSY';
 const description = 'Two Form 4 filings explain how a Class B conversion and three days of sales changed the Milton Hershey School Trust’s direct common stock balance.';
-export const metadata = pageMeta({ title, description, path, ogType: 'article' });
+const image = canonical('/research/cards/HSY');
+const meta = pageMeta({ title, description, path, ogType: 'article' });
+export const metadata = {
+  ...meta,
+  openGraph: { ...meta.openGraph, images: [{ url: image, width: 1200, height: 630, alt: 'Hershey Trust converted 2 million Class B shares and sold 30,000 common shares.' }] },
+  twitter: { ...meta.twitter, images: [image] },
+};
 const ld = {
   '@context': 'https://schema.org', '@type': 'Article', headline: title, description,
-  mainEntityOfPage: canonical(path), datePublished: '2026-12-19', citation: [conversion, sales],
+  image, mainEntityOfPage: canonical(path), datePublished: '2026-12-19', citation: [conversion, sales],
   author: { '@type': 'Organization', name: SITE_NAME, url: canonical('/') },
 };
 
@@ -35,6 +42,7 @@ export default function HersheyResearch() {
         <h1 style={{ color: 'var(--cp-ink)', fontSize: 'clamp(30px,5vw,46px)', lineHeight: 1.12, margin: '16px 0' }}>{title}</h1>
         <p>Hershey Trust Co., acting as trustee for the Milton Hershey School Trust, sold 30,000 Hershey shares from December 14 through 16. Yet its direct common stock balance <strong>rose by 1,970,000 shares</strong> over those three days.</p>
         <p>The explanation is in a separate <a href={conversion} style={link}>December 15 Form 4</a>. On December 14 the trust exchanged two million Class B shares it already owned for the same number of common shares. The conversion itself left the combined share count unchanged.</p>
+        <ResearchShare title={title} url={canonical(path)} />
         <figure style={{ margin: '26px 0', background: 'var(--cp-white)', padding: 16, borderRadius: 10, border: '1px solid var(--cp-border)' }}>
           <figcaption style={{ fontWeight: 700, marginBottom: 12 }}>Direct common shares held by the trust</figcaption>
           {balances.map(([stage, count]) => <div key={stage} style={{ borderTop: '1px solid var(--cp-border)', display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, padding: '9px 0', fontSize: 15 }}>
