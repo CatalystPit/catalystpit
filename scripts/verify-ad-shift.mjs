@@ -288,10 +288,10 @@ L('⚠️ 9 — the shell margin is resolved before first paint');
   const script = shellPrePaintScript();
   const layout = src('src/app/layout.jsx');
   ok('⚠️ the pre-paint script is in the document head', layout.includes('shellPrePaintScript()'));
-  ok('⚠️ it sets both margins that the docks reserve',
-    script.includes('--cp-tape') && script.includes('--cp-pit'));
-  ok('⚠️ it reads the same preference keys the docks write',
-    script.includes(TAPE_PREF_KEY) && script.includes(PIT_PREF_KEY));
+  ok('⚠️ it reserves Tape space only and leaves no chat gutter',
+    script.includes('--cp-tape') && !script.includes('--cp-pit') && !layout.includes('PitDock') && !layout.includes('--cp-pit') && layout.includes('--cp-watch'));
+  ok('⚠️ it ignores saved chat preferences and honors the Tape preference',
+    script.includes(TAPE_PREF_KEY) && !script.includes(PIT_PREF_KEY));
   ok('⚠️ it reserves the same width the docks reserve',
     script.includes(`${m('widthdrift') ? 999 : DOCK_PANEL_W}px`),
     `script must carry ${DOCK_PANEL_W}px`);
@@ -332,7 +332,6 @@ L('⚠️ 9 — the shell margin is resolved before first paint');
   }
   for (const [file, v] of [
     ['src/components/XTapeDock.jsx', '--cp-tape'],
-    ['src/components/PitDock.jsx', '--cp-pit'],
     ['src/components/WatchlistDock.jsx', '--cp-watch'],
   ]) {
     // ⚠️ THE MUTATION REWRITES THE SOURCE THE ASSERTION READS, which is the only way to simulate a
@@ -378,7 +377,6 @@ L('⚠️ 11 — one source of truth for the dock width, the breakpoint and the 
   // corrects it after paint and the shift comes back, with one more place to look for it.
   for (const [file, key] of [
     ['src/components/XTapeDock.jsx', TAPE_PREF_KEY],
-    ['src/components/PitDock.jsx', PIT_PREF_KEY],
     ['src/components/WatchlistDock.jsx', WATCH_PREF_KEY],
   ]) {
     const s = code(file);

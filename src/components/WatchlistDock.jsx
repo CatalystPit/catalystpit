@@ -1,9 +1,6 @@
 'use client';
 
-// WatchlistDock — the signed-in user's watchlist as a collapsible right-edge dock, mirroring the
-// Tape (left) and Pit chat (right) docks. Sits on the TOP half of the right edge (Pit chat takes
-// the bottom half); lets us keep Watchlist off the top nav. Desktop signed-in only — mobile keeps
-// the Watchlist link in the burger menu. Pushes content via --cp-watch (shell margin = max of docks).
+// Signed-in desktop watchlist. Mobile uses the navigation menu.
 
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
@@ -13,10 +10,8 @@ import { C, TickerLogo, fmt2 } from '../lib/cp-shared';
 import { DOCK_MOBILE_Q, DOCK_PANEL_W, WATCH_PREF_KEY, setShellVar } from '../lib/dock-shell.mjs';
 
 // ⚠️ THE ONE DOCK THE PRE-PAINT SCRIPT DOES NOT RESOLVE, because this one is signed-in only and a
-// synchronous script cannot know that without reading a session cookie. It costs nothing while the
-// Pit dock is open — the shell's right margin is max(--cp-pit, --cp-watch) and both are the same
-// 330px — which is why the width is shared from one constant rather than merely equal by habit.
-const PANEL_W = DOCK_PANEL_W;        // match the Pit chat + Tape dock width
+// synchronous script cannot know that without reading a session cookie.
+const PANEL_W = DOCK_PANEL_W;        // match the Tape width
 const MOBILE_Q = DOCK_MOBILE_Q;
 const PREF_KEY = WATCH_PREF_KEY;
 
@@ -302,7 +297,7 @@ export default function WatchlistDock() {
   return (
     <>
       <button onClick={() => toggle()} aria-label={open ? 'Collapse watchlist' : 'Open watchlist'}
-        style={{ position: 'fixed', top: '25%', right: open ? PANEL_W : 0, transform: 'translateY(-50%)',
+        style={{ position: 'fixed', top: '50%', right: open ? PANEL_W : 0, transform: 'translateY(-50%)',
           zIndex: 61, transition: 'right 0.25s ease', display: 'flex', flexDirection: 'column',
           alignItems: 'center', gap: 6, padding: '12px 7px', cursor: 'pointer',
           background: C.green, color: '#fff', border: 'none', borderRadius: '8px 0 0 8px',
@@ -315,7 +310,7 @@ export default function WatchlistDock() {
         </span>
       </button>
 
-      <div style={{ position: 'fixed', top: 0, right: 0, height: '50vh', width: PANEL_W, zIndex: 60,
+      <div style={{ position: 'fixed', top: 0, right: 0, height: '100dvh', width: PANEL_W, zIndex: 60,
         transform: open ? 'translateX(0)' : 'translateX(100%)', transition: 'transform 0.25s ease',
         boxShadow: open ? '-8px 0 24px rgba(0,0,0,0.12)' : 'none', pointerEvents: open ? 'auto' : 'none' }}>
         {open && <Body onClose={() => toggle(false)} />}
