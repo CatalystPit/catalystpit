@@ -69,6 +69,7 @@ export const canonical = (path = '/') => {
 //
 // /dividends is the single best-indexable page we have. It was reachable only by crawling links.
 export const INDEXABLE_ROUTES = [
+  { path: '/research/filing-challenge', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/research', priority: 0.8, changeFrequency: 'weekly' },
   { path: '/pricing', priority: 0.6, changeFrequency: 'monthly' },
   { path: '/research/hershey-trust-share-conversion-december-2026', priority: 0.7, changeFrequency: 'yearly' },

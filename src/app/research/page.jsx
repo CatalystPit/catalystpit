@@ -27,6 +27,7 @@ export default function FormGuide() {
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--cp-green)', letterSpacing: 1 }}>CATALYST PIT RESEARCH · DEC 19, 2026</div>
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
         <p>Can an insider sell 30,000 shares and still end up with nearly two million more common shares? Hershey Trust did. The answer is in the transaction codes and the ownership balances.</p>
+        <p><a style={link} href="/research/filing-challenge">Test yourself on three real filings →</a></p>
         <h2 style={heading}>What do P, S and C mean?</h2>
         <p>Start in Table I for common stock. Column 3 identifies the transaction. The A or D in column 4 tells you whether shares came in or went out. Those letters alone cannot tell you whether anyone paid cash.</p>
         <dl style={{ margin: '18px 0', padding: '4px 20px', background: 'var(--cp-white)', borderRadius: 10, border: '1px solid var(--cp-border)' }}>
