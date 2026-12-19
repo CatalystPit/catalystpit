@@ -293,6 +293,39 @@ async function clusterCandidates() {
   return res.rows ?? res;
 }
 
+// ⚠️ ONE EXISTENCE CHECK IN PLACE OF N INSERTS THAT CANNOT DO ANYTHING.
+//
+// (source, source_uid) is a unique constraint and a conflicting insert does `continue` and nothing
+// else — the fold update below runs only when the insert SUCCEEDED. So re-inserting an item this
+// feed has already given us is a statement whose only possible outcome is a no-op.
+//
+// That was measured, not assumed: pg_stat_statements over 26 days showed 22,111,471 calls to the
+// insert returning 84,024 rows — 99.62% no-ops — because a sweep re-reads the same feed window every
+// few seconds, ~9 times a minute, 1,440 minutes a day. Each of those statements is also a billed
+// Vercel observability event and a Neon query, which together made this one statement roughly 59%
+// of ALL observability events on the account.
+//
+// Filtering here rather than inside dedupeAndInsert is deliberate: dedupeAndInsert returns early on
+// an empty array BEFORE calling clusterCandidates(), so an unchanged feed now also skips that
+// 600-row wide read (731,723 calls returning 439,033,800 rows over the same window).
+//
+// ⚠️ IT KEYS ON (source, source_uid) ONLY. The content_hash constraint catches the SAME event
+// arriving on a DIFFERENT feed, and those must still reach the insert so the fold can record the
+// corroborating source. Skipping them here would silently drop that evidence.
+//
+// uids go over as jsonb, not a `{...}` array literal: a source_uid is frequently a URL or GUID and
+// may contain a comma or brace, which would corrupt an array literal.
+async function filterUnseen(source, events) {
+  const uids = [...new Set(events.map((e) => e.source_uid).filter(Boolean))];
+  if (!uids.length) return events;
+  const res = await db.execute(sql`
+    select source_uid from primary_events
+     where source = ${source}
+       and source_uid in (select jsonb_array_elements_text(${JSON.stringify(uids)}::jsonb))`);
+  const seen = new Set((res.rows ?? res).map((r) => r.source_uid));
+  if (!seen.size) return events;
+  return events.filter((e) => !e.source_uid || !seen.has(e.source_uid));
+}
 // Assign a cluster and insert, ONE event at a time, appending each inserted row to the candidate
 // list as it goes. Interleaving matters: a batch-then-insert design cannot let two items in the
 // same sweep collapse together, because neither has a seq yet for the other to point at. Doing it
@@ -372,8 +405,16 @@ export async function runPrimarySources({ only = null, budgetMs = 0, onNew = nul
         continue;
       }
       const events = res.items.map((it) => normalize(feed, it));
-      await resolveTickers(events);
-      const ins = await dedupeAndInsert(events);
+      // Drop the items this feed has already given us before doing any work on them: resolveTickers
+      // and clusterCandidates both cost real queries, and neither can change an item that is about
+      // to conflict away. `events.length` is still what gets reported as `seen`, so the feed's own
+      // counters keep meaning "items this feed offered", not "items that were new".
+      const fresh = await filterUnseen(feed.source, events);
+      let ins = { written: 0, folded: 0 };
+      if (fresh.length) {
+        await resolveTickers(fresh);
+        ins = await dedupeAndInsert(fresh);
+      }
       const n = ins.written;
       folded += ins.folded;
       written += n; sweepWrote += n;
