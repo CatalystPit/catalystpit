@@ -91,19 +91,28 @@ export async function loadDiscovery({ limit = DISCOVERY_LIMIT } = {}) {
       union all
       select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
     )
-    select cat, rn, ticker, company, sector, price, change_pct, volume, rel_vol, market_cap, rsi14,
-           hi52, lo52, insider_net_90d, insider_buyers_90d, fund_net_qoq, updated_at
-      from ranked
-     order by cat, rn`);
+    -- ⚠️ THE ELIGIBLE UNIVERSE IS COUNTED, NOT ASSERTED. The surface states how many securities these
+    -- rankings are drawn from, and that number changes every night as the snapshot rebuilds — so it
+    -- is read from the same materialized CTE the rankings use rather than written into the component
+    -- as a figure that was true once. One extra aggregate over a CTE already in memory.
+    , meta as (select count(*)::int as universe_n from base)
+    select r.cat, r.rn, r.ticker, r.company, r.sector, r.price, r.change_pct, r.volume, r.rel_vol,
+           r.market_cap, r.rsi14, r.hi52, r.lo52, r.insider_net_90d, r.insider_buyers_90d,
+           r.fund_net_qoq, r.updated_at, m.universe_n
+      from ranked r cross join meta m
+     order by r.cat, r.rn`);
 
   const out = {
     asOf: null,
+    universe: null,
     gainers: [], losers: [], mostActive: [], unusualVolume: [], high52: [], low52: [],
     overbought: [], oversold: [], insiderBuying: [], insiderClusters: [], congressBuying: [],
     institutionalAccumulation: [], multipleCatalysts: [],
   };
   for (const r of rows(res)) {
     if (!out.asOf && r.updated_at) out.asOf = new Date(r.updated_at).toISOString();
+    if (out.universe == null && r.universe_n != null) out.universe = Number(r.universe_n);
+    if (out.universe == null && r.universe_n != null) out.universe = Number(r.universe_n);
     const bucket = out[r.cat];
     if (!bucket) continue;
     bucket.push({
@@ -153,5 +162,39 @@ export async function loadRecentEarnings({ limit = DISCOVERY_LIMIT, days = 14 } 
     reportDate: r.report_date ? String(r.report_date) : null,
     filedAt: r.filed_at ? new Date(r.filed_at).toISOString() : null,
     filingUrl: r.filing_url ? String(r.filing_url) : null,
+  }));
+}
+
+/**
+ * The next fortnight of ex-dividend dates.
+ *
+ * ⚠️ IT GOES THROUGH calendarRange(), NOT A QUERY OF ITS OWN, AND THAT IS NOT TIDINESS.
+ * dividend_events is keyed on (source, source_event_id), so every provider that has ever run holds
+ * its own row for the same corporate action — a float written as 0.36719999999999997 rather than
+ * 0.3672, a payment_date one provider leaves null, a supplemental another splits out. Reading the
+ * table directly renders the same dividend two or three times. calendarRange applies
+ * calendarConditions, which pins exactly one display source; that is the whole reason it exists.
+ *
+ * ⚠️ AND IT RESPECTS dividendsVisible(). The calendar is behind DIVIDENDS_PUBLIC_ENABLED, which is
+ * per-environment: production has it on (the live /dividends serves 185 ticker links) while a local
+ * .env.local may not. Returning [] when the flag is off means the panel simply does not render
+ * wherever dividends are gated, rather than this surface quietly becoming a second, ungated door to
+ * the same data.
+ */
+export async function loadUpcomingDividends({ limit = DISCOVERY_LIMIT, days = 14 } = {}) {
+  const [{ dividendsVisible }, { calendarRange }] = await Promise.all([
+    import('./dividends/providers/index.mjs'),
+    import('./dividends/dividend-store'),
+  ]);
+  if (!dividendsVisible()) return [];
+  const from = new Date().toISOString().slice(0, 10);
+  const to = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+  const rowsOut = await calendarRange({ from, to, mode: 'ex', limit });
+  return (rowsOut || []).map((r) => ({
+    ticker: String(r.ticker),
+    company: r.company ? String(r.company) : null,
+    exDate: r.ex_dividend_date ? String(r.ex_dividend_date).slice(0, 10) : null,
+    payDate: r.payment_date ? String(r.payment_date).slice(0, 10) : null,
+    amount: r.cash_amount == null ? null : Number(r.cash_amount),
   }));
 }
