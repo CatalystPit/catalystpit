@@ -1,0 +1,197 @@
+{
+  "gainers": {
+    "tickers": [
+      "BGLC",
+      "EUDA",
+      "NWCL",
+      "CABO",
+      "ZDGE",
+      "AIFC",
+      "MOBX",
+      "BGDE",
+      "GSHR",
+      "ARAI"
+    ],
+    "total": 3621
+  },
+  "losers": {
+    "tickers": [
+      "AEI",
+      "IZM",
+      "YMAT",
+      "CD",
+      "INDP",
+      "BNKK",
+      "PRGS",
+      "TRLV",
+      "PMAX",
+      "PWP"
+    ],
+    "total": 3621
+  },
+  "mostActive": {
+    "tickers": [
+      "ANT",
+      "SPCX",
+      "NVDA",
+      "INTC",
+      "AAPL",
+      "SNDK",
+      "ROIV",
+      "LAES",
+      "BGLC",
+      "AVGO"
+    ],
+    "total": 3621
+  },
+  "unusualVolume": {
+    "tickers": [
+      "BGLC",
+      "ATER",
+      "CCII",
+      "ARE",
+      "ADAM",
+      "AGNT",
+      "CDNA",
+      "ARKO",
+      "ATLQ",
+      "ALNY"
+    ],
+    "total": 210
+  },
+  "high52": {
+    "tickers": [
+      "GSHR",
+      "SORN",
+      "TGE",
+      "KXIN",
+      "GCL",
+      "BGIN",
+      "ANT",
+      "ATER",
+      "MOBI",
+      "IMMR"
+    ],
+    "total": 97
+  },
+  "low52": {
+    "tickers": [
+      "PWP",
+      "BUUU",
+      "ELDN",
+      "DFH",
+      "ANNX",
+      "ANIX",
+      "AGXI",
+      "IPXG",
+      "AGRZ",
+      "GYRE"
+    ],
+    "total": 72
+  },
+  "overbought": {
+    "tickers": [
+      "RREV",
+      "TRGS",
+      "VHCP",
+      "SORN",
+      "GSHR",
+      "HPAI",
+      "ACP",
+      "BNED",
+      "AZI",
+      "WIMI"
+    ],
+    "total": 238
+  },
+  "oversold": {
+    "tickers": [
+      "GABC",
+      "FMNB",
+      "MPB",
+      "PB",
+      "BANF",
+      "PCYO",
+      "FMBH",
+      "EFSC",
+      "WSBC",
+      "STBA"
+    ],
+    "total": 682
+  },
+  "insiderBuying": {
+    "tickers": [
+      "LONA",
+      "KYMR",
+      "LEN",
+      "DAL",
+      "KOD",
+      "GPI",
+      "ROL",
+      "ADRX",
+      "BORR",
+      "GME"
+    ],
+    "total": 732
+  },
+  "insiderClusters": {
+    "tickers": [
+      "SPG",
+      "MTDR",
+      "UPBD",
+      "FUL",
+      "LRMR",
+      "BBT",
+      "RMIX",
+      "DTI",
+      "MPB",
+      "LFMD"
+    ],
+    "total": 305
+  },
+  "congressBuying": {
+    "tickers": [
+      "AAPL",
+      "NVDA",
+      "MSFT",
+      "AMZN",
+      "AVGO",
+      "LLY",
+      "MU",
+      "AMD",
+      "JPM",
+      "CSCO"
+    ],
+    "total": 45
+  },
+  "institutionalAccumulation": {
+    "tickers": [
+      "XOM",
+      "CRWD",
+      "SPCX",
+      "APH",
+      "MNST",
+      "MU",
+      "MBGL",
+      "PLTR",
+      "AMZN",
+      "NVDA"
+    ],
+    "total": 2224
+  },
+  "multipleCatalysts": {
+    "tickers": [
+      "COUR",
+      "SRRK",
+      "MP",
+      "CLF",
+      "USAR",
+      "HUBS",
+      "ITG",
+      "FLOC",
+      "MPB",
+      "ASTS"
+    ],
+    "total": 34
+  }
+}

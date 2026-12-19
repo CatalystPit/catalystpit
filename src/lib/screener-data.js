@@ -27,6 +27,7 @@ import { computeConfluence } from './confluence';
 import { isSicDescription } from './sic-descriptions.mjs';
 import { resolveClassifications, secTickerIndex } from './market/sec-classification.mjs';
 import { sessionVolume } from './market/session-volume.mjs';
+import { classifyStaleness, resolveVolume } from './market/volume-staleness.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
@@ -1481,6 +1482,55 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   mark('enrich');
   // Market-wide licensed closes and daily volume statistics.
   const poly = await licensedEod();
+  // ⚠️ ONE BOUNDED QUERY, AND ONLY FOR THE SECURITIES THAT NEED JUDGING. Securities WITH a current bar
+  // need no staleness signal at all, so this covers only those without one — 424 rows on 2026-12-18,
+  // not 18,354. It reads tables we already maintain (ticker_daily_candles, eightk_filings,
+  // insider_trades): no vendor call, no new table, no new job.
+  //
+  // ⚠️ gap_sessions COUNTS LICENSED SESSIONS, NOT CALENDAR DAYS. A Friday bar missing on Monday is a
+  // one-session gap; counting days would make every weekend look like a three-day outage and a
+  // Thanksgiving week worse still.
+  const staleByT = new Map();
+  const prevVol = new Map();
+  if (poly) {
+    const staleRows = await db.execute(sql`
+      with sessions as (
+        select date from ticker_daily_candles
+         where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date <= ${poly.date}::date
+         group by date order by date desc limit 400),
+      last_bar as (
+        select c.ticker, max(c.date) as d
+          from ticker_daily_candles c
+         where c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+         group by c.ticker
+        having max(c.date) < ${poly.date}::date)
+      select l.ticker,
+             (select count(*) from sessions s where s.date > l.d)::int as gap_sessions,
+             exists (select 1 from eightk_filings e where e.ticker = l.ticker
+                      and (e.items like '%25-NSE%' or e.items like '%3.01%' or e.items like '%2.01%')) as delist_signal,
+             (exists (select 1 from eightk_filings e where e.ticker = l.ticker
+                       and e.filed_at > now() - interval '120 days')
+              or exists (select 1 from insider_trades i where i.ticker = l.ticker
+                          and i.filing_date > current_date - 120)) as issuer_filing
+        from last_bar l`);
+    for (const r of (staleRows.rows ?? staleRows)) {
+      staleByT.set(r.ticker, {
+        gapSessions: Number(r.gap_sessions),
+        delistSignal: r.delist_signal === true,
+        issuerFiling: r.issuer_filing === true,
+      });
+    }
+    // ⚠️ THE AVERAGE THAT MAY BE PRESERVED IS THE ONE ALREADY STORED, never a recomputed one:
+    // recomputing over a window whose latest sessions are missing would change the number while
+    // presenting it as unchanged.
+    if (staleByT.size) {
+      const prior = await db.execute(sql`
+        select ticker, avg_vol from screener_stocks
+         where avg_vol is not null
+           and ticker in (select unnest(${sql.raw(textArrayLiteral([...staleByT.keys()]))}))`);
+      for (const r of (prior.rows ?? prior)) prevVol.set(r.ticker, Number(r.avg_vol));
+    }
+  }
   if (poly) poly.map.forEach((_, t) => { if (CLEAN_SYM.test(t)) addTicker(t); });
   const insByT = new Map(insRows.map((r) => [r.ticker, r]));
   const conByT = new Map(conRows.map((r) => [r.ticker, r]));
@@ -1621,7 +1671,26 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const rowsOut = tickers.map((t) => {
     const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), s = siByT.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
     const floatShares = f?.floatShares ?? null;   // always null: see the ticker_float note above
-    const vol = pg?.volume ?? null;
+    // ⚠️ THREE FIGURES, ONE DECISION PER SECURITY — see lib/market/volume-staleness.mjs. A missing bar
+    // cleared volume, avg_vol and rel_vol together, which is right for a delisted shell and wrong for
+    // a vendor hiccup: avg_vol is a THIRTY-SESSION average and does not become false because one
+    // session is absent. Clearing it also drops the security out of `avg_vol >= 100000`, the liquidity
+    // filter every ranking surface is built on. Measured: 147 liquid securities and 11 inside the
+    // eligible discovery universe were affected, of which 9 are genuinely delisted and 2 (FULC, TGL)
+    // are ingestion failures that should NOT have lost their average.
+    const stale = staleByT.get(t);
+    const resolved = resolveVolume({
+      session: pg ? { volume: pg.volume, avgVol: pg.avgVol, relVol: pg.relVol } : {},
+      previousAvgVol: prevVol.get(t) ?? null,
+      staleness: classifyStaleness({
+        hasCurrentBar: !!pg,
+        gapSessions: stale?.gapSessions ?? null,
+        delistSignal: !!stale?.delistSignal,
+        issuerFiling: !!stale?.issuerFiling,
+        baselineComplete: pg ? pg.avgVol != null : false,
+      }),
+    });
+    const vol = resolved.volume;
     const px = tk?.price ?? pg?.price ?? priceMap.get(t)?.price ?? null;
     const mcap = m?.marketCap ?? null;
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
@@ -1633,7 +1702,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       price: px, changePct: tk?.changePct ?? pg?.changePct ?? priceMap.get(t)?.changePct ?? null,
       changeFromOpen: pg?.changeFromOpen ?? null, gap: pg?.gap ?? null,
       dividendYield: (m?.annualDividend && px > 0) ? (m.annualDividend / px) * 100 : null,
-      volume: vol, avgVol: pg?.avgVol ?? null, relVol: pg?.relVol ?? null,
+      volume: vol, avgVol: resolved.avgVol, relVol: resolved.relVol,
       // fundamentals — price-dependent ratios computed here with fresh price; rest copied from the table
       // ⚠️ `> 0` IS NOT THE SAME TEST AS "IS A REPORTED EARNINGS FIGURE".
       //
@@ -1728,6 +1797,10 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         price: sql`coalesce(excluded.price, screener_stocks.price)`, changePct: sql`coalesce(excluded.change_pct, screener_stocks.change_pct)`,
         // A missing market snapshot preserves the last complete volume set. Within a
         // real snapshot a missing bar must clear all three values together.
+        // ⚠️ excluded, NOT coalesce, AND THE DECISION IS ALREADY MADE. rowsOut resolved each of the
+        // three per security through volume-staleness, so a preserved average arrives here as a real
+        // value and a cleared one arrives as null. A coalesce here would override that and keep a
+        // delisted security's average forever, which is the contamination being fixed.
         ...(poly ? { volume: sql`excluded.volume`, avgVol: sql`excluded.avg_vol`, relVol: sql`excluded.rel_vol` } : {}),
         floatShares: sql`excluded.float_shares`, sharesOut: sql`excluded.shares_out`, shortFloat: sql`excluded.short_float`, daysToCover: sql`excluded.days_to_cover`,
         rsi14: sql`excluded.rsi14`, sma20: sql`excluded.sma20`, sma50: sql`excluded.sma50`, sma200: sql`excluded.sma200`,
