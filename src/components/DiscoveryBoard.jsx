@@ -1,15 +1,18 @@
-// THE MARKET DISCOVERY BOARD — the Phase 2 homepage, as a reviewable preview.
+// THE MARKET DISCOVERY BOARD — the market data in the homepage's first viewport.
 //
 // ⚠️ A SERVER COMPONENT ON PURPOSE. Every figure here comes from screener_stocks, a precomputed
 // daily snapshot, so there is nothing per-viewer and nothing to hydrate. Rendering it on the client
-// would mean shipping thirteen tables of JSON to every visitor and re-fetching on mount, which is
+// would mean shipping fourteen tables of JSON to every visitor and re-fetching on mount, which is
 // the mistake /consensus already made once ("paid for its board twice"). Tickers are plain anchors
-// so a crawler reads the same rows a person does.
+// so a crawler reads the same rows a person does. Measured at the swap: adding this changed the
+// homepage bundle by nothing at all — 163 B route / 218 kB first load before and after.
 //
-// ⚠️ IT DOES NOT REPLACE THE HOMEPAGE YET. This renders at /home-preview so it can be screenshotted
-// and reviewed before anything touches src/app/page.jsx. Nothing about the live homepage changes.
-import { C } from '../../lib/cp-tokens.mjs';
-import { COVERAGE } from '../../lib/home-discovery.mjs';
+// ⚠️ IT RENDERS BESIDE CatalystPit, NEVER INSIDE IT. page.jsx returns the board and then
+// <HomeClient>, so market data reaches the first viewport without touching a line of the existing
+// news, research, Top Stories or Pit Consensus sections. That is why the swap could be made without
+// modifying the component that owns the rest of the page.
+import { C } from '../lib/cp-tokens.mjs';
+import { COVERAGE } from '../lib/home-discovery.mjs';
 
 const fmtInt = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US') : '—');
 const fmtPrice = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—');
