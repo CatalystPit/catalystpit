@@ -28,13 +28,20 @@ import TickerInsidersView from './TickerInsidersView';
 // a paywall hole and cloaking. Nothing on this page is entitled, which is what makes a shared
 // cached copy correct.
 
-// One hour, matching the canonical ticker route, and for the same reason: the HTML cannot change
-// faster than the model it is built from, which holds for six hours.
+// Six hours, matching the canonical ticker route, and for the same reason: the HTML cannot change
+// faster than the model it is built from, which holds for six hours — so an hourly window spent
+// five sixths of its regenerations rebuilding identical bytes. Measured 2026-12-19: 44,493 ISR
+// write units in 24h on this route, 294,968,152 bytes, ~6.6KB per unit.
+//
+// ⚠️ AND IT WITHHOLDS NOTHING, because of the free cutoff recorded below: this page is already
+// bounded to the end-of-day research product and shows no entitled filing to anyone. Pro buys
+// freshness through the client-fetched tab, which this window does not touch. A six-hour server
+// window therefore cannot delay a filing that an anonymous visitor was ever going to be shown.
 //
 // ⚠️ A LITERAL, NOT AN IMPORTED CONSTANT. Next statically analyses this export at build time and an
 // imported identifier is accepted and then silently ignored — the defect that left ~19,750 ticker
 // pages uncacheable through a deploy that looked correct.
-export const revalidate = 3600;
+export const revalidate = 21600;
 
 // ⚠️ AN EMPTY LIST, AND DELETING IT PUTS THE ROUTE BACK ON private, no-store. A dynamic segment only
 // joins the incremental cache once generateStaticParams EXISTS; `revalidate` alone does nothing.

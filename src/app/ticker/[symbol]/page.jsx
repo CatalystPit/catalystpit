@@ -34,9 +34,22 @@ import TickerPage from './TickerPage';
 // star, alerts and the chart are the client component's work and stay the client component's work.
 // This is the same argument that made the homepage shareable: see src/app/page.jsx.
 //
-// ⚠️ ONE HOUR, NOT FIVE MINUTES, and the number is not arbitrary. The server HTML here cannot
-// change faster than the bundle it is built from, and that bundle holds for six hours. An hour is
-// a deliberately conservative fraction of it.
+// ⚠️ SIX HOURS, MATCHING THE BUNDLE IT IS BUILT FROM — the number is not arbitrary and it is no
+// longer a "conservative fraction". The server HTML here cannot change faster than
+// getTickerSeoBundle, which is an unstable_cache with a SIX-HOUR window. At one hour, five
+// regenerations in every six re-rendered byte-identical HTML from the same cached bundle.
+//
+// Measured 2026-12-19 over 24h on this route: 16,170 MISS / 8,666 STALE / 11,305 HIT, and ISR
+// write units are billed by BYTES, not by entry — 898,163,385 bytes over 138,573 units is ~6.5KB
+// per unit, ~35KB per render. The STALE third of that was work with no output.
+//
+// ⚠️ WHY THIS COSTS NO FRESHNESS THAT A READER CAN SEE. Nothing on this page is per-viewer and
+// nothing on it is live: prices, entitlements, the watchlist star, alerts and the chart are the
+// client component's work (/api/ticker, /api/financials, /api/me/plan), so a longer server window
+// cannot stale a price or a subscriber tier. What is cached is identity — company name, exchange,
+// sector, the JSON-LD — which upstream lags by weeks anyway when it changes at all: EDGAR's
+// conformed name trails a merger for weeks. Worst-case staleness relative to the bundle moves from
+// ~1h to ~6h on data whose own source is already six hours old.
 //
 // ⚠️ THE CASING REDIRECT STAYS IN THIS FILE AND STAYS DYNAMIC, WHICH IS THE POINT. Page() awaits
 // searchParams only on the `raw !== sym` branch, so a request for the canonical uppercase URL never
@@ -45,7 +58,7 @@ import TickerPage from './TickerPage';
 // PATH, so a cached 308 would have to send /ticker/aapl?tab=news and /ticker/aapl?tab=insiders to
 // the same place. verify-ticker-cache.mjs measures both, because the reasoning is only as good as
 // the measurement.
-export const revalidate = 3600;
+export const revalidate = 21600;
 
 // ⚠️ AN EMPTY LIST, AND DELETING IT PUTS THE ROUTE BACK ON private, no-store.
 //

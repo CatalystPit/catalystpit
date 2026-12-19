@@ -194,7 +194,7 @@ L('5. the page is cacheable, and stays cacheable');
   // IGNORES it — the exact trap the homepage work hit with HOME_CACHE_SECONDS.
   ok('⚠️ revalidate is exported as a numeric literal', /^export const revalidate = \d+;$/m.test(page));
   const n = Number((page.match(/^export const revalidate = (\d+);$/m) || [])[1]);
-  ok('revalidate is an hour', n === 3600);
+  ok('revalidate matches the six-hour window of the bundle it renders from', n === 21600);
   // ⚠️ AND THE LINE THAT ACTUALLY TURNED THE CACHE ON. `revalidate` by itself was measured to do
   // nothing at all: no dynamicRoutes entry, route printed `ƒ`, second request still no-store. A
   // dynamic segment joins the incremental cache only once generateStaticParams exists. It looks
@@ -373,10 +373,10 @@ if (MUTATE) {
     ['generateStaticParams enumerates 19,750 symbols at build time', PAGE,
       (s) => s.replace('export async function generateStaticParams() { return []; }',
         "import { knownSymbols } from '../../../lib/ticker-resolve.server.mjs';\nexport async function generateStaticParams() { return (await knownSymbols()).map((symbol) => ({ symbol })); }")],
-    ['revalidate removed entirely', PAGE, (s) => s.replace(/export const revalidate = 3600;/, '')],
+    ['revalidate removed entirely', PAGE, (s) => s.replace(/export const revalidate = 21600;/, '')],
     ['revalidate is an imported identifier, which Next ignores', PAGE,
-      (s) => s.replace('export const revalidate = 3600;', 'const HOUR = 3600;\nexport const revalidate = HOUR;')],
-    ['revalidate shortened to a value nobody chose', PAGE, (s) => s.replace('= 3600;', '= 60;')],
+      (s) => s.replace('export const revalidate = 21600;', 'const SIX_HOURS = 21600;\nexport const revalidate = SIX_HOURS;')],
+    ['revalidate shortened to a value nobody chose', PAGE, (s) => s.replace('= 21600;', '= 60;')],
     ['the page reads searchParams again', PAGE,
       (s) => s.replace('export default async function Page({ params }) {', 'export default async function Page({ params, searchParams }) {\n  const sp = await searchParams;')],
     ['the backstop 308 is deleted', PAGE, (s) => s.replace('if (raw !== sym) permanentRedirect(tickerPath(sym));', '')],
