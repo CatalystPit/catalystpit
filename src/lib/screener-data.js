@@ -26,6 +26,7 @@ function textArrayLiteral(values) {
 import { computeConfluence } from './confluence';
 import { isSicDescription } from './sic-descriptions.mjs';
 import { resolveClassifications, secTickerIndex } from './market/sec-classification.mjs';
+import { sessionVolume } from './market/session-volume.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
@@ -910,26 +911,34 @@ async function licensedEod() {
   const dates = pickSessionDates(counted);
   if (!dates.length) return null;
 
-  const rows = await db.execute(sql`
-    select ticker, date::text as date, open, high, low, close, volume
-      from ticker_daily_candles
-     where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date::text = any(${sql.raw(textArrayLiteral(dates))})`);
-
+  // One statement and one returned summary per current ticker. Use the same session
+  // quorum for the numerator and the two closes. A sparse listing still gets its
+  // last 30 observations, without transferring history to the function.
   const latest = dates[0], prev = dates[1] || null;
-  const prevClose = new Map();
-  const today = new Map();
-  for (const r of (rows.rows ?? rows)) {
-    if (r.date === prev) prevClose.set(r.ticker, Number(r.close));
-    else if (r.date === latest) today.set(r.ticker, r);
-  }
-  if (!today.size) return null;
+  const rows = await db.execute(sql`
+    select c.ticker, c.open, c.close, c.volume, p.close as previous,
+           v.observations, v.known, v.average, v.minimum
+      from ticker_daily_candles c
+      left join ticker_daily_candles p on p.ticker = c.ticker and p.date = ${prev}::date
+        and p.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+      cross join lateral (
+        select count(*)::int as observations, count(volume)::int as known,
+               avg(volume)::float8 as average, min(volume) as minimum
+          from (select b.volume from ticker_daily_candles b
+                 where b.ticker = c.ticker and b.date <= c.date
+                   and b.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+                 order by b.date desc limit 30) recent
+      ) v
+     where c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and c.date = ${latest}::date`);
+  const today = rows.rows ?? rows;
+  if (!today.length) return null;
 
   const map = new Map();
-  for (const [t, x] of today) {
-    const c = Number(x.close), o = Number(x.open), v = Number(x.volume);
-    const pc = prevClose.get(t);
+  for (const x of today) {
+    const t = x.ticker, c = Number(x.close), o = Number(x.open);
+    const pc = Number(x.previous);
     map.set(t, {
-      price: c, open: o, volume: v,
+      price: c, open: o, ...sessionVolume(x),
       changePct: (pc && pc > 0) ? ((c - pc) / pc) * 100 : null,
       changeFromOpen: (o && o > 0 && c != null) ? ((c - o) / o) * 100 : null,
       gap: (pc && pc > 0 && o != null) ? ((o - pc) / pc) * 100 : null,
@@ -1470,7 +1479,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   si.forEach((r) => { if (r.ticker && CLEAN_SYM.test(r.ticker) && (r.avg || 0) >= MIN_LIQUID_VOL) addTicker(r.ticker); });
 
   mark('enrich');
-  // Polygon grouped-daily → market-wide EOD price/volume/change (the real universe + prices).
+  // Market-wide licensed closes and daily volume statistics.
   const poly = await licensedEod();
   if (poly) poly.map.forEach((_, t) => { if (CLEAN_SYM.test(t)) addTicker(t); });
   const insByT = new Map(insRows.map((r) => [r.ticker, r]));
@@ -1483,32 +1492,38 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // 3) Technicals from candles (chunked). Only for tickers we have candles for.
   //
   // ⚠️ THE DEADLINE IS CHECKED PER CHUNK, NOT PER PASS. Each iteration transfers roughly 150
-  // tickers × 274 sessions of OHLCV, so the loop's cost scales with the candle table and has grown
+  // tickers × at most 253 sessions of HLC, so the loop's cost scales with the candle table and has grown
   // every week since the Tiingo backfill started — it is the single phase most likely to be holding
   // the function when the platform kills it. Stopping early costs a ticker nothing visible: the
   // carried-forward prevTech values below are exactly what a ticker outside maxCandleTickers has
   // always been served, and the screener-technicals cron recomputes the tail on its own schedule.
   const tech = new Map();
-  const candleSet = candleTickers.slice(0, maxCandleTickers);
+  const candleSet = poly ? [...poly.map.keys()].sort().slice(0, maxCandleTickers) : [];
   let techChunks = 0;
   for (let i = 0; i < candleSet.length; i += 150) {
     if (elapsed() > PHASE_WALLS.technicals) { skipped.push(`technicals(${techChunks}/${Math.ceil(candleSet.length / 150)} chunks)`); break; }
     techChunks++;
     const batch = candleSet.slice(i, i + 150);
-    const rows = await db.select({ ticker: tickerDailyCandles.ticker, date: tickerDailyCandles.date, high: tickerDailyCandles.high, low: tickerDailyCandles.low, close: tickerDailyCandles.close, volume: tickerDailyCandles.volume })
-      .from(tickerDailyCandles).where(inArray(tickerDailyCandles.ticker, batch)).orderBy(tickerDailyCandles.ticker, tickerDailyCandles.date);
+    // 253 closes cover the longest reader here (252-session performance).
+    const chunk = await db.execute(sql`
+      select t.ticker, b.date, b.high, b.low, b.close
+      from unnest(${sql.raw(textArrayLiteral(batch))}) as t(ticker)
+      cross join lateral (
+        select date, high, low, close from ticker_daily_candles
+        where ticker = t.ticker and date <= ${poly.date}::date
+          and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+        order by date desc limit 253
+      ) b order by t.ticker, b.date`);
+    const rows = chunk.rows ?? chunk;
     const grouped = new Map();
     for (const r of rows) { const a = grouped.get(r.ticker) || []; a.push(r); grouped.set(r.ticker, a); }
     for (const [t, series] of grouped) {
       if (series.length < 2) continue;
       const closes = series.map((s) => s.close);
       const last = series[series.length - 1], prev = series[series.length - 2];
-      const vols = series.map((s) => s.volume);
-      const avgVol = mean(vols.slice(-30));
       const yr = closes.slice(-252);
       tech.set(t, {
         price: last.close, changePct: prev.close ? ((last.close - prev.close) / prev.close) * 100 : null,
-        volume: last.volume, avgVol, relVol: avgVol ? last.volume / avgVol : null,
         rsi14: rsi(closes), sma20: smaN(closes, 20), sma50: smaN(closes, 50), sma200: smaN(closes, 200),
         hi52: yr.length ? Math.max(...yr) : null, lo52: yr.length ? Math.min(...yr) : null, atr14: atr(series),
         perf1w: perf(closes, 5), perf1m: perf(closes, 21), perf3m: perf(closes, 63), perf6m: perf(closes, 126), perf1y: perf(closes, 252),
@@ -1606,7 +1621,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const rowsOut = tickers.map((t) => {
     const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), s = siByT.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
     const floatShares = f?.floatShares ?? null;   // always null: see the ticker_float note above
-    const vol = tk?.volume ?? pg?.volume ?? s?.avg ?? null;
+    const vol = pg?.volume ?? null;
     const px = tk?.price ?? pg?.price ?? priceMap.get(t)?.price ?? null;
     const mcap = m?.marketCap ?? null;
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
@@ -1618,7 +1633,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       price: px, changePct: tk?.changePct ?? pg?.changePct ?? priceMap.get(t)?.changePct ?? null,
       changeFromOpen: pg?.changeFromOpen ?? null, gap: pg?.gap ?? null,
       dividendYield: (m?.annualDividend && px > 0) ? (m.annualDividend / px) * 100 : null,
-      volume: vol, avgVol: tk?.avgVol ?? s?.avg ?? null, relVol: tk?.relVol ?? null,
+      volume: vol, avgVol: pg?.avgVol ?? null, relVol: pg?.relVol ?? null,
       // fundamentals — price-dependent ratios computed here with fresh price; rest copied from the table
       // ⚠️ `> 0` IS NOT THE SAME TEST AS "IS A REPORTED EARNINGS FIGURE".
       //
@@ -1711,7 +1726,9 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         epsGrowth5y: sql`excluded.eps_growth_5y`, salesGrowth5y: sql`excluded.sales_growth_5y`, epsGrowthThisYr: sql`excluded.eps_growth_this_yr`, roic: sql`excluded.roic`, payoutRatio: sql`excluded.payout_ratio`,
         changeFromOpen: sql`excluded.change_from_open`, gap: sql`excluded.gap`, dividendYield: sql`excluded.dividend_yield`,
         price: sql`coalesce(excluded.price, screener_stocks.price)`, changePct: sql`coalesce(excluded.change_pct, screener_stocks.change_pct)`,
-        volume: sql`coalesce(excluded.volume, screener_stocks.volume)`, avgVol: sql`coalesce(excluded.avg_vol, screener_stocks.avg_vol)`, relVol: sql`excluded.rel_vol`,
+        // A missing market snapshot preserves the last complete volume set. Within a
+        // real snapshot a missing bar must clear all three values together.
+        ...(poly ? { volume: sql`excluded.volume`, avgVol: sql`excluded.avg_vol`, relVol: sql`excluded.rel_vol` } : {}),
         floatShares: sql`excluded.float_shares`, sharesOut: sql`excluded.shares_out`, shortFloat: sql`excluded.short_float`, daysToCover: sql`excluded.days_to_cover`,
         rsi14: sql`excluded.rsi14`, sma20: sql`excluded.sma20`, sma50: sql`excluded.sma50`, sma200: sql`excluded.sma200`,
         hi52: sql`excluded.hi52`, lo52: sql`excluded.lo52`, atr14: sql`excluded.atr14`,
@@ -1827,6 +1844,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   mark('tail');
   return {
     universe: tickers.length, upserts, pruned, technicals: tech.size, metaWithheld, fundWithheld,
+    relativeVolumeRows: poly ? rowsOut.filter(r => r.relVol != null).length : null,
     licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot,
     phase, skipped, ms: elapsed(),
   };
