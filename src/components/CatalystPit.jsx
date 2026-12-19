@@ -589,6 +589,13 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             </div>
           </div>
 
+          <a href="/research/berkshire-delta-december-2026" className="hov"
+            style={{display:"block", padding:"12px 16px", borderRadius:8, background:C.white,
+              border:`1px solid ${C.border}`, color:C.ink, fontSize:15, lineHeight:1.5, fontWeight:600}}>
+            <span style={{color:C.green, fontSize:11, letterSpacing:0.7}}>RESEARCH · DEC 19, 2026</span><br/>
+            Berkshire bought $308.4M of Delta stock. See the three days of purchases →
+          </a>
+
           {/* TOP STORIES */}
           <div style={{background:C.white, border:`1px solid ${C.border}`, borderRadius:8, overflow:"hidden"}}>
             <div style={{padding:"10px 16px", borderBottom:`1px solid ${C.border}`,
