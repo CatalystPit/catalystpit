@@ -127,6 +127,12 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
       title: 'Unusual Volume',
       href: '/research/screens/unusual-volume',
       rows: d.unusualVolume || [],
+      // ⚠️ COVERAGE IS COUNTED, NEVER WRITTEN DOWN. This read a frozen COVERAGE constant measured on
+      // 2026-12-19 (rel_vol 2,438 of 18,354) — a figure that was true once and silently decays into
+      // a false claim as the snapshot rebuilds nightly. PR #12 replaces it with a count taken from
+      // the same materialized CTE the rankings come from, and this branch adopts that shape rather
+      // than restoring the constant. Until that lands, d.relativeVolumeCount is simply absent and
+      // the note states the rule without a number. A missing count must never print as a number.
       note: d.relativeVolumeCount != null && d.universe != null
         ? `Daily relative volume is available for ${fmtInt(d.relativeVolumeCount)} of ${fmtInt(d.universe)} eligible stocks. Minimum 2×.`
         : 'Daily volume at least twice its average. Stocks without a measured ratio are excluded.',
