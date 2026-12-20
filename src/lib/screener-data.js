@@ -1,3 +1,4 @@
+import { priceToFiscalFreeCashFlow, currentFiscalYearEnd } from './sec/screener-annual-valuation.mjs';
 import { sql, and, eq, gte, inArray, desc, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings, eightkFilings, shortInterest, tickerDailyCandles, screenerStocks, screenerMeta, screenerFundamentals, tickerInstitutionalOwnership } from './schema';
@@ -1801,6 +1802,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // vercel.json is at the Pro cap of 40 regardless), no new table. The verdict leaves through the
   // return value and is recorded as its own heartbeat by the cron route — see TRACKED_JOBS.
   const staleSeen = [];
+  const fiscalAsOf = lastCompletedSession();
   const rowsOut = tickers.map((t) => {
     const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), s = siByT.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
     const floatShares = f?.floatShares ?? null;   // always null: see the ticker_float note above
@@ -1856,6 +1858,17 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       });
     }
     const mcap = publishedCap(t,typeByT.get(t),m?.marketCap,capReview.caps);
+    // Reviewed multi-class caps are a security-class value, not necessarily the
+    // issuer's entire equity. Do not divide by the issuer-wide cash flow.
+    const pFcf = priceToFiscalFreeCashFlow({
+      marketCap: CAP_REFERENCE_TICKERS.has(t) ? null : mcap,
+      freeCashFlow: fd?.freeCashFlow, fiscalYearEnd: fd?.fcfFiscalYearEnd,
+      asOf: fiscalAsOf, assetType: typeByT.get(t), source: fd?.source,
+      price: poly?.date===fiscalAsOf && pg ? px : null,
+    });
+    const revFye = currentFiscalYearEnd(fd?.revenueFiscalYearEnd,fiscalAsOf);
+    const sales3 = revFye && Number.isFinite(fd?.salesGrowth3y) ? fd.salesGrowth3y : null;
+    const sales5 = revFye && Number.isFinite(fd?.salesGrowth5y) ? fd.salesGrowth5y : null;
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
     return {
       // NEVER m?.industry. An industry description is not a company name, and null is the honest
@@ -1887,6 +1900,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       pe: (px != null && fd?.epsTtm >= MIN_MEANINGFUL_EPS) ? px / fd.epsTtm : null,
       ps: (mcap != null && fd?.revenueTtm > 0) ? mcap / fd.revenueTtm : null,
       pb: (mcap != null && fd?.equity > 0) ? mcap / fd.equity : null,
+      pFcf, fcfFiscalYearEnd: pFcf!==null ? fd.fcfFiscalYearEnd : null,
+      revenueFiscalYearEnd: sales3!==null || sales5!==null ? revFye : null,
       pCash: (mcap != null && fd?.cash > 0) ? mcap / fd.cash : null,
       evSales: (ev != null && fd?.revenueTtm > 0) ? ev / fd.revenueTtm : null,
       evEbitda: (ev != null && fd?.ebitda > 0) ? ev / fd.ebitda : null,
@@ -1895,8 +1910,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       debtEquity: fd?.debtEquity ?? null, ltDebtEquity: fd?.ltDebtEquity ?? null,
       epsGrowthTtm: fd?.epsGrowthTtm ?? null, revGrowthTtm: fd?.revGrowthTtm ?? null,
       epsGrowthQoq: fd?.epsGrowthQoq ?? null, salesGrowthQoq: fd?.salesGrowthQoq ?? null,
-      epsGrowth3y: fd?.epsGrowth3y ?? null, salesGrowth3y: fd?.salesGrowth3y ?? null,
-      epsGrowth5y: fd?.epsGrowth5y ?? null, salesGrowth5y: fd?.salesGrowth5y ?? null,
+      epsGrowth3y: fd?.epsGrowth3y ?? null, salesGrowth3y: sales3,
+      epsGrowth5y: fd?.epsGrowth5y ?? null, salesGrowth5y: sales5,
       epsGrowthThisYr: fd?.epsGrowthThisYr ?? null, roic: fd?.roic ?? null,
       // Same denominator, same floor — a payout ratio against a denormal eps is the same artifact.
       payoutRatio: (m?.annualDividend > 0 && fd?.epsTtm >= MIN_MEANINGFUL_EPS) ? (m.annualDividend / fd.epsTtm) * 100 : null,
@@ -1968,6 +1983,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         grossMargin: sql`excluded.gross_margin`, operMargin: sql`excluded.oper_margin`, netMargin: sql`excluded.net_margin`, roe: sql`excluded.roe`, roa: sql`excluded.roa`,
         currentRatio: sql`excluded.current_ratio`, quickRatio: sql`excluded.quick_ratio`, debtEquity: sql`excluded.debt_equity`, ltDebtEquity: sql`excluded.lt_debt_equity`,
         epsGrowthTtm: sql`excluded.eps_growth_ttm`, revGrowthTtm: sql`excluded.rev_growth_ttm`, epsGrowthQoq: sql`excluded.eps_growth_qoq`, salesGrowthQoq: sql`excluded.sales_growth_qoq`,
+        pFcf: sql`excluded.p_fcf`, fcfFiscalYearEnd: sql`excluded.fcf_fiscal_year_end`, revenueFiscalYearEnd: sql`excluded.revenue_fiscal_year_end`,
         epsGrowth3y: sql`excluded.eps_growth_3y`, salesGrowth3y: sql`excluded.sales_growth_3y`,
         epsGrowth5y: sql`excluded.eps_growth_5y`, salesGrowth5y: sql`excluded.sales_growth_5y`, epsGrowthThisYr: sql`excluded.eps_growth_this_yr`, roic: sql`excluded.roic`, payoutRatio: sql`excluded.payout_ratio`,
         changeFromOpen: sql`excluded.change_from_open`, gap: sql`excluded.gap`, dividendYield: sql`excluded.dividend_yield`,

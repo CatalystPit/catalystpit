@@ -114,17 +114,19 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     period_start::text as "periodStart",period_end::text as "periodEnd",
     fiscal_label as "fiscalLabel",val,accn,frame,source
     from sec_xbrl_facts where source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
-    and period_end >= current_date - interval '1140 days'
+    and (period_end >= current_date - interval '1140 days' or (concept='fiscal:revenue' and period_end >= current_date - interval '2400 days'))
     and (kind <> 'instant' or period_end >= current_date - interval '200 days')
-    and (concept not in ('operatingCashFlow','capex') or period_end >= current_date - interval '550 days')`);
+    and (concept not in ('operatingCashFlow','capex','fiscal:operatingCashFlow','fiscal:capex') or period_end >= current_date - interval '550 days')`);
   let supplements = stored.rows ?? stored;
   const fresh = [];
+  const refreshedCiks = new Set();
   if (companyFactsArchive) {
     let documents = 0;
     const seenCiks = new Set();
     for await (const doc of companyFactsArchive(new Set(supplementalMapping.keys()))) {
       documents++;
       seenCiks.add(Number(doc.cik));
+      refreshedCiks.add(Number(doc.cik));
       for (const fact of selectCompanyFacts(doc, supplementalMapping, new Date(), perShareTickers)) fresh.push(fact);
     }
     const frameCiks = new Set(frameFacts.filter(f=>supplementalMapping.has(Number(f.cik))).map(f=>f.cik));
@@ -143,6 +145,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       const r=await fetchCompanyFacts(cik);
       if (r.ok) {
         fetched++;
+        refreshedCiks.add(Number(cik));
         fresh.push(...selectCompanyFacts(r.doc,supplementalMapping,new Date(),perShareTickers));
       } else if (r.stop) { log('companyfacts refresh stopped: '+r.reason); break; }
       await new Promise(resolve=>setTimeout(resolve,350));
@@ -150,11 +153,15 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     log('bounded companyfacts refresh '+fetched+'/'+queue.length);
   }
   // Fresh issuer facts win over an older supplemental fact on the same key.
-  let freshKeys = new Set();
-  if (fresh.length) {
-    freshKeys = new Set(fresh.map(f => [f.ticker,f.concept,f.periodEnd].join('|')));
-    supplements = [...fresh, ...supplements.filter(f => !freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|')))];
-  }
+  const factKey = f => [f.ticker,f.concept,f.periodEnd].join('|');
+  const freshKeys = new Set(fresh.map(factKey));
+  // A newly ambiguous/restated fiscal fact cannot silently survive in last
+  // night's selected cache. Only successful issuer documents invalidate it,
+  // and only the new derived fiscal namespace is affected.
+  const retractedFiscal = supplements.filter(f=>f.concept.startsWith('fiscal:') &&
+    refreshedCiks.has(Number(f.cik)) && !freshKeys.has(factKey(f)));
+  const retractedKeys = new Set(retractedFiscal.map(factKey));
+  supplements = [...fresh, ...supplements.filter(f=>!freshKeys.has(factKey(f)) && !retractedKeys.has(factKey(f)))];
   const facts = mergeSupplementalFacts(frameFacts,supplements,supplementalMapping);
   log('frame facts '+frameFacts.length+' · supplemented facts '+facts.filter(f=>f.source.startsWith(COMPANYFACTS_SOURCE)).length);
 
@@ -205,14 +212,14 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     if (!byTicker.has(f.ticker)) byTicker.set(f.ticker, []);
     byTicker.get(f.ticker).push({
       ticker: f.ticker, concept: f.concept, kind: f.kind, tag: f.tag, taxonomy: f.taxonomy, unit: f.unit,
-      period_start: f.periodStart, period_end: f.periodEnd, val: f.val, accn: f.accn, fiscal_label: f.fiscalLabel,
+      period_start: f.periodStart, period_end: f.periodEnd, val: f.val, accn: f.accn, fiscal_label: f.fiscalLabel, source: f.source,
     });
   }
 
   const counts = { rows: 0, revenue: 0, eps: 0, pe: 0, mcap: 0, shares: 0, fcf: 0 };
   // The derived surface, counted so a run reports coverage rather than only failures.
   const DERIVED = ['grossMargin', 'operMargin', 'netMargin', 'roe', 'roa', 'currentRatio', 'quickRatio',
-    'totalDebt', 'debtEquity', 'ltDebtEquity', 'revGrowthTtm', 'epsGrowthTtm', 'assets', 'liabilities'];
+    'totalDebt', 'debtEquity', 'ltDebtEquity', 'revGrowthTtm', 'epsGrowthTtm', 'assets', 'liabilities', 'salesGrowth3y', 'salesGrowth5y', 'fcfFiscalYearEnd'];
   const derivedCounts = Object.fromEntries(DERIVED.map((k) => [k, 0]));
   const reasonTally = new Map();
   const writes = [];
@@ -253,7 +260,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // Read this only for the one-off archive/dry report, not every scheduled run.
   if (DRY || companyFactsArchive) {
     const old = await db.execute(sql`select f.ticker, f.revenue_ttm, f.net_income_ttm, f.eps_ttm,
-      f.free_cash_flow, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
+      f.free_cash_flow, f.sales_growth_3y, f.sales_growth_5y, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
       join screener_stocks s on s.ticker=f.ticker where f.source='sec'`);
     const before=new Map((old.rows??old).map(r=>[r.ticker,r]));
     const projected=new Map(writes.map(w=>[w.ticker,w.d]));
@@ -264,7 +271,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       if (!coverage[kind]) coverage[kind]={universe:0,fields:{}};
       const c=coverage[kind]; c.universe++;
       const a=before.get(ticker)||{}, b=projected.get(ticker)||{};
-      for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow']]) {
+      for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow'],['sales_growth_3y','salesGrowth3y'],['sales_growth_5y','salesGrowth5y']]) {
         if (!c.fields[newKey]) c.fields[newKey]={before:0,after:0,recovered:0,lost:0};
         const f=c.fields[newKey], was=a[oldKey]!=null, will=b[newKey]!=null;
         if(was)f.before++; if(will)f.after++; if(!was&&will)f.recovered++; if(was&&!will)f.lost++;
@@ -273,14 +280,14 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     log('COVERAGE '+JSON.stringify(coverage));
     for (const ticker of ['MSFT','AAPL','AVGO','AMZN','NVDA','JPM','WMT']) {
       const a=before.get(ticker), b=projected.get(ticker);
-      log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow}:null}));
+      log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow,fcfFiscalYearEnd:b.fcfFiscalYearEnd,salesGrowth3y:b.salesGrowth3y,salesGrowth5y:b.salesGrowth5y,revenueFiscalYearEnd:b.revenueFiscalYearEnd}:null}));
     }
     if (DRY) { log('\n[DRY] nothing written'); return {ok:true, written:0, derived:counts.rows, ...counts, derivedCounts,coverage}; }
     // Production apply must recompute the coverage projection from this exact
     // archive and current production snapshot BEFORE the first fact/metric write.
     const stockCoverage = coverage.Stock?.fields || coverage.common?.fields;
     // This report uses the same actual asset_type that governs the repair.
-    if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm'].some(key =>
+    if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm','freeCashFlow'].some(key =>
       !stockCoverage[key] || stockCoverage[key].after < stockCoverage[key].before)) {
       return {ok:false,reason:'stock-core-coverage-regression',coverage};
     }
@@ -288,6 +295,12 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
 
   const n = await storeFacts(factsToStore.filter(f => f.source !== COMPANYFACTS_SOURCE || freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|'))));
   log('facts stored '+n);
+  for (let i=0;i<retractedFiscal.length;i+=300) {
+    const batch=retractedFiscal.slice(i,i+300).map(f=>sql`(${f.ticker},${f.concept},${f.periodEnd}::date)`);
+    await db.execute(sql`delete from sec_xbrl_facts where source=${COMPANYFACTS_SOURCE}
+      and (ticker,concept,period_end) in (${sql.join(batch,sql`, `)})`);
+  }
+  log('retracted obsolete selected fiscal facts '+retractedFiscal.length);
 
   // ⚠️ CAPTURED BEFORE THE FIRST WRITE, NOT AFTER THE LAST. The sweep below deletes the values on every
   // 'sec' row older than this mark, and the write loop takes minutes — so a mark taken at the END would
@@ -308,6 +321,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       ${d.grossMargin}, ${d.operMargin}, ${d.netMargin}, ${d.roe}, ${d.roa},
       ${d.currentRatio}, ${d.quickRatio}, ${d.debtEquity}, ${d.ltDebtEquity},
       ${d.revGrowthTtm}, ${d.epsGrowthTtm}, ${d.salesGrowthQoq}, ${d.epsGrowthQoq},
+      ${d.salesGrowth3y}, ${d.salesGrowth5y}, ${d.revenueFiscalYearEnd}::date, ${d.fcfFiscalYearEnd}::date,
       ${d.operatingCashFlow}, ${d.capex}, ${d.freeCashFlow}, ${d.peBasis}, ${d.ttmEndDate}::date,
       ${FUNDAMENTALS_SOURCE}, now())`);
     await db.execute(sql`
@@ -318,6 +332,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
          gross_margin, oper_margin, net_margin, roe, roa,
          current_ratio, quick_ratio, debt_equity, lt_debt_equity,
          rev_growth_ttm, eps_growth_ttm, sales_growth_qoq, eps_growth_qoq,
+         sales_growth_3y, sales_growth_5y, revenue_fiscal_year_end, fcf_fiscal_year_end,
          operating_cash_flow, capex, free_cash_flow, pe_basis, ttm_end_date, source, updated_at)
       values ${sql.join(values, sql`, `)}
       on conflict (ticker) do update set
@@ -348,8 +363,10 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
         -- value, across margins, ROE/ROA, both liquidity ratios, both leverage ratios and every growth
         -- field. Writing a row now means owning ALL of it; a metric we cannot derive reads "—".
         ebitda = NULL, roic = NULL,
-        eps_growth_3y = NULL, sales_growth_3y = NULL,
-        eps_growth_5y = NULL, sales_growth_5y = NULL,
+        eps_growth_3y = NULL, sales_growth_3y = excluded.sales_growth_3y,
+        eps_growth_5y = NULL, sales_growth_5y = excluded.sales_growth_5y,
+        revenue_fiscal_year_end = excluded.revenue_fiscal_year_end,
+        fcf_fiscal_year_end = excluded.fcf_fiscal_year_end,
         eps_growth_this_yr = NULL`);
     wrote += batch.length;
   }
@@ -379,6 +396,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       eps_growth_3y = NULL, sales_growth_3y = NULL, eps_growth_5y = NULL, sales_growth_5y = NULL,
       eps_growth_this_yr = NULL,
       operating_cash_flow = NULL, capex = NULL, free_cash_flow = NULL,
+      revenue_fiscal_year_end = NULL, fcf_fiscal_year_end = NULL,
       pe_basis = NULL, ttm_end_date = NULL, updated_at = now()
     where source = ${FUNDAMENTALS_SOURCE} and updated_at < ${RUN_START.toISOString()}::timestamptz`);
   log(`stale 'sec' rows cleared (not written by this run): ${swept.rowCount ?? swept.rows?.length ?? 0}`);

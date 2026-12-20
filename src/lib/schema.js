@@ -575,6 +575,9 @@ export const screenerStocks = pgTable('screener_stocks', {
   // additional Polygon-computed fundamentals (self-created via ALTER)
   evSales:       doublePrecision('ev_sales'),
   pCash:         doublePrecision('p_cash'),
+  pFcf:          doublePrecision('p_fcf'),
+  fcfFiscalYearEnd: date('fcf_fiscal_year_end', { mode: 'string' }),
+  revenueFiscalYearEnd: date('revenue_fiscal_year_end', { mode: 'string' }),
   roa:           doublePrecision('roa'),
   operMargin:    doublePrecision('oper_margin'),
   currentRatio:  doublePrecision('current_ratio'),
@@ -753,6 +756,8 @@ export const screenerFundamentals = pgTable('screener_fundamentals', {
   operatingCashFlow: doublePrecision('operating_cash_flow'),
   capex:          doublePrecision('capex'),
   freeCashFlow:   doublePrecision('free_cash_flow'),
+  fcfFiscalYearEnd: date('fcf_fiscal_year_end', { mode: 'string' }),
+  revenueFiscalYearEnd: date('revenue_fiscal_year_end', { mode: 'string' }),
   peBasis:        text('pe_basis'),
   updatedAt:     timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });

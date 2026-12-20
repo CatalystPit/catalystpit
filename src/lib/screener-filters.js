@@ -74,7 +74,7 @@ export const FILTERS = {
   ps:           r('P/S', 'Fundamental', 'ps'),
   pCash:        r('P/Cash', 'Fundamental', 'pCash', { available: true, sparse: true }),
   pb:           r('P/B', 'Fundamental', 'pb'),
-  pFcf:         r('P/FCF', 'Fundamental', 'pFcf'),
+  pFcf:         r('P/FCF (FY)', 'Fundamental', 'pFcf', { available: true, sparse: true }),
   evEbitda:     r('EV/EBITDA', 'Fundamental', 'evEbitda'),
   evSales:      r('EV/Sales', 'Fundamental', 'evSales'),
   targetPrice:  r('Target Price %', 'Fundamental', 'targetPrice', { unit: '%' }),
@@ -87,8 +87,8 @@ export const FILTERS = {
   epsGrowthQoq: r('EPS Gr QoQ', 'Fundamental', 'epsGrowthQoq', { unit: '%' }),
   epsGrowthTtm: r('EPS Gr TTM', 'Fundamental', 'epsGrowthTtm', { unit: '%' }),
   salesGrowthQoq: r('Sales Gr QoQ', 'Fundamental', 'salesGrowthQoq', { unit: '%' }),
-  salesGrowth3y: r('Sales Gr 3Y', 'Fundamental', 'salesGrowth3y', { unit: '%' }),
-  salesGrowth5y: r('Sales Gr 5Y', 'Fundamental', 'salesGrowth5y', { unit: '%' }),
+  salesGrowth3y: r('Sales 3Y CAGR (FY)', 'Fundamental', 'salesGrowth3y', { unit: '%', available: true, sparse: true }),
+  salesGrowth5y: r('Sales 5Y CAGR (FY)', 'Fundamental', 'salesGrowth5y', { unit: '%', available: true, sparse: true }),
   revGrowthTtm: r('Sales Gr TTM', 'Fundamental', 'revGrowthTtm', { unit: '%' }),
   earningsSurprise: r('Earn Surprise', 'Fundamental', 'earningsSurprise', { unit: '%' }),
   revenueSurprise:  r('Rev Surprise', 'Fundamental', 'revenueSurprise', { unit: '%' }),
@@ -258,8 +258,7 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 //   roic            needs NOPAT and invested capital — an effective tax rate and a capital base we do
 //                   not derive. A plausible approximation here would be a made-up quality score.
 //   epsGrowth3y/5y  need annual figures three and five years back; the ingest fetches two annual
-//   salesGrowth3y/5y  frames, which is one year of history. Not a provider gap but a window this
-//                   pipeline does not cover; padding it with the TTM figure would invent a trend.
+//                   EPS also requires a consistently split-adjusted per-share history.
 //   epsGrowthThisYr forward-looking: it compares against a FULL-YEAR expectation, and no
 //                   forward-estimate source exists here. See forwardPe / peg, hidden for the same
 //                   reason since V1.
@@ -272,7 +271,7 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 // because a "Stock" selection that hides almost every stock reads as an answer rather than as
 // missing data. It is back at 13,417 (74%), read from the listing venues' own symbol directory.
 const NO_SOURCE_YET = [
-  'evEbitda', 'roic', 'epsGrowth3y', 'epsGrowth5y', 'salesGrowth3y', 'salesGrowth5y',
+  'evEbitda', 'roic', 'epsGrowth3y', 'epsGrowth5y',
   'epsGrowthThisYr', 'floatShares', 'shortFloat',
 ];
 for (const k of NO_SOURCE_YET) if (FILTERS[k]) FILTERS[k].available = false;

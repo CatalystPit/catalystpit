@@ -12,11 +12,14 @@ export const SCREEN_COLUMNS = Object.freeze({
   // The legacy short-interest sort remains accepted for old URLs; the feed currently
   // lacks verified coverage, so neither short float nor float shares is offered here.
   pe: ['P/E', 'number'], ps: ['P/S', 'number'], pb: ['P/B', 'number'],
+  pFcf: ['P/FCF (FY)', 'number'], fcfFiscalYearEnd: ['FCF fiscal year end', 'text'],
   pCash: ['P/Cash', 'number'], evSales: ['EV/Sales', 'number'], payoutRatio: ['Payout ratio', 'pct'],
   epsGrowthQoq: ['EPS growth YoY (quarter)', 'signedPct'],
   epsGrowthTtm: ['EPS growth YoY (TTM)', 'signedPct'],
   salesGrowthQoq: ['Sales growth YoY (quarter)', 'signedPct'],
   revGrowthTtm: ['Sales growth YoY (TTM)', 'signedPct'],
+  salesGrowth3y: ['Sales 3Y CAGR (FY)', 'signedPct'], salesGrowth5y: ['Sales 5Y CAGR (FY)', 'signedPct'],
+  revenueFiscalYearEnd: ['Revenue fiscal year end', 'text'],
   roe: ['ROE', 'pct'], roa: ['ROA', 'pct'], grossMargin: ['Gross margin', 'pct'],
   operMargin: ['Operating margin', 'pct'], netMargin: ['Net margin', 'pct'],
   currentRatio: ['Current ratio', 'number'], quickRatio: ['Quick ratio', 'number'],
@@ -47,9 +50,9 @@ export const SCREEN_SORT_KEYS = Object.freeze(['ticker', ...Object.keys(SCREEN_C
 export const SCREEN_VIEWS = Object.freeze({
   Overview: ['company','sector','industry','country','marketCap','pe','price','changePct','volume'],
   Descriptive: ['company','exchange','assetType','sector','industry','country','ipoDate','marketCap','sharesOut','price'],
-  Valuation: ['price','marketCap','pe','ps','pb','pCash','evSales','dividendYield','payoutRatio'],
+  Valuation: ['price','marketCap','pe','ps','pb','pCash','pFcf','fcfFiscalYearEnd','evSales','dividendYield','payoutRatio'],
   Financial: ['roe','roa','grossMargin','operMargin','netMargin','currentRatio','quickRatio','debtEquity','ltDebtEquity'],
-  Growth: ['epsGrowthQoq','epsGrowthTtm','salesGrowthQoq','revGrowthTtm','netMargin','price'],
+  Growth: ['epsGrowthQoq','epsGrowthTtm','salesGrowthQoq','revGrowthTtm','salesGrowth3y','salesGrowth5y','revenueFiscalYearEnd','netMargin','price'],
   Ownership: ['instOwnPct','insiderBuy90d','insiderSell90d','insiderBuyers90d','insiderNet90d','insiderValueWithheld','congressBuy90d','congressNet90d','fundNetQoq'],
   Performance: ['price','changePct','perf1w','perf1m','perf3m','perf6m','perfYtd','perf1y','perf3y','perf5y','beta','volatility'],
   Technical: ['price','rsi14','sma20','sma50','sma200','hi52','lo52','atr14','relVol','gap','changeFromOpen'],
@@ -69,6 +72,8 @@ export function customColumns(input) {
 export const FILTER_RESULT_COLUMNS = Object.freeze({
   priceVsSma20: ['price','sma20'], priceVsSma50: ['price','sma50'],
   priceVsSma200: ['price','sma200'], near52wHigh: ['price','hi52'],
+  pFcf: ['pFcf','fcfFiscalYearEnd'], salesGrowth3y: ['salesGrowth3y','revenueFiscalYearEnd'],
+  salesGrowth5y: ['salesGrowth5y','revenueFiscalYearEnd'],
   near52wLow: ['price','lo52'], relVolT: ['relVol'],
 });
 export function resultColumns(view, custom, rank, filters) {

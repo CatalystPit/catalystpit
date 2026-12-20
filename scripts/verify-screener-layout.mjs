@@ -14,7 +14,7 @@ for (const key of ['pCash','perf5y','evSales','roa','operMargin','quickRatio','e
   'perfYtd','perf3y','gap','beta','atr14','instOwnPct','dividendYield','payoutRatio','congressNet90d']) {
   assert.ok(SCREEN_SORT_KEYS.includes(key), key+' cannot be sorted');
 }
-for (const key of ['forwardPe','peg','pFcf','evEbitda','roic','insiderOwnPct','floatShares','shortFloat']) assert.ok(!Object.hasOwn(SCREEN_COLUMNS,key), key+' is unsourced');
+for (const key of ['forwardPe','peg','evEbitda','roic','insiderOwnPct','floatShares','shortFloat']) assert.ok(!Object.hasOwn(SCREEN_COLUMNS,key), key+' is unsourced');
 assert.deepEqual(customColumns(['pe','pe','constructor','__proto__','price','unknown']), ['pe','price']);
 assert.deepEqual(customColumns(null), DEFAULT_CUSTOM_COLUMNS);
 assert.equal(customColumns(Object.keys(SCREEN_COLUMNS)).length, MAX_CUSTOM_COLUMNS);
@@ -50,3 +50,5 @@ assert.match(saved,/blob\.screenerLayout = customColumns\(b\.customColumns\)/);
 assert.match(saved,/if \(b\?\.columns\) return JSON\.stringify\(b\.columns\)/);
 assert.match(client,/columns: s\.columns\?\.screenerLayout/);
 console.log('Screener layout: '+Object.keys(SCREEN_COLUMNS).length+' selectable columns, '+SCREEN_SORT_KEYS.length+' accepted sort keys, '+Object.keys(SCREEN_VIEWS).length+' views; URL, saved layout, filter evidence, exact ticker lists and completed-session quote separation verified.');
+
+for (const key of ['pFcf','salesGrowth3y','salesGrowth5y','fcfFiscalYearEnd','revenueFiscalYearEnd']) assert.ok(Object.hasOwn(SCREEN_COLUMNS,key), key+' annual metric');
