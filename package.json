@@ -13,7 +13,10 @@
     "verify:pipelines": "node scripts/verify-pipelines.mjs",
     "verify:watchlist": "node scripts/verify-watchlist-changes.mjs",
     "verify:impact": "node scripts/verify-impact.mjs",
-    "verify:evidence-alerts": "node scripts/verify-evidence-alerts.mjs"
+    "verify:evidence-alerts": "node scripts/verify-evidence-alerts.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "verify:fast": "node scripts/verify-release.mjs --fast",
+    "verify:fixtures": "node scripts/verify-release.mjs --kind=fixture"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.3",

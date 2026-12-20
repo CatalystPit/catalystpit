@@ -6,6 +6,18 @@
 
 import { neon } from '@neondatabase/serverless';
 import { MODEL, buildBody, textOf } from './anthropic-model.mjs';
+// ⚠️ ONE RULE FOR INSIDER DOLLARS, imported rather than restated — including here, where the figure
+// ends up in a public post. The first attempt at this gate was a hand-written correlated subquery
+// inside the statement; it would have been a fourth copy of the rule and unverifiable by inspection.
+import { gatedTradesSql } from './insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from './licensing/providers.mjs';
+
+// The gated row source, with the extra columns this statement filters on.
+const INSIDER_GATED = gatedTradesSql({
+  since: 'current_date - 400',
+  sources: LICENSED_CANDLE_SOURCES_SQL,
+  columns: ', t.title, t.shares, t.is_amendment, t.superseded_by, t.filing_date',
+});
 
 let client = null;
 const conn = () => (client ||= neon(process.env.DATABASE_URL));
@@ -37,14 +49,22 @@ export async function buildReplyContext(ev) {
             where ticker = $1 order by date desc offset 1 limit 1) r) as prev_close,
         (select to_jsonb(r) from (
            select company, exchange, sector, market_cap from screener_stocks where ticker = $1) r) as identity,
+        -- ⚠️ THIS OUTPUT IS POSTED TO X, AND IT WAS ORDERED BY A FIGURE WE MAY NOT BE ABLE TO STATE.
+        -- Measured: for LONA it returned $9,919,161,281 and for LOOP $3,226,448,505 as that ticker's
+        -- biggest insider transaction. A row whose stated value cannot be reconciled cannot be the
+        -- biggest — its size is the thing in doubt — so it leaves this ORDERING. Nothing is deleted:
+        -- the filing, the person and the shares are still published on every other surface.
+        --
+        -- Amendments out AND the originals they superseded out; one without the other quotes the very
+        -- figures a 4/A was filed to correct.
         (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
-           select executive, title, action, shares, total_value, transaction_date::text as d
-             -- Amendments out AND the originals they superseded out; one without the other quotes
-             -- the very figures a 4/A was filed to correct.
-             from insider_trades where ticker = $1 and is_amendment is not true
-              and coalesce(superseded_by, '') = ''
-              and filing_date > current_date - 90
-            order by total_value desc nulls last limit 3) r) as insider,
+           select w.executive, w.title, w.action, w.shares, w.total_value, w.transaction_date::text as d
+             from (${INSIDER_GATED}) w
+            where w.ticker = $1 and w.is_amendment is not true
+              and coalesce(w.superseded_by, '') = ''
+              and w.filing_date > current_date - 90
+              and w.irreconcilable is not true
+            order by w.total_value desc nulls last limit 3) r) as insider,
         (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
            select representative, party, action, amount_range, transaction_date::text as d
              from congress_trades where ticker = $1 and transaction_date > current_date - 180

@@ -113,6 +113,12 @@ export function classifySeedPass(counts) {
 /** One line for a log or a heartbeat note: what the pass did, in the words of its outcome. */
 export function seedNote(r) {
   if (!r) return 'not run';
+  // ⚠️ TWO OUTCOMES THE PASS ITSELF CANNOT PRODUCE, because they describe it not running. `threw` is an
+  // exception out of the pass — a database error or a bug in the queue, which is at least as likely to
+  // be ours as the vendor's — and `skipped` is the append having needed the whole invocation. Both are
+  // recorded rather than leaving yesterday's verdict standing in for a check that never happened.
+  if (r.outcome === 'threw') return `seeding threw: ${String(r.reason || 'no reason').slice(0, 120)}`;
+  if (r.outcome === 'skipped') return `not attempted — ${r.reason || 'no budget left'}`;
   if (r.outcome === 'idle') return 'no symbol is waiting for a first bar';
   if (r.outcome === 'deferred') return `${r.waiting} waiting, all inside their retry window`;
   const parts = [`${r.seeded}/${r.examined} seeded`, `${r.rowsWritten} rows`, `${r.requests} vendor requests`];

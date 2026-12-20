@@ -92,8 +92,18 @@ async function assembleContext(origin, ticker) {
 
   // Form 4: aggregate last 90 days. Each exec keeps its date.
   const f4 = (ins?.trades || []).filter((t) => within(t.transactionDate || t.filingDate, 90));
-  const totalBuyUSD = f4.filter((t) => t.action === 'BUY').reduce((s, t) => s + (num(t.totalValue) || 0), 0);
-  const totalSellUSD = f4.filter((t) => t.action === 'SELL').reduce((s, t) => s + (num(t.totalValue) || 0), 0);
+  // ⚠️ A WITHHELD FIGURE IS NOT A ZERO TO ADD UP. /api/insiders already withholds the dollar value of a
+  // filing whose stated price cannot be reconciled with our close — it sends `valueWithheld: true` and
+  // a null value — and `num(t.totalValue) || 0` quietly folded that null in as nothing. Adding zero is
+  // right by accident for the sum, but it is wrong for the COUNT of filings the sum covers, which is
+  // what makes a total honest. Both are now derived from the same filtered set.
+  const stated = (t) => t.valueWithheld !== true && num(t.totalValue ?? t.value) != null;
+  const buys = f4.filter((t) => t.action === 'BUY');
+  const sells = f4.filter((t) => t.action === 'SELL');
+  const totalBuyUSD = buys.filter(stated).reduce((s, t) => s + (num(t.totalValue ?? t.value) || 0), 0);
+  const totalSellUSD = sells.filter(stated).reduce((s, t) => s + (num(t.totalValue ?? t.value) || 0), 0);
+  // Partial coverage, stated rather than hidden: how many filings the two totals leave out.
+  const valueWithheldCount = f4.filter((t) => t.valueWithheld === true).length;
   const distinctBuyers = new Set(f4.filter((t) => t.action === 'BUY').map((t) => t.executive)).size;
   const form4Activity = {
     totalBuyUSD, totalSellUSD,

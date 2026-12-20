@@ -102,9 +102,24 @@ export async function GET(request) {
         // an append that wrote nothing. Two clocks, two answers; see TRACKED_JOBS.
         await beatSeed(seed);
       } catch (e) {
-        console.log(`[eod-append] seeding threw: ${String(e?.message || e).slice(0, 120)}`);
+        // ⚠️ A THROW IS A FAILED SEED, AND IT USED TO BE A LOG LINE ONLY. Every classified outcome
+        // reached the heartbeat and the one unclassified outcome — the pass blowing up — did not, so
+        // the single case where we know least left `eod-seed` showing whatever yesterday said. A
+        // database error, a bad migration or a bug in the queue itself all land here.
+        //
+        // ⚠️ AND IT IS RECORDED AS "COULD NOT CHECK", NOT AS A VENDOR VERDICT. seedQueue reads the
+        // database before any vendor call, so a throw is at least as likely to be ours as theirs;
+        // calling it vendor_down would blame the feed for our own exception.
+        const why = String(e?.message || e).slice(0, 120);
+        console.log(`[eod-append] seeding threw: ${why}`);
+        await beatSeed({ ok: false, outcome: 'threw', seeded: 0, examined: 0, reason: why });
       }
     }
+    // ⚠️ AND A PASS THAT NEVER RAN IS NOT A PASS THAT SUCCEEDED. When the append consumed the budget
+    // there is no seeding verdict at all, and leaving the clock untouched means the last verdict — good
+    // or bad — stands in for a check that did not happen. Recorded as skipped, which is healthy: the
+    // append having needed the whole invocation is the correct reason to skip.
+    else await beatSeed({ ok: true, outcome: 'skipped', seeded: 0, examined: 0, reason: `append used ${Math.round(res.ms / 1000)}s of the budget` });
     // `seen` is tickers extended, so the heartbeat distinguishes "nothing to do" (0, done) from
     // "could not do anything" (0, not done) — which recordJobRun's own ok flag then separates.
     await beat(res.ok, res.extended, note);

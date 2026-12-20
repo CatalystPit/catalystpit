@@ -1,0 +1,204 @@
+// ONE COMMAND THAT ANSWERS "IS THIS SAFE TO RELEASE". `npm run verify:release`
+//
+// ⚠️ THIS EXISTS BECAUSE DEFECTS WERE BEING FOUND BY THE OWNER, AFTER RELEASE, ONE AT A TIME. Every
+// suite it runs already existed; what did not exist was a single command, a grouping that says what
+// each group protects, and an honest distinction between "the code regressed" and "a scheduled
+// production job has not run yet". Those two were being reported as the same red line, which is how a
+// suite becomes something people stop reading.
+//
+// ── THE FOUR KINDS OF CHECK, KEPT APART ─────────────────────────────────────
+//
+//   fixture      pure functions and fixed inputs. No database, no network. Deterministic for ever.
+//   integration  real SQL against a DISPOSABLE Postgres, including the write paths.
+//   live         bounded READ-ONLY queries against production, to catch data-shaped defects.
+//   production   the state of scheduled jobs. NOT a code check — reported separately and never
+//                allowed to fail a release on its own, because a pending cron is not a regression.
+//
+// A release gate that conflates the last of those with the first three is a gate that goes red for
+// reasons nobody can act on, and then gets ignored.
+//
+// Usage:
+//   npm run verify:release                  everything available
+//   npm run verify:release -- --group=2     one group
+//   npm run verify:release -- --kind=fixture        deterministic only, no database at all
+//   npm run verify:release -- --fast        the pull-request subset
+//   TEST_DATABASE_URL=… npm run verify:release      enables the integration group
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+
+/** Read a KEY=value env file without a shell. Values may contain `&`, `#` and spaces. */
+function parseEnvFile(file) {
+  if (!existsSync(file)) return {};
+  const out = {};
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
+    if (!m || /^\s*#/.test(line)) continue;
+    out[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+  return out;
+}
+
+const arg = (n) => (process.argv.find((a) => a.startsWith(`--${n}=`)) || '').split('=')[1];
+const has = (n) => process.argv.includes(`--${n}`);
+const ONLY_GROUP = arg('group');
+const ONLY_KIND = arg('kind');
+const FAST = has('fast');
+const HOOK = './scripts/lib/node-resolve-hook.mjs';
+const DB_HOOK = './scripts/lib/disposable-db-hook.mjs';
+
+// ⚠️ `fast` IS A PROPERTY OF THE CHECK, NOT A SEPARATE LIST. One registry; the pull-request subset is
+// a filter over it, so a check cannot be in the comprehensive run and silently missing from the quick
+// one, or exist in neither.
+const CHECKS = [
+  // ── 1. BUILD AND CODE INTEGRITY ───────────────────────────────────────────────────────────────
+  { group: 1, kind: 'fixture', fast: true, name: 'build', label: 'production build compiles',
+    cmd: ['npx', 'next', 'build'], env: 'build' },
+  { group: 1, kind: 'live', fast: true, name: 'stale-candles-sql',
+    label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
+  { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
+    label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
+
+  // ── 2. FINANCIAL DATA INTEGRITY ───────────────────────────────────────────────────────────────
+  { group: 2, kind: 'live', fast: true, name: 'insider-net-parity',
+    label: 'one insider eligibility and sign rule, every surface', script: 'verify-insider-net-parity.mjs' },
+  { group: 2, kind: 'live', fast: true, name: 'insider-price-sanity',
+    label: 'irreconcilable figures withheld, exercises never judged', script: 'verify-insider-price-sanity.mjs' },
+  { group: 2, kind: 'fixture', fast: true, name: 'volume-staleness',
+    label: 'stale volume policy across consecutive rebuilds', script: 'verify-volume-staleness.mjs', pure: true },
+  { group: 2, kind: 'live', fast: false, name: 'session-volume',
+    label: 'relative volume denominators', script: 'verify-session-volume.mjs' },
+  { group: 2, kind: 'live', fast: false, name: 'screener-coverage',
+    label: 'screener column coverage', script: 'verify-screener-coverage.mjs' },
+  { group: 2, kind: 'integration', fast: false, name: 'rebuild-write-path',
+    label: 'the real rebuild write path, disposable Postgres', script: 'verify-rebuild-write-path.mjs', db: true },
+
+  // ── 3. PRODUCT CONSISTENCY ────────────────────────────────────────────────────────────────────
+  { group: 3, kind: 'live', fast: true, name: 'discovery-links',
+    label: 'every Market Discovery destination returns its panel rows', script: 'verify-discovery-links.mjs' },
+  { group: 3, kind: 'live', fast: true, name: 'screen-links',
+    label: 'preset round trips, research routes, malformed links', script: 'verify-screen-links.mjs' },
+  { group: 3, kind: 'live', fast: false, name: 'saved-screen-lifecycle',
+    label: 'saved screens keep their ranking', script: 'verify-saved-screen-lifecycle.mjs' },
+  { group: 3, kind: 'live', fast: false, name: 'near-zero-distance',
+    label: 'exact-zero distance filters', script: 'verify-near-zero-distance.mjs' },
+  { group: 3, kind: 'live', fast: true, name: 'chart-insider-attribution',
+    label: 'no arrow attributes another person\'s purchase', script: 'verify-chart-insider-attribution.mjs' },
+  { group: 3, kind: 'live', fast: false, name: 'chart',
+    label: 'chart bounds, chronology, returns', script: 'verify-chart.mjs' },
+  { group: 3, kind: 'live', fast: false, name: 'screener-screens',
+    label: 'the seven research screens', script: 'verify-screener-screens.mjs' },
+
+  // ── 4. PIPELINE RELIABILITY ───────────────────────────────────────────────────────────────────
+  { group: 4, kind: 'integration', fast: false, name: 'seed-queue-fairness',
+    label: 'every waiting symbol is reached; dead symbols back off', script: 'verify-seed-queue-fairness.mjs', db: true },
+  { group: 4, kind: 'integration', fast: false, name: 'seed-new-tickers',
+    label: 'a verified symbol seeds its own history', script: 'verify-seed-new-tickers.mjs', db: true, vendor: true },
+  { group: 4, kind: 'live', fast: true, name: 'pipelines',
+    label: 'every tracked job has a schedule and a heartbeat', script: 'verify-pipelines.mjs' },
+  { group: 4, kind: 'live', fast: false, name: 'monitoring',
+    label: '/api/health reports per-job state', script: 'verify-monitoring.mjs' },
+
+  // ── 5. SEO AND PUBLIC PAGE INTEGRITY ──────────────────────────────────────────────────────────
+  { group: 5, kind: 'live', fast: true, name: 'llms-txt',
+    label: 'llms.txt and the sitemap inventory agree', script: 'verify-llms-txt.mjs' },
+  { group: 5, kind: 'live', fast: false, name: 'rooms-ssr',
+    label: 'every indexable room server-renders its rows', script: 'verify-rooms-ssr.mjs' },
+  { group: 5, kind: 'live', fast: false, name: 'impact',
+    label: 'impact tiers and 8-K ordering', script: 'verify-impact.mjs' },
+
+  // ── 6. USER EXPERIENCE ────────────────────────────────────────────────────────────────────────
+  { group: 6, kind: 'live', fast: false, name: 'render',
+    label: 'pages render their controls and states', script: 'verify-render.mjs' },
+];
+
+// ⚠️ PRODUCTION JOB STATE IS REPORTED, NOT GATED. A scheduled run that has not happened yet is not a
+// regression in the code under review, and failing a release for it trains everyone to pass `--force`.
+const PRODUCTION_WATCH = [
+  { job: 'fear-greed', note: 'daily 09:20 UTC; the 2026-12-19 run failed BEFORE the panel-cache fix landed at 16:35 UTC' },
+  { job: 'eod-seed', note: 'new in this release; first verdict arrives with the next eod-append invocation' },
+  { job: 'screener-staleness', note: 'new in this release; first verdict arrives with the next 08:30 UTC rebuild' },
+];
+
+const want = (c) => (!ONLY_GROUP || String(c.group) === ONLY_GROUP)
+  && (!ONLY_KIND || c.kind === ONLY_KIND)
+  && (!FAST || c.fast)
+  && (c.script ? existsSync(`scripts/${c.script}`) : true);
+
+const run = (cmd, args, env) => new Promise((resolve) => {
+  const t0 = Date.now();
+  const child = spawn(cmd, args, { shell: true, env: { ...process.env, ...env } });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  child.on('close', (code) => resolve({ code, out, ms: Date.now() - t0 }));
+});
+
+const GROUPS = {
+  1: 'BUILD AND CODE INTEGRITY', 2: 'FINANCIAL DATA INTEGRITY', 3: 'PRODUCT CONSISTENCY',
+  4: 'PIPELINE RELIABILITY', 5: 'SEO AND PUBLIC PAGE INTEGRITY', 6: 'USER EXPERIENCE',
+};
+
+const results = [];
+const skipped = [];
+let lastGroup = null;
+
+for (const c of CHECKS.filter(want)) {
+  if (c.group !== lastGroup) { console.log(`\n═══ ${c.group}. ${GROUPS[c.group]} ═══`); lastGroup = c.group; }
+  // ⚠️ A CHECK THAT CANNOT RUN IS REPORTED AS SKIPPED, NEVER AS PASSED. The integration group needs a
+  // disposable database and the vendor group needs a key; silently treating their absence as success
+  // is how a CI run goes green having tested nothing.
+  if (c.db && !process.env.TEST_DATABASE_URL) {
+    skipped.push([c.name, 'TEST_DATABASE_URL is not set — disposable Postgres required']);
+    console.log(`  SKIP  ${c.label}  (no disposable database)`);
+    continue;
+  }
+  // ⚠️ THE KEY IS READ FROM THE FILE THE CHILD WILL BE GIVEN, not from this process. The first run
+  // skipped the vendor check for want of a key that .env.local had all along — the child gets it via
+  // --env-file, so gating on the PARENT's environment reported a capable check as unrunnable.
+  if (c.vendor && !process.env.TIINGO_API_KEY && !parseEnvFile('.env.local').TIINGO_API_KEY) {
+    skipped.push([c.name, 'TIINGO_API_KEY is not set — this check calls the real feed']);
+    console.log(`  SKIP  ${c.label}  (no vendor key)`);
+    continue;
+  }
+
+  let r;
+  if (c.cmd) {
+    // ⚠️ THE BUILD'S ENVIRONMENT IS PARSED HERE, NOT SOURCED BY A SHELL. `set -a && . ./.env.build.local`
+    // is how a person runs it, and it fails under cmd.exe — the first run of this reported
+    // "Environment variable -a not defined" and called that a BUILD FAILURE, which is the worst kind of
+    // false red: it blames the code for the harness. Parsing the file keeps it platform-independent.
+    // DATABASE_URL in particular contains an `&`, which is why shell sourcing was never safe here.
+    r = await run(c.cmd[0], c.cmd.slice(1), parseEnvFile('.env.build.local'));
+  } else {
+    const hook = c.db ? DB_HOOK : HOOK;
+    const envFile = c.pure ? '' : '--env-file=.env.local';
+    r = await run('node', [`--import ${hook}`, envFile, `scripts/${c.script}`].filter(Boolean), {});
+  }
+  const tail = r.out.split('\n').filter((l) => l.trim() && !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).pop() || '';
+  results.push({ ...c, code: r.code, ms: r.ms, tail: tail.trim().slice(0, 90) });
+  console.log(`  ${r.code === 0 ? 'PASS' : 'FAIL'}  ${c.label}  (${(r.ms / 1000).toFixed(0)}s)  ${tail.trim().slice(0, 70)}`);
+}
+
+// ── The verdict ─────────────────────────────────────────────────────────────────────────────────
+const failed = results.filter((r) => r.code !== 0);
+console.log(`\n═══ RESULT ═══`);
+for (const [k, label] of Object.entries(GROUPS)) {
+  const g = results.filter((r) => String(r.group) === k);
+  if (!g.length) continue;
+  const bad = g.filter((r) => r.code !== 0);
+  console.log(`  ${k}. ${label.padEnd(32)} ${g.length - bad.length}/${g.length}${bad.length ? `  FAILING: ${bad.map((b) => b.name).join(' ')}` : ''}`);
+}
+if (skipped.length) {
+  console.log(`\n  not run (${skipped.length}) — these are NOT passes:`);
+  for (const [n, why] of skipped) console.log(`    ${n.padEnd(26)} ${why}`);
+}
+console.log('\n  ── production job state (reported, never gating) ──');
+for (const p of PRODUCTION_WATCH) console.log(`    ${p.job.padEnd(20)} ${p.note}`);
+console.log('\n  A pending scheduled run is not a code regression. Check /api/health for the live verdict.\n');
+
+if (failed.length) {
+  console.log(`  ${failed.length} CHECK(S) FAILED:`);
+  for (const f of failed) console.log(`    ${f.name.padEnd(26)} ${f.tail}`);
+  console.log();
+}
+process.exit(failed.length ? 1 : 0);
