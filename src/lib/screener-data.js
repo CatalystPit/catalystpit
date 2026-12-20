@@ -1,4 +1,5 @@
 import { priceToFiscalFreeCashFlow, currentFiscalYearEnd } from './sec/screener-annual-valuation.mjs';
+import { fiscalEvEbitda, operatingCompany } from './sec/fiscal-quality.mjs';
 import { sql, and, eq, gte, inArray, desc, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings, eightkFilings, shortInterest, tickerDailyCandles, screenerStocks, screenerMeta, screenerFundamentals, tickerInstitutionalOwnership } from './schema';
@@ -1869,6 +1870,14 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
     const revFye = currentFiscalYearEnd(fd?.revenueFiscalYearEnd,fiscalAsOf);
     const sales3 = revFye && Number.isFinite(fd?.salesGrowth3y) ? fd.salesGrowth3y : null;
     const sales5 = revFye && Number.isFinite(fd?.salesGrowth5y) ? fd.salesGrowth5y : null;
+    const qualityFye=typeByT.get(t)==='Stock'&&operatingCompany(m?.sicCode)?currentFiscalYearEnd(fd?.capitalFiscalYearEnd,fiscalAsOf):null;
+    const epsFye=typeByT.get(t)==='Stock'?currentFiscalYearEnd(fd?.epsFiscalYearEnd,fiscalAsOf):null;
+    const annualEv=fiscalEvEbitda({marketCap:CAP_REFERENCE_TICKERS.has(t)?null:mcap,
+      price:poly?.date===fiscalAsOf&&pg?px:null, assetType:typeByT.get(t),source:fd?.source,
+      ebitda:fd?.ebitda,adjustment:fd?.fiscalEvAdjustment,fiscalYearEnd:qualityFye,asOf:fiscalAsOf});
+    const annualRoic=qualityFye&&Number.isFinite(fd?.roic)?fd.roic:null;
+    const eps3=epsFye&&Number.isFinite(fd?.epsGrowth3y)&&fd.epsGrowth3y>=-100?fd.epsGrowth3y:null;
+    const eps5=epsFye&&Number.isFinite(fd?.epsGrowth5y)&&fd.epsGrowth5y>=-100?fd.epsGrowth5y:null;
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
     return {
       // NEVER m?.industry. An industry description is not a company name, and null is the honest
@@ -1904,15 +1913,16 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       revenueFiscalYearEnd: sales3!==null || sales5!==null ? revFye : null,
       pCash: (mcap != null && fd?.cash > 0) ? mcap / fd.cash : null,
       evSales: (ev != null && fd?.revenueTtm > 0) ? ev / fd.revenueTtm : null,
-      evEbitda: (ev != null && fd?.ebitda > 0) ? ev / fd.ebitda : null,
+      evEbitda: annualEv, capitalFiscalYearEnd: annualEv!==null||annualRoic!==null?qualityFye:null,
+      epsFiscalYearEnd: eps3!==null||eps5!==null?epsFye:null,
       grossMargin: fd?.grossMargin ?? null, operMargin: fd?.operMargin ?? null, netMargin: fd?.netMargin ?? null,
       roe: fd?.roe ?? null, roa: fd?.roa ?? null, currentRatio: fd?.currentRatio ?? null, quickRatio: fd?.quickRatio ?? null,
       debtEquity: fd?.debtEquity ?? null, ltDebtEquity: fd?.ltDebtEquity ?? null,
       epsGrowthTtm: fd?.epsGrowthTtm ?? null, revGrowthTtm: fd?.revGrowthTtm ?? null,
       epsGrowthQoq: fd?.epsGrowthQoq ?? null, salesGrowthQoq: fd?.salesGrowthQoq ?? null,
-      epsGrowth3y: fd?.epsGrowth3y ?? null, salesGrowth3y: sales3,
-      epsGrowth5y: fd?.epsGrowth5y ?? null, salesGrowth5y: sales5,
-      epsGrowthThisYr: fd?.epsGrowthThisYr ?? null, roic: fd?.roic ?? null,
+      epsGrowth3y: eps3, salesGrowth3y: sales3,
+      epsGrowth5y: eps5, salesGrowth5y: sales5,
+      epsGrowthThisYr: fd?.epsGrowthThisYr ?? null, roic: annualRoic,
       // Same denominator, same floor — a payout ratio against a denormal eps is the same artifact.
       payoutRatio: (m?.annualDividend > 0 && fd?.epsTtm >= MIN_MEANINGFUL_EPS) ? (m.annualDividend / fd.epsTtm) * 100 : null,
       floatShares,
@@ -1984,6 +1994,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         currentRatio: sql`excluded.current_ratio`, quickRatio: sql`excluded.quick_ratio`, debtEquity: sql`excluded.debt_equity`, ltDebtEquity: sql`excluded.lt_debt_equity`,
         epsGrowthTtm: sql`excluded.eps_growth_ttm`, revGrowthTtm: sql`excluded.rev_growth_ttm`, epsGrowthQoq: sql`excluded.eps_growth_qoq`, salesGrowthQoq: sql`excluded.sales_growth_qoq`,
         pFcf: sql`excluded.p_fcf`, fcfFiscalYearEnd: sql`excluded.fcf_fiscal_year_end`, revenueFiscalYearEnd: sql`excluded.revenue_fiscal_year_end`,
+        capitalFiscalYearEnd: sql`excluded.capital_fiscal_year_end`, epsFiscalYearEnd: sql`excluded.eps_fiscal_year_end`,
         epsGrowth3y: sql`excluded.eps_growth_3y`, salesGrowth3y: sql`excluded.sales_growth_3y`,
         epsGrowth5y: sql`excluded.eps_growth_5y`, salesGrowth5y: sql`excluded.sales_growth_5y`, epsGrowthThisYr: sql`excluded.eps_growth_this_yr`, roic: sql`excluded.roic`, payoutRatio: sql`excluded.payout_ratio`,
         changeFromOpen: sql`excluded.change_from_open`, gap: sql`excluded.gap`, dividendYield: sql`excluded.dividend_yield`,

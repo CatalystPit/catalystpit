@@ -8,7 +8,7 @@ on:
       mode:
         description: 'Read-only report, or apply reviewed SEC repair on main'
         type: choice
-        options: [dry-run, apply]
+        options: [dry-run, apply, verify-quality]
         default: dry-run
 permissions:
   contents: read
@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   coverage:
-    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'fix/fundamental-coverage' || github.head_ref == 'fix/fundamental-parity') && contains(github.event.pull_request.labels.*.name, 'full-verify'))
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'fix/fundamental-coverage' || github.head_ref == 'fix/fundamental-parity' || github.head_ref == 'fix/fundamental-quality') && contains(github.event.pull_request.labels.*.name, 'full-verify'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -31,6 +31,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.mode == 'apply' && github.ref != 'refs/heads/main'
         run: exit 1
       - name: Download official SEC bulk archive once
+        if: github.event_name == 'pull_request' || inputs.mode != 'verify-quality'
         run: |
           curl --fail --location --max-time 900 \
             --user-agent 'CatalystPit Research contact@catalystpit.com' \
@@ -49,3 +50,8 @@ jobs:
         run: |
           test -n "$DATABASE_URL"
           node --max-old-space-size=4096 --import ./scripts/lib/server-stub-hook.mjs scripts/ingest-sec-fundamentals.mjs --archive="$RUNNER_TEMP/companyfacts.zip"
+      - name: Reconcile published fiscal quality data (read only)
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'verify-quality'
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs

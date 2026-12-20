@@ -75,14 +75,14 @@ export const FILTERS = {
   pCash:        r('P/Cash', 'Fundamental', 'pCash', { available: true, sparse: true }),
   pb:           r('P/B', 'Fundamental', 'pb'),
   pFcf:         r('P/FCF (FY)', 'Fundamental', 'pFcf', { available: true, sparse: true }),
-  evEbitda:     r('EV/EBITDA', 'Fundamental', 'evEbitda'),
+  evEbitda:     r('EV/EBITDA (FY)', 'Fundamental', 'evEbitda', { available: true, sparse: true }),
   evSales:      r('EV/Sales', 'Fundamental', 'evSales'),
   targetPrice:  r('Target Price %', 'Fundamental', 'targetPrice', { unit: '%' }),
   // Growth
   epsGrowthThisYr: r('EPS Gr This Yr', 'Fundamental', 'epsGrowthThisYr', { unit: '%' }),
   epsGrowthNextYr: r('EPS Gr Next Yr', 'Fundamental', 'epsGrowthNextYr', { unit: '%' }),
-  epsGrowth3y:  r('EPS Gr 3Y', 'Fundamental', 'epsGrowth3y', { unit: '%' }),
-  epsGrowth5y:  r('EPS Gr 5Y', 'Fundamental', 'epsGrowth5y', { unit: '%' }),
+  epsGrowth3y:  r('EPS 3Y CAGR (FY)', 'Fundamental', 'epsGrowth3y', { unit: '%', available: true, sparse: true }),
+  epsGrowth5y:  r('EPS 5Y CAGR (FY)', 'Fundamental', 'epsGrowth5y', { unit: '%', available: true, sparse: true }),
   epsGrowthNext5y: r('EPS Gr Nxt5Y', 'Fundamental', 'epsGrowthNext5y', { unit: '%' }),
   epsGrowthQoq: r('EPS Gr QoQ', 'Fundamental', 'epsGrowthQoq', { unit: '%' }),
   epsGrowthTtm: r('EPS Gr TTM', 'Fundamental', 'epsGrowthTtm', { unit: '%' }),
@@ -95,7 +95,7 @@ export const FILTERS = {
   // Quality
   roe:          r('ROE %', 'Fundamental', 'roe', { unit: '%' }),
   roa:          r('ROA %', 'Fundamental', 'roa', { unit: '%' }),
-  roic:         r('ROIC %', 'Fundamental', 'roic', { unit: '%' }),
+  roic:         r('ROIC (FY) %', 'Fundamental', 'roic', { unit: '%', available: true, sparse: true }),
   grossMargin:  r('Gross Margin %', 'Fundamental', 'grossMargin', { unit: '%' }),
   operMargin:   r('Oper Margin %', 'Fundamental', 'operMargin', { unit: '%' }),
   netMargin:    r('Net Margin %', 'Fundamental', 'netMargin', { unit: '%' }),
@@ -253,12 +253,6 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 // ⚠️ EXPLICITLY OFF, AND THE REASON IS PER-FILTER RATHER THAN "no provider". Written as a positive
 // statement so that re-enabling one requires deleting its line and its justification together.
 //
-//   evEbitda        EBITDA needs depreciation & amortisation, which is a cash-flow-statement concept
-//                   this pipeline does not fetch. Operating income is not EBITDA.
-//   roic            needs NOPAT and invested capital — an effective tax rate and a capital base we do
-//                   not derive. A plausible approximation here would be a made-up quality score.
-//   epsGrowth3y/5y  need annual figures three and five years back; the ingest fetches two annual
-//                   EPS also requires a consistently split-adjusted per-share history.
 //   epsGrowthThisYr forward-looking: it compares against a FULL-YEAR expectation, and no
 //                   forward-estimate source exists here. See forwardPe / peg, hidden for the same
 //                   reason since V1.
@@ -271,7 +265,6 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 // because a "Stock" selection that hides almost every stock reads as an answer rather than as
 // missing data. It is back at 13,417 (74%), read from the listing venues' own symbol directory.
 const NO_SOURCE_YET = [
-  'evEbitda', 'roic', 'epsGrowth3y', 'epsGrowth5y',
   'epsGrowthThisYr', 'floatShares', 'shortFloat',
 ];
 for (const k of NO_SOURCE_YET) if (FILTERS[k]) FILTERS[k].available = false;

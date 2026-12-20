@@ -38,6 +38,7 @@
  *    entity; across frames, a fact is only ever written for the period it describes, so a later frame
  *    cannot overwrite an earlier period's value. The store keys on (ticker, concept, period_end).
  */
+import { deriveFiscalQuality } from './fiscal-quality.mjs';
 import { CONCEPTS, DURATION, INSTANT, PE_EPS_BASIS } from './xbrl-concepts.mjs';
 
 const DAY = 86_400_000;
@@ -888,6 +889,7 @@ export function deriveFundamentals(facts, ctx = {}) {
   if (!fcf.ok) reasons.freeCashFlow = fcf.reason;
 
   return {
+    ...deriveFiscalQuality(facts,ctx.asOf||new Date().toISOString().slice(0,10)),
     revenueTtm: revTtm.ok ? revTtm.value : null,
     netIncomeTtm: niTtm.ok ? niTtm.value : null,
     operatingIncomeTtm: oiTtm.ok ? oiTtm.value : null,
