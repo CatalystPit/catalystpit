@@ -91,8 +91,10 @@ export async function GET(request) {
     // ⚠️ GATED ON inserted_at, NOT the disclosure or transaction date. Congress filings arrive weeks
     // after the trade; gating on transaction_date would hide legitimate historical research while
     // still leaking a disclosure we ingested this morning. Source dates are untouched.
+    const { userId } = await auth();
+    const loggedIn = !!userId;
     const tier = await resolveUserTier();
-    const cutoff = eodCutoffIso(tier);
+    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');
     if (cutoff) conds.push(sql`${congressTrades.insertedAt} <= ${cutoff}::timestamptz`);
 
     const where = conds.length === 1 ? conds[0] : and(...conds);
@@ -104,8 +106,7 @@ export async function GET(request) {
     const pageSize = PAGE_SIZES.includes(num('pageSize')) ? num('pageSize') : 50;
     const page = Math.max(0, num('page') || 0);
 
-    const { userId } = await auth();
-    const loggedIn = !!userId;
+
 
     const cols = {
       id: congressTrades.id,

@@ -30,8 +30,8 @@ export async function GET(request) {
   try {
     const res = await evaluateAlerts();
     console.log(`[alerts] ${JSON.stringify(res)}`);
-    await recordJobRun('alerts', { ok: true, seen: res?.fired ?? 0, note: `checked ${res?.checked ?? 0}` });
-    return Response.json({ ok: true, ...res });
+    await recordJobRun('alerts', { ok: !res.failed, seen: res.fired, note: `checked ${res.checked}, failed ${res.failed}` });
+    return Response.json({ ok: !res.failed, ...res }, { status: res.failed ? 503 : 200 });
   } catch (e) {
     console.log(`[alerts] failed: ${e.message}`);
     await recordJobRun('alerts', { ok: false, note: 'evaluate threw' });

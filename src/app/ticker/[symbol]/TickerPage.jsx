@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SignedIn, SignedOut } from '@clerk/nextjs';
+import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
 import { C, Skel, Dot, CARD_COLORS, timeAgo, minsSince, TopNav, Footer, BrandStyles, TickerLogo, startCheckout } from '../../../lib/cp-shared';
 import TickerPriceChart from '../../../components/chart/TickerPriceChart';
 import { resolveFutures } from '../../../lib/futures';
@@ -393,7 +393,7 @@ function Hero({ data, earnings, consensus }) {
           "Not now" in the last 30 days — on any surface, not just this one. */}
       <div style={{ marginTop: 14 }}>
         <ProUpsell surface="ticker" compact
-          reason={`Intraday charts on ${data.symbol} — 1-minute to 4-hour — and no advertising.`} />
+          reason={`Read ${data.symbol} research without advertising.`} />
       </div>
     </>
   );
@@ -494,18 +494,6 @@ function InsiderTable({ rows }) {
   );
 }
 
-// Tier check — Pro/Elite unlock full depth. null while resolving.
-function usePro() {
-  const [pro, setPro] = useState(null);
-  useEffect(() => {
-    let alive = true;
-    (async () => { try { const r = await fetch('/api/me/plan'); const j = r.ok ? await r.json() : null; if (alive) setPro(j?.tier === 'pro' || j?.tier === 'elite'); } catch { if (alive) setPro(false); } })();
-    return () => { alive = false; };
-  }, []);
-  return pro;
-}
-
-// Blurred locked rows + centered Pro unlock card — teaser after the free cap (not a hard cutoff).
 function LockedRows({ what, remaining }) {
   return (
     <div style={{ position: 'relative', overflow: 'hidden' }}>
@@ -539,14 +527,14 @@ function LockedRows({ what, remaining }) {
   );
 }
 
-// Insider Trades tab — /api/insiders?ticker=. Free tier sees the latest 10; Pro unlocks full depth.
+// Insider Trades tab — /api/insiders?ticker=. Signed-out visitors see a preview.
 function InsiderTab({ symbol, insider }) {
-  const pro = usePro();
+  const { isSignedIn } = useAuth();
   const loading = insider == null;
   const all = insider?.trades || [];
   const FREE = 10;
-  const rows = pro === true ? all : all.slice(0, FREE);
-  const locked = pro === false ? Math.max(0, all.length - FREE) : 0;
+  const rows = isSignedIn ? all : all.slice(0, FREE);
+  const locked = isSignedIn === false ? Math.max(0, all.length - FREE) : 0;
   return (
     <Section title="Insider trades">
       {loading ? <div>{Array(6).fill(0).map((_, i) => <Skel key={i} h={16} mb={10} />)}</div>
@@ -612,12 +600,12 @@ function GovTable({ rows }) {
 
 // Government Trades tab — /api/politicians?ticker=, with the killer return-since-trade column.
 function GovernmentTab({ symbol, gov }) {
-  const pro = usePro();
+  const { isSignedIn } = useAuth();
   const loading = gov == null;
   const all = gov?.trades || [];
   const FREE = 10;
-  const rows = pro === true ? all : all.slice(0, FREE);
-  const locked = pro === false ? Math.max(0, all.length - FREE) : 0;
+  const rows = isSignedIn ? all : all.slice(0, FREE);
+  const locked = isSignedIn === false ? Math.max(0, all.length - FREE) : 0;
   return (
     <Section title="Government trades">
       {loading ? <div>{Array(6).fill(0).map((_, i) => <Skel key={i} h={16} mb={10} />)}</div>
@@ -1055,7 +1043,7 @@ function EarningsTab({ symbol, earnings }) {
             <div style={{ marginTop: 12, fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
               Reported figures from SEC filings. <b style={{ fontWeight: 600 }}>Filed</b> is the date the 10-Q/10-K reached
               EDGAR, not the date the company announced results — the announcement typically comes a few days earlier.
-              Analyst estimates and consensus available with Pro.
+              Analyst estimates and consensus are unavailable.
               {hasDerived && <><br />↑ Q4 derived from the annual 10-K (full year minus Q1–Q3).</>}
             </div>
           </>

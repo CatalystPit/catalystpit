@@ -65,21 +65,22 @@ import {
  * @returns {{ resolved: boolean, pro: boolean, tier: string|null, isSignedIn: boolean }}
  */
 function useProEntitlement() {
-  const { isLoaded, isSignedIn } = useAuth();
+  const { isLoaded, isSignedIn, userId } = useAuth();
   const [tier, setTier] = useState(null);          // null = not yet known
 
   useEffect(() => {
+    setTier(null);
     if (!isLoaded || !isSignedIn) return undefined;
     let alive = true;
     (async () => {
       try {
         const r = await fetch('/api/me/plan', { cache: 'no-store' });
         const j = r.ok ? await r.json() : null;
-        if (alive) setTier(j?.tier || 'free');
-      } catch { if (alive) setTier('free'); }
+        if (alive) setTier(j?.tier ?? null);
+      } catch { if (alive) setTier(null); }
     })();
     return () => { alive = false; };
-  }, [isLoaded, isSignedIn]);
+  }, [isLoaded, isSignedIn, userId]);
 
   return {
     resolved: isLoaded && (!isSignedIn || tier !== null),
@@ -882,46 +883,6 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:9, color:C.green,
               letterSpacing:"1.5px", marginBottom:8}}>GO AD-FREE</div>
             <ul style={{listStyle:"none", display:"flex", flexDirection:"column", gap:6, marginBottom:12}}>
-              {/* ⚠️ THIS LIST IS A PROMISE. Each line is something a paying user receives today.
-                  "Options flow & dark pool" was removed because it is a product we do not have and
-                  have no feed for — selling a feed we are not licensed for is the one marketing
-                  mistake that is also a contract problem.
-
-                  ⚠️ AND THE CHART LINE NOW MATCHES THE ENTITLEMENT AGAIN. It read "end-of-day",
-                  written when the realtime path was switched off. It is not: /api/chart-intraday
-                  serves Tiingo intraday bars under our own licence and /api/chart-daily serves
-                  Tiingo daily, so a Pro user gets intraday timeframes. Meanwhile Pit Scan prints
-                  REAL-TIME and the heatmap says "licensed real-time market data" — the upsell was
-                  the one surface still describing the old entitlement, which understated the
-                  product rather than overselling it, but was equally inaccurate.
-
-                  ⚠️ WHAT MUST NOT CHANGE: this line describes CHART COVERAGE, not a promise that
-                  every quote on every surface is real-time. Freshness is per-surface and each one
-                  labels itself (LIVE / DELAYED / LAST CLOSE). Do not generalise this to "real-time
-                  market data" across the product. */}
-              {/* ⚠️ DERIVED FROM THE ENTITLEMENT RULES, NOT TYPED HERE — AND IT USED TO UNDERSTATE
-                  PRO BY THREE QUARTERS.
-
-                  This list was hardcoded as three lines about advertising: "All market intelligence
-                  remains free", "Browse research with fewer distractions", "No ads while your
-                  membership is active". It was written when ad-free was the whole product, and it
-                  stayed that way after Pro gained intraday charts, licensed real-time prices and ten
-                  portfolios — so the most-visited page on the site was selling one of the four
-                  things a subscriber actually gets.
-
-                  proBenefits() reads the live rules and drops any claim that is not a real
-                  difference between the tiers, which is why a larger watchlist is absent: free and
-                  Pro have both held 250 names in 10 lists since 95165b35. See pro-benefits.mjs.
-
-                  ⚠️ AND REAL-TIME IS NO LONGER SOLD HERE AT ALL (2026-12-03). The entitlement is
-                  unchanged — a Pro session still gets live prints where the licence permits — but
-                  the only honest wording needed the "where our licence allows" hedge, because
-                  callerRealtimeAccess legitimately falls back to delayed under Tiingo's stop order,
-                  and a hedge reads as a disclaimer in a list of ✓ bullets. The candidate is still
-                  declared in pro-benefits.mjs with holds() intact and a `withheld` reason; clearing
-                  that one field puts it back. Do NOT reinstate it here as typed copy, and do not
-                  shorten it to "Real-time prices" — the bullet is the only text the reader sees, so
-                  a label without the hedge IS the promise of a guarantee we cannot give. */}
               <li style={{fontSize:12, color:C.green, display:"flex", gap:7,
                 alignItems:"center", fontWeight:400}}>
                 <span style={{fontWeight:700, fontSize:10, color:C.green}}>✓</span>
@@ -934,10 +895,6 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                 </li>
               ))}
             </ul>
-            {/* ⚠️ WAS A MONTHLY BUTTON PLUS A SMALL "or save with $200/year" LINK. That link was the
-                only route to the annual price anywhere in the product, and it read as an afterthought
-                next to a full-width primary button. Both plans are published in the Terms, so both get
-                equal standing at the point of decision. */}
             <PlanChoice align="center" cta="Go ad-free" />
           </div>
           </FreeOnly>

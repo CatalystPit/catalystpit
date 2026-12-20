@@ -1,6 +1,6 @@
 import { auth } from '@clerk/nextjs/server';
 import { placementOffers, PLACEMENT_IDS, AFFILIATE_DISCLOSURE } from '../../../../lib/affiliates/partners.mjs';
-import { resolveUserTier } from '../../../../lib/entitlements';
+import { resolveUserAccess } from '../../../../lib/entitlements';
 import { AFFILIATE_TIER_POLICY, affiliatePlacementsVisibleToTier } from '../../../../lib/affiliates/tier-policy.mjs';
 
 export const runtime = 'nodejs';
@@ -19,7 +19,7 @@ export const dynamic = 'force-dynamic';
 // means there is nothing to flash.
 //
 // NOTHING ABOUT ENTITLEMENT TO DATA IS TOUCHED. This answers "may a monetized link appear", which is a
-// presentation question. resolveUserTier is read, not written, and no gate anywhere else consults this.
+// presentation question. resolveUserAccess is read, not written, and no gate anywhere else consults this.
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 export async function GET(request) {
@@ -33,10 +33,15 @@ export async function GET(request) {
   // A signed-out visitor has no tier to resolve, and resolving one would mean a Clerk round trip on a
   // page that does not need it.
   let tier = null;
+  const unavailable = () => Response.json({ show: false, offers: [], reason: 'unknown plan' }, { headers: NO_STORE });
   try {
     const { userId } = await auth();
-    tier = userId ? await resolveUserTier() : null;
-  } catch { tier = null; }   // fail towards the anonymous case, which is the more conservative one
+    if (userId) {
+      const access = await resolveUserAccess();
+      if (access.unresolved) return unavailable();
+      tier = access.tier;
+    }
+  } catch { return unavailable(); }
 
   if (!affiliatePlacementsVisibleToTier(tier)) {
     return Response.json({ show: false, offers: [], reason: 'tier policy' }, { headers: NO_STORE });

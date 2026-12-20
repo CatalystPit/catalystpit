@@ -18,7 +18,7 @@
 export const AD_FREE_PRICE_USD = 9.99;
 export const AD_FREE_INTERVAL = 'monthly';
 export const AD_FREE_PRICE_LABEL = `$${AD_FREE_PRICE_USD.toFixed(2)}/month`;
-export const AD_FREE_PRODUCT_NAME = 'Catalyst Pit Ad-Free';
+export const AD_FREE_PRODUCT_NAME = 'Catalyst Pit Pro';
 
 /** The renewal sentence, in one place, because seven buy buttons used to each carry their own. */
 export const AD_FREE_RENEWAL_SENTENCE =
