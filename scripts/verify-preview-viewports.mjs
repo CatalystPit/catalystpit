@@ -80,14 +80,26 @@ for (const width of WIDTHS) {
         // that survives a retry is, so the retry is what separates them.
         const thirdParty = /favicon|analytics|doubleclick|googletag|clerk|x-tape/i;
         let bad = s.failures.filter((f) => !thirdParty.test(f));
+        // ⚠️ AND THE RETRY HAS TO OUTLAST THE COLD WINDOW, which the first version did not. Retrying
+        // instantly re-entered the same cold lambda and reported a repeatable failure that was nothing
+        // of the kind: called directly a second later, every one of these views answers 200 on the
+        // preview AND on production. Three attempts, two seconds apart.
         if (bad.length) {
           const stillBad = [];
           for (const f of bad) {
             const url = f.slice(f.indexOf('http'));
-            try {
-              const again = await fetch(url, { headers: { 'User-Agent': 'catalystpit-verify' } });
-              if (again.status >= 400) stillBad.push(`${again.status} ${url.slice(0, 120)} (twice)`);
-            } catch { stillBad.push(`${f} (unreachable on retry)`); }
+            let last = null;
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+              await new Promise((r) => setTimeout(r, 2000));
+              try {
+                const again = await fetch(url, { headers: { 'User-Agent': 'catalystpit-verify' } });
+                last = again.status;
+                if (again.status < 400) break;
+              } catch { last = 'unreachable'; }
+            }
+            if (last === 'unreachable' || Number(last) >= 400) {
+              stillBad.push(`${last} ${url.slice(0, 120)} (3 attempts over 6s)`);
+            }
           }
           bad = stillBad;
         }
