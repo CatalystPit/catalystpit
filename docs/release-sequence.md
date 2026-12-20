@@ -25,7 +25,15 @@ change ships before the data it corrects.** Each stage leaves the product correc
 |---|---|
 | database | `neondb` · role `neondb_owner` |
 | WAL LSN | `19/9A1049A8` |
-| UTC | `2026-12-20T16:54:46Z` |
+| UTC | `2026-12-20T11:54:46Z` |
+
+⚠️ **THIS TIMESTAMP WAS RECORDED FIVE HOURS LATE AND IS CORRECTED HERE.** The capture read
+`now() at time zone 'utc'`, but this server's `TimeZone` is already **GMT**, so `now()` is UTC
+already — `AT TIME ZONE 'utc'` stripped the zone to a naive timestamp, which the driver then handed
+back re-tagged as UTC, adding five hours. A restore point five hours late would restore to a moment
+*after* the migrations and after whatever else ran, which is the opposite of what it is for. The LSN
+is exact and was never affected. On this database use `now()` as it stands, and cross-check any
+recorded time against an independent clock — the GitHub deployment log is what caught this one.
 
 Neon point-in-time restore covers this within its history retention window. No branch was taken, so
 no storage cost was added.
@@ -98,9 +106,20 @@ which is not the one first proposed. Three differences, all deliberate:
   a read privilege alters no data, and the role has never held a write privilege — verified before and
   after: *non-SELECT privileges: NONE*.
 
-## Stage 4 — merge and deploy the code
+## Stage 4 — merge and deploy the code (**done 2026-12-20**)
 
-Merge `integration/all-three` into `main`; Vercel deploys from `origin/main`.
+Merged as `868a829` (PR #13, merge commit; `a78b47a` and PR #15's `e8c5ef7` both remain ancestors).
+Vercel Production deployment of `868a829` succeeded at `2026-12-20T12:21:14Z`.
+
+**Verified on production, not inferred:** `/market-discovery` serves 200; `/scan` carries the
+cross-source section, its rows and the absence-is-not-evidence sentence in the served bytes;
+`/api/insiders?view=notable` carries `valueWithheld`; `/api/screener` rows carry
+`insiderValueWithheld` and `insiderEconDuplicates` from 0035. The app exposes no commit SHA, so each
+of these is a behaviour only this release's code produces.
+
+**`/api/insiders`: all 45 view × window combinations answered 200** with a real payload —
+`scripts/verify-insiders-api.mjs`, which exists because one window is not a test of a route whose
+window decides its cache key.
 
 What changes on deploy, in the order a reader would notice it:
 
@@ -140,9 +159,31 @@ string, so the next caller fails loudly at the call site instead of three layers
 
 Run **after** stage 4 has been observed for at least one full cron cycle, and one at a time.
 
-**5a — reporting owners, historic.** Re-read retained SEC documents and populate
-`form4_reporting_owners`. Reads our own archive; no SEC refetch, no write outside the new table.
-*Rollback:* `TRUNCATE form4_reporting_owners`.
+**5a — reporting owners, historic.** ⚠️ **THIS DESCRIPTION WAS WRONG AND IS CORRECTED HERE.** It said
+"reads our own archive; no SEC refetch". There is no archive: `form4-reconcile.mjs` fetches each
+document from `https://www.sec.gov/Archives/...` through `paced()`. Measured instead:
+
+| | |
+|---|---|
+| distinct accessions in `insider_trades` | **162,670** |
+| already carrying an `owner_cik` on their rows | **162,005** |
+| carrying none at all — the joint filings | **665** |
+| `form4_reporting_owners` rows today | 0 |
+
+So it splits in two, and only the second half touches the network:
+
+- **5a-i — from our own rows, no SEC request at all.** `form4.mjs` stores an `owner_cik` only when a
+  submission names *exactly one* reporting owner, so a non-null CIK already **is** that filing's
+  complete owner set. 162,005 accessions insert straight from `insider_trades` with
+  `source = 'backfill-from-trades'`. One statement, no network, no parse.
+- **5a-ii — 665 documents re-read from EDGAR.** The joint filings, which is precisely where the
+  evidence is missing. At the reconciler's existing pacing this is minutes, not hours, and it is
+  bounded by a count we can state in advance. **Medline is in this set** — 75 MDLN accessions, 59
+  with a CIK and 16 without, and the 2026-11-23 block's filers (Carlyle, Blackstone, Hellman &
+  Friedman entities) all land here.
+
+*Rollback:* `TRUNCATE form4_reporting_owners`. Nothing else is written.
+*Still to write:* the 5a-ii runner. 5a-i is a single INSERT … SELECT and needs no script.
 
 **5b — issuer symbols.** `scripts/backfill-issuer-symbols.mjs --dry-run` first; `--apply` is **not
 implemented** and the owner reviews the dry run before any write path is added.
@@ -176,8 +217,32 @@ deliberate rather than a surprise.
   mechanism ships; the evidence arrives with 5a.
 - **499 malformed issuer symbols remain**, ratcheted so a new one fails the gate. No new filing can
   acquire one — `resolveIssuerSymbol` has run at ingest since before this release.
-- **Branch protection is not enabled.** Required checks would be `fast` and `comprehensive`; enable only
-  once both are green, and only with the owner's approval.
+- **Branch protection IS active, through repository ruleset 30045383 — not through the legacy
+  branch-protection API.** ⚠️ This section previously said `main` was unprotected and gave a
+  `PUT …/branches/main/protection` call to run. **Both were wrong, and acting on them would have
+  created a second, overlapping control.** `GET /branches/main/protection` answers *"Branch not
+  protected"* for a repository whose default branch is governed by a **ruleset**, because the two
+  systems are separate and the old endpoint cannot see the new one. A 404 from that endpoint is not
+  evidence of an unprotected branch.
+
+  **Ruleset 30045383 "Protect production main"** — `enforcement: active`, target `~DEFAULT_BRANCH`:
+
+  | rule | what it does |
+  |---|---|
+  | `deletion` | `main` cannot be deleted |
+  | `non_fast_forward` | no force-push |
+  | `pull_request` | changes land through a PR; 0 approvals required, with `require_extra_approval_for_unattributed_changes: true` |
+  | `required_status_checks` | **`fast`**, with `strict_required_status_checks_policy: true` (the branch must be up to date) |
+
+  ⚠️ **`comprehensive` IS NOT A REQUIRED CHECK IN THE RULESET, AND THAT IS WORTH KNOWING RATHER THAN
+  CHANGING.** It only runs when the `full-verify` label is applied — `pull_request` does not trigger on
+  labelling unless `labeled` is in `types`, which is why it reported `skipped` on this PR until the
+  label went on. A check that is required but conditional would block every unlabelled PR forever.
+  Requiring it would mean making it unconditional first. **Not changed here; the owner owns this
+  ruleset.**
+
+  `health (report only)` is likewise not required, which is right: it reports production job state — a
+  late or failed cron — rather than a property of the code under review.
 - **`rel_vol` is still 0 in production** until the first rebuild after stage 4. The writer ships here and
   is proven by `verify-rebuild-write-path` against a disposable Postgres; `verify-screener-coverage`
   records it as pending rather than dead, and that entry comes out once the column fills.

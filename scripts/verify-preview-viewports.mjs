@@ -47,7 +47,17 @@ for (const width of WIDTHS) {
           const txt = document.body.innerText || '';
           return JSON.stringify({
             scrollW: d.scrollWidth, clientW: d.clientWidth, worst, worstW: Math.round(worstW),
-            h1: document.querySelectorAll('h1').length,
+            // ⚠️ THE PAGE'S OWN OUTLINE, NOT EVERY h1 IN THE DOM. Google Funding Choices renders the
+            // consent dialog with its own <h1> ("Opt out of the sale or sharing of personal
+            // information", under div.fc-dialog-header), so on PRODUCTION every page has two and on a
+            // preview — where no CMP runs — every page has one. A bare count therefore passed on the
+            // preview and failed on all seven production pages at once, reporting a third party's
+            // markup as our regression. The server HTML, which is what a crawler reads, carries
+            // exactly one either way; \`serverH1\` below checks that directly.
+            h1: [...document.querySelectorAll('h1')].filter((h) => !h.closest(
+              '[role="dialog"],[aria-modal="true"],.fc-dialog,.fc-consent-root,[class*="consent" i],[id*="consent" i],[class*="cookie" i],[id*="cookie" i]')).length,
+            h1InConsent: [...document.querySelectorAll('h1')].filter((h) => h.closest(
+              '[role="dialog"],[aria-modal="true"],.fc-dialog,.fc-consent-root,[class*="consent" i],[id*="consent" i],[class*="cookie" i],[id*="cookie" i]')).length,
             // Visible text only — "financial" contains "nan", so this is case-sensitive and bounded.
             placeholder: /\\bNaN\\b|\\bundefined\\b|\\bInfinity\\b/.test(txt),
             gate: /Sign in to (see|explore|view)|Unlock Pro|blurred/.test(txt),
@@ -61,7 +71,15 @@ for (const width of WIDTHS) {
       ok(`${path} fits ${width}px`, m.scrollW <= m.clientW + 2,
         m.scrollW > m.clientW + 2 ? `scrollWidth ${m.scrollW} > ${m.clientW}, widest offender ${m.worst} (${m.worstW}px)` : `${m.scrollW}px`);
       if (width === 1440) {
-        ok(`${path} renders content and one h1`, m.chars > 400 && m.h1 === 1, `${m.chars} chars, ${m.h1} h1`);
+        ok(`${path} renders content and one h1`, m.chars > 400 && m.h1 === 1,
+          `${m.chars} chars, ${m.h1} h1${m.h1InConsent ? ` (+${m.h1InConsent} in the consent dialog, not ours)` : ''}`);
+        // ⚠️ AND THE BYTES A CRAWLER READS, WHICH THE RENDERED DOM CANNOT ANSWER. The CMP is injected
+        // client-side, so the served HTML is the only place "one h1" is a statement about our own
+        // markup. This is new coverage, added where the old count used to be.
+        const served = await fetch(`${BASE}${path}`, { headers: { 'user-agent': 'catalystpit-verify' } })
+          .then((r) => r.text()).catch(() => '');
+        const serverH1 = (served.match(/<h1[\s>]/g) || []).length;
+        ok(`${path} serves exactly one h1 in its HTML`, serverH1 === 1, `${serverH1} in the served bytes`);
         ok(`${path} shows no placeholder figure`, !m.placeholder);
         // ⚠️ RESEARCH IS FREE FOR EVERYONE. A signup gate on any of these pages is the obsolete policy.
         ok(`${path} gates no research behind signup`, !m.gate);

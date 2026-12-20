@@ -147,6 +147,12 @@ const CHECKS = [
   { group: 6, kind: 'preview', fast: false, name: 'preview-viewports',
     label: 'the preview fits 1920/1440/1366/768/390 and gates no research',
     script: 'verify-preview-viewports.mjs', needsEnv: 'PREVIEW_URL' },
+  // ⚠️ EVERY VIEW AT EVERY WINDOW, BECAUSE THE WINDOW DECIDES THE CACHE KEY. Three /api/insiders views
+  // answered 500 for every window but `30d`, and `30d` is the one window production keeps warm — so a
+  // single-window check, and a fully green gate, saw nothing. Needs a deployment, like the sweep above.
+  { group: 6, kind: 'preview', fast: false, name: 'insiders-api',
+    label: 'every /api/insiders view answers at every supported window',
+    script: 'verify-insiders-api.mjs', needsEnv: 'PREVIEW_URL' },
   { group: 6, kind: 'live', fast: false, name: 'render',
     label: 'pages render their controls and states', script: 'verify-render.mjs' },
 
