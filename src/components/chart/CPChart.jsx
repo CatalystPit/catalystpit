@@ -2403,7 +2403,7 @@ export default function CPChart({
               On a narrower chart it wraps below the controls, never over candles. */}
           {inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline />}
           {/* Everything from here is pushed to the right-hand end of the same toolbar. */}
-          <span style={{ marginLeft: inlineEvidenceLegend ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
             {overflowed
               // THE OVERFLOW MENU, not a second row. Indicators leads it because it is the first
               // thing dropped and the first thing wanted back. The view rows are the SAME rows the
