@@ -18,7 +18,7 @@
 // TEST_DATABASE_URL, refuses to load without it, and refuses a URL that looks like Neon.
 import { sql } from 'drizzle-orm';
 import { db, client } from './lib/disposable-db-client.mjs';
-import { rebuildScreener, backfillTechnicals } from '../src/lib/screener-data.js';
+import { rebuildScreener, backfillTechnicals, ensureScreenerTables } from '../src/lib/screener-data.js';
 import { completed52WeekSessions } from '../src/lib/market/performance.mjs';
 import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
 import { readStoredHistory, applyVerifiedHistoryRepair } from '../src/lib/market/history-repair-runner.mjs';
@@ -51,7 +51,12 @@ const rows = async (text) => { const r = await q(text); return r.rows ?? r; };
 const lit = (v) => (v == null ? 'null' : `'${String(v).replace(/'/g, "''")}'`);
 
 async function seed() {
-  for (const t of ['screener_stocks', 'ticker_daily_candles', 'eightk_filings', 'insider_trades', 'screener_meta']) {
+  await ensureScreenerTables();
+  // Apply the exact production migration only to the disposable test database.
+  const { readFile } = await import('node:fs/promises');
+  const ddl=await readFile(new URL('../drizzle/screener-fiscal-metrics.sql',import.meta.url),'utf8');
+  for (const statement of ddl.split(';').map(s=>s.trim()).filter(Boolean)) await q(statement);
+  for (const t of ['screener_fundamentals','security_asset_type','screener_stocks', 'ticker_daily_candles', 'eightk_filings', 'insider_trades', 'screener_meta']) {
     await q(`truncate table ${t}`);
   }
   // Candles: a steady 500k shares and a gently rising close, so avg_vol clears the 100k liquidity
@@ -67,6 +72,10 @@ async function seed() {
            values ${vals.join(',')}`);
   await q(`insert into screener_meta (ticker, name, exchange, asset_type, sector, source, updated_at)
            values ${TICKERS.map((t) => `(${lit(t)}, ${lit(`${t} Test Industries Inc`)}, 'NASDAQ', 'Stock', 'Technology', 'sec+tiingo', now())`).join(',')}`);
+  await q("insert into security_asset_type (ticker,asset_type,source) values ('AAA','Stock','nasdaqtrader:symdir'),('BBB','Stock','nasdaqtrader:symdir')");
+  await q("update screener_meta set market_cap=1000 where ticker in ('AAA','BBB')");
+  await q(`insert into screener_fundamentals (ticker,source,free_cash_flow,fcf_fiscal_year_end,sales_growth_3y,sales_growth_5y,revenue_fiscal_year_end)
+    values ('AAA','sec',100,${lit(LAST)},10,20,${lit(LAST)}),('BBB','sec',-100,${lit(LAST)},null,null,null)`);
   // One recent 8-K per issuer, so `issuerFiling` is true and a long gap reads as suspended rather
   // than inactive — the distinction the staleness policy turns on.
   const f = [];
@@ -91,7 +100,7 @@ const restoreTail = async (t, n) => {
 };
 
 const read = async () => {
-  const r = await rows(`select ticker, price, change_pct, volume, avg_vol, rel_vol, rsi14, hi52, lo52, beta, updated_at
+  const r = await rows(`select ticker, price, change_pct, volume, avg_vol, rel_vol, rsi14, hi52, lo52, beta, p_fcf, fcf_fiscal_year_end::text, sales_growth_3y, sales_growth_5y, revenue_fiscal_year_end::text, updated_at
                           from screener_stocks order by ticker`);
   return new Map(r.map((x) => [x.ticker, x]));
 };
@@ -114,12 +123,19 @@ ok('the control carries price, change, volume, average and ratio',
 ok('…and its technicals were computed from the candles', t1.get('AAA').rsi14 != null && Math.abs(t1.get('AAA').hi52-(10+(SESSIONS.length-1)*0.1+0.2))<1e-6 && Math.abs(t1.get('AAA').lo52-9.8)<1e-6);
 ok('the staleness check reports that it ran and found nothing',
   res.staleness.ran === true && res.staleness.ok === true, res.staleness.note);
+ok('fiscal P/FCF and growth write with correct basis dates',
+  Number(t1.get('AAA').p_fcf)===10 && t1.get('AAA').fcf_fiscal_year_end===LAST &&
+  Number(t1.get('AAA').sales_growth_3y)===10 && Number(t1.get('AAA').sales_growth_5y)===20 && t1.get('AAA').revenue_fiscal_year_end===LAST);
+ok('negative free cash flow and missing sales growth stay unavailable',t1.get('BBB').p_fcf===null && t1.get('BBB').sales_growth_3y===null);
+await q("update screener_fundamentals set free_cash_flow=null,fcf_fiscal_year_end=null,sales_growth_3y=null,sales_growth_5y=null,revenue_fiscal_year_end=null where ticker='AAA'");
 const avgBefore = Number(t1.get('BBB').avg_vol);
 // Delete an interior historical session. A previously populated range must be cleared by both
 // writers, not revived by coalesce. A recent close and enough RSI inputs still exist.
 const hole=SESSIONS[40];
 await q(`delete from ticker_daily_candles where ticker='AAA' and date=${lit(hole)}`);
 await rebuild();
+const clearedFiscal=(await read()).get('AAA');
+ok('removed fiscal inputs clear every derived value and date',['p_fcf','fcf_fiscal_year_end','sales_growth_3y','sales_growth_5y','revenue_fiscal_year_end'].every(k=>clearedFiscal[k]===null));
 ok('a missing historical session clears the previously established range',
   (await read()).get('AAA').hi52===null && (await read()).get('AAA').lo52===null);
 await q(`update screener_stocks set hi52=999,lo52=1,beta=999 where ticker='AAA'`);

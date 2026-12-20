@@ -6,8 +6,9 @@ import { selectFacts } from './xbrl-select.mjs';
 
 export const COMPANYFACTS_SOURCE = 'sec:xbrl-companyfacts';
 export const COMPANYFACTS_Q4_SOURCE = 'sec:xbrl-companyfacts-derived-q4';
+const ANNUAL_FORM = /^(10-K|20-F|40-F)(\/A)?$/;
 const FORMS = /^(10-[KQ]|20-F|40-F|6-K)(\/A)?$/;
-const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
+const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s)) && new Date(s).toISOString().slice(0,10)===s;
 const cutoff = (now, days) => new Date(now.getTime() - days * 86400000).toISOString().slice(0,10);
 const keyFor = f => [f.ticker, f.concept, f.periodEnd].join('|');
 
@@ -16,6 +17,7 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShare
   if (!Number.isSafeInteger(cik) || !cikToTickers.has(cik) || !doc.facts) return [];
   const today = now.toISOString().slice(0,10);
   const oldest = cutoff(now, 1140);
+  const oldestFiscalHistory = cutoff(now, 2400);
   const frames = { quarterly: [], instant: [], annual: [], annualForQuarterly: [] };
   for (const [concept, c] of Object.entries(CONCEPTS)) {
     // A CIK-level fact is not a share-class count. Never supplement market-cap shares.
@@ -25,11 +27,24 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShare
       const entries = doc.facts[c.taxonomy]?.[tag]?.units?.[unit];
       if (!Array.isArray(entries)) continue;
       const picked = new Map();
+      const pick = (bucket,row) => {
+        const key = bucket + '|' + row.end;
+        const prior = picked.get(key);
+        if (!prior || row.filed > prior.row.filed) picked.set(key,{bucket,row,conflict:false});
+        else if (row.filed === prior.row.filed &&
+          (prior.row.val !== row.val || prior.row.start !== row.start)) prior.conflict = true;
+      };
       for (const row of entries) {
         if (!FORMS.test(row.form || '') || !date(row.filed) || !date(row.end) ||
-            row.filed > today || row.end > row.filed || row.end < oldest ||
+            row.filed > today || row.end > row.filed || row.end < (concept==='revenue' ? oldestFiscalHistory : oldest) ||
             !Number.isFinite(row.val) || !/^\d{10}-\d{2}-\d{6}$/.test(row.accn || '')) continue;
         if (row.start != null && !date(row.start)) continue;
+        // Keep annual filing provenance distinct from twelve-month comparative
+        // values in quarterly documents. Never extend the quarterly/TTM history.
+        if (['revenue','operatingCashFlow','capex'].includes(concept) &&
+            ANNUAL_FORM.test(row.form) && validateDuration(row,'annual').ok &&
+            (concept==='revenue' || row.end>=cutoff(now,550))) pick('fiscal',row);
+        if (row.end < oldest) continue;
         let bucket;
         if (c.kind === 'instant' && validateInstant(row).ok) {
           if (row.end < cutoff(now, 200)) continue;
@@ -41,18 +56,11 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShare
             bucket = 'annual';
           } else if (QUARTERLY_KEYS.includes(concept)) bucket = 'annualForQuarterly';
         }
-        if (!bucket) continue;
-        const key = bucket + '|' + row.end;
-        const prior = picked.get(key);
-        // Latest filed amendment/comparative wins. If the same filing has different
-        // undimensioned values or period starts, do not guess which one is correct.
-        if (!prior || row.filed > prior.row.filed) picked.set(key,{bucket,row,conflict:false});
-        else if (row.filed === prior.row.filed &&
-          (prior.row.val !== row.val || prior.row.start !== row.start)) prior.conflict = true;
+        if (bucket) pick(bucket,row);
       }
       for (const {bucket,row,conflict} of picked.values()) {
         if (conflict) continue;
-        frames[bucket].push({concept,tag,taxonomy:c.taxonomy,unit:c.unit,frame:null,chainIndex,rows:[{...row,cik}]});
+        frames[bucket==='fiscal'?'annual':bucket].push({concept:bucket==='fiscal'?'fiscal:'+concept:concept,tag,taxonomy:c.taxonomy,unit:c.unit,frame:null,chainIndex,rows:[{...row,cik}]});
       }
     }
   }
@@ -62,7 +70,7 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShare
     const k=f.concept;
     if (!newestQuarter.has(k) || f.periodEnd > newestQuarter.get(k)) newestQuarter.set(k,f.periodEnd);
   }
-  return selected.filter(f => f.concept.startsWith('annual:') ? f.periodEnd >= cutoff(now, 1140) : !QUARTERLY_KEYS.includes(f.concept) || newestQuarter.get(f.concept) >= cutoff(now, 200))
+  return selected.filter(f => f.concept.startsWith('annual:') ? f.periodEnd >= oldest : !QUARTERLY_KEYS.includes(f.concept) || newestQuarter.get(f.concept) >= cutoff(now, 200))
     .map(f => ({...f,source: f.source === 'sec:xbrl-derived-q4' ? COMPANYFACTS_Q4_SOURCE : COMPANYFACTS_SOURCE}));
 }
 
@@ -106,10 +114,13 @@ export function supplementalQueue(facts, cikToTickers, stockCaps, now=new Date()
     if (!byTicker.has(f.ticker)) byTicker.set(f.ticker,{revenue:[],epsDiluted:[]});
     byTicker.get(f.ticker)[f.concept].push({start:f.periodStart,end:f.periodEnd,val:f.val});
   }
-  const candidates=[];
+  const latestFiscal = new Map();
+  for (const f of facts) if (f.concept==='fiscal:revenue' && (!latestFiscal.has(f.ticker) || f.periodEnd>latestFiscal.get(f.ticker))) latestFiscal.set(f.ticker,f.periodEnd);
+  const candidates=[], fiscalCandidates=[];
   for (const [cik,tickers] of cikToTickers) {
     const stocks=tickers.filter(t=>stockCaps.has(t));
     if (!stocks.length) continue;
+    if (stocks.some(t=>!latestFiscal.has(t)||latestFiscal.get(t)<cutoff(now,365))) fiscalCandidates.push({cik,cap:Math.max(...stocks.map(t=>stockCaps.get(t)||0))});
     if (!stocks.some(t=> {
       const f=byTicker.get(t);
       if (!f) return true;
@@ -124,7 +135,13 @@ export function supplementalQueue(facts, cikToTickers, stockCaps, now=new Date()
   const day=Math.floor(now.getTime()/86400000);
   const top=candidates.slice(0,80), rest=candidates.slice(80);
   const pick=(list,n)=>Array.from({length:Math.min(n,list.length)},(_,i)=>list[(day*n+i)%list.length].cik);
-  return [...pick(top,Math.ceil(max/2)),...pick(rest,Math.floor(max/2))];
+  const coreMax=Math.max(0,max-Math.min(2,fiscalCandidates.length));
+  const chosen=[...pick(top,Math.ceil(coreMax/2)),...pick(rest,Math.floor(coreMax/2))];
+  fiscalCandidates.sort((a,b)=>b.cap-a.cap||a.cik-b.cik);
+  const unpicked=fiscalCandidates.filter(c=>!chosen.includes(c.cik));
+  chosen.push(...pick(unpicked,Math.min(2,max-chosen.length)));
+  for (const c of [...pick(top,Math.ceil(max/2)),...pick(rest,Math.floor(max/2))]) if (!chosen.includes(c) && chosen.length<max) chosen.push(c);
+  return chosen;
 }
 
 /** No paid vendor; callers enforce the existing cron's remaining time budget. */

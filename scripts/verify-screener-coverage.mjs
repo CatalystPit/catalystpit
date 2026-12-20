@@ -28,7 +28,6 @@ const KNOWN_UNSOURCED = new Set([
   'forward_pe',        // no forward-estimate provider in V1
   'peg',               // needs forward_pe
   'insider_own_pct',   // no insider-ownership source in V1
-  'p_fcf',             // no column; free cash flow lives in screener_fundamentals, unjoined
   // ⚠️ p_cash AND perf_5y WERE REMOVED FROM THIS LIST BECAUSE THEY STOPPED BEING TRUE. Section 3
   // exists to catch exactly that and did: p_cash now has 4,122 rows (the SEC ingest populates cash)
   // and perf_5y 2,934 (stored candles accumulated past five years). Both are offered. A "known gap"
@@ -38,7 +37,7 @@ const KNOWN_UNSOURCED = new Set([
   // in screener-filters.js, where the per-filter reason is written out.
   'ev_ebitda',         // EBITDA needs D&A, a cash-flow concept the ingest does not fetch
   'roic',              // needs NOPAT and invested capital — not derived
-  'eps_growth_3y', 'eps_growth_5y', 'sales_growth_3y', 'sales_growth_5y',  // only 1y of annual frames
+  'eps_growth_3y', 'eps_growth_5y', // no consistently split-adjusted annual EPS history
   'eps_growth_this_yr',// forward-looking; no estimate source
   'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
   'short_float',       // divides by float, so null wherever float is
@@ -77,6 +76,10 @@ const KNOWN_UNSOURCED = new Set([
 //     passes on the data itself, and this entry then describes nothing and comes out.
 const PENDING_REBUILD = new Map([
   ['rel_vol', { proof: 'verify-rebuild-write-path.mjs' }],
+  // Remove after the guarded archive repair and production rebuild are verified.
+  ['p_fcf', { proof: 'verify-rebuild-write-path.mjs' }],
+  ['sales_growth_3y', { proof: 'verify-rebuild-write-path.mjs' }],
+  ['sales_growth_5y', { proof: 'verify-rebuild-write-path.mjs' }],
 ]);
 
 // Legitimately sparse because the underlying EVENT is rare, not because the wiring is broken.

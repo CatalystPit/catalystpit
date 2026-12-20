@@ -636,6 +636,37 @@ export function checkPerShareAgainstEarnings(epsTtm, netIncomeTtm, opts = {}) {
  * @param ctx    { price, priceDate, filerType }
  * @returns a fundamentals row plus a `reasons` map explaining every field that is null
  */
+// Annual growth is a fiscal-year CAGR, NOT a TTM estimate. Require a contiguous
+// series of complete, same-tag USD annual facts; a missing year or a changed
+// reporting basis is unavailable rather than interpolated.
+export function annualRevenueGrowth(facts, years, asOf) {
+  if (![3, 5].includes(years)) return {value:null,endDate:null};
+  const unavailable = {value:null,endDate:null};
+  const validDate = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+    Number.isFinite(Date.parse(d)) && new Date(d).toISOString().slice(0,10) === d;
+  if (!validDate(asOf)) return unavailable;
+  const annual = facts.filter(f=>f.concept==='fiscal:revenue' && f.kind==='duration' && f.source==='sec:xbrl-companyfacts')
+    .map(f=>({...f,start:String(f.period_start).slice(0,10),end:String(f.period_end).slice(0,10)}))
+    .sort((a,b)=>b.end.localeCompare(a.end));
+  const series = annual.slice(0, years+1);
+  if (series.length !== years+1 || !series.every(f=>validDate(f.start) && validDate(f.end) &&
+    f.end<=asOf && f.taxonomy==='us-gaap' && f.unit==='USD' &&
+    CONCEPTS.revenue.chain.includes(f.tag) && f.tag===series[0].tag &&
+    typeof f.val==='number' && Number.isFinite(f.val) && f.val>=0 &&
+    /^\d{10}-\d{2}-\d{6}$/.test(f.accn||'') &&
+    spanDays(f.start,f.end)>=363 && spanDays(f.start,f.end)<=370)) return unavailable;
+  // 52/53-week years and leap years are allowed; overlap, skipped periods and
+  // stub years are not. The fiscal end must still be recent.
+  if (spanDays(series[0].end,asOf)>550 || series[years].val<=0) return unavailable;
+  for (let i=1;i<series.length;i++) {
+    if (spanDays(series[i].end,series[i-1].start)!==1 ||
+        spanDays(series[i].end,series[i-1].end)<364 ||
+        spanDays(series[i].end,series[i-1].end)>371) return unavailable;
+  }
+  const value = 100*(Math.pow(series[0].val/series[years].val,1/years)-1);
+  return Number.isFinite(value)?{value,endDate:series[0].end}:unavailable;
+}
+
 export function deriveFundamentals(facts, ctx = {}) {
   const byConcept = new Map();
   for (const f of facts) {
@@ -738,6 +769,23 @@ export function deriveFundamentals(facts, ctx = {}) {
     operatingCashFlow: ocf ? Number(ocf.val) : null,
     capex: capex && ocf && String(capex.period_end).slice(0,10) === String(ocf.period_end).slice(0,10) && String(capex.period_start).slice(0,10) === String(ocf.period_start).slice(0,10) ? Number(capex.val) : null,
   });
+
+  // P/FCF uses the most recent matched *reported fiscal year*, not the EPS TTM
+  // date. Preserve original FCF semantics; publish its valuation basis only if
+  // both inputs are complete annual facts and not stale or future-dated.
+  const asOf = ctx.asOf || new Date().toISOString().slice(0,10);
+  const fcfEnd = ocf && String(ocf.period_end).slice(0,10);
+  const fcfStart = ocf && String(ocf.period_start).slice(0,10);
+  const verifiedFiscal = (k, selected) => selected && facts.some(f =>
+    f.concept==='fiscal:'+k && f.source==='sec:xbrl-companyfacts' &&
+    f.kind==='duration' && f.unit==='USD' && f.taxonomy==='us-gaap' &&
+    f.tag===selected.tag && f.period_start===selected.period_start &&
+    f.period_end===selected.period_end && f.val===selected.val);
+  const fcfFiscalYearEnd = verifiedFiscal('operatingCashFlow',ocf) && verifiedFiscal('capex',capex) && fcf.ok && fcfEnd <= asOf &&
+    spanDays(fcfEnd,asOf)>=0 && spanDays(fcfEnd,asOf)<=550 &&
+    spanDays(fcfStart,fcfEnd)>=363 && spanDays(fcfStart,fcfEnd)<=370 ? fcfEnd : null;
+  const growth3 = annualRevenueGrowth(facts,3,asOf);
+  const growth5 = annualRevenueGrowth(facts,5,asOf);
 
   // ── MARGINS ────────────────────────────────────────────────────────────────
   //
@@ -858,6 +906,9 @@ export function deriveFundamentals(facts, ctx = {}) {
     operatingCashFlow: ocf ? Number(ocf.val) : null,
     capex: capex ? Number(capex.val) : null,
     freeCashFlow: fcf.ok ? fcf.value : null,
+    fcfFiscalYearEnd,
+    salesGrowth3y: growth3.value, salesGrowth5y: growth5.value,
+    revenueFiscalYearEnd: growth3.endDate ?? growth5.endDate,
     // Derived surface. Every one of these is null unless its own inputs were present and valid.
     grossProfitTtm: grossProfitValue,
     grossProfitBasis,

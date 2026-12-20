@@ -93,6 +93,8 @@ const CHECKS = [
   },
   { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-annual-metrics',
+    label: 'Fiscal revenue growth and price/free-cash-flow provenance', script: 'verify-screener-annual-metrics.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'fundamental-supplement',
     label: 'SEC fiscal-period, issuer and missing-data repair', script: 'verify-fundamental-supplement.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'market-cap-authority',

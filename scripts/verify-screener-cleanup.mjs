@@ -123,8 +123,9 @@ L('\n=== PART 2: FILTER AVAILABILITY ===');
 
   // ⚠️ THE OTHERS STAY DISABLED. Each was checked against the schema: the column does not exist,
   // so there is nothing to enable without inventing a data pipeline or a number.
-  const stillOff = ['analystRec', 'earningsDate', 'pFcf', 'targetPrice', 'epsGrowthNextYr',
+  const stillOff = ['analystRec', 'earningsDate', 'targetPrice', 'epsGrowthNextYr',
     'epsGrowthNext5y', 'earningsSurprise', 'revenueSurprise', 'etfType', 'aum', 'expenseRatio'];
+  for (const k of ['pFcf','salesGrowth3y','salesGrowth5y']) ok(k+' is enabled',FILTERS[k]?.available===true && FILTERS[k]?.col===k);
   for (const k of stillOff) {
     ok(`${k} remains disabled (no column)`, FILTERS[k] && !FILTERS[k].available, k);
   }
