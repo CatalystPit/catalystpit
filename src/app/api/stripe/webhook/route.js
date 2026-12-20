@@ -39,27 +39,31 @@ async function fetchSubscriptions(customerId) {
   const r = await fetch(url, { headers: { Authorization: `Bearer ${SECRET}` } });
   if (!r.ok) throw new Error(`subscriptions ${r.status}`);
   const j = await r.json();
-  if (!Array.isArray(j?.data)) throw new Error('subscriptions malformed');
+  if (!Array.isArray(j?.data) || j.has_more || j.data.some(x => !x?.status)) throw new Error('subscriptions malformed');
   return j.data;
 }
 
 async function setPlan(userId, plan, customerId) {
-  if (!userId) return;
+  if (!userId) throw new Error('missing user');
   const meta = { publicMetadata: { plan } };                 // plan is client-readable
   if (customerId) meta.privateMetadata = { stripeCustomerId: customerId };  // server-only, for the billing portal
-  try { const c = await clerkClient(); await c.users.updateUser(userId, meta); }
-  catch (e) { console.log(`[stripe_webhook] setPlan ${userId}=${plan} failed: ${e.message}`); }
+  const c = await clerkClient();
+  const user = await c.users.getUser(userId);
+  const linked = user.privateMetadata?.stripeCustomerId;
+  if (linked && linked !== customerId) throw new Error('customer mismatch');
+  await c.users.updateUserMetadata(userId, meta);
 }
 
 // Later subscription events carry a customer id but no client_reference_id → resolve the
 // userId we stamped onto the customer's metadata at checkout.
 async function userIdFromCustomer(customerId) {
-  if (!customerId || !SECRET) return null;
-  try {
-    const r = await fetch(`https://api.stripe.com/v1/customers/${customerId}`, { headers: { Authorization: `Bearer ${SECRET}` } });
-    const j = await r.json().catch(() => ({}));
-    return j?.metadata?.userId || null;
-  } catch { return null; }
+  if (!customerId || !SECRET) throw new Error('missing customer or configuration');
+  const r = await fetch('https://api.stripe.com/v1/customers/' + encodeURIComponent(customerId),
+    { headers: { Authorization: `Bearer ${SECRET}` }, cache: 'no-store' });
+  if (!r.ok) throw new Error('customer lookup failed');
+  const customer = await r.json();
+  if (customer.id !== customerId) throw new Error('unexpected customer');
+  return customer.metadata?.userId || null;
 }
 
 // ⚠️ OBSERVATION IS NOT HANDLING, AND MUST NOT BEHAVE LIKE IT. Both writes below swallow their own
@@ -114,67 +118,35 @@ export async function POST(request) {
     'invoice.paid', 'invoice.payment_failed',
   ];
 
-  try {
-    if (event.type === 'checkout.session.completed') {
-      const userId = obj.client_reference_id || await userIdFromCustomer(obj.customer);
-      if (obj.customer && userId && SECRET) {       // stamp userId on the customer for future events
-        await fetch(`https://api.stripe.com/v1/customers/${obj.customer}`, {
-          method: 'POST', headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({ 'metadata[userId]': userId }).toString(),
-        }).catch(() => {});
-      }
-      // ⚠️ A COMPLETED CHECKOUT IS STILL RECONCILED AGAINST LIVE STATE where we can, so a session
-      // that completed into an incomplete/failed subscription does not mint Pro on its own.
-      let plan = 'pro';
-      if (obj.customer && SECRET) {
-        try { plan = planFromSubscriptions(await fetchSubscriptions(obj.customer)); }
-        catch (e) {
-          console.log(`[stripe_webhook] checkout refetch failed (${e.message}) — retry requested`);
-          await observedFailure(`checkout refetch failed: ${e.message}`);
-          return Response.json({ error: 'refetch_failed' }, { status: 503 });
-        }
-      }
-      await setPlan(userId, plan, obj.customer);
-      // ⚠️ RECORDED AFTER THE PLAN IS STAMPED, so a row here means the entitlement was actually
-      // granted — not merely that Stripe told us to grant it.
-      await observed(event, { userId, plan });
-      return Response.json({ received: true, plan });
-    }
-
-    if (SUBSCRIPTION_EVENTS.includes(event.type)) {
-      const customerId = obj.customer;
-      // ⚠️ A SKIP IS STILL AN OUTCOME, so it is recorded. A run of no_user events is how an unstamped
-      // customer shows up — invisible if only the successes were logged.
-      if (!customerId || !SECRET) {
-        await observed(event, { note: `${event.type} skipped:no_customer` });
-        return Response.json({ received: true, skipped: 'no_customer' });
-      }
-      const userId = await userIdFromCustomer(customerId);
-      if (!userId) {
-        await observed(event, { note: `${event.type} skipped:no_user` });
-        return Response.json({ received: true, skipped: 'no_user' });
-      }
-
-      let plan;
-      try { plan = planFromSubscriptions(await fetchSubscriptions(customerId)); }
-      catch (e) {
-        // ⚠️ NO WRITE ON A FAILED READ. 503 tells Stripe to retry rather than leaving us to guess.
-        console.log(`[stripe_webhook] ${event.type} refetch failed (${e.message}) — retry requested`);
-        await observedFailure(`${event.type} refetch failed: ${e.message}`);
-        return Response.json({ error: 'refetch_failed' }, { status: 503 });
-      }
-      await setPlan(userId, plan);
-      await observed(event, { userId, plan });
-      return Response.json({ received: true, plan });
-    }
-  } catch (e) {
-    console.log(`[stripe_webhook] handler error: ${e.message}`);
-    await observedFailure(`handler error: ${e.message}`);
+  const checkout = event.type === 'checkout.session.completed';
+  if ((!checkout && !SUBSCRIPTION_EVENTS.includes(event.type)) ||
+      (checkout && obj.mode !== 'subscription') ||
+      (event.type.startsWith('invoice.') && !obj.customer)) {
+    return Response.json({ received: true, ignored: true });
   }
-  // ⚠️ EVENT TYPES WE DO NOT ACT ON ARE STILL RECORDED. invoice.payment_failed and the rest change
-  // no entitlement here — the subscription events already reconcile that — but they are exactly the
-  // signals worth counting, and recording them means enabling one in the Stripe dashboard is the
-  // only step needed to start seeing it.
-  await observed(event, { note: `${event?.type} unhandled` });
-  return Response.json({ received: true });
+
+  try {
+    const customerId = obj.customer;
+    const linked = await userIdFromCustomer(customerId);
+    const userId = (checkout && obj.client_reference_id) || linked;
+    // Subscription events can precede checkout completion. Retry until linked.
+    if (!userId || (linked && userId !== linked)) throw new Error('unresolved billing identity');
+    if (!linked) {
+      const stamp = await fetch('https://api.stripe.com/v1/customers/' + encodeURIComponent(customerId), {
+        method: 'POST', headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ 'metadata[userId]': userId }).toString(),
+      });
+      if (!stamp.ok) throw new Error('customer metadata update failed');
+    }
+    // Always re-read current state, even on a replay or a late cancellation event.
+    const subscriptions = await fetchSubscriptions(customerId);
+    if (checkout && !subscriptions.length) throw new Error('subscription not visible yet');
+    const plan = planFromSubscriptions(subscriptions);
+    await setPlan(userId, plan, customerId);
+    await observed(event, { userId, plan });
+    return Response.json({ received: true, plan });
+  } catch (e) {
+    await observedFailure(event.type + ' synchronization failed');
+    return Response.json({ error: 'billing_sync_failed' }, { status: 503 });
+  }
 }

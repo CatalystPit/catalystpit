@@ -1,3 +1,5 @@
+import { priceIsCorrect } from '../../../../lib/billing/verify-price.mjs';
+import { accessFromClerkUser } from '../../../../lib/entitlements';
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { priceFor, normalizeInterval } from '../../../../lib/billing/plan.mjs';
 
@@ -46,12 +48,45 @@ export async function POST(request) {
   // ⚠️ THE INTERVAL IS ECHOED so a 503 says WHICH plan is unsellable rather than "billing is off".
   if (!SECRET || !PRICE_ID) return Response.json({ error: 'not_configured', interval }, { status: 503 });
 
-  let email = null;
+  if (!(await priceIsCorrect(PRICE_ID)).ok) return Response.json({ error: 'price_unavailable' }, { status: 503 });
+  const headers = { Authorization: `Bearer ${SECRET}` };
+  let customer;
   try {
     const c = await clerkClient();
     const u = await c.users.getUser(userId);
-    email = u.emailAddresses.find(e => e.id === u.primaryEmailAddressId)?.emailAddress || u.emailAddresses[0]?.emailAddress || null;
-  } catch { /* email optional */ }
+    const conflict = () => Response.json({ error: 'check_existing_subscription' }, { status: 409 });
+    if (accessFromClerkUser(u).tier !== 'free') return conflict();
+    customer = u.privateMetadata?.stripeCustomerId;
+    if (!customer) {
+      const email = u.emailAddresses.find(e => e.id === u.primaryEmailAddressId)?.emailAddress;
+      const created = await fetch('https://api.stripe.com/v1/customers', {
+        method: 'POST',
+        headers: { ...headers, 'Idempotency-Key': 'cp-customer-' + userId },
+        body: new URLSearchParams({ 'metadata[userId]': userId, ...(email ? { email } : {}) }),
+      });
+      if (!created.ok || !(customer = (await created.json()).id)) throw new Error('customer unavailable');
+      await c.users.updateUserMetadata(userId, { privateMetadata: { stripeCustomerId: customer } });
+    }
+    const list = async path => {
+      const r = await fetch('https://api.stripe.com/v1/' + path + '&customer=' + encodeURIComponent(customer),
+        { headers, cache: 'no-store', signal: AbortSignal.timeout(6000) });
+      if (!r.ok) throw new Error('billing lookup failed');
+      const page = await r.json();
+      if (!Array.isArray(page.data) || page.has_more) throw new Error('incomplete billing lookup');
+      return page.data;
+    };
+    const [active, open] = await Promise.all([
+      list('subscriptions?status=all&limit=100'), list('checkout/sessions?status=open&limit=100'),
+    ]);
+    if (active.some(x => !['canceled', 'incomplete_expired'].includes(x.status))) return conflict();
+    const pending = open.find(x => x.mode === 'subscription');
+    if (pending) {
+      if (pending.client_reference_id !== userId || pending.metadata?.price !== PRICE_ID || !pending.url) return conflict();
+      return Response.json({ url: pending.url, interval });
+    }
+  } catch {
+    return Response.json({ error: 'billing_unavailable' }, { status: 503 });
+  }
 
   const form = new URLSearchParams();
   form.set('mode', 'subscription');
@@ -61,12 +96,13 @@ export async function POST(request) {
   form.set('cancel_url', `${SITE}/?checkout=cancelled`);
   form.set('client_reference_id', userId);
   form.set('allow_promotion_codes', 'true');
-  if (email) form.set('customer_email', email);
+  form.set('customer', customer);
+  form.set('metadata[price]', PRICE_ID);
 
   try {
     const r = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${SECRET}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: { ...headers, 'Idempotency-Key': ['cp', customer, PRICE_ID, Math.floor(Date.now() / 3600000)].join('-'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
     });
     const j = await r.json().catch(() => ({}));

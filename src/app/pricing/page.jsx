@@ -22,7 +22,7 @@ export default function Pricing() {
     <main style={{ background: 'var(--cp-bg)', color: 'var(--cp-text)', lineHeight: 1.55 }}>
       <div style={{ maxWidth: 940, margin: '0 auto', padding: '42px 18px', fontSize: 16 }}>
         <h1 style={{ fontSize: 'clamp(30px, 5vw, 44px)', lineHeight: 1.1, margin: '0 0 14px' }}>Catalyst Pit pricing</h1>
-        <p style={{ maxWidth: 670, marginBottom: 24 }}>Read filings and screen stocks for free. Choose Pro for a workspace without ads, intraday charts and more portfolios.</p>
+        <p style={{ maxWidth: 670, marginBottom: 24 }}>Read filings and screen stocks for free. A free account includes the same research and tools as Pro. Choose Pro to remove ads.</p>
         <div id="features" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 18, scrollMarginTop: 96 }}>
           <section style={panel}>
             <h2 style={heading}>Free</h2>

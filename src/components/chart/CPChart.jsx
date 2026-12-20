@@ -1659,7 +1659,7 @@ export default function CPChart({
       const json = await fetchPayload(url, { fresh: incremental });
       if (forSym !== symRef.current) return;              // a newer symbol won; discard this answer
       // THE ENTITLEMENT REFUSAL, READ RATHER THAN SWALLOWED. See the note on `gate` above.
-      if (json?.error === 'pro_required') {
+      if (json?.error === 'sign_in_required') {
         setGate({ reason: json.reason ?? null, allowed: Array.isArray(json.allowedIntervals) ? json.allowedIntervals : [] });
         barsRef.current = [];
         barsSymRef.current = forSym;
@@ -2691,11 +2691,11 @@ export default function CPChart({
           <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', gap: 10,
             alignItems: 'center', justifyContent: 'center', padding: 16, textAlign: 'center' }}>
             <div style={{ color: p.text, fontSize: 13, fontWeight: 600 }}>
-              {timeframe(tf)?.short ?? tf} charts are part of CatalystPit Pro
+              {timeframe(tf)?.short ?? tf} charts require a free account
             </div>
             <div style={{ color: p.text, opacity: 0.75, fontSize: 12, maxWidth: 360, lineHeight: 1.5 }}>
               Daily and longer charts are free, with every indicator and drawing tool.
-              Intraday intervals — {gate?.allowed?.length ? `anything shorter than ${gate.allowed[0]}` : 'minutes to hours'} — need Pro.
+              Sign in to view intraday intervals.
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               {gate?.allowed?.includes(DEFAULT_TIMEFRAME) && (
@@ -2705,11 +2705,10 @@ export default function CPChart({
                   Back to {timeframe(DEFAULT_TIMEFRAME)?.short ?? DEFAULT_TIMEFRAME}
                 </button>
               )}
-              <a href="/account"
-                onClick={() => { fetch('/api/internal/conversion', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event: 'upsell_click', surface: 'chart' }) }).catch(() => {}); }}
+              <a href="/sign-in"
                 style={{ background: '#5AB87A', color: '#fff', borderRadius: 5, padding: '6px 12px',
                   fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
-                See what Pro includes
+                Sign in
               </a>
             </div>
           </div>

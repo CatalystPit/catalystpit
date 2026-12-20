@@ -1,38 +1,7 @@
-// WHAT $9.99 A MONTH ACTUALLY BUYS — derived from the entitlement rules, not written by hand.
-//
-// ⚠️ THIS FILE EXISTS BECAUSE A BENEFIT LIST IS THE EASIEST THING IN A PRODUCT TO MAKE FALSE.
-// Nothing has to be edited for it to go wrong: a limit is raised for free readers and the upgrade
-// page goes on advertising the lifted restriction as a reason to pay. That happened here. On
-// 2026-11-22, 95165b35 ("Make first-party research and member alerts free") raised the free
-// watchlist from 15 names and 1 list to 250 and 10 — the same ceilings Pro has — and the comments
-// beside those constants still called multiple lists "a Pro perk" nine days later. Anything built
-// from that line would have charged for something every free account already had.
-//
-// So each entry below carries a `holds()` predicate that reads the live rule. A benefit whose
-// predicate is false is NOT SHOWN, however good it sounds, and verify-pro-benefits asserts that
-// every surviving claim corresponds to a real difference between the tiers.
-//
-// Pure: no database, no network, no Clerk.
-
-import {
-  WATCHLIST_LIMIT, WATCHLIST_LISTS_LIMIT, INTRADAY_INTERVALS, FREE_CHART_INTERVALS,
-  marketDataAccess,
-} from './entitlement-rules.mjs';
-import { MAX_PORTFOLIOS_FREE, MAX_PORTFOLIOS_PRO } from './portfolio/portfolio-math.mjs';
-
-/** The price, from the one module that reconciles against the live Stripe price. */
+// Billing changes advertising only. Research and account limits are shared.
 export { AD_FREE_PRICE_USD as PRO_PRICE_USD } from './billing/ad-free.mjs';
+import { MAX_PORTFOLIOS_FREE } from './portfolio/portfolio-math.mjs';
 
-/**
- * Candidate benefits, each with the rule that decides whether it is real.
- *
- * `detail` is written to be checkable by a reader against what they can see: "every interval from
- * one minute to four hours" is a claim they can test, where "advanced charting" is not.
- *
- * ⚠️ NOTHING HERE PROMISES A SPEED WE MAY NOT BE ABLE TO DELIVER. Real-time is phrased as what the
- * licence allows, because callerRealtimeAccess can and does fall back to delayed when Tiingo's
- * stop order is in force — a subscriber is never told they bought a guarantee of live prints.
- */
 const CANDIDATES = [
   {
     id: 'ad-free',
@@ -42,56 +11,6 @@ const CANDIDATES = [
     // plan is named after. Always true while the membership exists.
     holds: () => true,
     provenance: 'the ad gate in lib/ads + AdSense placement',
-  },
-  {
-    id: 'intraday-charts',
-    label: 'Intraday charts',
-    detail: () => `Every interval from ${INTRADAY_INTERVALS[0] ?? '1m'} to `
-      + `${INTRADAY_INTERVALS[INTRADAY_INTERVALS.length - 1] ?? '4h'}. `
-      + `Free accounts chart ${FREE_CHART_INTERVALS.length} daily-and-longer intervals.`,
-    holds: () => INTRADAY_INTERVALS.length > 0,
-    provenance: 'chartIntervalAllowed / FREE_CHART_INTERVALS in entitlement-rules.mjs',
-  },
-  {
-    id: 'realtime-prices',
-    label: 'Real-time prices where our licence allows',
-    detail: 'Prices arrive as live prints rather than on the 15-minute delay, whenever our market-data '
-      + 'licence permits redistribution at that moment. When it does not, a Pro page says which it is '
-      + 'getting rather than implying the faster one.',
-    holds: () => marketDataAccess('pro') === 'realtime' && marketDataAccess('free') !== 'realtime',
-    // ⚠️ TRUE, AND DELIBERATELY NOT SOLD. This is the one entry whose rule holds while the claim is
-    // withheld, so the distinction matters: `holds` still answers "is this a real difference between
-    // the tiers" — it is — and `withheld` answers "do we put it on a pricing card". On 2026-12-03 the
-    // owner removed it from the card: the honest phrasing needs the licence hedge (the stop order can
-    // and does force a fallback to delayed), and a hedge on a $9.99 bullet list reads as a disclaimer
-    // rather than a benefit. Shortening the label to "Real-time prices" was the alternative and is
-    // the thing this file exists to prevent — the bullet is the only text on the card, so the hedge
-    // cannot live in the detail while the label promises a speed we may not deliver.
-    // The entitlement itself is UNCHANGED: a Pro session still gets live prints where licensed, and
-    // every surface still labels its own freshness (LIVE / DELAYED / LAST CLOSE). We simply stop
-    // charging for it in the pitch. Clear this field to sell it again — nothing else needs editing.
-    withheld: 'the honest phrasing needs a licence hedge, which does not belong on a pricing bullet',
-    provenance: 'marketDataAccess + callerRealtimeAccess (which also checks the licensing stop order)',
-  },
-  {
-    id: 'portfolios',
-    label: `Up to ${MAX_PORTFOLIOS_PRO} portfolios`,
-    detail: () => `Free accounts keep ${MAX_PORTFOLIOS_FREE === 1 ? 'one portfolio' : `${MAX_PORTFOLIOS_FREE} portfolios`}`
-      + ' with every holding, every figure and the same research links.',
-    holds: () => MAX_PORTFOLIOS_PRO > MAX_PORTFOLIOS_FREE,
-    provenance: 'portfolioLimitFor in portfolio-math.mjs',
-  },
-  {
-    id: 'watchlist-size',
-    label: 'A larger watchlist',
-    detail: () => `Up to ${WATCHLIST_LIMIT.pro} names across ${WATCHLIST_LISTS_LIMIT.pro} lists.`,
-    // ⚠️ FALSE TODAY, AND KEPT HERE RATHER THAN DELETED. Free and Pro both hold 250 names in 10
-    // lists, so this is not a reason to pay and is not shown. It stays in the list with its rule
-    // attached because if the caps ever diverge again this becomes true automatically — and
-    // because a deleted entry is an entry nobody can see was considered.
-    holds: () => WATCHLIST_LIMIT.pro > WATCHLIST_LIMIT.free
-      || WATCHLIST_LISTS_LIMIT.pro > WATCHLIST_LISTS_LIMIT.free,
-    provenance: 'WATCHLIST_LIMIT / WATCHLIST_LISTS_LIMIT in entitlement-rules.mjs',
   },
 ];
 
@@ -143,7 +62,8 @@ export const FREE_ALWAYS = Object.freeze([
   'The screener, with every filter',
   'Insider, congressional, institutional and SEC filing research',
   'Daily and longer charts, with every indicator and drawing tool',
-  'Watchlists, alerts and one portfolio',
+  'Intraday charts with a free account, subject to data delays',
+  `Watchlists, alerts and up to ${MAX_PORTFOLIOS_FREE} portfolios`,
 ]);
 
 /**

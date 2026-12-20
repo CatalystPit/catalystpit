@@ -1,4 +1,4 @@
-import { sql, eq, and, inArray, desc } from 'drizzle-orm';
+import { sql, eq, and, inArray, desc, gt, asc } from 'drizzle-orm';
 import { db } from './db';
 import { alerts, screenerStocks, eightkFilings, pitNotifications } from './schema';
 import { getQuotes } from './market-data';
@@ -93,12 +93,12 @@ export async function setAlertActive(userId, id, active) {
   return listAlerts(userId);
 }
 
-// Run a saved-scan's filters against the screener universe → matching tickers (bounded).
+// Run a saved-scan's filters against the screener universe → full membership. A sample cannot identify new entrants.
 async function runScanTickers(filters) {
   const conds = buildConds(filters || {});
   let q = db.select({ t: screenerStocks.ticker }).from(screenerStocks);
   if (conds.length) q = q.where(and(...conds));
-  const rows = await q.limit(200);
+  const rows = await q.orderBy(asc(screenerStocks.ticker));
   return rows.map((r) => r.t).filter(Boolean);
 }
 
@@ -107,9 +107,8 @@ async function runScanTickers(filters) {
 export async function createScanAlert(userId, { name, filters }) {
   await ensureAlertTables();
   const nm = String(name || 'Scan').slice(0, 60);
-  let seen = [];
-  try { seen = await runScanTickers(filters); } catch { seen = []; }
-  await db.insert(alerts).values({ userId, type: 'scan_new', note: nm, config: JSON.stringify({ filters: filters || {}, seen }) });
+  const seen = await runScanTickers(filters);
+  await db.insert(alerts).values({ userId, type: 'scan_new', note: nm, config: JSON.stringify({ filters: filters || {}, seen, complete: true }) });
   return listAlerts(userId);
 }
 
@@ -153,24 +152,40 @@ function evalOne(a, ctx) {
 // This is the same rule the insider mailer already follows — it claims a filing only on a
 // SUCCESSFUL send, "because claiming a failed email would silence the bell for a filing nobody was
 // ever told about."
-async function fire(a, message) {
-  try {
-    await ensureNotifTables();
-    await db.insert(pitNotifications).values({ userId: a.userId, actorUserId: 'system', actorName: 'Pit Alerts', type: 'alert', excerpt: message });
-  } catch (e) {
-    console.log(`[alerts] notify failed, rule ${a.id} left ARMED: ${e.message}`);
-    return false;
-  }
-  await db.update(alerts).set({ active: false, lastTriggeredAt: new Date() }).where(eq(alerts.id, a.id));
-  return true;
+async function fire(a, message, next = null) {
+  await ensureNotifTables();
+  // Claim the exact state we evaluated and insert its notification in one statement.
+  // A failed insert rolls back the claim, and a concurrent winner leaves no row to notify.
+  const result = await db.execute(sql`
+    with claimed as (
+      update alerts set active = ${next !== null}, last_triggered_at = now(),
+        config = coalesce(${next}::text, config)
+      where id = ${a.id} and active and config is not distinct from ${a.config}
+      returning user_id
+    )
+    insert into pit_notifications (user_id, actor_user_id, actor_name, type, excerpt)
+    select user_id, 'system', 'Pit Alerts', 'alert', ${message} from claimed returning id`);
+  return (result.rows ?? result).length > 0;
 }
 
-// The engine — evaluate all active alerts against current data, fire + disarm any that trigger.
 export async function evaluateAlerts() {
   await ensureAlertTables();
-  const rows = await db.select().from(alerts).where(eq(alerts.active, true)).limit(2000);
-  if (!rows.length) return { checked: 0, fired: 0 };
+  let after = 0, checked = 0, fired = 0, failed = 0;
+  for (;;) {
+    const rows = await db.select().from(alerts).where(and(eq(alerts.active, true), gt(alerts.id, after)))
+      .orderBy(asc(alerts.id)).limit(2000);
+    if (!rows.length) break;
+    const batch = await evaluatePage(rows);
+    checked += rows.length;
+    fired += batch.fired;
+    failed += batch.failed;
+    if (rows.length < 2000) break;
+    after = rows.at(-1).id;
+  }
+  return { checked, fired, failed };
+}
 
+async function evaluatePage(rows) {
   const quoteSyms = new Set(), rvolSyms = new Set(), newsSyms = new Set();
   let needHalt = false;
   for (const a of rows) {
@@ -197,13 +212,13 @@ export async function evaluateAlerts() {
   ]);
 
   const ctx = { quotes, rvol, halted, news };
-  let fired = 0;
+  let fired = 0, failed = 0;
   for (const a of rows) {
     if (a.type === 'scan_new') continue;   // handled below (needs the screener query + seen diff)
     let msg = null;
     try { msg = evalOne(a, ctx); } catch { msg = null; }
     // The counter is DELIVERIES, not triggers — the heartbeat note reports it as alerts sent.
-    if (msg && await fire(a, msg)) fired++;
+    try { if (msg && await fire(a, msg)) fired++; } catch { failed++; }
   }
 
   // scan_new — repeatable: fire on NEW tickers entering a saved scan, refresh `seen`, stay armed.
@@ -213,32 +228,18 @@ export async function evaluateAlerts() {
       const cfg = a.config ? JSON.parse(a.config) : { filters: {}, seen: [] };
       const current = await runScanTickers(cfg.filters);
       const seen = new Set(cfg.seen || []);
-      const fresh = current.filter((t) => !seen.has(t));
+      // Old 200-row samples and failed/empty baselines cannot prove any new matches.
+      const incomplete = !cfg.complete && (seen.size === 0 || seen.size === 200);
+      const fresh = incomplete ? [] : current.filter(t => !seen.has(t));
+      const next = JSON.stringify({ filters: cfg.filters, seen: current, complete: true });
       if (fresh.length) {
         const msg = `${fresh.length} new in "${a.note || 'scan'}": ${fresh.slice(0, 6).join(', ')}${fresh.length > 6 ? '…' : ''}`;
-        if (await fireScan(a, msg, cfg.filters, current)) fired++;
-      } else if (current.length !== (cfg.seen || []).length) {
-        await db.update(alerts).set({ config: JSON.stringify({ filters: cfg.filters, seen: current }) }).where(eq(alerts.id, a.id));
+        if (await fire(a, msg, next)) fired++;
+      } else if (!cfg.complete || current.length !== seen.size) {
+        await db.update(alerts).set({ config: next }).where(and(eq(alerts.id, a.id),
+          eq(alerts.active, true), sql`${alerts.config} is not distinct from ${a.config}`));
       }
-    } catch { /* skip this alert */ }
+    } catch { failed++; }
   }
-  return { checked: rows.length, fired };
-}
-
-// ⚠️ AND THE SCAN CASE IS WORSE, BECAUSE IT FORGETS PERMANENTLY.
-//
-// A scan_new rule stays armed, so the one-shot problem above does not apply — but `seen` was
-// advanced to `current` even when the notification failed to write. Those newly-matched tickers were
-// then recorded as already-seen, so the next pass found nothing fresh and the match was lost for
-// good, not merely delayed. Leaving `seen` alone means the next pass reports the same new tickers.
-async function fireScan(a, message, filters, current) {
-  try {
-    await ensureNotifTables();
-    await db.insert(pitNotifications).values({ userId: a.userId, actorUserId: 'system', actorName: 'Pit Alerts', type: 'alert', excerpt: message });
-  } catch (e) {
-    console.log(`[alerts] scan notify failed, 'seen' NOT advanced for rule ${a.id}: ${e.message}`);
-    return false;
-  }
-  await db.update(alerts).set({ config: JSON.stringify({ filters, seen: current }), lastTriggeredAt: new Date() }).where(eq(alerts.id, a.id));
-  return true;
+  return { fired, failed };
 }

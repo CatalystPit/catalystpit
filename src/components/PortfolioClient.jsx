@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { C } from '../lib/cp-shared';
 import { money, pct, signedMoney } from '../lib/portfolio/portfolio-math.mjs';
-import ProUpsell from './ProUpsell';
+
 
 /**
  * PORTFOLIO TRACKING.
@@ -158,7 +158,7 @@ export default function PortfolioClient() {
           portfolio showing one live print among settled closes is labelled by the closes. */}
       <div style={{ fontSize: 11.5, color: C.muted }}>
         Prices: <strong style={{ color: C.ink, fontWeight: 600 }}>{freshness.label || '—'}</strong>
-        {freshness.level === 'eod' && ' · intraday prices are a Pro entitlement'}
+
       </div>
 
       {/* ADD A HOLDING. */}
@@ -303,10 +303,8 @@ export default function PortfolioClient() {
         </div>
       )}
 
-      {/* A SECOND PORTFOLIO IS A REAL PRO DIFFERENCE, so this is where the prompt belongs. */}
-      {portfolios.length >= (portfolioLimit || 1) && tier === 'free' && (
-        <ProUpsell surface="portfolio"
-          reason={`Your plan keeps ${portfolioLimit === 1 ? 'one portfolio' : `${portfolioLimit} portfolios`}. Pro keeps up to ten — and the rest below.`} />
+      {portfolioLimit > 0 && portfolios.length >= portfolioLimit && (
+        <p>Portfolio limit reached ({portfolioLimit}).</p>
       )}
     </div>
   );

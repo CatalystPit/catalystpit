@@ -49,8 +49,8 @@ export default function AccountMenu() {
     let alive = true;
     fetch('/api/me/plan', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (alive) setTier(j?.tier || 'free'); })
-      .catch(() => { if (alive) setTier('free'); });
+      .then((j) => { if (alive) setTier(j?.tier || 'error'); })
+      .catch(() => { if (alive) setTier('error'); });
     return () => { alive = false; };
   }, [open, tier]);
 
@@ -72,7 +72,7 @@ export default function AccountMenu() {
   const name = user.fullName || user.username || 'Account';
   const email = user.primaryEmailAddress?.emailAddress || '';
   const isPro = tier === 'pro' || tier === 'elite';
-  const badge = tier === null ? '' : isPro ? (tier === 'elite' ? 'PIT ELITE' : 'PIT PRO') : 'FREE';
+  const badge = tier === 'error' ? 'UNKNOWN' : tier === null ? '' : isPro ? (tier === 'elite' ? 'PIT ELITE' : 'PIT PRO') : 'FREE';
 
   const portal = async () => {
     close();
@@ -126,7 +126,7 @@ export default function AccountMenu() {
           <Item href="/account">Account</Item>
           <Item href="/watchlist">Watchlist</Item>
           <Item href="/settings">Settings</Item>
-          {tier !== null && (isPro
+          {tier !== null && tier !== 'error' && (isPro
             ? <Item onClick={portal}>Billing</Item>
             /* ⚠️ THE ONLY CTA WHOSE LABEL NAMES NO PRICE, so it must not pick one. Every other
                contextual button says "$20/month" and buys exactly that; this one said "Upgrade to

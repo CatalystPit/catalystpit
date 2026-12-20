@@ -36,7 +36,7 @@ export default function PlanChoice({ align = 'left', cta = 'Go ad-free' }) {
   return (
     <div style={{ marginTop: 12 }}>
       <div style={{ border: `1px solid ${C.green}`, background: C.greenLight, borderRadius: 8, padding: '14px 16px' }}>
-        <div style={{ fontSize: 13, color: C.green, fontWeight: 700 }}>Catalyst Pit Ad-Free</div>
+        <div style={{ fontSize: 13, color: C.green, fontWeight: 700 }}>Catalyst Pit Pro</div>
         <div style={{ marginTop: 4, color: C.ink, fontWeight: 700, fontSize: 24 }}>${AD_FREE_PRICE_USD.toFixed(2)}<span style={{ fontSize: 13, fontWeight: 400, color: C.muted }}>/month</span></div>
         <div style={{ color: C.muted, fontSize: 12, marginTop: 4 }}>The same free market intelligence, without advertising. Cancel anytime.</div>
       </div>

@@ -366,7 +366,7 @@ export async function GET(request) {
     // its own query, bounded to 5 rows, which is a deliberate bounded preview rather than the feed.
     if (ticker) {
       const tickerTier = await resolveUserTier();
-      const tickerCutoff = eodCutoffIso(tickerTier);
+      const tickerCutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');
       const trades = await db.select().from(insiderTrades)
         // ⚠️ THIS FEEDS THE /ticker INSIDER TAB TOO, so an unguarded read here put a retracted
         // filing on the ticker page as well as on this list.
@@ -430,7 +430,7 @@ export async function GET(request) {
       const payload = await insiderDailyActivity({
         mode: searchParams.get('day') || 'latest',
         dateField: searchParams.get('dateField') === 'trade' ? 'trade' : 'filing',
-        cutoff: eodCutoffIso(dailyTier),
+        cutoff: eodCutoffIso(loggedIn ? 'member' : 'guest'),
       });
       console.log(`[insiders_api] view=daily mode=${payload.mode} day=${payload.day} buys=${payload.buys.lines} sells=${payload.sells.lines} withheld=${payload.withheld} loggedIn=${loggedIn}`);
       return Response.json({ ...payload, tier: dailyTier, loggedIn }, { headers: NO_STORE });
@@ -536,7 +536,7 @@ export async function GET(request) {
     // statement about when we processed anything; gating on it would both hide historical research
     // (a filing dated today that we ingested last week) and leak (a backfilled old filing ingested
     // minutes ago). Historical source dates are untouched — this is an access rule, not a mutation.
-    const cutoff = eodCutoffIso(tier);
+    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');
     if (cutoff) conds.push(sql`${insiderTrades.insertedAt} <= ${cutoff}::timestamptz`);
 
     // ── ⚠️ A SINGLE DAY, APPLIED IN THE DATABASE, BEFORE THE LIMIT ────────────────────────────

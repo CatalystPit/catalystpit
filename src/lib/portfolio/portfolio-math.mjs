@@ -30,8 +30,8 @@ export function num(v) {
 }
 
 export const MAX_POSITIONS_PER_PORTFOLIO = 200;
-export const MAX_PORTFOLIOS_FREE = 1;
-export const MAX_PORTFOLIOS_PRO = 10;
+export const MAX_PORTFOLIOS_FREE = 10;
+export const MAX_PORTFOLIOS_PRO = MAX_PORTFOLIOS_FREE;
 export const MAX_SHARES = 1e12;
 export const MAX_PRICE = 1e9;
 
@@ -204,15 +204,8 @@ export function signedMoney(v, { digits = 2 } = {}) {
   return `${n > 0 ? '+' : n < 0 ? '-' : ''}${money(Math.abs(n), { digits })}`;
 }
 
-/**
- * How many portfolios a tier may keep.
- *
- * ⚠️ THE FREE TIER GETS A REAL PORTFOLIO, NOT A TEASER. One portfolio, every position, every
- * figure — the gate is on HAVING SEVERAL, which is the same shape as the existing named-watchlist
- * perk. A free reader who cannot value their holdings at all has been sold nothing.
- */
-export function portfolioLimitFor(tier) {
-  return tier === 'pro' || tier === 'elite' ? MAX_PORTFOLIOS_PRO : MAX_PORTFOLIOS_FREE;
+export function portfolioLimitFor() {
+  return MAX_PORTFOLIOS_FREE;
 }
 
 /**

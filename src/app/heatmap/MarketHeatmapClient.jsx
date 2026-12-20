@@ -158,7 +158,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
       try {
         const r = await fetch('/api/me/plan', { cache: 'no-store' });
         const j = r.ok ? await r.json() : null;
-        if (alive) setEntitled(j?.tier === 'pro' || j?.tier === 'elite');
+        if (alive) setEntitled(j?.tier === 'elite');
       } catch { if (alive) setEntitled(false); }
     })();
     return () => { alive = false; };

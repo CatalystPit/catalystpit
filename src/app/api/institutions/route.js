@@ -476,7 +476,7 @@ export async function GET(request) {
     const { userId } = await auth();
     const loggedIn = !!userId;
     const tier = await resolveUserTier();
-    const cutoff = eodCutoffIso(tier);          // null for Pro/Elite
+    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');          // null for Pro/Elite
     const headers = loggedIn ? { 'Cache-Control': 'private, no-store' } : CACHE;
     const freshHeaders = loggedIn
       ? { 'Cache-Control': 'private, no-store' }
