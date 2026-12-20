@@ -37,6 +37,9 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { computeReaction, HORIZONS, BENCHMARK } from './reaction.mjs';
+import { isReactionEligible } from './institution-clock.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
+import { lastCompletedSession, isTradingDay } from '../market/market-session.mjs';
 
 const DAY = 86_400_000;
 const rows = (res) => res?.rows ?? res ?? [];
@@ -57,16 +60,18 @@ let _benchFrom = null;
 const BENCH_TTL_MS = 30 * 60 * 1000;
 
 async function benchmarkCloses(fromISO, { now = Date.now() } = {}) {
+  const through = lastCompletedSession(now);
   const fresh = _bench && now - _benchAt < BENCH_TTL_MS && _benchFrom && _benchFrom <= fromISO;
   if (fresh) return _bench;
   const res = await db.execute(sql`
     select date::text as date, close
       from ticker_daily_candles
      where ticker = ${BENCHMARK}
-       and date >= ${fromISO}
+       and date >= ${fromISO} and date <= ${through}::date
+       and source = any(${sql.raw(SRC)})
      order by date asc`);
   const map = new Map();
-  for (const r of rows(res)) map.set(String(r.date), Number(r.close));
+  for (const r of rows(res)) if (r.close != null && Number.isFinite(Number(r.close)) && Number(r.close) > 0 && isTradingDay(String(r.date))) map.set(String(r.date), Number(r.close));
   _bench = map; _benchAt = now; _benchFrom = fromISO;
   return map;
 }
@@ -90,13 +95,14 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
   const list = Array.isArray(evidence) ? evidence : [];
   if (!list.length) return list;
 
-  const times = list.map((e) => new Date(e.publicTime).getTime()).filter(Number.isFinite);
+  const times = list.filter(isReactionEligible).map((e) => new Date(e.publicTime).getTime()).filter(Number.isFinite);
   if (!times.length) return list;
 
   const earliest = Math.min(...times);
   const fromISO = new Date(earliest - ANCHOR_PAD_DAYS * DAY).toISOString().slice(0, 10);
-  const toISO = new Date(Math.min(now, Math.max(...times) + HORIZON_PAD_DAYS * DAY))
-    .toISOString().slice(0, 10);
+  const through = lastCompletedSession(now);
+  const horizonEnd = new Date(Math.min(now, Math.max(...times) + HORIZON_PAD_DAYS * DAY)).toISOString().slice(0,10);
+  const toISO = through < horizonEnd ? through : horizonEnd;
 
   try {
     // ⚠️ THIS WINDOW IS A SUBSET OF WHAT THE CONTEXT HOLDS, AND IT IS WHAT SIZES IT. Evidence is at most
@@ -114,6 +120,7 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
          where ticker = ${ticker}
            and date >= ${fromISO}
            and date <= ${toISO}
+           and source = any(${sql.raw(SRC)})
          order by date asc`),
       // Quality verdict and break dates in one round trip. Both are tiny.
       preQuality
@@ -127,8 +134,8 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
       benchmarkCloses(fromISO, { now }),
     ]);
 
-    const bars = rows(candleRes).map((r) => ({ date: String(r.date), close: Number(r.close) }))
-      .filter((b) => Number.isFinite(b.close));
+    const bars = rows(candleRes).filter((r) => r.close != null).map((r) => ({ date: String(r.date), close: Number(r.close) }))
+      .filter((b) => Number.isFinite(b.close) && b.close > 0 && b.date <= through && isTradingDay(b.date));
     if (bars.length < 2) return list;
 
     const q = rows(qualityRes)[0] || {};
@@ -138,6 +145,7 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
     const breaks = Array.isArray(q.breaks) ? q.breaks.map(String) : [];
 
     return list.map((e) => {
+      if (!isReactionEligible(e)) return e;
       const reaction = computeReaction({
         // ⚠️ publicTime, and only publicTime. Never eventTime, referencePeriod, facts.quarterEnd or
         // facts.transactionDate — the same rule that governs marker placement governs the clock the

@@ -61,7 +61,7 @@ function Row({ ev, pal }) {
   // The second clock, only where it genuinely differs from the first.
   let second = null;
   if (ev.family === 'institution' && ev.facts?.quarterEnd) {
-    second = `Quarter ended ${fmtDay(ev.facts.quarterEnd)} · Disclosed ${fmtDay(ev.publicTime)}`;
+    second = `Quarter ended ${fmtDay(ev.facts.quarterEnd)} · Quarterly holdings snapshot, not a trade or single disclosure`;
   } else if (ev.family === 'congress' && ev.facts?.transactionDate) {
     const lag = ev.facts.disclosureLagDays;
     second = `Traded ${fmtDay(ev.facts.transactionDate)}`
@@ -131,7 +131,7 @@ function Row({ ev, pal }) {
         <div style={{ fontSize: 11, color: C.ink, marginTop: 3, lineHeight: 1.35 }}>{ev.context.text}</div>
       )}
       <div style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>
-        Filed {fmtWhen(ev.publicTime)}
+        {ev.family === 'institution' ? <>Latest observed filing reference {fmtWhen(ev.publicTime)}</> : <>Filed {fmtWhen(ev.publicTime)}</>}
       </div>
       {second && <div style={{ fontSize: 10, color: C.muted, marginTop: 1 }}>{second}</div>}
       {/* Only ever the URL the ingester stored. A link we cannot honour is worse than none. */}

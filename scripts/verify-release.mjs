@@ -65,6 +65,9 @@ const CHECKS = [
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
 
+  { group: 2, kind: 'fixture', fast: true, name: 'institution-clock',
+    label: 'retrospective 13F breadth, licensed reactions and completed-session technicals', script: 'verify-institution-clock.mjs', pure: true },
+
   // ── 2. FINANCIAL DATA INTEGRITY ───────────────────────────────────────────────────────────────
   { group: 2, kind: 'live', fast: true, name: 'insider-net-parity',
     label: 'one insider eligibility and sign rule, every surface', script: 'verify-insider-net-parity.mjs' },
