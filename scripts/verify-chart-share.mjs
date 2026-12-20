@@ -353,25 +353,27 @@ console.log('\n── the arrows have to say what they are ──');
   });
 
   ok('a buy says Insider Buy',
-    shareMarkerLabel(grp()) === (mut('nobuyword') ? 'Insider' : 'Insider Buy'));
+    shareMarkerLabel(grp()) === (mut('nobuyword') ? 'Insider' : 'INSIDER BUY'));
   ok('a sell says Insider Sell',
-    mut('sellsaysbuy') ? false : shareMarkerLabel(grp({ direction: 'negative' })) === 'Insider Sell');
+    mut('sellsaysbuy') ? false : shareMarkerLabel(grp({ direction: 'negative' })) === 'INSIDER SELL');
   ok('a value is kept when the engine produced one',
-    shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$3.2M' } }] })) === 'Insider Buy $3.2M');
+    shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$3.2M' } }] })) === 'INSIDER BUY $3.2M');
   ok('...on sells too',
     shareMarkerLabel(grp({ direction: 'negative', items: [{ facts: { totalValueLabel: '$850K' } }] }))
-      === 'Insider Sell $850K');
+      === 'INSIDER SELL $850K');
   ok('no value means the words alone, never a computed one',
-    mut('inventvalue') ? false : shareMarkerLabel(grp()) === 'Insider Buy');
+    mut('inventvalue') ? false : shareMarkerLabel(grp()) === 'INSIDER BUY');
   // ⚠️ TWO RECORDS ON ONE BAR DO NOT GET THEIR VALUES ADDED. That total would be this file's
   // invention; the count is a fact.
   ok('several records on one bar get a count, not a summed figure',
     mut('sumvalues') ? false
-      : shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$1M' } }, { facts: {} }] })) === 'Insider Buys ×2');
+      : shareMarkerLabel(grp({ items: [{ facts: { totalValueLabel: '$1M' } }, { facts: {} }] })) === 'INSIDER BUYS (2 EVENTS)');
   // ⚠️ A BAR CARRYING A PURCHASE AND A SALE IS NEITHER.
   ok('a mixed bar is not called a buy or a sell',
     mut('mixedisbuy') ? false
-      : shareMarkerLabel(grp({ direction: 'mixed', items: [{}, {}] })) === 'Insider activity ×2');
+      : shareMarkerLabel(grp({ direction: 'mixed', items: [{}, {}] })) === 'INSIDER ACTIVITY (2 EVENTS)');
+  ok('planned sales remain explicitly marked on chart exports',
+    shareMarkerLabel(grp({direction:'negative',items:[{family:'insider',type:'insider_planned_sell',direction:'negative',facts:{sellers:1,transactions:1,totalValueLabel:'$255K',salePlan:'planned'}}]})) === 'INSIDER PLANNED SELL $255K');
   ok('a non-insider family takes no inline label',
     shareMarkerLabel(grp({ family: 'congress' })) === null
     && shareMarkerLabel(grp({ family: 'catalyst' })) === null);
@@ -577,12 +579,13 @@ console.log('\n── the arrows have to say what they are ──');
   // ⚠️ THE LIVE MARKER POLICY IS UNTOUCHED. This is the regression the brief names: shapes, sides,
   // colours, sizes and the promoted text all still come from evidence-markers.mjs.
   ok('the live marker build is still the only thing setting markers on the series',
-    mut('touchlivemarkers') ? false : /markersApiRef\.current\.setMarkers\(built\.markers\)/.test(cs));
+    mut('touchlivemarkers') ? false : /markersApiRef\.current\.setMarkers\(visibleMarkers\)/.test(cs) && /const visibleMarkers = viewportMarkers\(built\.markers\)/.test(cs) && /plugin\.setMarkers\(markers\)/.test(cs));
   const em = load('src/lib/chart/evidence-markers.mjs');
-  ok('the live marker text rule is unchanged: routine markers carry a count or nothing',
+  ok('the live marker text comes from the canonical group label',
     /text: g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
-  ok('...and only promoted insider buys carry words on the chart itself',
-    /g\.label = g\.tier === 'prominent' \? markerLabelFor\(g\.items\) : ''/.test(em));
+  ok('routine insider and Congress labels are eligible, then the viewport prevents overlap',
+    /g\.label = markerLabelFor\(g\.items\)/.test(em) &&
+    /layoutMarkerLabels\(markers, time => ts\.timeToCoordinate\(time\), ts\.width\(\)\)/.test(cs));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -877,3 +880,4 @@ if (MUT && fail === 0) {
   process.exit(3);
 }
 process.exitCode = fail === 0 ? 0 : 1;
+

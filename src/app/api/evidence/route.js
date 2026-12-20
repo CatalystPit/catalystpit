@@ -58,7 +58,7 @@ export async function GET(request) {
     if (wantsRange) {
       // The server bounds the span regardless of what the client asks for — an unbounded range is
       // an unbounded query, and the chart can legitimately request five years.
-      const result = await tickerEvidenceRange(ticker, { from, to });
+      const result = await tickerEvidenceRange(ticker, { from, to, chart: searchParams.get('chart') === '1' });
       return Response.json(result, { headers: CACHE });
     }
     const result = await tickerEvidence(ticker, { since: since || null });
@@ -77,3 +77,4 @@ export async function GET(request) {
     );
   }
 }
+

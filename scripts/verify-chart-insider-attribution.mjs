@@ -112,7 +112,7 @@ for (const b of bars) {
     // not print a single record's value as though it described the arrow.
     const namesSomeone = /CEO|CFO|PRESIDENT|CHAIR|DIRECTOR|OFFICER|EVP|VP/.test(label);
     const printsValue = /\$/.test(label);
-    const isCount = /^INSIDER BUYS ×\d+$/.test(label);
+    const isCount = label === `INSIDER BUYS (${b.rows} EVENTS)`;
     if (namesSomeone || printsValue || !isCount) {
       ok(`${b.ticker} ${b.filing_date}: ${b.rows} rows / ${b.people} people -> "${label}"`, false,
         `combined $${Math.round(b.combined || 0).toLocaleString()}`);
@@ -136,14 +136,15 @@ ok('the sample actually contains consecutive-day accessions',
 
 // ── 3. THE EXPORTED IMAGE ALREADY AGREED, AND MUST CONTINUE TO ──────────────────────────────────
 const { shareMarkerLabel } = await import('../src/lib/chart/share-marker-labels.mjs');
-const two = [{ facts: { totalValueLabel: '$1M' } }, { facts: { totalValueLabel: '$2M' } }];
+const two = [{ family:'insider', type:'buy', direction:'positive', facts: { totalValueLabel: '$1M' } }, { family:'insider', type:'buy', direction:'positive', facts: { totalValueLabel: '$2M' } }];
 ok('share label for two records is a count, not a sum',
-  shareMarkerLabel({ family: 'insider', direction: 'positive', items: two }) === 'Insider Buys ×2');
+  shareMarkerLabel({ family: 'insider', direction: 'positive', items: two }) === 'INSIDER BUYS (2 EVENTS)');
 ok('live and share labels agree on multi-record bars',
-  /×2$/.test(markerLabelFor([
-    { family: 'insider', type: 'buy', facts: { executive: 'A', totalValueLabel: '$1M' } },
-    { family: 'insider', type: 'buy', facts: { executive: 'B', totalValueLabel: '$2M' } },
-  ])));
+  markerLabelFor(two) === shareMarkerLabel({ family:'insider', direction:'positive', items:two }));
+const tsla = {family:'insider',type:'insider_discretionary_sell',direction:'negative', facts:{sellers:1,transactions:2,title:'SVP',totalValueLabel:'$12.0M'}};
+ok('one reporting insider with two rows stays singular in both views',
+  markerLabelFor([tsla]) === 'INSIDER SELL $12.0M' &&
+  shareMarkerLabel({family:'insider',direction:'negative',items:[tsla]}) === markerLabelFor([tsla]));
 
 console.log(failures ? `\n  ${failures} FAILURE(S)\n` : '\n  every arrow describes what it covers\n');
 process.exit(failures ? 1 : 0);

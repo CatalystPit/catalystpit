@@ -88,7 +88,7 @@ import DrawingToolbar from './DrawingToolbar';
 import { barsKey, getBars, putBars } from '../../lib/chart/chart-bar-cache.mjs';
 import TickerNewsBody from '../terminal/TickerNews';
 import EvidenceCard from './EvidenceCard';
-import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch } from '../../lib/chart/evidence-markers.mjs';
+import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch, layoutMarkerLabels } from '../../lib/chart/evidence-markers.mjs';
 // ⚠️ THE EXPORT'S LABELS ONLY. The live marker policy — shapes, sides, colours, sizes, the promoted
 // text — is evidence-markers.mjs's and is untouched; this adds words to the IMAGE, where there is
 // no hover to explain an arrow. See share-marker-labels.mjs.
@@ -407,6 +407,8 @@ export default function CPChart({
   const evidenceRef = useRef([]);            // current canonical evidence
   const markerMapRef = useRef(new Map());    // groupKey -> evidence[], for the detail card
   const evidenceBuiltRef = useRef(null);     // the last buildEvidenceMarkers result, for the share card
+  const markerLabelFrameRef = useRef(0);
+  const markerLabelSignatureRef = useRef('');
 
   // Which evidence families are drawn. DISPLAY STATE ONLY — it filters the evidence already in
   // memory and never causes a fetch. Held in a ref as well as state because applyEvidenceMarkers
@@ -1039,14 +1041,16 @@ export default function CPChart({
     // disagree with the one on screen if the evidence or the visibility changed in between.
     evidenceBuiltRef.current = built;
 
+    const visibleMarkers = viewportMarkers(built.markers);
+    markerLabelSignatureRef.current = markerLabelSignature(visibleMarkers);
     try {
       if (markersApiRef.current && markersSeriesRef.current === series) {
         // Same series as last time: the plugin is still alive, so update it in place. This is the
         // path that guarantees a resize or a prop change cannot create a second set of markers.
-        markersApiRef.current.setMarkers(built.markers);
+        markersApiRef.current.setMarkers(visibleMarkers);
         return;
       }
-      markersApiRef.current = lwc.createSeriesMarkers(series, built.markers);
+      markersApiRef.current = lwc.createSeriesMarkers(series, visibleMarkers);
       markersSeriesRef.current = series;
     } catch {
       // A marker whose time is not a real data point is the usual cause. Losing the timeline is
@@ -1054,6 +1058,33 @@ export default function CPChart({
       markersApiRef.current = null;
       markersSeriesRef.current = null;
     }
+  }
+
+  function markerLabelSignature(markers) {
+    return JSON.stringify(markers.map(m => [m.id, m.text]));
+  }
+
+  function viewportMarkers(markers) {
+    const ts = chartRef.current?.timeScale();
+    if (!ts) return markers;
+    try { return layoutMarkerLabels(markers, time => ts.timeToCoordinate(time), ts.width()); }
+    catch { return markers; }
+  }
+
+  // Zoom, pan and resize reveal readable labels without rebuilding evidence,
+  // creating a plugin, or fetching data. A range change caused by setMarkers
+  // itself is harmless: apply only if the visible text changed.
+  function scheduleMarkerLabels() {
+    if (markerLabelFrameRef.current) return;
+    markerLabelFrameRef.current = requestAnimationFrame(() => {
+      markerLabelFrameRef.current = 0;
+      const plugin = markersApiRef.current;
+      if (!plugin || markersSeriesRef.current !== priceRef.current || !evidenceBuiltRef.current) return;
+      const markers = viewportMarkers(evidenceBuiltRef.current.markers);
+      const signature = markerLabelSignature(markers);
+      if (signature === markerLabelSignatureRef.current) return;
+      try { plugin.setMarkers(markers); markerLabelSignatureRef.current = signature; } catch { /* series replaced */ }
+    });
   }
 
   /**
@@ -1368,6 +1399,7 @@ export default function CPChart({
       // "You have scrolled back in time" — the condition for offering a jump to the latest bar.
       // Compared against the bar count rather than a time, so it holds on every timeframe.
       chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+        scheduleMarkerLabels();
         const n = barsRef.current.length;
         if (!range || !n) { setScrolledBack(false); return; }
         setScrolledBack(range.to < n - 1.5);
@@ -1387,6 +1419,7 @@ export default function CPChart({
         ? new ResizeObserver(() => {
           cancelAnimationFrame(frame);
           frame = requestAnimationFrame(() => {
+            scheduleMarkerLabels();
             if (!chartRef.current || !paneAppliedRef.current) return;
             capturePaneDrags();
             sizePanes(paneAppliedRef.current.keys);
@@ -1405,6 +1438,8 @@ export default function CPChart({
     return () => {
       disposed = true;
       if (detachPanes) detachPanes();
+      if (markerLabelFrameRef.current) cancelAnimationFrame(markerLabelFrameRef.current);
+      markerLabelFrameRef.current = 0;
       if (chart) chart.remove();
       chartRef.current = null; priceRef.current = null; volumeRef.current = null;
       overlaysRef.current = []; lwcRef.current = null;

@@ -195,35 +195,79 @@ export function tierFor(items) {
   catch { return 'routine'; }   // an unreadable record draws as ordinary, never as loud
 }
 
+// Positive integral counts only. The facts builder supplies counts of reported
+// entries, which need not be the number of individual market executions.
+function positiveCount(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+/** Explicit count for the evidence popup, separate from the number of people. */
+export function insiderEntryDetail(ev) {
+  const side = insiderSide(ev);
+  const count = positiveCount(ev?.facts?.transactions);
+  if (!side || count <= 1) return null;
+  return `${count} reported ${side === 'buy' ? 'purchase' : 'sale'} entries`;
+}
+
 /**
  * Every insider arrow says what it represents. A group never attributes several
  * records' value to one named role, and an absent/withheld amount stays absent.
  * The engine's own totalValueLabel is never recomputed here.
  */
-export function markerLabelFor(items) {
-  const list = (Array.isArray(items) ? items : [items]).filter(e => e?.family === 'insider');
+// Distinguish prearranged sales on the chart without implying a discretionary decision.
+function salePlan(ev) {
+  if (ev?.type === 'insider_planned_sell' || ev?.facts?.salePlan === 'planned') return 'planned';
+  if (ev?.type === 'insider_unknown_sell' || ev?.facts?.salePlan === 'unknown') return 'unknown';
+  return 'discretionary';
+}
+
+function congressMarkerLabel(list) {
   if (!list.length) return '';
+  const sides = new Set(list.map(e => e.facts?.disclosedSide));
+  const side = sides.has('unknown') || sides.has(undefined) ? 'TRADE'
+    : sides.has('mixed') || (sides.has('buy') && sides.has('sell')) ? 'BUY/SELL'
+    : sides.has('buy') ? 'BUY' : sides.has('sell') ? 'SELL' : 'TRADE';
+  // A name must be proven for every disclosure in this marker, never just the first.
+  const names = new Set(list.map(e => e.facts?.members === 1 ? e.facts?.labelRepresentative : null));
+  if (names.size === 1 && !names.has(null) && !names.has(undefined) && !names.has('')) {
+    return `${[...names][0]} ${side}`;
+  }
+  if (list.length === 1 && positiveCount(list[0].facts?.members) > 1) {
+    return `${list[0].facts.members} MEMBERS ${side}`;
+  }
+  return `CONGRESS ${side}${list.length > 1 ? ` (${list.length} EVENTS)` : ''}`;
+}
+
+export function markerLabelFor(items) {
+  const events = Array.isArray(items) ? items : [items];
+  const list = events.filter(e => e?.family === 'insider');
+  if (!list.length) return congressMarkerLabel(events.filter(e => e?.family === 'congress'));
   const sides = new Set(list.map(insiderSide));
   if (sides.size !== 1 || sides.has(null)) return 'INSIDER ACTIVITY';
   const side = [...sides][0].toUpperCase();
-  // More than one evidence item represents a group; no single record's dollars describe it.
-  if (list.length > 1) return `INSIDER ${side}S ×${list.length}`;
+  const plan = side === 'SELL' ? salePlan(list[0]) : null;
+  const verb = plan === 'planned' ? 'PLANNED SELL' : plan === 'unknown' ? 'SELL (PLAN UNKNOWN)' : side;
+  // Several distinct evidence records sharing one candle do not prove a unique
+  // people count. State the number of records, not an ambiguous multiplier.
+  if (list.length > 1) return `INSIDER ${verb}${plan === 'unknown' ? '' : 'S'} (${list.length} EVENTS)`;
   const f = list[0].facts || {};
-  const value = f.totalValueLabel || '';
-  // A single evidence object can still represent many transactions/people.
-  const transactions = Number(f.transactions) || 0;
-  const people = Number(side === 'BUY' ? f.buyers : f.sellers) || 0;
-  if (transactions > 1 || people > 1) {
-    // A grouped filing can still describe one identified reporting person. Only
-    // an explicit full-group CIK/role attestation from the facts builder permits it.
-    if (people === 1 && ['CEO','CFO','President'].includes(f.singleReportingRole)) {
-      return `${f.singleReportingRole.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+  const value = f.totalValueLabel ? ' ' + f.totalValueLabel : '';
+  const transactions = positiveCount(f.transactions);
+  const people = positiveCount(side === 'BUY' ? f.buyers : f.sellers);
+  // Use the same count of reporting people the evidence popup reads. A person
+  // can report several trade rows; never turn those rows into extra insiders.
+  if (people > 1) return `${people} INSIDERS ${verb}${value}`;
+  if (transactions > 1) {
+    if (people === 1) {
+      const role = ['CEO', 'CFO', 'President'].includes(f.singleReportingRole)
+        ? f.singleReportingRole.toUpperCase() : 'INSIDER';
+      return `${role} ${verb}${value}`;
     }
-    const count = Math.max(transactions, people);
-    return `INSIDER ${side}S ×${count}${value ? ' ' + value : ''}`;
+    return `INSIDER ${verb}${plan === 'unknown' ? '' : 'S'} (${transactions} ENTRIES)${value}`;
   }
   const role = roleWord(f.leadRoleTitle || f.title);
-  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${verb}${value}`;
 }
 
 /**
@@ -244,7 +288,7 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
     // ⚠️ publicTime ONLY. Never eventTime, referencePeriod, or facts.transactionDate.
     const time = snapToBar(ev?.publicTime, bars);
     if (time == null) { unplaced++; continue; }
-    const key = groupKey(time, ev.family === 'insider' ? `insider-${insiderSide(ev) || 'other'}` : ev.family);
+    const key = groupKey(time, ev.family === 'insider' ? `insider-${insiderSide(ev) || 'other'}${insiderSide(ev) === 'sell' && salePlan(ev) !== 'discretionary' ? '-' + salePlan(ev) : ''}` : ev.family);
     const g = groups.get(key);
     if (g) {
       g.items.push(ev);
@@ -267,7 +311,28 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
       || (barEpoch(b.time) - barEpoch(a.time))
       || a.key.localeCompare(b.key));
     dropped = kept.length - maxMarkers;
-    kept = kept.slice(0, maxMarkers);
+    // A crowded Congress history must not suppress every genuine insider arrow,
+    // and vice versa. Preserve the most recent group of each disclosed trade kind.
+    const reserved = new Map();
+    for (const g of kept) {
+      const kind = g.family === 'insider' ? g.key.slice(g.key.lastIndexOf('|') + 1)
+        : g.family === 'congress' ? 'congress' : null;
+      if (!kind) continue;
+      if (!reserved.has(kind) || barEpoch(g.time) > barEpoch(reserved.get(kind).time)) reserved.set(kind, g);
+    }
+    const mandatory = [...reserved.values()].sort((a, b) => barEpoch(b.time) - barEpoch(a.time) || a.key.localeCompare(b.key)).slice(0, maxMarkers);
+    const selected = new Set(mandatory.map(g => g.key));
+    // Give actual insider trades a useful share of a crowded chart, not one token
+    // arrow surrounded by dozens of disclosures. Unused slots go back to the
+    // normal materiality ordering, and no extra marks exceed the same cap.
+    const insiderFloor = Math.floor(maxMarkers / 2);
+    let insiderCount = mandatory.filter(g => g.family === 'insider').length;
+    for (const g of kept) {
+      if (mandatory.length >= maxMarkers || insiderCount >= insiderFloor) break;
+      if (g.family !== 'insider' || selected.has(g.key)) continue;
+      mandatory.push(g); selected.add(g.key); insiderCount++;
+    }
+    kept = [...mandatory, ...kept.filter(g => !selected.has(g.key)).slice(0, maxMarkers - mandatory.length)];
   }
 
   kept.sort((a, b) => (barEpoch(a.time) - barEpoch(b.time)) || a.key.localeCompare(b.key));
@@ -305,6 +370,35 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 }
 
 /**
+ * Labels are viewport-dependent, not another evidence filter. Preserve every
+ * marker and lookup ID; on a compressed chart select readable text by screen
+ * coordinates, and reveal more automatically when the user zooms in.
+ * The conservative horizontal boxes keep words from overlapping on either side.
+ */
+export function layoutMarkerLabels(markers, coordinateForTime, width) {
+  if (!Array.isArray(markers) || !Number.isFinite(width) || width <= 0) return markers || [];
+  const candidates = markers.map((m, index) => {
+    if (!m.text) return null;
+    const x = coordinateForTime(m.time);
+    if (!Number.isFinite(x) || x < 0 || x > width) return null;
+    const extent = Math.min(width, m.text.length * 7 + 14) / 2;
+    return { index, m, x, l: x - extent, r: x + extent };
+  }).filter(Boolean);
+  // Large/insider arrows before routine dots; recent disclosures break ties.
+  candidates.sort((a, b) => Number(b.m.shape === 'arrowUp' || b.m.shape === 'arrowDown')
+    - Number(a.m.shape === 'arrowUp' || a.m.shape === 'arrowDown')
+    || Number(b.m.size || 0) - Number(a.m.size || 0) || b.x - a.x || a.index - b.index);
+  const intervals = { aboveBar: [], belowBar: [] };
+  const shown = new Set();
+  for (const c of candidates) {
+    const lane = intervals[c.m.position] || intervals.aboveBar;
+    if (c.l < 0 || c.r > width || lane.some(v => c.l < v.r && c.r > v.l)) continue;
+    lane.push(c); shown.add(c.index);
+  }
+  return markers.map((m, i) => m.text && !shown.has(i) ? { ...m, text: '' } : m);
+}
+
+/**
  * The evidence behind whichever marker sits on a given bar.
  *
  * The crosshair reports a bar, not a marker, so a hover has to ask "what is on this candle" — every
@@ -319,3 +413,4 @@ export function evidenceAtBar(byKey, time) {
   }
   return out;
 }
+
