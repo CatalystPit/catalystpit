@@ -45,6 +45,17 @@ jobs:
     name: fast
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # ⚠️ THE SECRETS CONTEXT IS NOT AVAILABLE IN AN `if:` CONDITION, AND USING IT THERE CREATED ZERO
+    # JOBS. Run 50572944871 did not fail a check — it produced no jobs at all, because three step
+    # conditions referenced `secrets.*` directly and the workflow could not be evaluated. A workflow
+    # that cannot start is indistinguishable, on the PR page, from one that has not been asked to.
+    #
+    # Availability is therefore computed ONCE here, as a boolean string in the job environment, and the
+    # steps test `env`. The credential itself never appears in a condition — only the answer to "is it
+    # configured", which is not a secret.
+    env:
+      HAS_DB: ${{ secrets.DATABASE_URL_READONLY != '' }}
+      HAS_CLERK: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -68,11 +79,11 @@ jobs:
       # credential-free group above, where it failed on a checkout with no configuration while the step
       # name said it needed none — a true failure reported for a misleading reason.
       - name: Production build
-        if: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' }}
+        if: env.HAS_CLERK == 'true'
         env:
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
         run: |
           printf '%s\n' \
             "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
@@ -84,9 +95,9 @@ jobs:
       # check that could not run must stay distinguishable from one that passed; the step name says so
       # in the job summary, and verify-release prints each one as SKIP rather than counting it.
       - name: Build and live read-only checks
-        if: ${{ secrets.DATABASE_URL_READONLY != '' || secrets.DATABASE_URL != '' }}
+        if: env.HAS_DB == 'true'
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
@@ -102,7 +113,7 @@ jobs:
           npm run verify:fast
 
       - name: Say what was not checked
-        if: ${{ secrets.DATABASE_URL_READONLY == '' && secrets.DATABASE_URL == '' }}
+        if: env.HAS_DB != 'true'
         run: |
           echo "::notice title=Live checks skipped::No DATABASE_URL secret is configured, so the"\
                "production read-only group did not run. The deterministic group above did."
@@ -138,7 +149,7 @@ jobs:
       - name: Prepare the disposable database
         env:
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
-          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
         run: |
           # The schema comes from schema.js; the tables created by raw SQL elsewhere are mirrored from
           # production's information_schema — columns only, no rows, read only.
@@ -148,7 +159,7 @@ jobs:
       - name: Full gate
         env:
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
-          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
@@ -179,7 +190,7 @@ jobs:
       - run: npm ci
       - name: Production job state
         env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
         run: |
           printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env.local
           node --import ./scripts/lib/node-resolve-hook.mjs --env-file=.env.local \
