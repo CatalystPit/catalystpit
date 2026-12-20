@@ -7,6 +7,7 @@
 // order.
 
 import { minsSince, isoOrNull } from './home-model.mjs';
+import { decodeNewsText } from './news-display.mjs';
 
 /**
  * The one ticker-filter implementation.
@@ -106,13 +107,13 @@ export function splitHeroAndRows(filtered) {
  */
 export function normalizeArticles(stories, { now = Date.now() } = {}) {
   return (Array.isArray(stories) ? stories : []).map((s) => ({
-    headline: s.title || s.headline || s.summary || s.description || '',
+    headline: decodeNewsText(s.title || s.headline || s.summary || s.description || ''),
     source: s.source || s.outlet || s.publisher || 'Market News',
     mins: minsSince(s.published || s.published_at || s.date || s.pubDate, now),
     published: isoOrNull(s.published || s.published_at || s.date || s.pubDate),
     tag: (s.category || s.tag || s.sector || 'MARKETS').toUpperCase(),
     sym: (s.ticker && s.ticker !== 'N/A' && s.ticker !== 'null') ? s.ticker : (s.symbol || s.sym || null),
-    summary: s.summary || s.description || '',
+    summary: decodeNewsText(s.summary || s.description || ''),
     imageUrl: s.image_url || s.imageUrl || s.image || s.thumbnail || s.photo_url || null,
     url: s.url || null,
   })).filter((a) => a.headline);

@@ -177,7 +177,11 @@ for (const r of ROOMS) {
   // refetches on mount, and each announced it with an unconditional setLoading(true) — which blanks
   // the server's rows for the length of a request that returns the same thing.
   ok(`…and the mount refetch does not flash the server render away`,
-    mut('flash') ? false : /serverRendered/.test(client));
+    mut('flash') ? false : r.route === '/news'
+      // The news feed no longer re-enters loading at all. Refreshing is separate from initial load.
+      ? !/setLoading\(\s*true\s*\)/.test(client) && /setRefreshing\(true\)/.test(client)
+        && /setLoading\(false\)/.test(client)
+      : /serverRendered/.test(client));
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -478,10 +482,11 @@ L('\n=== 11. DATED EVIDENCE, FROM ONE IMPLEMENTATION ===');
   // The rooms were measured with ZERO <time> elements against the homepage's twenty, on pages whose
   // whole subject is dated SEC disclosures.
   const news = code('src/components/NewsFeed.jsx');
+  const newsCard = code('src/components/NewsStoryCard.jsx');
   const ins = code('src/app/insiders/InsidersClient.jsx');
 
   ok('the news room dates its rows through the shared StoryAge',
-    mut('twotime') ? false : /<StoryAge n=\{n\}/.test(news) && !/<time /.test(news));
+    mut('twotime') ? false : /<NewsStoryCard\b/.test(news) && /<StoryAge n=\{n\}/.test(newsCard) && !/<time /.test(news + newsCard));
   ok('…and the insider table dates its filings',
     mut('nodates') ? false : /<time dateTime=\{iso\}>/.test(ins));
 
@@ -902,3 +907,4 @@ L('\n=== 15. /POLITICIANS PUBLISHES ITS CONGRESS RESEARCH, NOT THE WORD "Loading
 L(`\n${pass} passed, ${fails.length} failed`);
 if (fails.length) { L('FAILED:'); fails.forEach((f) => L('  - ' + f)); process.exit(1); }
 L('EVERY ROOM SSR CHECK PASSED');
+
