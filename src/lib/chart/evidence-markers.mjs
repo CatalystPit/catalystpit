@@ -337,12 +337,14 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 
   kept.sort((a, b) => (barEpoch(a.time) - barEpoch(b.time)) || a.key.localeCompare(b.key));
 
-  // Keep the size hierarchy, but label every displayed insider marker. Users can
-  // hide the Evidence layer when they prefer a clean price chart. The existing
-  // group and marker-count limits still bound density on every timeframe.
+  // Keep the size hierarchy and all clickable markers. Only purchases and
+  // discretionary sales get inline labels. Routine and unknown-plan sales
+  // remain red arrows with their existing detailed evidence on hover/click.
   for (const g of kept) {
     g.tier = tierFor(g.items);
     g.label = markerLabelFor(g.items);
+    g.popupOnly = g.family === 'insider' && insiderSide(g.items[0]) === 'sell'
+      && salePlan(g.items[0]) !== 'discretionary';
   }
 
   const byKey = new Map();
@@ -359,8 +361,9 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
       shape: style.shape,
       color: style.color,
       size: TIER_SIZE[g.tier],
-      // Directional insider markers always carry a label; other evidence keeps its compact count.
-      text: g.label || (g.items.length > 1 ? String(g.items.length) : ''),
+      // No inline words or count for routine/unknown-plan sales. The underlying
+      // evidence group remains available, including every same-bar disclosure.
+      text: g.popupOnly ? '' : g.label || (g.items.length > 1 ? String(g.items.length) : ''),
       // Carried through so a click can find the group without re-deriving the key.
       id: g.key,
     };
@@ -369,33 +372,67 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
   return { markers, byKey, placed: kept.length, unplaced, dropped };
 }
 
+// Only directional insider markers use arrowUp/arrowDown. The existing marker
+// color, side, date, ID and evidence mapping must never depend on label layout.
+const isInsiderArrow = m => m.shape === 'arrowUp' || m.shape === 'arrowDown';
+
+// Retain the original canonical value and role/count information.
+// The arrow already establishes that it is insider activity, so the generic
+// "INSIDER" word is redundant when there is insufficient horizontal room.
+function compactArrowText(text) {
+  return text.replace(/^INSIDER /, '')
+    .replace(/^(\d+) INSIDERS SELL/, '$1 SELLERS')
+    .replace(/^(\d+) INSIDERS BUY/, '$1 BUYERS');
+}
+
 /**
- * Labels are viewport-dependent, not another evidence filter. Preserve every
- * marker and lookup ID; on a compressed chart select readable text by screen
- * coordinates, and reveal more automatically when the user zooms in.
- * The conservative horizontal boxes keep words from overlapping on either side.
+ * The viewport may shorten a visible purchase/discretionary-sale label, but never erase it.
+ * Planned and unknown-plan arrows arrive with empty text and stay popup-only.
+ * Reserve all insider labels first, then expand them where space permits.
+ * Other family labels remain collision-aware; every marker and all of its
+ * click/hover evidence remain attached to exactly the same candle.
  */
 export function layoutMarkerLabels(markers, coordinateForTime, width) {
   if (!Array.isArray(markers) || !Number.isFinite(width) || width <= 0) return markers || [];
+  const box = (x, text) => {
+    const extent = Math.min(width, text.length * 7 + 14) / 2;
+    return { l: x - extent, r: x + extent };
+  };
   const candidates = markers.map((m, index) => {
     if (!m.text) return null;
     const x = coordinateForTime(m.time);
     if (!Number.isFinite(x) || x < 0 || x > width) return null;
-    const extent = Math.min(width, m.text.length * 7 + 14) / 2;
-    return { index, m, x, l: x - extent, r: x + extent };
+    return { index, m, x, arrow: isInsiderArrow(m) };
   }).filter(Boolean);
-  // Large/insider arrows before routine dots; recent disclosures break ties.
-  candidates.sort((a, b) => Number(b.m.shape === 'arrowUp' || b.m.shape === 'arrowDown')
-    - Number(a.m.shape === 'arrowUp' || a.m.shape === 'arrowDown')
+  candidates.sort((a, b) => Number(b.arrow) - Number(a.arrow)
     || Number(b.m.size || 0) - Number(a.m.size || 0) || b.x - a.x || a.index - b.index);
   const intervals = { aboveBar: [], belowBar: [] };
-  const shown = new Set();
-  for (const c of candidates) {
-    const lane = intervals[c.m.position] || intervals.aboveBar;
-    if (c.l < 0 || c.r > width || lane.some(v => c.l < v.r && c.r > v.l)) continue;
-    lane.push(c); shown.add(c.index);
+  const labels = new Map();
+  const laneFor = c => intervals[c.m.position] || intervals.aboveBar;
+  const fits = (c, rect) => rect.l >= 0 && rect.r <= width
+    && !laneFor(c).some(v => v.index !== c.index && rect.l < v.r && rect.r > v.l);
+
+  // A neighboring label can block the long form, not the transaction label.
+  // Lightweight Charts stacks markers sharing a bar; very dense neighboring
+  // bars can still be zoomed in for space. Never make an actual arrow silent.
+  for (const c of candidates.filter(c => c.arrow)) {
+    const text = compactArrowText(c.m.text);
+    labels.set(c.index, text);
+    laneFor(c).push({ index: c.index, ...box(c.x, text) });
   }
-  return markers.map((m, i) => m.text && !shown.has(i) ? { ...m, text: '' } : m);
+  for (const c of candidates) {
+    const rect = box(c.x, c.m.text);
+    if (!fits(c, rect)) continue;
+    labels.set(c.index, c.m.text);
+    const lane = laneFor(c);
+    const i = lane.findIndex(v => v.index === c.index);
+    if (i >= 0) lane[i] = { index: c.index, ...rect };
+    else lane.push({ index: c.index, ...rect });
+  }
+  return markers.map((m, i) => {
+    const text = labels.get(i) ?? '';
+    return m.text && text !== m.text ? { ...m, text } : m;
+  });
 }
 
 /**
@@ -413,4 +450,5 @@ export function evidenceAtBar(byKey, time) {
   }
   return out;
 }
+
 

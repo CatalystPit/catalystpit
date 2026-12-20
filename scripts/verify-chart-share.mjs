@@ -581,9 +581,9 @@ console.log('\n── the arrows have to say what they are ──');
   ok('the live marker build is still the only thing setting markers on the series',
     mut('touchlivemarkers') ? false : /markersApiRef\.current\.setMarkers\(visibleMarkers\)/.test(cs) && /const visibleMarkers = viewportMarkers\(built\.markers\)/.test(cs) && /plugin\.setMarkers\(markers\)/.test(cs));
   const em = load('src/lib/chart/evidence-markers.mjs');
-  ok('the live marker text comes from the canonical group label',
-    /text: g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
-  ok('routine insider and Congress labels are eligible, then the viewport prevents overlap',
+  ok('the live marker text uses the canonical label except for popup-only sales',
+    /text: g\.popupOnly \? '' : g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
+  ok('discretionary insider and Congress labels use the zoom-aware viewport layout',
     /g\.label = markerLabelFor\(g\.items\)/.test(em) &&
     /layoutMarkerLabels\(markers, time => ts\.timeToCoordinate\(time\), ts\.width\(\)\)/.test(cs));
 }
