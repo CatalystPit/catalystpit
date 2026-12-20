@@ -1,7 +1,8 @@
 'use client';
+import TickerAuthLink from '../../../components/TickerAuthLink';
 import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
+import { SignedIn, SignedOut } from '@clerk/nextjs';
 import { C, Skel, Dot, CARD_COLORS, timeAgo, minsSince, TopNav, Footer, BrandStyles, TickerLogo, startCheckout } from '../../../lib/cp-shared';
 import TickerPriceChart from '../../../components/chart/TickerPriceChart';
 import { resolveFutures } from '../../../lib/futures';
@@ -494,57 +495,15 @@ function InsiderTable({ rows }) {
   );
 }
 
-function LockedRows({ what, remaining }) {
-  return (
-    <div style={{ position: 'relative', overflow: 'hidden' }}>
-      {[0, 1, 2, 3].map((i) => (
-        <div key={i} style={{ display: 'flex', gap: 16, alignItems: 'center', padding: '13px 16px', borderTop: `1px solid ${C.surface}`,
-          filter: 'blur(4px)', userSelect: 'none', pointerEvents: 'none', opacity: 0.55 }}>
-          <div style={{ width: 64, height: 12, background: C.border2, borderRadius: 4 }} />
-          <div style={{ flex: 1, height: 12, background: C.border, borderRadius: 4 }} />
-          <div style={{ width: 90, height: 12, background: C.border, borderRadius: 4 }} />
-          <div style={{ width: 60, height: 12, background: C.border2, borderRadius: 4 }} />
-        </div>
-      ))}
-      <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(245,246,243,0.55)', padding: 12 }}>
-        <div style={{ background: C.white, border: `1px solid ${C.greenBorder}`, borderRadius: 8, padding: '12px 18px', display: 'flex', alignItems: 'center',
-          gap: 12, boxShadow: '0 4px 16px rgba(0,0,0,0.08)', flexWrap: 'wrap', justifyContent: 'center' }}>
-          <span style={{ fontSize: 16 }}>🔒</span>
-          <div>
-            <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, color: C.ink }}>{remaining} more {what}</div>
-            <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 12, color: C.muted, fontWeight: 300 }}>Free with a Catalyst Pit account</div>
-          </div>
-          {/* ⚠️ THIS SOLD A SUBSCRIPTION TO SEE RESEARCH THAT IS NOW FREE, at a price that no longer
-              exists. The full history is public; what the reader may still need is an account, so
-              that is what the button asks for. */}
-          <a href="/sign-up" style={{ background: C.green, color: '#fff', border: 'none', whiteSpace: 'nowrap', textDecoration: 'none', display: 'inline-block',
-            padding: '8px 16px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: "'DM Sans',sans-serif" }}>
-            Create a free account
-          </a>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Insider Trades tab — /api/insiders?ticker=. Signed-out visitors see a preview.
+// Show every transaction returned by the public feed, including while auth resolves.
 function InsiderTab({ symbol, insider }) {
-  const { isSignedIn } = useAuth();
   const loading = insider == null;
   const all = insider?.trades || [];
-  const FREE = 10;
-  const rows = isSignedIn ? all : all.slice(0, FREE);
-  const locked = isSignedIn === false ? Math.max(0, all.length - FREE) : 0;
   return (
     <Section title="Insider trades">
       {loading ? <div>{Array(6).fill(0).map((_, i) => <Skel key={i} h={16} mb={10} />)}</div>
         : all.length === 0 ? <div style={{ padding: '16px 4px', textAlign: 'center', color: C.muted, fontSize: 13 }}>No insider trades on file for {symbol}.</div>
-        : (
-          <>
-            <InsiderTable rows={rows} />
-            {locked > 0 && <LockedRows what="insider filings" remaining={locked} />}
-          </>
-        )}
+        : <InsiderTable rows={all} />}
     </Section>
   );
 }
@@ -600,22 +559,13 @@ function GovTable({ rows }) {
 
 // Government Trades tab — /api/politicians?ticker=, with the killer return-since-trade column.
 function GovernmentTab({ symbol, gov }) {
-  const { isSignedIn } = useAuth();
   const loading = gov == null;
   const all = gov?.trades || [];
-  const FREE = 10;
-  const rows = isSignedIn ? all : all.slice(0, FREE);
-  const locked = isSignedIn === false ? Math.max(0, all.length - FREE) : 0;
   return (
     <Section title="Government trades">
       {loading ? <div>{Array(6).fill(0).map((_, i) => <Skel key={i} h={16} mb={10} />)}</div>
         : all.length === 0 ? <div style={{ padding: '16px 4px', textAlign: 'center', color: C.muted, fontSize: 13 }}>No government trades on file for {symbol}.</div>
-        : (
-          <>
-            <GovTable rows={rows} />
-            {locked > 0 && <LockedRows what="Congress trades" remaining={locked} />}
-          </>
-        )}
+        : <GovTable rows={all} />}
     </Section>
   );
 }
@@ -2040,14 +1990,14 @@ function FuturesView({ fut }) {
  * a signed-out reader is shown the account route instead, which is the honest next step for them.
  */
 function ResearchNext({ symbol }) {
-  const item = (href, title, detail) => (
-    <a key={href} href={href} style={{
+  const item = (href, title, detail, Link = 'a') => (
+    <Link key={href} href={href} style={{
       display: 'block', textDecoration: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
       padding: '11px 13px', background: C.white, minWidth: 0,
     }}>
       <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginBottom: 3 }}>{title}</div>
       <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>{detail}</div>
-    </a>
+    </Link>
   );
   return (
     <div style={{ marginTop: 28, paddingTop: 18, borderTop: `1px solid ${C.border}` }}>
@@ -2067,7 +2017,7 @@ function ResearchNext({ symbol }) {
         </SignedIn>
         <SignedOut>
           {item('/sign-up', 'Keep this research',
-            'A free account adds a watchlist, a portfolio and alerts on the names you follow.')}
+            `Return to ${symbol} after signup to add it to your watchlist or set an alert.`, TickerAuthLink)}
         </SignedOut>
       </div>
     </div>

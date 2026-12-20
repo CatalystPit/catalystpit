@@ -669,32 +669,10 @@ export async function readScreenerScreensRoom() {
 }
 
 // ── /institutions ──────────────────────────────────────────────────────────
-//
-// ⚠️ THIS ROOM IS ROW-GATED AND THE OTHERS ARE NOT, WHICH CHANGES WHAT CAN HONESTLY BE DONE HERE.
-// /api/institutions wraps every payload in publicCap: a logged-OUT caller sees at most ten rows of
-// any array, with the remainder reported as a locked count. Measured against production as an
-// anonymous caller: directory 10 rows / 38 locked, largest 10 / 14, featured 10 / 33,
-// latest-filings 10 / 15 — out of a registry of 10,013 institutions.
-//
-// That cap is a LOGIN FUNNEL, not a licensing limit — the route says so: "Logged-out sees at most
-// PUBLIC_ROWS records; signed-in Free sees the full history at the EOD cutoff." A crawler is
-// always logged out, so this room can never show a crawler more than ten rows however it is
-// rendered. Whether the directory of 10,013 managers should be crawlable at all is a decision
-// about the funnel and belongs to the owner, not to this change.
-//
-// ⚠️ SO WHAT IS RENDERED IS THE TEN MOST CITABLE ROWS IN THE ROOM, NOT A TOKEN SAMPLE. Each 13F
-// filing carries the organization, the reporting period, the disclosure date, the holdings count,
-// a link to our own research on that manager and a link to the primary document on SEC EDGAR —
-// a complete, attributed, dated fact with no number of our own invention in it. The directory and
-// the activity feed depend on six route-local helpers between them and are deliberately left for
-// a later pass; a thin extraction of a licensed query is worse than none.
-/**
- * The latest 13F filings, capped exactly as an anonymous caller is capped, or null.
- * @returns {Promise<{filings: object[], filingsLockedCount?: number, publicPreview: boolean}|null>}
- */
+// Public, bounded 13F feeds. Apply the end-of-day cutoff before caching.
 export async function readInstitutionsRoom({ now = Date.now() } = {}) {
   try {
-    const { latestFilings, latestActivity, publicCap } = await import('./institutions-queries.mjs');
+    const { latestFilings, latestActivity } = await import('./institutions-queries.mjs');
     const cutoff = freeCutoff(now);
     // ⚠️ THE ACTIVITY FEED IS THE DEFAULT TAB, AND LEAVING IT OUT PUT THE RESEARCH BEHIND A TAB NO
     // CRAWLER SELECTS. The first version of this reader server-rendered only the filings list;
@@ -709,14 +687,7 @@ export async function readInstitutionsRoom({ now = Date.now() } = {}) {
       latestActivity({ cutoff }).catch(() => []),
     ]);
     if (!filings.length && !activity.length) return null;
-    // ⚠️ loggedIn: false IS NOT A DEFAULT BEING RELIED ON, IT IS THE STATEMENT. Shared HTML is the
-    // logged-out view by definition, so it gets the logged-out cap — the same ten rows, with the
-    // same locked counts, that /api/institutions hands an anonymous browser.
-    //
-    // ⚠️ AND NOTHING HERE IS A PRICE. A 13F position change is a disclosed holding count and value
-    // as of a quarter end, published by the filer; it carries no quote and no last sale, which is
-    // what makes it publishable in a shared copy regardless of the EOD-versus-delayed line.
-    return publicCap({ view: 'institutions-room', filings, activity }, { loggedIn: false });
+    return { view: 'institutions-room', filings, activity };
   } catch { return null; }
 }
 
@@ -767,19 +738,6 @@ export async function readConsensusRoom() {
 }
 
 // ── /institutions — THE CURATED 13F DIRECTORY ──────────────────────────────
-//
-// ⚠️ THIS IS NOT THE CAPPED FEED WITH THE CAP REMOVED, AND THE DISTINCTION IS THE WHOLE POINT.
-//
-// readInstitutionsRoom above serves the two LIVE arrays — latest filings, latest activity — and
-// hands them to publicCap, which gives a logged-out caller ten rows of each and reports the rest as
-// locked. That funnel is untouched by this reader and by everything it calls.
-//
-// What this publishes is the product's own curated list: the ~53 filers in lib/institutions.mjs,
-// each with a slug, a label, the person who runs it and a category, chosen editorially long before
-// this change. Publishing a list we wrote is a different act from publishing the uncapped version
-// of a list the funnel caps. Measured on production as Googlebot, /institutions served 439 words and
-// ten manager links out of a registry of 10,013 — and not one of the curated managers the feature
-// was built around was reachable without JavaScript.
 //
 // ⚠️ 51 OF 53 RESOLVE, AND THE OTHER TWO ARE SIMPLY ABSENT. No row is drawn for a manager we hold no
 // filing for; a directory entry with no filing behind it is the thin page this work is not allowed

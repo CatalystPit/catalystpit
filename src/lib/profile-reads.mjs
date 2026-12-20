@@ -19,21 +19,13 @@
 // it carries the logged-OUT view by definition — a caller that forgot the cutoff would publish the
 // Pro dataset to an anonymous CDN. It is not defaulted, so forgetting it is a crash and not a leak.
 //
-// ⚠️ AND THE ROW CAP IS THE EXISTING LOGIN FUNNEL, NOT A NEW ONE. An anonymous caller of
-// /api/institutions?slug= already receives at most ten rows of any array (publicCap), and an
-// anonymous caller of /api/congress-trades already receives at most ten transaction rows with the
-// remainder as a locked count — while both compute their AGGREGATES over the whole matching set.
-// This module publishes exactly that: the same ten rows, the same locked count, the same whole-set
-// totals. Nothing is unlocked and nothing new is withheld.
+// Profile summaries stay compact. The interactive tables provide public detail.
 import { neon } from '@neondatabase/serverless';
 import { buildFundView, buildMemberView } from './profile-seo.mjs';
 
 let client = null;
 const conn = () => (client ||= neon(process.env.DATABASE_URL));
 
-// The logged-out row cap, from the module that owns it. Never retyped here: /api/congress-trades
-// states the same number as its own FREE_PREVIEW_ROWS, and verify-profile-seo.mjs asserts that the
-// two have not drifted apart.
 import { PUBLIC_ROWS } from './public-rows.mjs';
 
 export { PUBLIC_ROWS };
@@ -264,7 +256,6 @@ async function readMember(slug, cutoff) {
       from congress_trades
      where member_slug = ${slug} and inserted_at <= ${cutoff}::timestamptz`);
 
-  // ⚠️ TEN ROWS, WHICH IS FREE_PREVIEW_ROWS IN /api/congress-trades. The same funnel, not a new one.
   const recent = await sql`
     select ticker, asset_description, amount_range, action, type, owner,
            transaction_date::text as transaction_date, disclosure_date::text as disclosure_date,
