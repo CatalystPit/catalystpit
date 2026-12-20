@@ -86,7 +86,8 @@ export async function fetchFrame({ taxonomy, tag, unit, frame, fetchImpl = fetch
     if (r.status === 404) return { ok: false, reason: 'no-such-frame', status: 404 };
     if (!r.ok) return { ok: false, reason: `http-${r.status}`, status: r.status };
     const j = await r.json();
-    const rows = Array.isArray(j?.data) ? j.data : [];
+    if (!Array.isArray(j?.data)) return { ok: false, reason: 'invalid-frame-payload', status: r.status };
+    const rows = j.data;
     return {
       ok: true,
       rows,
@@ -149,4 +150,11 @@ export function recentAnnualFrame(now = new Date()) {
   // If we are not yet ~5 months past the year end, the previous year is the safe one.
   const y = d.getUTCMonth() >= 4 ? d.getUTCFullYear() - 1 : d.getUTCFullYear() - 2;
   return { frame: `CY${y}`, year: y };
+}
+
+/** Probe current-year annual frames too. 404 is normal; a real filed fiscal year is not premature. */
+export function annualFrameCandidates(now = new Date()) {
+  const year = now.getUTCFullYear();
+  const safe = recentAnnualFrame(now).year;
+  return [...new Set([year, year - 1, year - 2, safe, safe - 1])].sort((a,b) => b-a).map(y => 'CY' + y);
 }

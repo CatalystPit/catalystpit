@@ -12,11 +12,34 @@
 // costs freshness, never data — which is the opposite of a DELETE-then-INSERT rebuild.
 import { runSecFundamentalsIngest } from '../src/lib/sec/run-fundamentals-ingest.mjs';
 
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 const args = process.argv.slice(2);
+const archive = args.find(a=>a.startsWith('--archive='))?.slice(10);
+async function* archiveDocs(ciks) {
+  const child=spawn('python3',[fileURLToPath(new URL('./read-companyfacts-archive.py',import.meta.url)),archive],
+    {stdio:['pipe','pipe','inherit']});
+  const exit=new Promise((resolve,reject)=>{
+    child.once('error',reject);
+    child.once('close',code=>code===0?resolve():reject(new Error('companyfacts archive reader failed: '+code)));
+  });
+  // Avoid an unhandled rejection while consuming stdout; still await it below.
+  exit.catch(()=>{});
+  child.stdin.end(JSON.stringify([...ciks])+'\n');
+  try {
+    for await (const line of createInterface({input:child.stdout,crlfDelay:Infinity})) yield JSON.parse(line);
+    await exit;
+  } finally { if (child.exitCode===null) child.kill(); }
+}
+
 const res = await runSecFundamentalsIngest({
   limit: Number((args.find((a) => a.startsWith('--limit=')) || '').split('=')[1]) || 0,
   filers: Number((args.find((a) => a.startsWith('--filers=')) || '').split('=')[1]) || 0,
   dry: args.includes('--dry'),
+  companyFactsArchive: archive ? archiveDocs : null,
   log: (s) => console.error(s),
 });
-process.exit(res.ok ? 0 : 1);
+console.log(JSON.stringify(res));
+process.exitCode=res.ok ? 0 : 1;
+

@@ -61,7 +61,7 @@ export async function GET(request) {
     // ⚠️ AND IT RECORDS A HEARTBEAT EITHER WAY, so /api/health notices a job that stops working. The
     // absence of this job from the heartbeat registry is why the outage lasted two months unseen.
     if (!res.ok) {
-      await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: res.reason || 'declined' });
+      if (!dry) await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: res.reason || 'declined' });
       return Response.json({ ok: false, secs, ...res }, { status: 500 });
     }
     // A dry run proves the machinery works but writes nothing; it must not look like a fresh ingest.
@@ -75,7 +75,7 @@ export async function GET(request) {
   } catch (e) {
     const secs = Math.round((Date.now() - started) / 1000);
     console.log(`[screener-fund] failed after ${secs}s: ${e.message}`);
-    await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: e.message }).catch(() => {});
+    if (!dry) await recordJobRun('screener-fundamentals', { ok: false, seen: 0, note: e.message }).catch(() => {});
     return Response.json({ ok: false, error: e.message }, { status: 500 });
   }
 }

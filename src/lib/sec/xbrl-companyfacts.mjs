@@ -1,0 +1,99 @@
+// Per-issuer supplemental facts. Standard concepts only; SEC frames remain
+// the authority for share counts and the primary source for other facts.
+import { CONCEPTS, QUARTERLY_KEYS, ANNUAL_ONLY_KEYS } from './xbrl-concepts.mjs';
+import { validateDuration, validateInstant, deriveFourthQuarter, fiscalLabel } from './xbrl-facts.mjs';
+import { selectFacts } from './xbrl-select.mjs';
+
+export const COMPANYFACTS_SOURCE = 'sec:xbrl-companyfacts';
+export const COMPANYFACTS_Q4_SOURCE = 'sec:xbrl-companyfacts-derived-q4';
+const FORMS = /^(10-[KQ]|20-F|40-F|6-K)(\/A)?$/;
+const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(Date.parse(s));
+const cutoff = (now, days) => new Date(now.getTime() - days * 86400000).toISOString().slice(0,10);
+const keyFor = f => [f.ticker, f.concept, f.periodEnd].join('|');
+
+export function selectCompanyFacts(doc, cikToTickers, now = new Date()) {
+  const cik = Number(doc?.cik);
+  if (!Number.isSafeInteger(cik) || !cikToTickers.has(cik) || !doc.facts) return [];
+  const today = now.toISOString().slice(0,10);
+  const oldest = cutoff(now, 1140);
+  const frames = { quarterly: [], instant: [], annual: [], annualForQuarterly: [] };
+  for (const [concept, c] of Object.entries(CONCEPTS)) {
+    // A CIK-level fact is not a share-class count. Never supplement market-cap shares.
+    if (concept === 'sharesOutstanding' || (c.perShare && cikToTickers.get(cik).length > 1)) continue;
+    const unit = c.unit === 'USD-per-shares' ? 'USD/shares' : c.unit;
+    for (const [chainIndex, tag] of c.chain.entries()) {
+      const entries = doc.facts[c.taxonomy]?.[tag]?.units?.[unit];
+      if (!Array.isArray(entries)) continue;
+      const picked = new Map();
+      for (const row of entries) {
+        if (!FORMS.test(row.form || '') || !date(row.filed) || !date(row.end) ||
+            row.filed > today || row.end > row.filed || row.end < oldest ||
+            !Number.isFinite(row.val) || !/^\d{10}-\d{2}-\d{6}$/.test(row.accn || '')) continue;
+        if (row.start != null && !date(row.start)) continue;
+        let bucket;
+        if (c.kind === 'instant' && validateInstant(row).ok) {
+          if (row.end < cutoff(now, 200)) continue;
+          bucket = 'instant';
+        } else if (QUARTERLY_KEYS.includes(concept) && validateDuration(row,'quarter').ok) bucket = 'quarterly';
+        else if (validateDuration(row,'annual').ok) {
+          if (ANNUAL_ONLY_KEYS.includes(concept)) {
+            if (row.end < cutoff(now, 550)) continue;
+            bucket = 'annual';
+          } else if (QUARTERLY_KEYS.includes(concept)) bucket = 'annualForQuarterly';
+        }
+        if (!bucket) continue;
+        const key = bucket + '|' + row.end;
+        const prior = picked.get(key);
+        // Latest filed amendment/comparative wins. If the same filing has different
+        // undimensioned values or period starts, do not guess which one is correct.
+        if (!prior || row.filed > prior.row.filed) picked.set(key,{bucket,row,conflict:false});
+        else if (row.filed === prior.row.filed &&
+          (prior.row.val !== row.val || prior.row.start !== row.start)) prior.conflict = true;
+      }
+      for (const {bucket,row,conflict} of picked.values()) {
+        if (conflict) continue;
+        frames[bucket].push({concept,tag,taxonomy:c.taxonomy,unit:c.unit,frame:null,chainIndex,rows:[{...row,cik}]});
+      }
+    }
+  }
+  const selected = selectFacts({frames,cikToTickers,keepAnnual:true});
+  const newestQuarter = new Map();
+  for (const f of selected) if (QUARTERLY_KEYS.includes(f.concept)) {
+    const k=f.concept;
+    if (!newestQuarter.has(k) || f.periodEnd > newestQuarter.get(k)) newestQuarter.set(k,f.periodEnd);
+  }
+  return selected.filter(f => f.concept.startsWith('annual:') ? f.periodEnd >= cutoff(now, 1140) : !QUARTERLY_KEYS.includes(f.concept) || newestQuarter.get(f.concept) >= cutoff(now, 200))
+    .map(f => ({...f,source: f.source === 'sec:xbrl-derived-q4' ? COMPANYFACTS_Q4_SOURCE : COMPANYFACTS_SOURCE}));
+}
+
+export function mergeSupplementalFacts(frames, supplements, cikToTickers) {
+  const result = new Map(frames.map(f => [keyFor(f), f]));
+  for (const f of supplements) {
+    if (f.source === COMPANYFACTS_Q4_SOURCE || f.concept === 'sharesOutstanding' || !cikToTickers.get(Number(f.cik))?.includes(f.ticker)) continue;
+    const key = keyFor(f);
+    const prior = result.get(key);
+    // Direct filing fact can fix a derived Q4; do not override a selected direct
+    // frame or mix a contradictory identity into the existing history.
+    if (!prior || (prior.source?.includes('derived-q4') && f.source === COMPANYFACTS_SOURCE)) result.set(key,f);
+  }
+  // Rebuild Q4 from the *actual chosen* three quarters each night, not a cached
+  // subtraction with a different restatement basis. Preserve the annual input.
+  const quartersBy = new Map();
+  for (const f of result.values()) if (QUARTERLY_KEYS.includes(f.concept)) {
+    const k=f.ticker+'|'+f.concept;
+    if (!quartersBy.has(k)) quartersBy.set(k,[]);
+    quartersBy.get(k).push(f);
+  }
+  for (const annual of [...result.values()]) {
+    if (!annual.concept.startsWith('annual:')) continue;
+    const concept=annual.concept.slice(7);
+    const k=annual.ticker+'|'+concept;
+    if (result.has(k+'|'+annual.periodEnd)) continue;
+    const quarters=(quartersBy.get(k)||[]).filter(q=>q.tag===annual.tag)
+      .map(q=>({start:q.periodStart,end:q.periodEnd,val:q.val,accn:q.accn}));
+    const derived=deriveFourthQuarter({annual:{start:annual.periodStart,end:annual.periodEnd,val:annual.val,accn:annual.accn,tag:annual.tag},quarters});
+    if (derived) result.set(k+'|'+derived.end,{...annual,concept,periodStart:derived.start,periodEnd:derived.end,val:derived.val,
+      fiscalLabel:fiscalLabel(derived.end,Number(derived.end.slice(5,7))),source:COMPANYFACTS_Q4_SOURCE});
+  }
+  return [...result.values()];
+}

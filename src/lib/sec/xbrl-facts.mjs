@@ -658,7 +658,24 @@ export function deriveFundamentals(facts, ctx = {}) {
 
   const reasons = {};
   const ttmOf = (k) => {
-    const r = computeTtm(quarters(k));
+    const qs = quarters(k);
+    const r = computeTtm(qs);
+    const latestQuarter = qs.reduce((end,q)=>q.end>end?q.end:end,'');
+    // A filed twelve-month fiscal year is itself a trailing twelve months.
+    // This is essential for annual-only reporters; do not manufacture quarters.
+    // A newer quarter, however, makes an older fiscal year no longer the TTM.
+    const annual = newestAnnual('annual:'+k);
+    if (annual) {
+      const end = String(annual.period_end).slice(0,10);
+      const start = String(annual.period_start).slice(0,10);
+      const asOf = ctx.asOf || new Date().toISOString().slice(0,10);
+      if ((!r.ok || r.endDate < end) && end >= latestQuarter && end <= asOf &&
+          spanDays(end,asOf) <= 550 && annual.val != null && Number.isFinite(Number(annual.val)) &&
+          validateDuration({start,end},'annual').ok) {
+        return {ok:true,value:Number(annual.val),startDate:start,endDate:end,
+          periods:[{start,end,val:Number(annual.val),accn:annual.accn,tag:annual.tag}],spanDays:spanDays(start,end)};
+      }
+    }
     if (!r.ok) reasons[`${k}Ttm`] = r.reason;
     return r;
   };
@@ -718,7 +735,7 @@ export function deriveFundamentals(facts, ctx = {}) {
 
   const fcf = computeFreeCashFlow({
     operatingCashFlow: ocf ? Number(ocf.val) : null,
-    capex: capex ? Number(capex.val) : null,
+    capex: capex && ocf && String(capex.period_end).slice(0,10) === String(ocf.period_end).slice(0,10) && String(capex.period_start).slice(0,10) === String(ocf.period_start).slice(0,10) ? Number(capex.val) : null,
   });
 
   // ── MARGINS ────────────────────────────────────────────────────────────────
@@ -734,17 +751,19 @@ export function deriveFundamentals(facts, ctx = {}) {
   let grossProfitValue = null, grossProfitBasis = null;
   if (grossProfitTtm.ok) {
     grossProfitValue = grossProfitTtm.value; grossProfitBasis = 'reported';
-  } else if (revTtm.ok && costOfRevenueTtm.ok) {
+  } else if (revTtm.ok && costOfRevenueTtm.ok && revTtm.startDate === costOfRevenueTtm.startDate && revTtm.endDate === costOfRevenueTtm.endDate) {
     grossProfitValue = revTtm.value - costOfRevenueTtm.value; grossProfitBasis = 'revenue-less-cost';
   } else {
     reasons.grossProfit = grossProfitTtm.reason || 'no-gross-profit-or-cost';
   }
 
-  const grossMargin = computePercentOf(grossProfitValue, revTtm.ok ? revTtm.value : null);
+  const sameWindow = (a,b) => a.ok && b.ok && a.startDate === b.startDate && a.endDate === b.endDate;
+  const grossAligned = grossProfitBasis === 'reported' ? sameWindow(grossProfitTtm,revTtm) : sameWindow(costOfRevenueTtm,revTtm);
+  const grossMargin = computePercentOf(grossAligned ? grossProfitValue : null, revTtm.ok ? revTtm.value : null);
   if (!grossMargin.ok) reasons.grossMargin = grossMargin.reason;
-  const operMargin = computePercentOf(oiTtm.ok ? oiTtm.value : null, revTtm.ok ? revTtm.value : null);
+  const operMargin = computePercentOf(sameWindow(oiTtm,revTtm) ? oiTtm.value : null, revTtm.ok ? revTtm.value : null);
   if (!operMargin.ok) reasons.operMargin = operMargin.reason;
-  const netMargin = computePercentOf(niTtm.ok ? niTtm.value : null, revTtm.ok ? revTtm.value : null);
+  const netMargin = computePercentOf(sameWindow(niTtm,revTtm) ? niTtm.value : null, revTtm.ok ? revTtm.value : null);
   if (!netMargin.ok) reasons.netMargin = netMargin.reason;
 
   // ── RETURNS ────────────────────────────────────────────────────────────────
