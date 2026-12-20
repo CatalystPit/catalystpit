@@ -1,0 +1,46 @@
+name: Verify heatmap preview and live screener (one-time)
+on:
+  push:
+    branches: ['verify/heatmap-screener-20261220']
+permissions:
+  contents: read
+jobs:
+  heatmap-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Wait for the approved heatmap preview
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 15 'https://catalystpit-git-product-heatma-d10e00-bcoghill88-7673s-projects.vercel.app/heatmap' -o /tmp/cp-hm.html && grep -q 'data-heatmap-list-toggle' /tmp/cp-hm.html && grep -q 'Equal-weighted' /tmp/cp-hm.html; then
+              echo "Updated heatmap preview found."
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "Preview did not serve new heatmap within the time limit."
+          exit 1
+      - name: Heatmap interactive desktop and phone checks
+        env:
+          PREVIEW_URL: 'https://catalystpit-git-product-heatma-d10e00-bcoghill88-7673s-projects.vercel.app'
+        run: node scripts/verify-heatmap-interaction-browser.mjs
+      - name: Heatmap five-width public viewport sweep
+        run: |
+          sed "s@^const PAGES = .*@const PAGES = ['/heatmap'];@" scripts/verify-preview-viewports.mjs > scripts/verify-heatmap-viewports-local.mjs
+          node scripts/verify-heatmap-viewports-local.mjs 'https://catalystpit-git-product-heatma-d10e00-bcoghill88-7673s-projects.vercel.app'
+  screener-production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Confirm the released screener works on desktop and phone
+        env:
+          PREVIEW_URL: https://www.catalystpit.com
+        run: node scripts/verify-screener-evidence-browser.mjs
