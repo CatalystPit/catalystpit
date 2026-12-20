@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { selectCompanyFacts, mergeSupplementalFacts } from '../src/lib/sec/xbrl-companyfacts.mjs';
 import { deriveFundamentals } from '../src/lib/sec/xbrl-facts.mjs';
-import { deriveFiscalQuality, fiscalEvEbitda, operatingCompany } from '../src/lib/sec/fiscal-quality.mjs';
+import { deriveFiscalQuality, fiscalEvEbitda, operatingCompany, fiscalTickerBatches } from '../src/lib/sec/fiscal-quality.mjs';
 const asOf='2026-12-20',now=new Date(asOf+'T12:00:00Z'), latest=2025;
 const doc={cik:1,facts:{'us-gaap':{}}};
 const ac=y=>'0000000001-'+String((y+1)%100).padStart(2,'0')+'-000001';
@@ -77,3 +77,12 @@ overlap.facts['us-gaap'].ShortTermBorrowings={units:{USD:[{end:'2025-12-31',val:
 assert.equal(deriveFiscalQuality(select(overlap),asOf).ebitda,null,'current debt subtotal contradicts components');
 assert.equal(mergeSupplementalFacts([],facts,map).filter(f=>f.concept.startsWith('fiscal:quality:')).length,facts.filter(f=>f.concept.startsWith('fiscal:quality:')).length);
 console.log('PASS: exact FY operating EBITDA/EV/ROIC; same-filing 4:1 split-adjusted 3Y and 5Y EPS growth; restricted cases, no invented zeros, mismatched accession, units, periods, balance totals, missing debt/tax/DA, nonpositive EPS, restatement mismatch, financial-sector/class exclusions.');
+
+const batchInput=Array.from({length:6437},(_,i)=>'T'+i);
+const batches=fiscalTickerBatches([...batchInput,'T0']);
+assert.equal(batches.length,13);
+assert.ok(batches.every(b=>b.length<=500));
+assert.deepEqual(batches.flat(),batchInput);
+assert.throws(()=>fiscalTickerBatches(['AAA'],1000));
+assert.deepEqual(fiscalTickerBatches([]),[]);
+console.log('PASS: bounded indexed fact reads across 6,437 unique tickers; no duplicates or unbounded response.');

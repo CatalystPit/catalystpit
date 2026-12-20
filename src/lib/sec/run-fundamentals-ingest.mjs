@@ -25,7 +25,7 @@ import { loadSecurityTypes } from '../market/security-type-ingest.mjs';
 import { singleCommonListings, singleSecurityCap, CAP_REFERENCE_TICKERS } from '../market/market-cap-authority.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { lastCompletedSession } from '../market/market-session.mjs';
-import { operatingCompany, fiscalEvEbitda } from './fiscal-quality.mjs';
+import { operatingCompany, fiscalEvEbitda, fiscalTickerBatches } from './fiscal-quality.mjs';
 
 /**
  * Fetch SEC XBRL frames, select and store facts, derive fundamentals, write them.
@@ -119,14 +119,20 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   if (!frameFacts.length) return { ok: false, reason: 'empty-sec-frames' };
   // Bulk supplement is read once, then stored as selected-period facts. The nightly
   // frames path reads only recent supplemental rows and cannot erase them.
-  const stored = await db.execute(sql`select ticker,cik,concept,taxonomy,tag,unit,kind,
+  const supplementalTickers=[...supplementalMapping.values()].flat();
+  const storedFacts=[];
+  for(const batch of fiscalTickerBatches(supplementalTickers)) {
+    const stored = await db.execute(sql`select ticker,cik,concept,taxonomy,tag,unit,kind,
     period_start::text as "periodStart",period_end::text as "periodEnd",
     fiscal_label as "fiscalLabel",val,accn,frame,source
-    from sec_xbrl_facts where source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
+    from sec_xbrl_facts where ticker in (${sql.join(batch.map(t=>sql`${t}`),sql`,`)})
+    and source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
     and (period_end >= current_date - interval '1140 days' or ((concept='fiscal:revenue' or concept like 'fiscal:eps:%' or concept like 'fiscal:quality:%') and period_end >= current_date - interval '2400 days'))
     and (kind <> 'instant' or concept like 'fiscal:quality:%' or period_end >= current_date - interval '200 days')
     and (concept not in ('operatingCashFlow','capex','fiscal:operatingCashFlow','fiscal:capex') or period_end >= current_date - interval '550 days')`);
-  let supplements = stored.rows ?? stored;
+  storedFacts.push(...(stored.rows??stored));
+  }
+  let supplements = storedFacts;
   const fresh = [];
   const refreshedCiks = new Set();
   if (companyFactsArchive) {

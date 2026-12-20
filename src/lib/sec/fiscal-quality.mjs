@@ -248,3 +248,14 @@ export function operatingCompany(sic) {
   const n=typeof sic==='string'&&/^[0-9]{4}$/.test(sic)?Number(sic):sic;
   return Number.isInteger(n)&&n>=100&&n<=9999&&!(n>=6000&&n<=6799);
 }
+
+// Neon HTTP caps each response at 64 MiB. Bound by unique ticker and reuse
+// the existing ticker index, rather than re-reading the whole fact table or
+// issuing one request per issuer. At 500 symbols even dense histories fit.
+export function fiscalTickerBatches(tickers,size=500) {
+  if(!Number.isInteger(size)||size<1||size>500)throw new Error('Invalid fiscal fact batch size');
+  const unique=[...new Set(tickers)].filter(t=>typeof t==='string'&&t.length);
+  const batches=[];
+  for(let i=0;i<unique.length;i+=size)batches.push(unique.slice(i,i+size));
+  return batches;
+}

@@ -56,7 +56,7 @@ async function seed() {
   const { readFile } = await import('node:fs/promises');
   for(const migration of ['screener-fiscal-metrics.sql','screener-fiscal-quality.sql']){
     const ddl=await readFile(new URL('../drizzle/'+migration,import.meta.url),'utf8');
-    for (const statement of ddl.split(';').map(s=>s.trim()).filter(s=>/ALTER TABLE/i.test(s))) await q(statement);
+    for (const statement of ddl.replace(/^\s*--.*$/gm,'').split(';').map(s=>s.trim()).filter(s=>/^ALTER TABLE/i.test(s))) await q(statement);
   }
   for (const t of ['screener_fundamentals','security_asset_type','screener_stocks', 'ticker_daily_candles', 'eightk_filings', 'insider_trades', 'screener_meta']) {
     await q(`truncate table ${t}`);
