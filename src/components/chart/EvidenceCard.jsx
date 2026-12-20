@@ -13,7 +13,7 @@
 
 import { Fragment } from 'react';
 import { C } from '../../lib/cp-shared';
-import { markerPalette } from '../../lib/chart/evidence-markers.mjs';
+import { markerPalette, insiderEntryDetail } from '../../lib/chart/evidence-markers.mjs';
 
 const FAMILY_LABEL = {
   catalyst: 'SEC 8-K', insider: 'FORM 4', institution: 'INSTITUTIONS',
@@ -90,6 +90,8 @@ function Row({ ev, pal }) {
     const f = ev.facts || {};
     const who = [f.executive, f.title].filter(Boolean).join(' · ');
     if (who) insiderLines.push(who);
+    const entries = insiderEntryDetail(ev);
+    if (entries) insiderLines.push(entries);
     const size = [];
     if (Number.isFinite(f.shares) && f.shares > 0) size.push(`${Math.round(f.shares).toLocaleString()} shares`);
     if (Number.isFinite(f.pricePerShare) && f.pricePerShare > 0) size.push(`@ $${f.pricePerShare.toFixed(2)}`);
