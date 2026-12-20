@@ -217,33 +217,32 @@ deliberate rather than a surprise.
   mechanism ships; the evidence arrives with 5a.
 - **499 malformed issuer symbols remain**, ratcheted so a new one fails the gate. No new filing can
   acquire one — `resolveIssuerSymbol` has run at ingest since before this release.
-- **Branch protection is not enabled** — confirmed against the API: `main` returns *"Branch not
-  protected"*. Prepared for approval, not applied:
+- **Branch protection IS active, through repository ruleset 30045383 — not through the legacy
+  branch-protection API.** ⚠️ This section previously said `main` was unprotected and gave a
+  `PUT …/branches/main/protection` call to run. **Both were wrong, and acting on them would have
+  created a second, overlapping control.** `GET /branches/main/protection` answers *"Branch not
+  protected"* for a repository whose default branch is governed by a **ruleset**, because the two
+  systems are separate and the old endpoint cannot see the new one. A 404 from that endpoint is not
+  evidence of an unprotected branch.
 
-  ```
-  gh api -X PUT repos/CatalystPit/catalystpit/branches/main/protection \
-    -H "Accept: application/vnd.github+json" \
-    -F "required_status_checks[strict]=true" \
-    -f "required_status_checks[contexts][]=fast" \
-    -f "required_status_checks[contexts][]=comprehensive" \
-    -F "enforce_admins=false" \
-    -F "required_pull_request_reviews=null" \
-    -F "restrictions=null"
-  ```
+  **Ruleset 30045383 "Protect production main"** — `enforcement: active`, target `~DEFAULT_BRANCH`:
 
-  ⚠️ **`health (report only)` IS DELIBERATELY NOT A REQUIRED CHECK**, although it ran green on `main`.
-  It reports production job state — a late or failed cron — which is not a property of the code under
-  review. Requiring it would block every merge on last night's weather, and the one thing worse than
-  an unblocked merge is a required check people learn to override.
+  | rule | what it does |
+  |---|---|
+  | `deletion` | `main` cannot be deleted |
+  | `non_fast_forward` | no force-push |
+  | `pull_request` | changes land through a PR; 0 approvals required, with `require_extra_approval_for_unattributed_changes: true` |
+  | `required_status_checks` | **`fast`**, with `strict_required_status_checks_policy: true` (the branch must be up to date) |
 
-  ⚠️ **`enforce_admins=false` and no required review** are chosen for a single-maintainer repository:
-  with reviews required and no second account, nothing could ever merge. The protection being bought
-  here is "the gate ran and was green", not "someone else looked".
+  ⚠️ **`comprehensive` IS NOT A REQUIRED CHECK IN THE RULESET, AND THAT IS WORTH KNOWING RATHER THAN
+  CHANGING.** It only runs when the `full-verify` label is applied — `pull_request` does not trigger on
+  labelling unless `labeled` is in `types`, which is why it reported `skipped` on this PR until the
+  label went on. A check that is required but conditional would block every unlabelled PR forever.
+  Requiring it would mean making it unconditional first. **Not changed here; the owner owns this
+  ruleset.**
 
-  **Before enabling:** both contexts must have reported on `main` at least once under these exact
-  names, or the setting silently blocks every merge waiting for a check that never arrives. They have —
-  `fast`, `comprehensive` and `health (report only)` all reported on `868a829`.
-  *Rollback:* `gh api -X DELETE repos/CatalystPit/catalystpit/branches/main/protection`.
+  `health (report only)` is likewise not required, which is right: it reports production job state — a
+  late or failed cron — rather than a property of the code under review.
 - **`rel_vol` is still 0 in production** until the first rebuild after stage 4. The writer ships here and
   is proven by `verify-rebuild-write-path` against a disposable Postgres; `verify-screener-coverage`
   records it as pending rather than dead, and that entry comes out once the column fills.
