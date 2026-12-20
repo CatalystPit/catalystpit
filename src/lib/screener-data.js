@@ -3,6 +3,8 @@ import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings, eightkFilings, shortInterest, tickerDailyCandles, screenerStocks, screenerMeta, screenerFundamentals, tickerInstitutionalOwnership } from './schema';
 import { LICENSED_CANDLE_SOURCES_SQL, servableMetaSource } from './licensing/providers.mjs';
 import { loadSecurityTypes } from './market/security-type-ingest.mjs';
+// ⚠️ ONE RSI FOR THE SCREENER AND THE CHART. This file had a second, different formula; see below.
+import { rsiLatest } from './chart/chart-indicators.mjs';
 
 /**
  * A Postgres text[] literal from a list of code-generated values.
@@ -804,18 +806,15 @@ const stddev = (a) => Math.sqrt(variance(a));
 // ── technical helpers (operate on chronological arrays) ──
 const mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
 const smaN = (closes, n) => closes.length >= n ? mean(closes.slice(-n)) : null;
-function rsi(closes, n = 14) {
-  if (closes.length < n + 1) return null;
-  let g = 0, l = 0;
-  for (let i = closes.length - n; i < closes.length; i++) {
-    const d = closes[i] - closes[i - 1];
-    if (d >= 0) g += d; else l -= d;
-  }
-  const ag = g / n, al = l / n;
-  if (al === 0) return 100;
-  const rs = ag / al;
-  return 100 - 100 / (1 + rs);
-}
+// ⚠️ RSI IS NOT COMPUTED HERE ANY MORE, AND THE COPY THAT WAS HERE WAS THE WRONG FORMULA.
+// It averaged the last fourteen gains and losses with no smoothing, against the Wilder RSI the chart
+// has always drawn. Measured on the symbols with the most traffic, the two disagreed by up to 18.93
+// points: WMT read 23.51 here and 42.44 on its chart, so it appeared in an "RSI below 30" screen whose
+// own chart then showed it neutral. TSLA sat on opposite sides of 50.
+//
+// Both of this file's writers — backfillTechnicals and rebuildScreener — now call the same function the
+// chart calls. See docs/metric-authority.md.
+const rsi = (closes, n = 14) => (closes.length < n + 1 ? null : rsiLatest(closes, n));
 function atr(candles, n = 14) {
   if (candles.length < n + 1) return null;
   const trs = [];

@@ -74,6 +74,10 @@ const CHECKS = [
     label: 'one economic transaction counted once, none merged wrongly', script: 'verify-economic-identity.mjs' },
   // ⚠️ THE DAY, NOT THE FILING. TSM files thirty Form 4s on one date; this proves all thirty are
   // ingested whole, attributed to one issuer, kept apart by the duplicate rule and served to a reader.
+  // ⚠️ ONE RSI. The screener's column and the chart's line were two formulas disagreeing by up to
+  // 18.93 points on the most-traded symbols; this proves they are now one function.
+  { group: 2, kind: 'live', fast: true, name: 'indicator-authority',
+    label: 'the screener column is the number the chart draws', script: 'verify-indicator-authority.mjs' },
   { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
   { group: 2, kind: 'fixture', fast: true, name: 'performance-metrics',

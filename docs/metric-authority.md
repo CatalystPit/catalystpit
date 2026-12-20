@@ -46,6 +46,18 @@ copies disagreed. Each row below was a real defect, found in production, after r
 | **Consumers** | `screener-data.js` → `screener_stocks`, and every surface that reads it |
 | **Regression test** | `verify-volume-staleness.mjs` (50 checks, three consecutive rebuilds per case) · `verify-rebuild-write-path.mjs` (the real SQL against disposable Postgres) · fixtures: AES, IPXG, FULC, TGL, OMH |
 
+## Relative strength index (RSI 14)
+
+| | |
+|---|---|
+| **Authority** | `src/lib/chart/chart-indicators.mjs` — `rsiValues` (per bar), `rsiLatest` (the column). The chart's `rsi()` plot and both screener writers call these; `screener-data.js` computes none of it. |
+| **Session basis** | Whatever candles the caller passes. `backfillTechnicals` and `rebuildScreener` both read `ticker_daily_candles`. |
+| **Formula** | Wilder smoothing: seeded on the first 14 bars, then `(prev*(n-1)+current)/n`, which is an EMA of period `2n-1`. **Not** an average of the last 14 gains and losses. |
+| **Missing data** | Fewer than `n+1` closes → `null`, never `0`. An unbroken advance is exactly `100` and an unbroken decline exactly `0` — defined answers, not divide-by-zero. |
+| **Consumers** | The screener table and its RSI filters, the chart's RSI pane, screener presets and screens. |
+| **Regression test** | `verify-indicator-authority.mjs` — asserts the column and the drawn line are the **same number bit for bit** on ten liquid symbols, and that `screener-data.js` contains no second formula |
+| **⚠️ What this fixed** | Two formulas disagreeing by up to **18.93 points**: WMT read 23.51 in the screener and 42.44 on its chart, so an "RSI below 30" screen returned a security whose own chart showed it neutral. TSLA sat on opposite sides of 50. |
+
 ## Why a security has no current bar
 
 | | |
@@ -97,11 +109,9 @@ Stated here so the gaps are visible rather than discovered:
 
 | metric | status |
 |---|---|
-| RSI, SMA 20/50/200, ATR, 52-week extremes, perf 1w–1y | **Two writers** — `rebuildScreener`'s chunk loop and `backfillTechnicals`. Not yet one path; the completed-session gate is not yet shared. |
-| YTD, 3-year, 5-year, beta, all-time high/low | Written only by `backfillTechnicals`. YTD's prior-year close reference, beta's return-interval alignment and the short-history eligibility rules are **unverified**. |
+| SMA 20/50/200, ATR, 52-week extremes, perf 1w–1y | **Two writers** — `rebuildScreener`'s chunk loop and `backfillTechnicals` — but now one formula each, since both call the same helpers in `screener-data.js`. The completed-session gate is still not shared between them. |
 | Market breadth | `market-breadth` cron; its universe is known to have jumped 191 → 1,085 names on 2024-09-12. |
-| Quote field coercion | `api/ticker/route.js` uses `Number(null)`, which turns a missing change into a confident `0%`. **Open.** |
-| Economic transaction duplication | Affiliated filers reporting one block under separate accessions (MDLN). **Investigated, not corrected** — see the PR. |
+| Issuer trading symbols | 499 insider rows carry 19 values that are not symbols — `GEF, GEF-B`, `NASDAQ:DHC`, `&QUOT;OMEX&QUOT;`, a bare CIK. From the filer's hand-typed `issuerTradingSymbol`. **Reported and ratcheted by `verify-same-day-accessions`, not corrected** — needs an ingestion change and a production backfill. |
 
 ## Rule for future changes
 

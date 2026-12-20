@@ -154,10 +154,29 @@ export function bollinger(bars, { length = 20, mult = 2 } = {}) {
  * An all-gains window has zero average loss. RS is then infinite and RSI is exactly 100; that is the
  * defined answer, not a divide-by-zero to guard against.
  */
-export function rsi(bars, { length = 14 } = {}) {
-  const c = closes(bars);
+/**
+ * ⚠️ THE ONE RSI. Wilder smoothing over the whole series, returning a value per bar.
+ *
+ * This exists because there were TWO, and they disagreed by up to 18.93 points on the symbols with the
+ * most traffic. The screener's own copy averaged only the last fourteen gains and losses, with no
+ * smoothing and no memory of anything earlier:
+ *
+ *            screener   chart      consequence
+ *   WMT        23.51     42.44     appeared in an "RSI below 30" screen while its chart read 42
+ *   TSLA       42.64     55.33     on opposite sides of 50
+ *   AAPL       35.23     45.36
+ *
+ * A reader could filter the screener for oversold, open the chart of what it returned, and be shown a
+ * neutral reading of the same indicator on the same day. Wilder's is the standard and the one already
+ * drawn, so the screener's two writers now come here instead of carrying a formula of their own.
+ *
+ * @param {number[]} c closing prices, oldest first.
+ * @param {number} length period, 14 by convention.
+ * @returns {Array<number|null>} one value per input close; null until the first full window.
+ */
+export function rsiValues(c, length = 14) {
   const out = new Array(c.length).fill(null);
-  if (c.length <= length) return { plots: [{ key: 'rsi', type: 'line', data: [] }], guides: [30, 50, 70] };
+  if (c.length <= length) return out;
   let gain = 0, loss = 0;
   for (let i = 1; i <= length; i += 1) {
     const d = c[i] - c[i - 1];
@@ -172,6 +191,20 @@ export function rsi(bars, { length = 14 } = {}) {
     avgLoss = (avgLoss * (length - 1) + l) / length;
     out[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
   }
+  return out;
+}
+
+/** The latest RSI as a single number, for a table column rather than a plot. */
+export function rsiLatest(c, length = 14) {
+  const v = rsiValues(Array.isArray(c) ? c.map(Number) : [], length);
+  for (let i = v.length - 1; i >= 0; i -= 1) if (v[i] != null) return v[i];
+  return null;
+}
+
+export function rsi(bars, { length = 14 } = {}) {
+  const c = closes(bars);
+  if (c.length <= length) return { plots: [{ key: 'rsi', type: 'line', data: [] }], guides: [30, 50, 70] };
+  const out = rsiValues(c, length);
   return {
     plots: [{ key: 'rsi', type: 'line', data: toPoints(bars, out) }],
     guides: [30, 50, 70],
