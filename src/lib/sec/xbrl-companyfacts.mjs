@@ -1,7 +1,7 @@
 // Per-issuer supplemental facts. Standard concepts only; SEC frames remain
 // the authority for share counts and the primary source for other facts.
 import { CONCEPTS, QUARTERLY_KEYS, ANNUAL_ONLY_KEYS } from './xbrl-concepts.mjs';
-import { validateDuration, validateInstant, deriveFourthQuarter, fiscalLabel } from './xbrl-facts.mjs';
+import { validateDuration, validateInstant, deriveFourthQuarter, fiscalLabel, computeTtm } from './xbrl-facts.mjs';
 import { selectFacts } from './xbrl-select.mjs';
 
 export const COMPANYFACTS_SOURCE = 'sec:xbrl-companyfacts';
@@ -11,7 +11,7 @@ const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Numb
 const cutoff = (now, days) => new Date(now.getTime() - days * 86400000).toISOString().slice(0,10);
 const keyFor = f => [f.ticker, f.concept, f.periodEnd].join('|');
 
-export function selectCompanyFacts(doc, cikToTickers, now = new Date()) {
+export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShareTickers = null) {
   const cik = Number(doc?.cik);
   if (!Number.isSafeInteger(cik) || !cikToTickers.has(cik) || !doc.facts) return [];
   const today = now.toISOString().slice(0,10);
@@ -19,7 +19,7 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date()) {
   const frames = { quarterly: [], instant: [], annual: [], annualForQuarterly: [] };
   for (const [concept, c] of Object.entries(CONCEPTS)) {
     // A CIK-level fact is not a share-class count. Never supplement market-cap shares.
-    if (concept === 'sharesOutstanding' || (c.perShare && cikToTickers.get(cik).length > 1)) continue;
+    if (concept === 'sharesOutstanding' || (c.perShare && (cikToTickers.get(cik).length > 1 || (perShareTickers && !perShareTickers.has(cikToTickers.get(cik)[0]))))) continue;
     const unit = c.unit === 'USD-per-shares' ? 'USD/shares' : c.unit;
     for (const [chainIndex, tag] of c.chain.entries()) {
       const entries = doc.facts[c.taxonomy]?.[tag]?.units?.[unit];
@@ -74,7 +74,8 @@ export function mergeSupplementalFacts(frames, supplements, cikToTickers) {
     const prior = result.get(key);
     // Direct filing fact can fix a derived Q4; do not override a selected direct
     // frame or mix a contradictory identity into the existing history.
-    if (!prior || (prior.source?.includes('derived-q4') && f.source === COMPANYFACTS_SOURCE)) result.set(key,f);
+    if (!prior || (prior.source?.includes('derived-q4') && f.source === COMPANYFACTS_SOURCE) ||
+      (f.source === COMPANYFACTS_SOURCE && prior.cik === f.cik && prior.val === f.val && prior.tag === f.tag && prior.periodStart === f.periodStart)) result.set(key,f);
   }
   // Rebuild Q4 from the *actual chosen* three quarters each night, not a cached
   // subtraction with a different restatement basis. Preserve the annual input.
@@ -96,4 +97,45 @@ export function mergeSupplementalFacts(frames, supplements, cikToTickers) {
       fiscalLabel:fiscalLabel(derived.end,Number(derived.end.slice(5,7))),source:COMPANYFACTS_Q4_SOURCE});
   }
   return [...result.values()];
+}
+
+/** A bounded, rotating queue of issuers with actual missing recent fiscal data. */
+export function supplementalQueue(facts, cikToTickers, stockCaps, now=new Date(), max=8) {
+  const byTicker = new Map();
+  for (const f of facts) if (['revenue','epsDiluted'].includes(f.concept)) {
+    if (!byTicker.has(f.ticker)) byTicker.set(f.ticker,{revenue:[],epsDiluted:[]});
+    byTicker.get(f.ticker)[f.concept].push({start:f.periodStart,end:f.periodEnd,val:f.val});
+  }
+  const candidates=[];
+  for (const [cik,tickers] of cikToTickers) {
+    const stocks=tickers.filter(t=>stockCaps.has(t));
+    if (!stocks.length) continue;
+    if (!stocks.some(t=> {
+      const f=byTicker.get(t);
+      if (!f) return true;
+      return [f.revenue,f.epsDiluted].some(q=> {
+        const r=computeTtm(q);
+        return !r.ok || r.endDate < cutoff(now,200);
+      });
+    })) continue;
+    candidates.push({cik,cap:Math.max(...stocks.map(t=>stockCaps.get(t)||0))});
+  }
+  candidates.sort((a,b)=>b.cap-a.cap||a.cik-b.cik);
+  const day=Math.floor(now.getTime()/86400000);
+  const top=candidates.slice(0,80), rest=candidates.slice(80);
+  const pick=(list,n)=>Array.from({length:Math.min(n,list.length)},(_,i)=>list[(day*n+i)%list.length].cik);
+  return [...pick(top,Math.ceil(max/2)),...pick(rest,Math.floor(max/2))];
+}
+
+/** No paid vendor; callers enforce the existing cron's remaining time budget. */
+export async function fetchCompanyFacts(cik,fetchImpl=fetch) {
+  try {
+    const res=await fetchImpl('https://data.sec.gov/api/xbrl/companyfacts/CIK'+String(cik).padStart(10,'0')+'.json',{
+      headers:{'User-Agent':'CatalystPit Research contact@catalystpit.com','Accept-Encoding':'gzip'},
+      signal:AbortSignal.timeout(5000), cache:'no-store'});
+    if (!res.ok) return {ok:false,stop:res.status===429||res.status>=500,reason:'http-'+res.status};
+    const doc=await res.json();
+    if (Number(doc.cik)!==Number(cik)||!doc.facts) return {ok:false,reason:'identity-or-payload-mismatch'};
+    return {ok:true,doc};
+  } catch(e) { return {ok:false,stop:true,reason:'request-failed'}; }
 }

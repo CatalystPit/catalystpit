@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { annualFrameCandidates, fetchFrame } from '../src/lib/sec/xbrl-frames.mjs';
-import { selectCompanyFacts, mergeSupplementalFacts, COMPANYFACTS_SOURCE, COMPANYFACTS_Q4_SOURCE } from '../src/lib/sec/xbrl-companyfacts.mjs';
+import { selectCompanyFacts, mergeSupplementalFacts, COMPANYFACTS_SOURCE, COMPANYFACTS_Q4_SOURCE, supplementalQueue } from '../src/lib/sec/xbrl-companyfacts.mjs';
 import { computeTtm, deriveFundamentals } from '../src/lib/sec/xbrl-facts.mjs';
 const now=new Date('2026-12-20T12:00:00Z');
 assert.ok(annualFrameCandidates(now).includes('CY2026'));
@@ -52,3 +52,7 @@ assert.equal(deriveFundamentals(annualOnly,{asOf:'2026-12-20'}).revenueTtm,100);
 assert.equal(deriveFundamentals([...annualOnly,...facts.filter(f=>f.ticker==='EXAMPLE'&&f.concept==='revenue'&&f.periodEnd==='2026-09-30').map(dbShape)],{asOf:'2026-12-20'}).revenueTtm,null);
 assert.equal(deriveFundamentals(annualOnly,{asOf:'2028-12-20'}).revenueTtm,null);
 console.log('PASS: full-year filing is TTM when current; newer incomplete quarter and stale year refused');
+
+assert.equal(selectCompanyFacts(docs,new Map([[1,['ADR']]]),now,new Set()).filter(f=>f.concept==='epsDiluted').length,0);
+assert.deepEqual(supplementalQueue([],new Map([[1,['EXAMPLE']],[2,['ADR']]]),new Map([['EXAMPLE',100]]),now),[1]);
+console.log('PASS: no ADR per-share supplementation; bounded stock-only refresh queue');

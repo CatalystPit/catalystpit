@@ -690,10 +690,11 @@ export function deriveFundamentals(facts, ctx = {}) {
   // checkPerShareAgainstEarnings for the mechanism and for what the two refusals do and do not cover.
   const epsDilutedRaw = ttmOf('epsDiluted');
   const epsBasicRaw = ttmOf('epsBasic');
+  const earningsFor = eps=>eps.ok && niTtm.ok && eps.startDate===niTtm.startDate && eps.endDate===niTtm.endDate ? niTtm.value : null;
   const dilutedGate = checkPerShareAgainstEarnings(
-    epsDilutedRaw.ok ? epsDilutedRaw.value : null, niTtm.ok ? niTtm.value : null);
+    epsDilutedRaw.ok ? epsDilutedRaw.value : null, earningsFor(epsDilutedRaw));
   const basicGate = checkPerShareAgainstEarnings(
-    epsBasicRaw.ok ? epsBasicRaw.value : null, niTtm.ok ? niTtm.value : null);
+    epsBasicRaw.ok ? epsBasicRaw.value : null, earningsFor(epsBasicRaw));
   const epsDilutedTtm = epsDilutedRaw.ok && !dilutedGate.ok
     ? { ok: false, reason: dilutedGate.reason } : epsDilutedRaw;
   const epsBasicTtm = epsBasicRaw.ok && !basicGate.ok
