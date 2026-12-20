@@ -212,7 +212,7 @@ L('=== NOTHING ELSE ABOUT THE BOARD MOVED ===');
   ok('the row still carries the completed-session volume', /volume: l\?\.volume \?\? null/.test(storeCode));
   ok('no RVOL or VWAP appears', !/rvol|vwap/i.test(storeCode + routeCode));
 
-  ok('the universe is unchanged', /heatmapUniverse\(limit\)/.test(storeCode));
+  ok('live and completed-session paths use the same named universe', /const universe = await heatmapUniverse\(limit, index\)/.test(storeCode) && /intradayPrices\(tickers, \{ realtime, timeframe, limit: snapshotLimit/.test(storeCode));
   ok('the baseline session is unchanged', /baselineSession|anchorDateFor/.test(storeCode));
   ok('the quality gates still run', /returnBlocked\(quality\.get/.test(storeCode));
   ok('the market-cap ordering is untouched', !/marketCap/.test(
@@ -603,7 +603,7 @@ L('\n=== THE BOARD ACTUALLY REACHES THE READER ===');
   ok('entitlement is resolved in the browser from the canonical endpoint',
     /fetch\('\/api\/me\/plan'/.test(client));
   ok('…and the board is refetched once it resolves',
-    mut('keepsssr') ? false : /if \(first && !entitled\) \{ setFirst\(false\); return; \}/.test(client));
+    mut('keepsssr') ? false : /if \(first\.current\) \{\s*first\.current = false;\s*if \(initial && !entitled\) return;\s*\}\s*load\(timeframe, universe, entitled\);/.test(client) && /\[timeframe, universe, entitled, load, initial\]/.test(client));
   ok('the statically cached page never claims realtime', /freshness: 'eod'/.test(page));
 
   // 3. AND IT MUST KEEP ASKING.

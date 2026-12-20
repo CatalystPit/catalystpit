@@ -18,6 +18,10 @@ try{
    await b.goto(BASE+'/heatmap',{settleMs:3000});
    await b.waitFor('document.querySelectorAll(".cp-hm-board [data-heatmap-ticker]").length > 10',{timeoutMs:30000});
    assert.ok(await fit(),`initial board fits ${width}`);
+   assert.deepEqual(await b.eval(`[...document.querySelectorAll('select[aria-label="Universe"] option')].map(o=>o.value)`),['sp500','nasdaq100','dow']);
+   assert.equal(await b.eval(`document.querySelector('select[aria-label="Universe"]').value`),'sp500');
+   assert.ok(await b.eval(`!document.querySelector('[data-heatmap-ticker="FNMFO"]')`),'preferred stock never appears');
+
    // First paint: at least half the viewport shows colored map, not controls or supporting tables.
    // Measure the actual board rectangle at scrollY=0, not its CSS or the total document height.
    const initialMap=await b.eval(`(() => {
@@ -38,6 +42,8 @@ try{
    assert.ok(sector,'Technology sector exists');
    await select('select[aria-label="Sector"]',sector);
    await b.waitFor('document.querySelector("#hm-constituents-title").textContent.includes("Technology")');
+   await select('select[aria-label="Tile sizing"]','cap');
+   await b.waitFor("document.body.innerText.includes('Tiles sized by market capitalization')");
    const cap=await tiles();
    assert.ok(cap.length>2);
    await select('select[aria-label="Tile sizing"]','equal');
@@ -73,6 +79,11 @@ try{
    await b.waitFor('document.querySelector("#cp-sector-perf").textContent.includes("1W")',{timeoutMs:30000});
    assert.ok(await b.eval(`document.querySelector('#hm-constituents-list thead').textContent.includes('1W return')`));
    assert.ok(await fit(),'changed window fits');
+   for(const [id,label,expected] of [['dow','Dow Jones 30',30],['nasdaq100','Nasdaq-100',100],['sp500','S&P 500',500]]){
+     await select('select[aria-label="Universe"]',id);
+     await b.waitFor(`document.querySelector('[data-heatmap-membership]')?.textContent.includes('of ${expected} index companies') && document.querySelectorAll('.cp-hm-board [data-heatmap-ticker]').length > 0`,{timeoutMs:30000});
+     assert.ok(await b.eval(`document.body.innerText.includes(${JSON.stringify(label)}) && !document.querySelector('[data-heatmap-ticker="FNMFO"]')`));
+   }
    const hydration=b.console.filter(c=>/hydrat|did not match|Minified React error #(418|423|425)/i.test(c));
    assert.equal(hydration.length,0,hydration.join(' | '));
    console.log(`PASS ${width}px: cap/equal map, sector drilldown, constituent sort/page/links, window labels and viewport`);

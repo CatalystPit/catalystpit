@@ -21,7 +21,8 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { anchorDateFor, pctReturn, asDay, NO_RETURN, MAX_BASELINE_GAP_DAYS, intradayRowReturn } from './heatmap-window.mjs';
-import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN } from './heatmap-universe.mjs';
+import { HEATMAP_ELIGIBLE_SQL, RESOLVED_ASSET_TYPE_JOIN, RESOLVED_ASSET_TYPE_SQL, TRADEABLE_ASSET_TYPES_SQL } from './heatmap-universe.mjs';
+import { indexMembership, selectIndexCompanies, membershipCoverage, indexSnapshotKey } from '../index-membership.mjs';
 import { canonicalSession } from './heatmap-session.mjs';
 import { returnBlocked } from '../price-continuity.mjs';
 
@@ -87,29 +88,18 @@ export async function canonicalSessionDate(tickers) {
  * null for anything that files neither a Form 4 nor an 8-K.
  */
 /**
- * ⚠️ ASSET TYPE EXCLUDES, IT DOES NOT ADMIT. This is the bug that emptied the heat map.
- *
- * The filter was `coalesce(m.asset_type, '') = any({Stock,ADRC})`, which turns an UNKNOWN type into
- * `''` and then fails to match — so every security whose asset_type we do not happen to hold was
- * silently dropped. Asset type has no licensed source here: a few hundred rows out of ~8,000 carry
- * one, and the ones that do skew heavily to multi-class listings.
- *
- * Measured consequence on production: the top-500 universe returned 160 rows, AAPL, MSFT and NVDA
- * were absent entirely, and every surviving member was a dotted share class — BRK.A, BRK.B, PBR.A,
- * HEI.A, LEN.B, MKC.V, BF.A, BF.B, MOG.A, MOG.B. BRK.A and BRK.B took 87% of the drawn area not
- * because their market caps were wrong (both are about right) but because they were the two largest
- * members of a universe that had lost the actual market.
- *
- * So the rule is inverted to match what the data can actually support: a security is excluded when
- * we KNOW it is not an operating company, and admitted when we do not know. `market_cap > 0` remains
- * the second half of the test, exactly as the original comment intended — a fund share class carries
- * no market cap, so it still cannot reach the board.
+ * Legacy size rankings require a positive common-stock/ADR classification.
+ * For index boards, exact dated member tickers provide affirmative evidence even when
+ * local classification is missing; a known non-equity contradiction remains excluded.
  */
-export async function heatmapUniverse(limit = 500) {
+export async function heatmapUniverse(limit = 500, index = null) {
   const lim = Math.max(10, Math.min(6000, Number(limit) || 500));
   // Over-fetch, because collapsing share classes below removes rows and the caller asked for `lim`
   // companies, not `lim` listings. 1.4x covers the observed duplicate rate with room to spare.
-  const fetchLim = Math.min(8000, Math.ceil(lim * 1.4) + 20);
+  const fetchLim = index ? index.tickers.length : Math.min(8000, Math.ceil(lim * 1.4) + 20);
+  const membership = index
+    ? sql`s.ticker = any(${tickerArray(index.tickers)}) and (${sql.raw(RESOLVED_ASSET_TYPE_SQL)} is null or ${sql.raw(RESOLVED_ASSET_TYPE_SQL)} = any(${sql.raw(TRADEABLE_ASSET_TYPES_SQL)}))`
+    : sql.raw(HEATMAP_ELIGIBLE_SQL);
   // ⚠️ NO price x shares FALLBACK, AND THE REASON IS WORTH KEEPING.
   //
   // Only 4,491 of 18,019 rows carry a stored market cap while 4,892 more carry both a price and a
@@ -125,8 +115,8 @@ export async function heatmapUniverse(limit = 500) {
   //
   // The ratio is not in our data and cannot be guessed per ticker, so the derivation is gone rather
   // than bounded by a plausibility threshold: a cap we cannot compute correctly is one we should not
-  // draw. Securities with no stored cap stay off the board, and the board says less rather than
-  // something false.
+  // draw. Legacy size rankings require a stored cap. Named index members without one remain
+  // visible in equal-weight sizing, never assigned an invented cap.
   const res = await db.execute(sql`
     select s.ticker,
            coalesce(s.company, i.name, m.name) as company,
@@ -137,13 +127,13 @@ export async function heatmapUniverse(limit = 500) {
       left join screener_meta     m on m.ticker = s.ticker
       left join security_identity i on i.ticker = s.ticker
       ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
-     where coalesce(s.market_cap, m.market_cap) > 0
+     where ${index ? sql`true` : sql`coalesce(s.market_cap, m.market_cap) > 0`}
        -- ⚠️ THE RESOLVED TYPE, NOT screener_meta's STALE COPY. See heatmap-universe.mjs: that
        -- column disagrees with the venue's own symbol directory on 6,000+ securities and cannot be
        -- corrected, so filtering on it put 7.75% notes, SPAC units, warrants and closed-end funds
        -- on a board of operating companies — and they carried almost all of the missing sector
        -- weight, because an instrument that is not a company has no sector to find.
-       and ${sql.raw(HEATMAP_ELIGIBLE_SQL)}
+       and ${membership}
      order by coalesce(s.market_cap, m.market_cap) desc
      limit ${fetchLim}`);
 
@@ -151,11 +141,11 @@ export async function heatmapUniverse(limit = 500) {
     ticker: String(r.ticker),
     company: r.company || null,
     sector: r.sector || null,
-    marketCap: Number(r.market_cap) || null,
+    marketCap: Number(r.market_cap) > 0 ? Number(r.market_cap) : null,
     avgVol: Number(r.avg_vol) || 0,
   }));
 
-  return collapseShareClasses(rows).slice(0, lim);
+  return index ? selectIndexCompanies(rows,index) : collapseShareClasses(rows).slice(0, lim);
 }
 
 /**
@@ -496,24 +486,27 @@ async function intradayPrices(tickers, { realtime = false, timeframe = '1D', lim
   return live();
 }
 
-export async function heatmapBoard({ timeframe = '1D', limit = 150, realtime = false, now = Date.now() } = {}) {
+export async function heatmapBoard({ timeframe = '1D', limit = 150, universeId = null, realtime = false, now = Date.now() } = {}) {
   // ⚠️ THE UNIVERSE IS RESOLVED BEFORE THE SESSION IS, AND THAT ORDER IS THE FIX. The board's
   // `asOf` is no longer "the newest date in the candle table" — it is "the newest session the
   // securities THIS BOARD DRAWS have actually finished printing", so the universe has to exist
   // before the question can be asked. One extra bounded query; see canonicalSessionDate().
-  const universe = await heatmapUniverse(limit);
+  const index = indexMembership(universeId, now);
+  const universe = await heatmapUniverse(limit, index);
+  const membership = membershipCoverage(index,universe);
+  const snapshotLimit = index ? indexSnapshotKey(index) : limit;
   const tickers = universe.map((u) => u.ticker);
-  if (!tickers.length) return { asOf: await latestSessionDate(), baselineDate: null, rows: [] };
+  if (!tickers.length) return { asOf: await latestSessionDate(), baselineDate: null, rows: [], membership };
 
   const canonical = await canonicalSessionDate(tickers);
   const asOf = canonical.date;
-  if (!asOf) return { asOf: null, baselineDate: null, rows: [] };
+  if (!asOf) return { asOf: null, baselineDate: null, rows: [], membership };
 
   // The anchor for everything except 1D, which is expressed as "strictly before the latest session".
   const anchor = anchorDateFor(timeframe, asOf);
 
   const [intraday, latest, baseline, quality] = await Promise.all([
-    intradayPrices(tickers, { realtime, timeframe, limit, asOf, now }),
+    intradayPrices(tickers, { realtime, timeframe, limit: snapshotLimit, asOf, now }),
     latestSession(tickers, asOf),
     timeframe === '1D'
       ? sessionPerTicker(tickers, asOf, { strictlyBefore: true, floorDays: 10 })
@@ -621,7 +614,7 @@ export async function heatmapBoard({ timeframe = '1D', limit = 150, realtime = f
     held: (canonical.rejected || []).filter((r) => r.reason === 'below_quorum').map((r) => r.date),
   };
 
-  return { asOf, baselineDate, anchorDate: anchor, snapshotAt, session: intraday.session, sessionGate, rows };
+  return { asOf, baselineDate, anchorDate: anchor, snapshotAt, session: intraday.session, sessionGate, rows, membership };
 }
 
 /**

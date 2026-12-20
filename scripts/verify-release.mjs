@@ -153,12 +153,18 @@ const CHECKS = [
   { group: 6, kind: 'fixture', fast: true, name: 'news-ticker-filter',
     label: 'news ticker search and trending filters preserve matches',
     script: 'verify-news-ticker-filter.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'index-membership',
+    label: 'dated benchmark membership, class grouping, cache isolation and preferred exclusion', script: 'verify-index-membership.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'heatmap-classification',
+    label: 'affirmative equity classification and shared health population', script: 'verify-heatmap-classification.mjs', pure: true },
   { group: 6, kind: 'fixture', fast: true, name: 'heatmap-layout',
     label: 'heatmap windows, geometry and eligible universe', script: 'verify-heatmap.mjs', pure: true },
   { group: 6, kind: 'fixture', fast: true, name: 'heatmap-sector-summary',
     label: 'sector aggregation and missing data', script: 'verify-sector-summary.mjs', pure: true },
   { group: 6, kind: 'fixture', fast: true, name: 'heatmap-presentation',
     label: 'equal-weight tiles, constituent ordering and entitlement parity', script: 'verify-heatmap-presentation.mjs', pure: true },
+  { group: 6, kind: 'preview', fast: false, name: 'heatmap-index-api',
+    label: 'served benchmark members, coverage, unique companies and preferred exclusion', script: 'verify-heatmap-index-api.mjs', needsEnv: 'PREVIEW_URL' },
   { group: 6, kind: 'preview', fast: false, name: 'heatmap-interaction-browser',
     label: 'heatmap sizing, drilldown and mobile constituent interaction', script: 'verify-heatmap-interaction-browser.mjs', needsEnv: 'PREVIEW_URL' },
   // ⚠️ THE PREVIEW IN A REAL BROWSER. Overflow needs layout and a signup gate needs rendered text;
@@ -274,6 +280,11 @@ for (const c of CHECKS.filter(want)) {
   const tail = r.out.split('\n').filter((l) => l.trim() && !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).pop() || '';
   results.push({ ...c, code: r.code, ms: r.ms, tail: tail.trim().slice(0, 90) });
   console.log(`  ${r.code === 0 ? 'PASS' : 'FAIL'}  ${c.label}  (${(r.ms / 1000).toFixed(0)}s)  ${tail.trim().slice(0, 70)}`);
+  // A bare pass/fail count hid the failed render assertion in CI. Print bounded named failures,
+  // not entire subprocess output (which may contain unrelated operational details).
+  if (r.code !== 0) for (const line of r.out.split('\n').filter(l => /^\s*FAIL\s+/.test(l)).slice(0,12)) {
+    console.log(`    ${line.trim().slice(0,240)}`);
+  }
 }
 
 // ── The verdict ─────────────────────────────────────────────────────────────────────────────────

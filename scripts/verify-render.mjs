@@ -144,14 +144,14 @@ const TARGETS = [
     file: 'src/app/heatmap/MarketHeatmapClient.jsx',
     props: {
       initial: {
-        timeframe: '1D', universe: 'top150', asOf: '2026-09-17', baselineDate: '2026-09-16',
+        timeframe: '1D', universe: 'sp500', membership: {id:'sp500',representedCompanies:3,expectedCompanies:500,expectedSecurities:503,source:'https://en.wikipedia.org/',reviewedAt:'2026-12-20',missingCompanies:[]}, asOf: '2026-09-17', baselineDate: '2026-09-16',
         anchorDate: null, freshness: 'eod',
         access: { realtime: false, applied: false, note: 'Pre-launch: every viewer sees end-of-day data.' },
         source: 'ticker_daily_candles',
         counts: { rows: 3, measured: 2, unmeasured: 1 },
         rows: [
           { ticker: 'NVDA', company: 'NVIDIA CORP', sector: 'Technology', marketCap: 5.4e12, price: 219.34, volume: 9.2e7, pct: 2.54, latestDate: '2026-09-17', baselineDate: '2026-09-16', reason: null },
-          { ticker: 'TSM', company: 'Taiwan Semiconductor', sector: null, marketCap: 2.26e12, price: 300, volume: 1e7, pct: -1.2, latestDate: '2026-09-17', baselineDate: '2026-09-16', reason: null },
+          { ticker: 'MSFT', company: 'Microsoft', sector: null, marketCap: 2.26e12, price: 300, volume: 1e7, pct: -1.2, latestDate: '2026-09-17', baselineDate: '2026-09-16', reason: null },
           { ticker: 'BNY', company: 'Bank of New York', sector: 'Financial', marketCap: 1.1e11, price: 153, volume: 5e6, pct: null, latestDate: '2026-09-17', baselineDate: '2025-09-17', reason: 'series_break' },
         ],
       },
@@ -169,16 +169,15 @@ const TARGETS = [
       // Windows are offered as returns, not as candle intervals.
       check('all four windows are offered', ['1D', '1W', '1M', '1Y'].every((t) => html.includes(`>${t}</button>`)));
       check('the leaders follow the selected window', /Top gainers · 1D/.test(html) && /Top losers · 1D/.test(html));
-      // ⚠️ WE NEVER CLAIM INDEX MEMBERSHIP WE DO NOT HOLD — AND WE NO LONGER ADVERTISE THE GAP EITHER.
-      // These were rendered disabled, each with a sentence about index licensing. That was honest about
-      // the product's intent and wrong for the reader: a control whose job is to pick a size carried two
-      // entries that could not be picked, explaining a constraint they cannot act on. The definitions
-      // stay in heatmap-universe.mjs behind their `available` flag; they are simply not offered.
-      check('⚠️ gated index universes are not rendered at all',
-        !/S&amp;P 500|S&P 500/.test(html) && !/Nasdaq 100/.test(html));
-      check('⚠️ ...and no licensing message is shown', !/needs licensed index data/.test(html));
-      check('...while the size ladder is all there',
-        ['Top 100', 'Top 500', 'Top 2000', 'All eligible'].every((l) => html.includes(l)));
+      // Named indices are sourced membership; size-ranked legacy endpoints must stay hidden.
+      check('the three sourced indices are offered',
+        /S&amp;P 500|S&P 500/.test(html) && /Nasdaq-100/.test(html) && /Dow Jones 30/.test(html));
+      check('no unsupported index licensing notice is shown', !/needs licensed index data/.test(html));
+      const universeSelect = html.match(/<select\b[^>]*aria-label="Universe"[^>]*>([\s\S]*?)<\/select>/)?.[1] || '';
+      // Other market-wide panels can mention Top 100; the contract is the actual selector.
+      check('the universe selector offers exactly the three sourced indices',
+        [...universeSelect.matchAll(/<option\b[^>]*value="([^"]+)"/g)].map(m=>m[1]).join('|') === 'sp500|nasdaq100|dow');
+      check('the index coverage is disclosed', /3 of 500 index companies represented/.test(text));
       // A security we could not measure keeps its tile and is never shown as 0%.
       check('an unmeasurable security is not rendered as a percentage', !/BNY[^<]*0\.0%/.test(html));
     },
