@@ -35,6 +35,12 @@ import { isRenderableTicker } from './security-identity.mjs';
 import { isExchangeTestSymbol } from './ticker-symbol.mjs';
 import { readSecurityIdentity, refreshSecurityIdentity, filerNameMap } from './security-identity';
 import { applyCorporateActions } from './corporate-actions.mjs';
+// ⚠️ THE ELIGIBILITY AND SIGN RULE IS IMPORTED, NEVER RESTATED. Every ticker page already applied it;
+// this aggregate did not, which is how LONA's $9.9bn warrant exercise came to rank the public default
+// /screener. One rule, one file, two callers.
+import {
+  irreconcilableSql, netSql, valueWithheldSql,
+} from './insider-price-sanity.mjs';
 import { captureFundamentalSnapshot } from './fundamental-snapshot';
 
 // Populates the screener_stocks universe from data we ALREADY own (no external provider):
@@ -1086,21 +1092,82 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const since90 = sql`current_date - make_interval(days => ${WINDOW})`;
 
   // 1) Proprietary aggregates (bulk, one query each).
-  const insRows = await db.select({
-    ticker: insiderTrades.ticker,
-    net: sql`sum(case when ${insiderTrades.action}='BUY' then ${insiderTrades.totalValue} else -${insiderTrades.totalValue} end)`.mapWith(Number),
-    buyers: sql`count(distinct case when ${insiderTrades.action}='BUY' then ${insiderTrades.executive} end)`.mapWith(Number),
-    buy: sql`bool_or(${insiderTrades.action}='BUY')`,
-    sell: sql`bool_or(${insiderTrades.action}='SELL')`,
-    // NO company HERE. Identity used to be read off this aggregate, which is scoped to the 90-day,
-    // value>0 SIGNAL window — so a company whose last Form 4 predated the window contributed no name
-    // and fell through to an SIC description. See companyIdentity() for the all-history lookup.
-    // Widening this query instead would have silently widened every insider signal with it.
-  }).from(insiderTrades).where(and(gte(insiderTrades.transactionDate, since90), sql`${insiderTrades.totalValue} > 0`, sql`insider_trades.superseded_by IS NULL`)).groupBy(insiderTrades.ticker);
+  //
+  // ⚠️ THIS QUERY RANKED THE PUBLIC DEFAULT /screener AND IT WAS WRONG TWICE OVER. It read
+  //
+  //     sum(case when action = 'BUY' then total_value else -total_value end)
+  //
+  // which does two indefensible things. First, it applies no price sanity at all, so on 2026-12-19
+  // the page a signed-out visitor lands on opened with LONA at $9,919,160,504 — a warrant exercise
+  // whose share count is stated ÷1000, on a $2.57 stock — and LOOP at $3,226,556,313, a director
+  // restating separately managed accounts his firm had stopped advising. UUU ($92m, price ×1000) was
+  // 11th and PAM ($69m, ordinary shares priced against a 1:25 ADR) 17th.
+  //
+  // Second, `else -total_value` SUBTRACTS EVERY NON-BUY. Not just sales: grants, option exercises,
+  // gifts, conversions and tax withholding too — 14,110 rows carrying $20,899,516,059 in the window,
+  // every one of them counted as if an insider had sold. That is the larger error of the two, because
+  // it is silent and it touches every company that has ever granted restricted stock.
+  //
+  // ⚠️ THE RULE IS NOT WRITTEN HERE. It is the same one every ticker page already applied, emitted by
+  // lib/insider-price-sanity.mjs and read by both this aggregate and ticker-seo's bundle. A net that
+  // disagrees with the rows it is made of publishes a figure no listed filing adds up to — which is
+  // precisely what shipped.
+  //
+  // ⚠️ ONE STATEMENT, NOT ONE PER ROW. The lateral is an index lookup on (ticker, date) per trade, in
+  // a single query over the 90-day window; it is not a round trip per row.
+  const insRaw = await db.execute(sql`
+    select w.ticker,
+           ${sql.raw(netSql('w'))}::numeric                                    as net,
+           ${sql.raw(valueWithheldSql('w'))}::int                              as withheld,
+           count(distinct case when upper(w.action) = 'BUY' then w.executive end)::int as buyers,
+           bool_or(upper(w.action) = 'BUY')                                    as buy,
+           bool_or(upper(w.action) = 'SELL')                                   as sell
+      from (
+        select t.ticker, t.action, t.total_value, t.executive,
+               ${sql.raw(irreconcilableSql('t', 'ref'))} as irreconcilable
+          from insider_trades t
+          -- ⚠️ LEFT JOIN: no licensed close must never mean no insider history. A security we hold no
+          -- candle for yields a null reference, the comparison is not made, and the row is published
+          -- exactly as filed — the same choice the per-row view makes.
+          left join lateral (
+            select c.close from ticker_daily_candles c
+             where c.ticker = t.ticker
+               and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+               and c.date <= t.transaction_date and c.close > 0
+             order by c.date desc limit 1
+          ) ref on true
+         where t.transaction_date >= ${since90}
+           and t.total_value > 0
+           and t.superseded_by is null
+      ) w
+     group by w.ticker`);
+  // NO company HERE. Identity used to be read off this aggregate, which is scoped to the 90-day,
+  // value>0 SIGNAL window — so a company whose last Form 4 predated the window contributed no name
+  // and fell through to an SIC description. See companyIdentity() for the all-history lookup.
+  // Widening this query instead would have silently widened every insider signal with it.
+  const insRows = (insRaw.rows ?? insRaw).map((r) => ({
+    ticker: r.ticker,
+    // ⚠️ null SURVIVES AS null. `Number(null)` is 0, and 0 is a claim — "insiders bought and sold to a
+    // wash" — where null means "there were purchases and we cannot state their value". The old
+    // `.mapWith(Number)` would turn every withheld window into a confident zero.
+    net: r.net == null ? null : Number(r.net),
+    withheld: Number(r.withheld) || 0,
+    buyers: Number(r.buyers) || 0,
+    buy: r.buy === true,
+    sell: r.sell === true,
+  }));
 
   const conRows = await db.select({
     ticker: congressTrades.ticker,
-    net: sql`sum(case when ${congressTrades.action}='BUY' then ${congressTrades.amountMid} else -${congressTrades.amountMid} end)`.mapWith(Number),
+    // ⚠️ THE SAME LATENT SIGN BUG, MADE EXPLICIT. This read `else -amount_mid`, so any action that is
+    // not literally 'BUY' was subtracted as a sale. Today the window holds only BUY (71 rows) and SELL
+    // (133), so nothing is currently wrong — but an EXCHANGE, a partial sale or any vocabulary the
+    // disclosure feed adds later would silently have become a sale, which is the identical defect the
+    // insider net had and the reason that one went unnoticed for so long. Naming SELL costs nothing
+    // and closes it.
+    net: sql`sum(case when upper(${congressTrades.action})='BUY' then ${congressTrades.amountMid}
+                      when upper(${congressTrades.action})='SELL' then -${congressTrades.amountMid}
+                      else 0 end)`.mapWith(Number),
     buy: sql`bool_or(${congressTrades.action}='BUY')`,
   }).from(congressTrades).where(and(gte(congressTrades.transactionDate, since90), isNotNull(congressTrades.ticker))).groupBy(congressTrades.ticker);
 

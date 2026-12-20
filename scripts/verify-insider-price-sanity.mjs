@@ -250,20 +250,38 @@ console.log('\n── the prose, which has to say what it left out ──');
 console.log('\n── the statement and the cache key ──');
 {
   const sql = load(SQL);
+  // ⚠️ THESE SIX USED TO READ THE INLINE SQL IN ticker-seo.mjs, AND THAT INLINE SQL WAS THE PROBLEM.
+  // It was a SECOND copy of the rule: the nightly aggregate in screener-data.js carried a third, with
+  // no price gate at all and `else -total_value`, which is how LONA's $9.92bn warrant exercise came to
+  // rank the public default /screener. The statement now interpolates emitters from
+  // insider-price-sanity.mjs, so the properties below are asserted on the EMITTER OUTPUT — which is
+  // the text both callers actually send — rather than on one caller's transcription of it.
+  const { irreconcilableSql, netSql, valueWithheldSql, netContributionSql } = await import('../src/lib/insider-price-sanity.mjs');
+  const emittedNet = netSql('w');
+  const emittedGate = irreconcilableSql('t', 'ref');
+  const emittedWithheld = valueWithheldSql('w');
   ok('the threshold is imported into the SQL, never retyped',
-    mut('twocopies') ? false : /import \{ MAX_RECONCILABLE_PRICE_RATIO \} from '\.\/insider-price-sanity\.mjs'/.test(sql));
-  ok('…and the statement interpolates that constant rather than a literal 10',
-    /\$\{MAX_RECONCILABLE_PRICE_RATIO\}/.test(sql));
+    mut('twocopies') ? false
+      : /import \{[\s\S]{0,160}MAX_RECONCILABLE_PRICE_RATIO[\s\S]{0,160}\} from '\.\/insider-price-sanity\.mjs'/.test(sql));
+  ok('…and the statement interpolates the rule rather than a literal 10',
+    /\$\{netSql\('w'\)\}/.test(sql) && /\$\{irreconcilableSql\('t', 'ref'\)\}/.test(sql)
+    && !/price_per_share \/ ref\.close > 10\b/.test(sql));
   ok('the net excludes irreconcilable rows',
-    mut('silentnet') ? false : /when w\.irreconcilable is true\s+then\s+0/.test(sql));
+    mut('silentnet') ? false : /when w\.irreconcilable is true\s+then\s+0/.test(netContributionSql('w')));
   ok('⚠️ it tests `is true`, so an UNKNOWN row keeps counting',
-    mut('isnotfalse') ? false : !/irreconcilable is not false/.test(sql));
+    mut('isnotfalse') ? false : !/irreconcilable is not false/.test(emittedNet + emittedGate));
   ok('⚠️ the SQL gate is scoped to BUY and SELL, mirroring isMarketPriced',
-    mut('noactionscope') ? false : /when upper\(t\.action\) not in \('BUY', 'SELL'\) then null/.test(sql));
+    mut('noactionscope') ? false : /when upper\(t\.action\) not in \('BUY', 'SELL'\) then null/.test(emittedGate));
   ok('the net goes null when every market row was withheld',
-    mut('nonullnet') ? false : /and count\(\*\) filter \(where upper\(w\.action\) in \('BUY', 'SELL'\)\s*\n\s*and w\.irreconcilable is not true\) = 0/.test(sql));
+    mut('nonullnet') ? false
+      : /and count\(\*\) filter \(where upper\(w\.action\) in \('BUY', 'SELL'\)\s*\n\s*and w\.irreconcilable is not true\) = 0/.test(emittedNet));
   ok('the withheld count is restricted to BUY and SELL, or it overstates itself',
-    /filter \(where w\.irreconcilable is true\s*\n\s*and upper\(w\.action\) in \('BUY', 'SELL'\)\)/.test(sql));
+    /filter \(where w\.irreconcilable is true\s*\n\s*and upper\(w\.action\) in \('BUY', 'SELL'\)\)/.test(emittedWithheld));
+  // ⚠️ AND THE SAME EMITTERS REACH THE AGGREGATE THAT WAS WRONG. Asserting them in isolation would
+  // prove the rule exists, not that the surface which broke now uses it.
+  const rebuild = load('src/lib/screener-data.js');
+  ok('⚠️ the nightly aggregate reads the same emitters, not a rule of its own',
+    /\$\{sql\.raw\(netSql\('w'\)\)\}/.test(rebuild) && /\$\{sql\.raw\(irreconcilableSql\('t', 'ref'\)\)\}/.test(rebuild));
   ok('the reference close comes from the LICENSED candle sources only',
     mut('unlicensedclose') ? false
       : /select c\.close from ticker_daily_candles c[\s\S]{0,200}source = any\(\$\{LICENSED_CANDLE_SOURCES_SQL\}\)/.test(sql));
