@@ -418,7 +418,11 @@ const num = (v) => {
 // ── 1. SECURITY MASTER ───────────────────────────────────────────────────────
 export async function getSecurity(symbol) {
   const res = await tiingo(`/tiingo/daily/${encodeURIComponent(String(symbol).toUpperCase())}`);
-  if (!res.ok || !res.data) return { ok: false, reason: res.reason, security: null };
+  // ⚠️ status TRAVELS WITH THE REFUSAL. Without it a caller sees only `reason`, and a caller that
+  // must tell a confirmed 404 from a 503 has to re-derive it from a string. The seeding queue sets a
+  // THIRTY-DAY backoff on a symbol the vendor has never heard of and a ONE-DAY backoff on a vendor
+  // that was briefly unreachable; collapsing the two penalised an outage like a dead symbol.
+  if (!res.ok || !res.data) return { ok: false, status: res.status, reason: res.reason, security: null };
   const d = res.data;
   return {
     ok: true,
@@ -447,7 +451,7 @@ export async function getSecurity(symbol) {
 export async function getDailyBars(symbol, { from, to } = {}) {
   const res = await tiingo(`/tiingo/daily/${encodeURIComponent(String(symbol).toUpperCase())}/prices`,
     { searchParams: { startDate: from, endDate: to } });
-  if (!res.ok || !Array.isArray(res.data)) return { ok: false, reason: res.reason, bars: [], methodology: null };
+  if (!res.ok || !Array.isArray(res.data)) return { ok: false, status: res.status, reason: res.reason, bars: [], methodology: null };
 
   const bars = [];
   for (const r of res.data) {
@@ -501,7 +505,7 @@ export async function getDailyBars(symbol, { from, to } = {}) {
 export async function getIntradayBars(symbol, { from, to, freq = '5min', extendedHours = false } = {}) {
   const res = await tiingo(`/tiingo/equity/intraday/${encodeURIComponent(String(symbol).toUpperCase())}/prices`,
     { searchParams: { startDate: from, endDate: to, resampleFreq: freq, afterHours: extendedHours ? 'true' : undefined } });
-  if (!res.ok || !Array.isArray(res.data)) return { ok: false, reason: res.reason, bars: [], methodology: null };
+  if (!res.ok || !Array.isArray(res.data)) return { ok: false, status: res.status, reason: res.reason, bars: [], methodology: null };
 
   const bars = [];
   for (const r of res.data) {

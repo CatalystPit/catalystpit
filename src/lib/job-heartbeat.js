@@ -247,6 +247,16 @@ export const TRACKED_JOBS = Object.freeze([
   // skipped slot at either end and still catches a night that never happened, which a flat 26 would
   // wave through until the following afternoon.
   { name: 'eod-append', label: 'Licensed EOD candle append', maxAgeHours: 16, trackedSince: '2026-12-02' },
+  // ⚠️ A VERDICT, AND SEPARATE FROM THE APPEND IT RIDES. The seeding pass gives a brand-new symbol its
+  // first bars, and its one unhealthy outcome — every request failing in TRANSPORT, with no refusal
+  // among them — means the vendor is unreachable. That verdict used to be logged to the console and
+  // then dropped: the append's heartbeat carries only the append's result, so a pass in which every
+  // single request timed out left /api/health green. A console line is not monitoring.
+  //
+  // ⚠️ AND THE INDEPENDENCE RUNS BOTH WAYS. A dead vendor must not mark a successful market-wide
+  // append as failed, and a healthy vendor must not cover for an append that wrote nothing. 16h to
+  // match the append whose invocation it shares.
+  { name: 'eod-seed', label: 'First-bar seeding for new symbols', maxAgeHours: 16, trackedSince: '2026-12-20' },
   // ⚠️ NO CRON OF ITS OWN — it rides /api/cron/screener-meta at 07:30, the same arrangement
   // `security-types` and `halts` have, because vercel.json is at the Pro cap of 40. A shared
   // schedule must not mean a shared heartbeat.

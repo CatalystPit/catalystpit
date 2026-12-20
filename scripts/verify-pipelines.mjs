@@ -147,6 +147,9 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
     // becomes unreadable, and an unreadable suite is where the next genuinely-missing job hides.
     'form4-reconcile': ['/api/cron/form4-reconcile'],
     'eod-append': ['/api/cron/eod-append'],
+    // Rides the append's invocation with its own heartbeat, the same arrangement security-types
+    // and halts have — a shared schedule must not mean a shared verdict.
+    'eod-seed': ['/api/cron/eod-append'],
     indexnow: ['/api/cron/screener-meta'],
     'screener-fundamentals': ['/api/cron/screener-fundamentals'],
     // Rides the meta refresh's schedule — no slot free at the Pro cap of 40 — with its own heartbeat,

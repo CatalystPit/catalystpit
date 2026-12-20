@@ -41,6 +41,19 @@ const beat = async (ok, seen, note) => {
   catch { /* never fail the job on its own telemetry */ }
 };
 
+// ⚠️ THE SEEDING VERDICT, ON ITS OWN CLOCK. `ok` is the pass's own answer, which is false only for
+// `vendor_down` — every attempt failing in transport with not one refusal among them. A refusal is the
+// vendor correctly saying a symbol does not exist, and twenty-five of those is a healthy pass.
+const beatSeed = async (seed) => {
+  try {
+    await recordJobRun('eod-seed', {
+      ok: seed?.ok !== false,
+      seen: Number(seed?.seeded) || 0,
+      note: seedNote(seed),
+    });
+  } catch { /* never fail the job on its own telemetry */ }
+};
+
 export async function GET(request) {
   const isVercelCron = request.headers.get('x-vercel-cron') === '1';
   let authorized = isVercelCron || request.headers.get('authorization') === `Bearer ${CRON_SECRET}`;
@@ -79,11 +92,15 @@ export async function GET(request) {
           console.log(`[eod-append] seed ${seedNote(seed)}`);
           for (const p of seed.problems.slice(0, 5)) console.log(`[eod-append] seed ${p}`);
         }
-        // ⚠️ `vendor_down` IS THE ONE SEEDING OUTCOME THAT IS NOT HEALTHY, and it is reported on the
-        // append's own heartbeat rather than swallowed. Every attempt failing in TRANSPORT — as
-        // opposed to the vendor correctly refusing unknown symbols — means the feed is unreachable,
-        // and the previous version of this returned ok: true for exactly that case.
-        if (seed.outcome === 'vendor_down') console.log(`[eod-append] ⚠️ seeding reached no symbol: ${seed.failed} transport failures`);
+        // ⚠️ SEEDING GETS ITS OWN HEARTBEAT, BECAUSE THE APPEND'S SAYS NOTHING ABOUT IT. The verdict
+        // was logged here and then thrown away: `beat(res.ok, …)` carries only the append result, so a
+        // seeding pass where every single request timed out — `vendor_down`, the one unhealthy
+        // outcome — left /api/health entirely green. A console line is not monitoring.
+        //
+        // ⚠️ AND THEY STAY INDEPENDENT IN BOTH DIRECTIONS. A dead vendor must not mark the append
+        // failed when the append extended the whole market, and a healthy vendor must not cover for
+        // an append that wrote nothing. Two clocks, two answers; see TRACKED_JOBS.
+        await beatSeed(seed);
       } catch (e) {
         console.log(`[eod-append] seeding threw: ${String(e?.message || e).slice(0, 120)}`);
       }

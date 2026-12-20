@@ -142,7 +142,14 @@ ok('⚠️ the vendor correctly refusing every symbol is NOT a fault',
   refused.ok === true && refused.outcome === 'refused' && refused.examined === 3, seedNote(refused));
 ok('…and each refusal is recorded, so none is asked again tomorrow',
   (await rows(`select count(*)::int n from feed_state where feed_key like 'seed:ZZQ%'`))[0].n === 3);
-ok('…so the next pass has nothing eligible left', (await seedNewTickers({ budgetMs: 10_000 })).outcome === 'idle');
+// ⚠️ DEFERRED, NOT IDLE — and this assertion originally demanded `idle`, which is the conflation the
+// sixth outcome exists to remove. The three symbols are still candidates; they are simply inside their
+// thirty-day window. Reporting that as "no symbol is waiting for a first bar" is how 3,980 waiting
+// candidates would look like an empty backlog.
+const deferred = await seedNewTickers({ budgetMs: 10_000 });
+ok('…so the next pass defers rather than claiming there is nothing to do',
+  deferred.outcome === 'deferred' && deferred.examined === 0 && deferred.waiting === 3,
+  seedNote(deferred));
 
 // ⚠️ AND A DEAD FEED MUST NOT BE HEALTHY. seedNewTickers classifies on the mix of outcomes, so this
 // is asserted on the classifier directly rather than by breaking the network.
