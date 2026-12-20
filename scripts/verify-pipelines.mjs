@@ -133,6 +133,12 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
     'market-breadth': ['/api/cron/market-breadth'],
     'score-conviction': ['/api/cron/score-conviction'],
     screener: ['/api/cron/screener'],
+    // ⚠️ RIDES THE REBUILD IT WATCHES, and that is deliberate rather than a concession to the cron cap.
+    // The question it answers — is any actively traded security publishing nothing? — changes exactly
+    // once a day, at the moment the rebuild classifies every security with no current bar. Asking it
+    // on any other schedule would re-run a classification the rebuild already did, and asking it on
+    // its own cron would need a 41st slot that the Pro cap of 40 does not have.
+    'screener-staleness': ['/api/cron/screener'],
     'screener-technicals': ['/api/cron/screener-technicals'],
     'screener-fundamentals': ['/api/cron/screener-fundamentals'],
     // Rides the meta refresh's schedule — no slot free at the Pro cap of 40 — with its own heartbeat,

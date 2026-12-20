@@ -217,6 +217,21 @@ export const TRACKED_JOBS = Object.freeze([
   { name: 'market-breadth', label: 'Market breadth snapshot', maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'score-conviction', label: 'Insider conviction scoring', maxAgeHours: 26, trackedSince: '2026-11-29' },
   { name: 'screener',       label: 'Screener rebuild',        maxAgeHours: 26, trackedSince: '2026-11-29' },
+  // ⚠️ A VERDICT, NOT A TICK — the second of only two jobs in this table that report what they FOUND
+  // (heatmap-gate is the other). It goes red when a security that is a common stock, closed at a
+  // dollar or more and averages 100k shares has no bar on the latest completed session and no filing
+  // that explains its absence. Measured 2026-12-19: three such securities, under a green `screener`
+  // clock, with one of them — IPXG, delisted by Form 25 on 2026-12-02 — ranked in New 52-Week Lows at
+  // a price fourteen sessions old.
+  //
+  // ⚠️ AND THE THRESHOLD ON THE ELIGIBLE COUNT IS ZERO. The first version of this monitor compared a
+  // residual of 18 against a threshold of 25 and therefore could not fire; the count it watched was
+  // dominated by 263 delisted shells, a group that is supposed to be large. A count threshold
+  // survives only as a market-wide BREAK detector (STALE_LIQUID_BREAK_AT), never as the quality bar.
+  //
+  // No cron of its own — it rides /api/cron/screener, which already classifies every stale security,
+  // and vercel.json is at the Pro cap of 40. 26h for a daily job, same as the rebuild it rides.
+  { name: 'screener-staleness', label: 'Stale securities in rankings', maxAgeHours: 26, trackedSince: '2026-12-19' },
   { name: 'screener-technicals', label: 'Screener technicals backfill', maxAgeHours: 26, trackedSince: '2026-11-29' },
   // ⚠️ ADDED BECAUSE THE JOB ITSELF DID NOT EXIST, AND ITS ABSENCE WAS INVISIBLE HERE TOO.
   //
