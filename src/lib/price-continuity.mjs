@@ -103,6 +103,7 @@ export function analyzeSeries(bars, opts = {}) {
     // Out of character for this security, or just a very bad day? Only the former is a break.
     const p95 = localP95(i);
     const step = Math.abs(Math.log(closes[i] / closes[i - 1]));
+    if (!(step > 0)) continue; // a flat price is never the location of a discontinuity
     const odds = p95 > 0 ? step / p95 : Infinity;
     if (odds < anomaly) continue;
     found.push({
@@ -156,3 +157,11 @@ export const BLOCK_COPY = {
   too_many_breaks: 'Price history for this symbol is not continuous enough to measure a return.',
   unusable_series: 'Price history for this symbol is not reliable enough to measure a return.',
 };
+
+// A chart already holds this series. Inspect it without another database read or
+// vendor call; preserve every licensed OHLC value and report possible breaks.
+export function chartContinuity(bars) {
+  const result = analyzeSeries(bars);
+  return { possibleBreaks: result.breaks.length, lastBreak: result.lastBreak,
+    usable: result.usable, reason: result.reason };
+}

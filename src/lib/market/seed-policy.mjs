@@ -128,3 +128,11 @@ export function seedNote(r) {
   if (r.budgetExhausted) parts.push(`${r.queued - r.examined} left for the next pass`);
   return `${r.outcome}: ${parts.join(' · ')}`;
 }
+
+// Prioritize missing history for securities the screener can already classify.
+// This is queue ordering only, not evidence that a listing is trading or that
+// Tiingo covers it. Least-recently-attempted ordering stays first.
+export const SEED_PRIORITY_SQL = `case
+  when lower(coalesce(s.asset_type,'')) in ('stock','etf') and nullif(trim(s.exchange),'') is not null then 2
+  when lower(coalesce(s.asset_type,'')) in ('stock','etf') then 1
+  else 0 end`;

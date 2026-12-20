@@ -13,6 +13,8 @@
 // failure mode; a well-formed object with ok: false was. Testing throws would have missed all six.
 // The reason strings below are read OUT OF tiingo.mjs, so a seventh cannot appear unclassified.
 import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { SEED_PRIORITY_SQL } from '../src/lib/market/seed-policy.mjs';
 // ⚠️ FROM seed-policy.mjs, NOT FROM eod-append.mjs. The policy was extracted precisely so this suite
 // needs no database: importing the queue pulls in db.js, which throws at module load without a
 // connection string, and a lookup table should not need one to be checked.
@@ -137,6 +139,19 @@ const returns = seedBody.split('return {').slice(1);
 const noCount = returns.filter((r) => !/requests/.test(r.slice(0, r.indexOf('};') + 2)));
 ok('every exit from seedTicker carries its request count', noCount.length === 0,
   `${returns.length} returns, ${noCount.length} without a count`);
+
+// The actual SQL expression is tested against Postgres-compatible rows, not
+// a duplicated JavaScript guess about its ordering.
+const local = new PGlite();
+try {
+  const {rows: ranks}=await local.query(`select s.symbol, ${SEED_PRIORITY_SQL} as priority from
+    (values ('KNOWN','Stock','NASDAQ'),('ETF','ETF','NYSE'),('CLASSIFIED','Stock',null),('UNKNOWN',null,null),('OTHER','warrant','NASDAQ')) as s(symbol,asset_type,exchange)
+    order by priority desc, symbol`);
+  ok('classified exchange-listed stocks and ETFs receive first priority',ranks.slice(0,2).every(x=>x.priority===2));
+  ok('classified stock without exchange comes before unknown data',ranks[2].symbol==='CLASSIFIED'&&ranks[2].priority===1);
+  ok('unclassified and warrants have no special priority',ranks.slice(3).every(x=>x.priority===0));
+  ok('existing least-attempted ordering stays ahead of listing priority',body.includes('f.last_polled_at asc nulls first, c.priority desc')&&body.includes('max(k.priority) as priority'));
+} finally { await local.close(); }
 
 // ── 7. The outage reaches monitoring ────────────────────────────────────────────────────────────
 section('7. a dead vendor is visible outside the log');

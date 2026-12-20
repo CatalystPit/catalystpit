@@ -7,6 +7,7 @@ import { tiingoDailyToCanonical, assertCanonicalCandles, validatedChartDailyRows
 import { isStale, claimRefreshAttempt, coalesce } from '../../../lib/market/refresh-policy.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../../../lib/licensing/providers.mjs';
 import { lastCompletedSession } from '../../../lib/market/market-session.mjs';
+import { chartContinuity } from '../../../lib/price-continuity.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -207,6 +208,7 @@ export async function GET(request) {
         // stored. Never a claim about how much history the security actually has.
         providerStale: tiingoFailed === true || rejected > 0,
         rejected,
+        priceContinuity: chartContinuity(finalRows),
         source: 'tiingo',
       },
     });
