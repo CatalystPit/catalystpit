@@ -56,7 +56,19 @@ const winDays = (w) => WINDOW_DAYS[w] || 30;
 const CONVICTION_BANDS = ['LOW', 'MODERATE', 'HIGH', 'VERY HIGH', 'EXTREME'];
 const CEO_CFO_SQL = sql`(${insiderTrades.title} ilike '%chief executive%' or ${insiderTrades.title} ilike '%CEO%' or ${insiderTrades.title} ilike '%chief financial%' or ${insiderTrades.title} ilike '%CFO%')`;
 // interval literal is from our own whitelist (winDays), never user input
-const sinceWindow = (w) => sql.raw(`current_date - interval '${winDays(w)} days'`);
+//
+// ⚠️ A STRING, NOT sql.raw(). This returned a drizzle SQL object, and three views interpolated it into
+// a JavaScript template literal to build gatedTradesSql's `since` — so the clause that reached Postgres
+// was `t.transaction_date >= '[object Object]'` and every uncached /api/insiders view answered 500.
+// It was invisible for as long as it was, because production writes the same KV keys this preview
+// reads: `insider:pulse:30d` and `insider:heatmap:30d` were being served from a HEALTHY deployment's
+// cache, and only the view whose key had lapsed showed the fault. Twice in a row that was a different
+// view, which is what a cache-masked hard failure looks like.
+//
+// Every other gatedTradesSql caller — confluence, setup-board, pit-snapshot, x-reply-context — already
+// passes a plain expression string, so this makes the one odd caller match the four correct ones.
+// A caller that needs it inside a drizzle template wraps it: sql.raw(since).
+const sinceWindow = (w) => `current_date - interval '${winDays(w)} days'`;
 
 
 // ⚠️ clusterBuys() USED TO LIVE HERE. It moved to lib/insider-queries.mjs beside the other
@@ -147,9 +159,9 @@ async function pulseView(window) {
            count(*) filter (where upper(w.action)='BUY' and (w.title ilike '%chief executive%' or w.title ilike '%CEO%' or w.title ilike '%chief financial%' or w.title ilike '%CFO%')) ceocfo_buys,
            ${sql.raw(valueWithheldSql('w'))}::int value_withheld
     FROM (${sql.raw(gatedTradesSql({
-    since: `'${since}'`, sources: LICENSED_CANDLE_SOURCES_SQL, columns: ', t.title',
+    since, sources: LICENSED_CANDLE_SOURCES_SQL, columns: ', t.title',
   }))}) w`)).rows?.[0] || {};
-  const clu = (await db.execute(sql`SELECT count(*) n FROM (SELECT ticker FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${since} GROUP BY ticker HAVING count(distinct executive) >= 3) x`)).rows?.[0] || {};
+  const clu = (await db.execute(sql`SELECT count(*) n FROM (SELECT ticker FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${sql.raw(since)} GROUP BY ticker HAVING count(distinct executive) >= 3) x`)).rows?.[0] || {};
   const buyVal = +agg.buy_val || 0, sellVal = +agg.sell_val || 0;
   const out = { window, buyValue: buyVal, buyCount: +agg.buy_ct || 0, sellValue: sellVal, sellCount: +agg.sell_ct || 0,
     buySellRatio: sellVal > 0 ? +(buyVal / sellVal).toFixed(2) : null, companiesBuying: +agg.companies_buying || 0,
@@ -176,7 +188,7 @@ async function heatmapView(window, mode) {
         max(w.total_value) filter (where w.irreconcilable is not true) largest,
         ${sql.raw(valueWithheldSql('w'))}::int value_withheld
       FROM (${sql.raw(gatedTradesSql({
-    since: `'${since}'`,
+    since,
     sources: LICENSED_CANDLE_SOURCES_SQL,
     where: `and upper(t.action) in ('BUY','SELL') and t.total_value > 0`,
     columns: ', t.company',
@@ -218,7 +230,7 @@ async function notableView(window) {
   //
   // The counts are never gated in either case. The filings happened.
   const gated = (where, columns) => sql.raw(gatedTradesSql({
-    since: `'${since}'`, sources: LICENSED_CANDLE_SOURCES_SQL, where, columns,
+    since, sources: LICENSED_CANDLE_SOURCES_SQL, where, columns,
   }));
   const ROW_COLS = ', t.company, t.title, t.shares, t.shares_owned_after';
   const top = async (cond) => (await db.execute(sql`
@@ -233,9 +245,11 @@ async function notableView(window) {
   // the parallel three. Same queries, same results, same order of the object below.
   const one = async (q) => (await db.execute(q)).rows?.[0] || null;
   const [ceoBuy, cfoBuy, bigBuy, mostBuyers, bigCluster, ownInc, topConv] = await Promise.all([
-    top(sql`upper(t.action)='BUY' and (t.title ilike '%chief executive%' or t.title ilike '%CEO%')`),
-    top(sql`upper(t.action)='BUY' and (t.title ilike '%chief financial%' or t.title ilike '%CFO%')`),
-    top(sql`upper(t.action)='BUY'`),
+    // ⚠️ PLAIN STRINGS. `top` composes its condition into gatedTradesSql's `where`, which is SQL TEXT;
+    // a drizzle template here became `and [object Object]`, exactly as `since` did above.
+    top(`upper(t.action)='BUY' and (t.title ilike '%chief executive%' or t.title ilike '%CEO%')`),
+    top(`upper(t.action)='BUY' and (t.title ilike '%chief financial%' or t.title ilike '%CFO%')`),
+    top(`upper(t.action)='BUY'`),
     // ⚠️ RANKED ON PEOPLE FIRST, SO THE TIEBREAK IS WHERE THE BAD FIGURE GETS IN. The dollar total is
     // also published beside the count, so both the ordering and the number use the gated sum.
     one(sql`SELECT w.ticker, max(w.company) company, count(distinct w.executive) insiders,

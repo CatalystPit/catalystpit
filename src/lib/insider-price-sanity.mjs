@@ -288,7 +288,28 @@ export const valueWithheldSql = (w = 'w') => `
  * @param {string} [o.where] extra conditions, ANDed, e.g. "and t.action in ('BUY','SELL')".
  * @param {string} [o.columns] extra columns to carry through, e.g. ", t.company, t.title".
  */
-export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => `
+export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => {
+  // ⚠️ EVERY PIECE MUST BE SQL TEXT, AND THE FUNCTION SAYS SO RATHER THAN BUILDING NONSENSE.
+  //
+  // These are interpolated into a template literal, so anything that is not a string becomes whatever
+  // String() makes of it. A drizzle `sql` object becomes the five words `[object Object]`, which is
+  // syntactically plausible enough to reach Postgres and be rejected there — so the failure surfaces
+  // as a 500 from a route, three layers from the caller that caused it, with the offending text
+  // buried in a query dump. /api/insiders answered 500 for every uncached view for exactly this
+  // reason: `since` was `sql.raw(...)` and `where` was a drizzle template.
+  //
+  // It stayed hidden because the views are KV-cached and PRODUCTION writes the same keys a preview
+  // reads, so a healthy deployment's cache answered most requests and only the view whose key had
+  // lapsed showed the fault — a different view each time it was looked at.
+  //
+  // A guard here is worth more than an assertion about any one caller: it fires for the next one too.
+  for (const [k, v] of Object.entries({ since, sources, where, columns })) {
+    if (typeof v !== 'string') {
+      throw new TypeError(`gatedTradesSql: ${k} must be SQL text, got ${v === null ? 'null' : typeof v}`
+        + ` (${String(v).slice(0, 40)}). A drizzle sql\`\` object stringifies to "[object Object]".`);
+    }
+  }
+  return `
   select t.ticker, t.action, t.total_value, t.executive, t.transaction_date${columns},
          ${irreconcilableSql('t', 'ref')} as irreconcilable,
          -- ⚠️ ECONOMIC IDENTITY TRAVELS WITH PRICE SANITY, so a caller cannot gate one and forget the
@@ -308,6 +329,7 @@ export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => 
    where t.superseded_by is null
      and t.transaction_date >= ${since}
      ${where}`;
+};
 
 /**
  * A one-sided total — all the buys, or all the sells — with irreconcilable figures left out.

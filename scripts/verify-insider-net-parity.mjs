@@ -181,6 +181,37 @@ for (const t of sample) {
     `${tickerLevel.net ?? 'null'} vs ${marketLevel ?? 'null'}`);
 }
 
+// ── THE ROW SOURCE REFUSES A NON-STRING PIECE ───────────────────────────────────────────────────
+//
+// ⚠️ MEASURED, NOT HYPOTHETICAL. /api/insiders built gatedTradesSql's `since` from a drizzle
+// `sql.raw(...)` object and its `where` from a drizzle template. Both are interpolated into a
+// template literal, so what reached Postgres was `t.transaction_date >= '[object Object]'` — and
+// every uncached view of /api/insiders answered 500: pulse, heatmap and notable alike.
+//
+// It survived a full green gate because the views are KV-cached and PRODUCTION writes the same keys,
+// so a healthy deployment's cache answered most requests and only the view whose key had lapsed
+// showed the fault — a different view on each look, which reads as a flaky preview rather than a
+// hard failure. The guard converts that into a TypeError at the call site, for every future caller.
+{
+  console.log('\n── the gated row source refuses a non-string piece ──');
+  const { sql: dsql } = await import('drizzle-orm');
+  const cases = [
+    ['a drizzle sql.raw() as `since`', { since: dsql.raw('current_date - 30'), sources: SRC }],
+    ['a drizzle template as `where`', { since: 'current_date - 30', sources: SRC, where: dsql`upper(t.action)='BUY'` }],
+    ['a Date as `since`', { since: new Date(), sources: SRC }],
+  ];
+  for (const [label, arg] of cases) {
+    let threw = null;
+    try { gatedTradesSql(arg); } catch (e) { threw = e; }
+    ok(`⚠️ it rejects ${label}`, threw instanceof TypeError,
+      threw ? `threw ${threw.constructor.name}` : 'it built a query containing [object Object]');
+  }
+  // …and still accepts the shape every correct caller uses.
+  let built = '';
+  try { built = gatedTradesSql({ since: 'current_date - 90', sources: SRC, where: 'and t.total_value > 0' }); } catch { /* reported below */ }
+  ok('…and accepts plain SQL text', built.includes('insider_trades') && !/\[object Object\]/.test(built));
+}
+
 console.log(failures
   ? `\n  ${failures} FAILURE(S)\n`
   : '\n  one eligibility and sign rule, read by every surface that sums insider dollars\n');
