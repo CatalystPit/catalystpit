@@ -32,7 +32,7 @@ import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, implausibleBreadth, breadthChangeContext } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
 import { attachReactions } from './reaction-data';
-import { institutionComparisonDay } from './institution-clock.mjs';
+import { comparableInstitutionDay } from './institution-clock.mjs';
 import {
   coverageBoundaries, quarterDisclosureDates, BREADTH_QUARTERS, BREADTH_LOOKBACK_DAYS,
   HISTORY_WINDOW_DAYS, ITEM_TO_TYPE, OPEN_MARKET_BUY,
@@ -321,20 +321,24 @@ async function institutionTimeline(ticker, { from, to, now }) {
     quarter: x.quarter,
     breadth: Number(x.breadth || 0),
     filed: disclosure.get(isoDay(x.quarter))?.disclosedAt ?? null,
+    filers: disclosure.get(isoDay(x.quarter))?.filers ?? null,
   }));
   if (series.length < 2) return [];
 
   const out = [];
   for (let i = 1; i < series.length; i++) {
     const cur = series[i], prev = series[i - 1];
-    const comparisonDay = institutionComparisonDay(prev, cur);
+    const comparisonDay = comparableInstitutionDay(prev, cur);
     const t = ms(comparisonDay);
     if (t == null || t < from || t > to) continue;
     // Resolution artifacts are suppressed here exactly as in the digest — the guard is shared.
     if (implausibleBreadth(prev.breadth, cur.breadth)) continue;
 
     const priorChanges = [];
-    for (let j = 1; j < i; j++) priorChanges.push(series[j].breadth - series[j - 1].breadth);
+    for (let j = 1; j < i; j++) {
+      const ref = comparableInstitutionDay(series[j-1], series[j]);
+      if (ref && ref <= comparisonDay) priorChanges.push(series[j].breadth - series[j - 1].breadth);
+    }
     const change = breadthChangeContext({ from: prev.breadth, to: cur.breadth, priorChanges });
     if (!change) continue;
 

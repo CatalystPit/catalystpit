@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { institutionComparisonDay, isReactionEligible } from '../src/lib/evidence/institution-clock.mjs';
+import { institutionComparisonDay, comparableInstitutionCoverage, comparableInstitutionDay, isReactionEligible } from '../src/lib/evidence/institution-clock.mjs';
 const q1={quarter:'2025-12-31',filed:'2026-02-17'},q2={quarter:'2026-03-31',filed:'2026-05-15'};
 assert.equal(institutionComparisonDay(q1,q2),'2026-05-15');
 assert.equal(institutionComparisonDay({...q1,filed:'2026-06-01'},q2),'2026-06-01');
 assert.equal(institutionComparisonDay(q1,{...q2,filed:null}),null);
 assert.equal(institutionComparisonDay(q1,{...q2,filed:'2026-03-30'}),null);
 assert.equal(institutionComparisonDay(q1,{quarter:'2026-06-30',filed:'2026-08-15'}),null);
+assert.equal(comparableInstitutionDay({...q1,filers:8968},{...q2,filers:8938}),'2026-05-15');
+assert.equal(comparableInstitutionDay({...q1,filers:1},{...q2,filers:7522}),null);
+assert.equal(comparableInstitutionDay({...q1,filers:8000},{...q2,filers:3000}),null);
+assert.equal(comparableInstitutionCoverage({...q1,filers:8201},{...q2,filers:8968}),true);
+assert.equal(comparableInstitutionCoverage(q1,q2),false);
 assert.equal(isReactionEligible({family:'institution'}),false);
 assert.equal(isReactionEligible({type:'institution_breadth_change'}),false);
 assert.equal(isReactionEligible({family:'congress'}),true);
@@ -16,7 +21,7 @@ const resolve=read('src/lib/evidence/resolve.js'),timeline=read('src/lib/evidenc
 assert.match(resolve,/max\(filed_date\) as latest_filed/);
 assert.ok(!resolve.includes('percentile_disc(0.5) within group (order by filed_date)'));
 for(const s of [resolve,timeline]) {
-  assert.match(s,/institutionComparisonDay\(/);
+  assert.match(s,/comparableInstitutionDay\(/);
   assert.match(s,/publicTime: comparisonDay/);
   assert.match(s,/dateBasis: 'latest_observed_quarter_filing'/);
 }

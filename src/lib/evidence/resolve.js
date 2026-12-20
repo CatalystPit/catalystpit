@@ -37,7 +37,7 @@ import { db } from '../db';
 import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, extremeContext, breadthChangeContext, streakContext, implausibleBreadth } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
-import { institutionComparisonDay } from './institution-clock.mjs';
+import { comparableInstitutionDay } from './institution-clock.mjs';
 
 const DAY = 86_400_000;
 const rows = (res) => res?.rows ?? res ?? [];
@@ -829,10 +829,11 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
     quarter: x.quarter,
     breadth: Number(x.breadth || 0),
     filed: disclosure.get(isoDay(x.quarter))?.disclosedAt ?? null,
+    filers: disclosure.get(isoDay(x.quarter))?.filers ?? null,
   }));
   const latest = series[series.length - 1];
   const prev = series[series.length - 2];
-  const comparisonDay = institutionComparisonDay(prev, latest);
+  const comparisonDay = comparableInstitutionDay(prev, latest);
   if (!comparisonDay || Date.parse(comparisonDay) > now) return [];
 
   // A change too extreme to be real is a ticker-resolution artifact, not an event. The rule lives
@@ -841,11 +842,20 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
   if (implausibleBreadth(prev.breadth, latest.breadth)) return [];
 
   const priorChanges = [];
-  for (let i = 1; i < series.length - 1; i++) priorChanges.push(series[i].breadth - series[i - 1].breadth);
+  for (let i = 1; i < series.length - 1; i++) {
+    const ref = comparableInstitutionDay(series[i-1], series[i]);
+    if (ref && ref <= comparisonDay) priorChanges.push(series[i].breadth - series[i - 1].breadth);
+  }
 
   const change = breadthChangeContext({ from: prev.breadth, to: latest.breadth, priorChanges });
   if (!change) return [];
-  const streak = streakContext({ series: series.map((s) => s.breadth) });
+  let start = series.length - 2;
+  while (start > 0) {
+    const ref = comparableInstitutionDay(series[start-1], series[start]);
+    if (!ref || ref > comparisonDay) break;
+    start--;
+  }
+  const streak = streakContext({ series: series.slice(start).map((s) => s.breadth) });
 
   return [{
     ticker, family: FAMILY.INSTITUTION, type: 'institution_breadth_change',
@@ -856,7 +866,7 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
     quality: 0.80,
     // BOTH CLOCKS, and they are months apart. `quarter` is already the quarter-END DATE as stored
     // (a `date` column, not a '2026Q2' string), so it IS the event time; `filed_date` is the day
-    // the market could know it.
+    // the latest observed filing reference — not a point-in-time reconstruction.
     eventTime: latest.quarter,
     publicTime: comparisonDay,
     referencePeriod: quarterLabel(latest.quarter),

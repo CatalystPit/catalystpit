@@ -18,3 +18,15 @@ export function institutionComparisonDay(previous, current) {
 // information event, even when the latest observed filing date is known.
 export const isReactionEligible = (e) =>
   e?.family !== 'institution' && e?.type !== 'institution_breadth_change';
+
+// This is a market-wide quarterly comparison, not a single-manager sample.
+// The audited mature quarters contain 7,522–8,968 filers; early partial
+// quarters held just one. Suppress comparisons with materially unequal
+// coverage rather than misrepresenting a change in reporting as positioning.
+export function comparableInstitutionCoverage(previous,current) {
+  const a=Number(previous?.filers), b=Number(current?.filers);
+  return Number.isFinite(a)&&Number.isFinite(b)&&Math.min(a,b)>=1000&&Math.min(a,b)/Math.max(a,b)>=0.8;
+}
+export function comparableInstitutionDay(previous,current) {
+  return comparableInstitutionCoverage(previous,current) ? institutionComparisonDay(previous,current) : null;
+}
