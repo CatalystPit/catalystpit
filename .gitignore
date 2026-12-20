@@ -59,3 +59,6 @@ scripts/tmp-*
 # copy is a snapshot of one afternoon's market that the next run silently disagrees with — and one
 # did reach a branch it had nothing to do with. Regenerate it; never review it.
 .discovery-expected.json
+
+# Throwaway production probes written during an investigation. Never source.
+.probe/
