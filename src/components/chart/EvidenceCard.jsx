@@ -131,7 +131,7 @@ function Row({ ev, pal }) {
         <div style={{ fontSize: 11, color: C.ink, marginTop: 3, lineHeight: 1.35 }}>{ev.context.text}</div>
       )}
       <div style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>
-        {ev.family === 'institution' ? 'Latest observed filing reference' : 'Filed'} {fmtWhen(ev.publicTime)}
+        {ev.family === 'institution' ? <>Latest observed filing reference {fmtWhen(ev.publicTime)}</> : <>Filed {fmtWhen(ev.publicTime)}</>}
       </div>
       {second && <div style={{ fontSize: 10, color: C.muted, marginTop: 1 }}>{second}</div>}
       {/* Only ever the URL the ingester stored. A link we cannot honour is worse than none. */}
