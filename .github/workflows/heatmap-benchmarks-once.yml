@@ -1,0 +1,28 @@
+name: Benchmark heatmap preview verification
+on:
+  push:
+    branches: ['verify/heatmap-benchmarks-20261220']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PREVIEW_URL: https://catalystpit-git-product-heatma-f7d465-bcoghill88-7673s-projects.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Wait for the exact new preview
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsSL --max-time 20 "$PREVIEW_URL/heatmap" -o /tmp/heatmap.html && grep -q 'data-heatmap-membership' /tmp/heatmap.html; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Actual benchmark membership and scope
+        run: node scripts/verify-heatmap-index-api.mjs
+      - name: Desktop and mobile interaction
+        run: node scripts/verify-heatmap-interaction-browser.mjs
