@@ -32,6 +32,7 @@ import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, implausibleBreadth, breadthChangeContext } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
 import { attachReactions } from './reaction-data';
+import { institutionComparisonDay } from './institution-clock.mjs';
 import {
   coverageBoundaries, quarterDisclosureDates, BREADTH_QUARTERS, BREADTH_LOOKBACK_DAYS,
   HISTORY_WINDOW_DAYS, ITEM_TO_TYPE, OPEN_MARKET_BUY,
@@ -298,11 +299,8 @@ async function congressTimeline(ticker, { from, to, coverage }) {
 // ── institutions, one item per quarter's disclosure ──────────────────────────
 
 async function institutionTimeline(ticker, { from, to, now }) {
-  // ⚠️ WHICH DAY IS "THE" 13F DISCLOSURE? Thousands of funds file across a ~45-day window, so no
-  // single filing is the moment. The answer is the day half the quarter's filers were in — and it
-  // is a property of the QUARTER, shared by every security in those filings, because they all
-  // became public together. See quarterDisclosureDates(); deriving it per ticker was both slower
-  // and less correct.
+  // The final quarterly snapshot is retrospective. Its reference is the later
+  // observed filing date across both compared quarters, not the median or trade date.
   const [res, disclosure] = await Promise.all([
     db.execute(sql`
       -- fund_holdings_breadth — the precomputed summary, see scripts/migrate-fund-breadth.mjs.
@@ -323,13 +321,14 @@ async function institutionTimeline(ticker, { from, to, now }) {
     quarter: x.quarter,
     breadth: Number(x.breadth || 0),
     filed: disclosure.get(isoDay(x.quarter))?.disclosedAt ?? null,
-  })).filter((x) => x.filed);
+  }));
   if (series.length < 2) return [];
 
   const out = [];
   for (let i = 1; i < series.length; i++) {
     const cur = series[i], prev = series[i - 1];
-    const t = ms(cur.filed);
+    const comparisonDay = institutionComparisonDay(prev, cur);
+    const t = ms(comparisonDay);
     if (t == null || t < from || t > to) continue;
     // Resolution artifacts are suppressed here exactly as in the digest — the guard is shared.
     if (implausibleBreadth(prev.breadth, cur.breadth)) continue;
@@ -346,7 +345,7 @@ async function institutionTimeline(ticker, { from, to, now }) {
       materiality: change.unusual ? 0.60 : 0.45,
       quality: 0.80,
       // BOTH CLOCKS. The marker sits on the disclosure; the quarter end lives in the detail.
-      publicTime: cur.filed,
+      publicTime: comparisonDay,
       eventTime: cur.quarter,
       referencePeriod: quarterLabel(cur.quarter),
       source: 'sec_13f', sourceId: `13f|${ticker}|${isoDay(cur.quarter)}`,
@@ -356,7 +355,7 @@ async function institutionTimeline(ticker, { from, to, now }) {
         quarter: quarterLabel(cur.quarter), quarterEnd: isoDay(cur.quarter),
         breadthFrom: prev.breadth, breadthTo: cur.breadth, delta: change.delta,
         unusual: change.unusual, basis: change.reason,
-        disclosedAt: isoDay(cur.filed),
+        disclosedAt: comparisonDay, dateBasis: 'latest_observed_quarter_filing',
       },
       context: change.note ? { text: change.note, unusual: true } : null,
     });

@@ -1,0 +1,23 @@
+name: One-time chart exception reconciliation
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - 'scripts/reconcile-chart-exceptions.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reconcile:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node scripts/reconcile-chart-exceptions.mjs

@@ -16,7 +16,7 @@
 --       the build reads when it prerenders the rooms.
 --
 -- A grant file that describes a different grant from the one in force is worse than no file: it is a
--- document someone will trust. Verified against the live role after execution — 42 tables, SELECT
+-- document someone will trust. Verified against the live role after execution — 43 tables, SELECT
 -- only.
 --
 -- ── WHY IT WAS NEEDED ───────────────────────────────────────────────────────
@@ -89,10 +89,14 @@ GRANT SELECT ON
   ticker_float
 TO catalystpit_ci_readonly;
 
+-- Separately approved and applied 2026-12-20: raw fund_holdings was already
+-- readable. The materialized breadth summary needed SELECT for reconciliation.
+GRANT SELECT ON public.fund_holdings_breadth TO catalystpit_ci_readonly;
+
 -- Confirm afterwards — the second query must return no rows:
 --
 --   select count(*) from information_schema.table_privileges
---    where grantee = 'catalystpit_ci_readonly' and privilege_type = 'SELECT';   -- expect 42
+--    where grantee = 'catalystpit_ci_readonly' and privilege_type = 'SELECT';   -- expect 43
 --
 --   select distinct privilege_type from information_schema.table_privileges
 --    where grantee = 'catalystpit_ci_readonly' and privilege_type <> 'SELECT';  -- expect 0 rows
@@ -101,5 +105,6 @@ TO catalystpit_ci_readonly;
 --
 -- REVOKE SELECT ON <the same list> FROM catalystpit_ci_readonly;
 --
+-- REVOKE SELECT ON public.fund_holdings_breadth FROM catalystpit_ci_readonly; 
 -- The role returns to its original 14 tables. Nothing else is affected: no data is altered by granting
 -- or revoking a read privilege, and the role has never been able to write.

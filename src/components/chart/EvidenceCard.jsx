@@ -61,7 +61,7 @@ function Row({ ev, pal }) {
   // The second clock, only where it genuinely differs from the first.
   let second = null;
   if (ev.family === 'institution' && ev.facts?.quarterEnd) {
-    second = `Quarter ended ${fmtDay(ev.facts.quarterEnd)} · Disclosed ${fmtDay(ev.publicTime)}`;
+    second = `Quarter ended ${fmtDay(ev.facts.quarterEnd)} · Quarterly holdings snapshot · Filing reference ${fmtDay(ev.publicTime)} (not a trade date)`;
   } else if (ev.family === 'congress' && ev.facts?.transactionDate) {
     const lag = ev.facts.disclosureLagDays;
     second = `Traded ${fmtDay(ev.facts.transactionDate)}`

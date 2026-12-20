@@ -664,7 +664,8 @@ export async function backfillTechnicals({ days = 260 } = {}) {
   // universe, which is a couple of million rows; materialising that in one result set is how a 300s
   // function runs out of memory instead of finishing. Chunking keeps each result a few hundred
   // thousand rows and costs ~36 indexed queries.
-  const windowFrom = ymd(new Date(now.getTime() - calendarBudget * 86400000));
+  const through = lastCompletedSession(now.getTime());
+  const windowFrom = ymd(new Date(Date.parse(through+'T00:00:00Z') - calendarBudget * 86400000));
   const unis = [...uni];
   const CHUNK = 500;
   for (let i = 0; i < unis.length; i += CHUNK) {
@@ -674,7 +675,8 @@ export async function backfillTechnicals({ days = 260 } = {}) {
         from ticker_daily_candles
        where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
          and ticker = any(${sql.raw(textArrayLiteral(part))})
-         and date >= ${windowFrom}::date
+         and date >= ${windowFrom}::date and date <= ${through}::date
+         and extract(isodow from date) between 1 and 5
        order by ticker, date desc`);
     for (const r of (res.rows ?? res)) {
       if (r.close == null) continue;
@@ -689,6 +691,7 @@ export async function backfillTechnicals({ days = 260 } = {}) {
     const res = await db.execute(sql`
       select date::text as date, close from ticker_daily_candles
        where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and ticker = 'SPY' and date >= ${windowFrom}::date
+         and date <= ${through}::date and extract(isodow from date) between 1 and 5
        order by date asc`);
     // ⚠️ THE DATES ARE KEPT NOW, NOT DISCARDED. This pushed bare closes, which is what forced beta to
     // pair returns by position — the only thing a bare array can be indexed by. A security with a halt,
@@ -1679,6 +1682,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         select date, high, low, close from ticker_daily_candles
         where ticker = t.ticker and date <= ${poly.date}::date
           and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+          and extract(isodow from date) between 1 and 5
         order by date desc limit 253
       ) b order by t.ticker, b.date`);
     const rows = chunk.rows ?? chunk;

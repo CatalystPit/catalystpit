@@ -37,6 +37,7 @@ import { db } from '../db';
 import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, extremeContext, breadthChangeContext, streakContext, implausibleBreadth } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
+import { institutionComparisonDay } from './institution-clock.mjs';
 
 const DAY = 86_400_000;
 const rows = (res) => res?.rows ?? res ?? [];
@@ -104,15 +105,11 @@ export function __setCoverage(c) { _coverage = c; _coverageAt = Date.now(); }
 // ⚠️ THIS IS A PROPERTY OF THE QUARTER, NOT OF THE TICKER, and treating it as per-ticker was both
 // slower and less correct.
 //
-// Thousands of funds file across a ~45-day window, so no single filing is "the" disclosure. The
-// honest marker is the day half the quarter's filers were in — and that day is the same for every
-// security in those filings, because they all became public together. Two tickers' Q2 markers
-// landing on different days would be an artifact of which funds happen to hold them.
-//
-// It is also ~7x faster. Deriving it per ticker needs filed_date from fund_holdings, which is NOT
-// in the covering index idx_fund_holdings_qoq — so every row of a mega-cap's 120k holdings takes a
-// heap lookup, measured at 3,459ms cold for GOOGL. fund_filings has one row per (cik, quarter),
-// ~8,900 per quarter, and answers for ALL quarters at once in ~230ms.
+// Final breadth totals cannot be assigned to the median filing date: half of the
+// quarterly filings came later. Use the latest observed filing date, quarter-wide,
+// as a conservative reference for the retrospective snapshot, not a trade date.
+// fund_filings is small compared with the holdings table; one cached aggregate
+// serves every ticker. Missing/invalid filing clocks are not invented.
 let _quarterDisclosure = null;
 let _quarterDisclosureAt = 0;
 
@@ -122,16 +119,16 @@ export async function quarterDisclosureDates({ now = Date.now() } = {}) {
   try {
     const res = await db.execute(sql`
       select quarter,
-             percentile_disc(0.5) within group (order by filed_date) as median_filed,
+             max(filed_date) as latest_filed,
              count(*) as filers
         from fund_filings
-       where filed_date is not null
        group by quarter
+      having count(*) filter (where filed_date is null or filed_date < quarter) = 0
        order by quarter desc
        limit 24`);
     for (const r of rows(res)) {
       const q = isoDay(r.quarter);
-      if (q && r.median_filed) map.set(q, { disclosedAt: r.median_filed, filers: Number(r.filers || 0) });
+      if (q && r.latest_filed) map.set(q, { disclosedAt: r.latest_filed, filers: Number(r.filers || 0) });
     }
     _quarterDisclosure = map;
     _quarterDisclosureAt = now;
@@ -835,7 +832,8 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
   }));
   const latest = series[series.length - 1];
   const prev = series[series.length - 2];
-  if (!latest?.filed) return [];
+  const comparisonDay = institutionComparisonDay(prev, latest);
+  if (!comparisonDay || Date.parse(comparisonDay) > now) return [];
 
   // A change too extreme to be real is a ticker-resolution artifact, not an event. The rule lives
   // in history.mjs with the other methodology, so it is unit-testable without a database — and it
@@ -860,7 +858,7 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
     // (a `date` column, not a '2026Q2' string), so it IS the event time; `filed_date` is the day
     // the market could know it.
     eventTime: latest.quarter,
-    publicTime: latest.filed,
+    publicTime: comparisonDay,
     referencePeriod: quarterLabel(latest.quarter),
     source: 'sec_13f', sourceId: `13f|${ticker}|${isoDay(latest.quarter)}`,
     url: null,
@@ -869,7 +867,7 @@ export async function institutionEvidence(ticker, { now = Date.now(), ctx = null
       quarter: quarterLabel(latest.quarter), quarterEnd: isoDay(latest.quarter),
       breadthFrom: prev.breadth, breadthTo: latest.breadth, delta: change.delta,
       unusual: change.unusual, basis: change.reason,
-      disclosedAt: latest.filed,
+      disclosedAt: comparisonDay, dateBasis: 'latest_observed_quarter_filing',
     },
     // A streak is the more striking observation where one exists; otherwise the unusualness note,
     // which is deliberately NOT the summary repeated back.

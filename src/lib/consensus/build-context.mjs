@@ -36,6 +36,8 @@
 // from one load and filtered in memory to the exact ranges their own queries used.
 
 import { CONSTANTS } from './consensus-v1.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
+import { lastCompletedSession } from '../market/market-session.mjs';
 import { HISTORY_WINDOW_DAYS, DISPLAY_WINDOW_DAYS } from '../evidence/resolve.js';
 import { BAR_DAYS } from './market-facts.js';
 import { ANCHOR_PAD_DAYS } from '../evidence/reaction-data.js';
@@ -378,6 +380,9 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
         from ticker_daily_candles
        where ticker = any(${arr}::text[])
          and date >= (current_date - make_interval(days => ${W.candleDays}))
+         and date <= ${lastCompletedSession()}::date
+         and source = any(${sql.raw(SRC)})
+         and extract(isodow from date) between 1 and 5
        order by ticker, date asc`),
     db.execute(sql`
       select ticker, coalesce(usable, true) as usable, reason,
