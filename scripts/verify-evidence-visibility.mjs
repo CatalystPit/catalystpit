@@ -226,8 +226,8 @@ sec('TIMELINE GUARANTEES PRESERVED');
   const all = buildEvidenceMarkers(many, DAILY, {});
   const hid = buildEvidenceMarkers(filterEvidence(many, toggleFamily(defaultVisibility(), 'congress')), DAILY, {});
   check('grouping still collapses same-bar same-family', hid.markers.length === 1);
-  check('the group still carries its count', hid.markers[0].text === 'INSIDER BUYS ×2');
-  check('hiding another family did not change the group', all.markers.find((m) => m.id === hid.markers[0].id).text === 'INSIDER BUYS ×2');
+  check('the group still carries its count', hid.markers[0].text === 'INSIDER BUYS (2 EVENTS)');
+  check('hiding another family did not change the group', all.markers.find((m) => m.id === hid.markers[0].id).text === 'INSIDER BUYS (2 EVENTS)');
 }
 {
   const bothSides = [
