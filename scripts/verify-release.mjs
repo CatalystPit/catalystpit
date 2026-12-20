@@ -78,6 +78,11 @@ const CHECKS = [
   // 18.93 points on the most-traded symbols; this proves they are now one function.
   { group: 2, kind: 'live', fast: true, name: 'indicator-authority',
     label: 'the screener column is the number the chart draws', script: 'verify-indicator-authority.mjs' },
+  // ⚠️ THE SQL AND THE JS ARE ONE RULE. The duplicate rule had two implementations and only one was
+  // corrected; the JS went on merging twelve independent directors while every fixture tested the SQL.
+  { group: 2, kind: 'integration', fast: false, name: 'econ-parity',
+    label: 'the SQL and the JS duplicate rule answer identically', script: 'verify-econ-parity.mjs',
+  },
   { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
   { group: 2, kind: 'fixture', fast: true, name: 'performance-metrics',

@@ -15,7 +15,7 @@
 // filings, or a group that MUST NOT, on the evidence of their post-transaction balances.
 import { neon } from '@neondatabase/serverless';
 import {
-  economicRankSql, econDuplicatesSql, isOneEconomicTransaction, ECON_PRIMARY,
+  economicRankSql, econDuplicatesSql, econUncertainSql, isOneEconomicTransaction, ECON_PRIMARY,
 } from '../src/lib/insider-economic-identity.mjs';
 import { gatedTradesSql, netSql } from '../src/lib/insider-price-sanity.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
@@ -32,16 +32,20 @@ const s = neon(process.env.DATABASE_URL);
 section('1. the rule itself, on fixed rows');
 const row = (o) => ({
   ticker: 'X', transaction_date: '2026-11-23', transaction_code: 'S', security_title: 'Common',
-  shares: 1000, price_per_share: 10, accession: 'a', shares_owned_after: 500, ...o,
+  shares: 1000, price_per_share: 10, total_value: 10000, accession: 'a', shares_owned_after: 500,
+  owner_cik: 'OWNER-1', ...o,
 });
 ok('two filers, identical transaction, identical balance → one transaction',
   isOneEconomicTransaction([row({ accession: 'a' }), row({ accession: 'b' })]) === true);
 ok('⚠️ identical transaction, DIFFERENT balances → two transactions',
   isOneEconomicTransaction([row({ accession: 'a', shares_owned_after: 500 }),
     row({ accession: 'b', shares_owned_after: 900 })]) === false);
-ok('⚠️ a missing balance is UNKNOWABLE, not independent and not identical',
+// ⚠️ A MISSING BALANCE IS INELIGIBLE, NOT UNKNOWABLE, and the SQL/JS parity harness is what settled
+// which it is: the SQL partitions such a row by its own id, so it is always its own transaction. The
+// two now answer the same thing, which was the point of building the harness.
+ok('a missing balance makes the row its own transaction',
   isOneEconomicTransaction([row({ accession: 'a', shares_owned_after: null }),
-    row({ accession: 'b' })]) === null);
+    row({ accession: 'b' })]) === false);
 ok('one accession is one disclosure, never a duplicate of itself',
   isOneEconomicTransaction([row({ accession: 'a' }), row({ accession: 'a' })]) === false);
 ok('a different price is a different transaction',
@@ -55,8 +59,8 @@ ok('a single row is never a duplicate', isOneEconomicTransaction([row({})]) === 
 // ── 2. THE SQL AGREES WITH THE JS ───────────────────────────────────────────────────────────────
 section('2. the SQL rank and the JS mirror answer the same question');
 const probe = async (ticker, date) => (await s.query(`
-  select w.accession, w.executive, w.shares, w.price_per_share, w.shares_owned_after,
-         w.econ_rank, w.econ_dup
+  select w.accession, w.executive, w.shares, w.price_per_share, w.total_value, w.owner_cik,
+         w.shares_owned_after, w.econ_rank, w.econ_dup, w.econ_uncertain, w.econ_independent
     from (select t.*, ${economicRankSql('t')} from insider_trades t
            where t.ticker = '${ticker}' and t.transaction_date = '${date}'
              and t.superseded_by is null) w
@@ -68,17 +72,28 @@ const mdln = await probe('MDLN', '2026-11-23');
 const MDLN_BLOCKS = [14236437, 10970262, 6576352, 1629883, 993862];
 for (const n of MDLN_BLOCKS) {
   const g = mdln.filter((r) => Number(r.shares) === n && Number(r.price_per_share) > 0);
-  const kept = g.filter((r) => r.econ_dup !== true).length;
-  ok(`MDLN ${String(n).padStart(9)} shares: ${g.length} disclosures → ${kept} counted`,
-    g.length > 1 && kept === 1,
-    `balances ${[...new Set(g.map((r) => r.shares_owned_after))].join('/')} · ${[...new Set(g.map((r) => String(r.accession)))].length} accessions`);
-  // The JS mirror must reach the same verdict on the same rows.
+  const merged = g.filter((r) => r.econ_dup === true).length;
+  const flagged = g.filter((r) => r.econ_uncertain === true).length;
+  // ⚠️ MEDLINE IS NO LONGER MERGED, AND THAT IS THE CORRECT ANSWER ON THE EVIDENCE WE HOLD.
+  // Every one of these filers is an entity — BX Mozart ML-2 Holdco L.P., the four Carlyle vehicles —
+  // and our ingestion captured no owner_cik for any of them. Merging them was resting on a coincidence
+  // of numbers, which is what the independent review objected to. Absence is not agreement, so the
+  // group is RETAINED IN FULL and flagged uncertain instead.
+  //
+  // ⚠️ THE OVER-COUNT IS THEREFORE STILL IN THE FIGURES — about $1.98bn on this date — and it is now
+  // DISCLOSED rather than silently corrected or silently present. Closing the owner_cik ingestion gap
+  // (docs/ingestion-corrections.md) restores the merge on evidence, and this assertion will then need
+  // to expect econ_dup. That is the intended sequence, not a regression.
+  ok(`MDLN ${String(n).padStart(9)} shares: ${g.length} disclosures, none merged without evidence`,
+    g.length > 1 && merged === 0 && flagged === g.length,
+    `${flagged}/${g.length} flagged uncertain · owner_cik ${[...new Set(g.map((r) => r.owner_cik ?? 'NULL'))].join('/')}`);
+  // The JS mirror must reach the SAME verdict on the SAME rows — null, not true and not false.
   if (g.length > 1) {
-    ok(`  …and the JS mirror agrees it is one transaction`, isOneEconomicTransaction(g.map((r) => ({
+    ok('  …and the JS mirror also answers "cannot tell"', isOneEconomicTransaction(g.map((r) => ({
       ticker: 'MDLN', transaction_date: '2026-11-23', transaction_code: 'S', security_title: 'x',
-      shares: r.shares, price_per_share: r.price_per_share, accession: r.accession,
-      shares_owned_after: r.shares_owned_after,
-    }))) === true);
+      shares: r.shares, price_per_share: r.price_per_share, total_value: r.total_value,
+      accession: r.accession, shares_owned_after: r.shares_owned_after, owner_cik: r.owner_cik,
+    }))) === null);
   }
 }
 ok('⚠️ every original MDLN disclosure is still present and readable',
@@ -114,11 +129,23 @@ for (const [ticker, date, why, shares] of [
 // ── 4. THE EFFECT ON THE PUBLISHED NET ──────────────────────────────────────────────────────────
 section('4. what the correction does to the figures');
 const inner = gatedTradesSql({ since: 'current_date - 90', sources: SRC, where: 'and t.total_value > 0' });
-const agg = await s.query(`select w.ticker, ${netSql('w')}::numeric net, ${econDuplicatesSql('w')}::int dups
+const agg = await s.query(`select w.ticker, ${netSql('w')}::numeric net, ${econDuplicatesSql('w')}::int dups,
+                                    ${econUncertainSql('w')}::int uncertain
                              from (${inner}) w group by w.ticker`);
 const byT = new Map(agg.map((r) => [r.ticker, r]));
-ok('MDLN counts its block once', Number(byT.get('MDLN')?.dups) >= 5,
-  `${byT.get('MDLN')?.dups} duplicate disclosures excluded, net $${Math.round(byT.get('MDLN')?.net).toLocaleString()}`);
+// ⚠️ MEDLINE'S NET IS BACK TO -$4,972,435,543, AND THAT IS NOT A REGRESSION — IT IS THE DISCLOSED
+// FIGURE. Roughly $1.98bn of it is the same block counted twice, and we cannot prove that from what we
+// hold: every filer on those accessions is an entity whose owner_cik our ingestion never captured.
+// Merging them was resting on matching numbers, which is precisely what the independent review
+// rejected. So the rows are retained in full and the uncertainty is published.
+//
+// What must hold is that the uncertainty is VISIBLE. A figure that is silently wrong and a figure that
+// is wrong with a flag beside it are different products.
+const mdlnAgg = byT.get('MDLN');
+ok('⚠️ MDLN is flagged uncertain rather than silently merged or silently doubled',
+  Number(mdlnAgg?.dups) === 0 && Number(mdlnAgg?.uncertain) >= 5,
+  `${mdlnAgg?.uncertain} disclosures flagged, net $${Math.round(mdlnAgg?.net).toLocaleString()}`
+  + ' — closing the owner_cik gap restores the merge on evidence');
 const totalDups = agg.reduce((n, r) => n + Number(r.dups), 0);
 ok('the correction is market-wide but bounded', totalDups > 0 && totalDups < 5000,
   `${totalDups} duplicate disclosures on ${agg.filter((r) => Number(r.dups) > 0).length} of ${agg.length} tickers`);

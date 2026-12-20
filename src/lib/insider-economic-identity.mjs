@@ -92,44 +92,39 @@
 //   a positive BALANCE — so "they ended at the same holding" is a fact about a holding rather than
 //   about two people both reaching nothing.
 export const economicRankSql = (t = 't') => {
-  // The identity of one economic transaction: same security, same day, same code, same size, same
-  // price, same balance afterwards. The coalesce is the null guard described above.
-  //
-  // ⚠️ AND A ROW THAT FAILS THE PRICE OR BALANCE TEST IS PARTITIONED BY ITS OWN id, so it is always its
-  // own transaction and can never be merged with anything. Excluding it from the WHERE clause instead
-  // would drop the row from the result entirely, which would silently remove real filings from every
-  // consumer of this source.
+  // Necessary conditions, none of them sufficient alone. A row failing any is partitioned by its own
+  // id, so it is always its own transaction. Excluding it in a WHERE clause would instead drop a real
+  // filing from every consumer of this source.
   const eligible = `${t}.price_per_share > 0 and ${t}.total_value > 0 and ${t}.shares_owned_after > 0`;
   const key = `case when ${eligible} then ${t}.ticker else 'row:' || ${t}.id::text end,
        ${t}.transaction_date, ${t}.transaction_code, ${t}.security_title,
        ${t}.shares, ${t}.price_per_share,
        coalesce(${t}.shares_owned_after::text, 'row:' || ${t}.id::text)`;
-  // ⚠️ min <> max, NOT count(distinct). Postgres answers `count(distinct x) over (…)` with "DISTINCT is
-  // not implemented for window functions"; comparing the lowest and highest accession in the partition
-  // asks the same question — does this group span more than one filing — and is supported.
+  const part = `partition by ${key}`;
+  // ⚠️ min <> max, NOT count(distinct). Postgres answers count(distinct x) over (…) with "DISTINCT is
+  // not implemented for window functions"; comparing lowest with highest asks the same question.
+  const spans = `min(${t}.accession) over (${part}) <> max(${t}.accession) over (${part})`;
+  // ⚠️ THE POSITIVE EVIDENCE: ONE OWNER CIK ACROSS THE WHOLE GROUP, and present on every row. By the
+  // SEC's own definition that is one reporting person, filing more than once because one form cannot
+  // carry them all. count(col) ignores nulls, so requiring it to equal count(*) means "no row is
+  // missing its CIK" — absence never counts as agreement.
+  const oneOwner = `min(${t}.owner_cik) over (${part}) = max(${t}.owner_cik) over (${part})
+       and count(${t}.owner_cik) over (${part}) = count(*) over (${part})`;
+  // Evidence of the opposite, which is just as positive: different reporting persons. Never merged.
+  const manyOwners = `min(${t}.owner_cik) over (${part}) <> max(${t}.owner_cik) over (${part})`;
+  // No CIK on any row: no evidence either way. Retained in full and flagged, never merged.
+  // ⚠️ NO EVIDENCE, OR INCOMPLETE EVIDENCE. Either no row carries a CIK, or some do and some do not —
+  // and a group where one filer is identified and another is not says nothing about whether they are
+  // the same owner. Both are uncertain. The parity harness found the second case: nulls are ignored by
+  // min/max, so one CIK plus one null looked like "one owner" to min <> max and like "not one owner" to
+  // the count test, leaving the group to fall through every branch and read as INDEPENDENT by default.
+  const noOwner = `count(${t}.owner_cik) over (${part}) < count(*) over (${part})`;
   return `
-    row_number() over (partition by ${key} order by ${t}.accession, ${t}.id) as econ_rank,
-    (row_number() over (partition by ${key} order by ${t}.accession, ${t}.id) > 1
-     and min(${t}.accession) over (partition by ${key})
-         <> max(${t}.accession) over (partition by ${key})
-     -- ⚠️ AND THE GROUP MUST BE SMALL, WHICH IS WHAT CAUGHT NWFL. Twelve directors each bought 865
-     -- shares at $30.04 on 2026-12-15 and each ended holding exactly 865: a real price, a real value
-     -- and a positive balance, so every other test here passes and eleven of the twelve were being
-     -- merged away. The only thing separating that from Medline is how many parties are in it — a
-     -- holding chain is two to four entities, a board is ten or twelve people.
-     and count(*) over (partition by ${key}) <= ${MANY_FILERS}) as econ_dup,
-    -- ⚠️ FLAGGED, NOT MERGED, WHERE IDENTITY CANNOT BE ESTABLISHED. A priced group shared by many
-    -- distinct reporting persons is ambiguous and stays ambiguous: SGP and KRRO are nine or ten
-    -- venture partners who plausibly co-report ONE fund position, and NWFL is twelve directors who
-    -- plainly do not. We cannot tell them apart from what we hold, so the brief's instruction applies
-    -- — flag the uncertainty rather than guess. These rows are still deduplicated, because the balance
-    -- and price tests above are met; the flag exists so a surface can say the figure is uncertain and
-    -- so a reviewer can find them without re-deriving the query.
-    --
-    -- ⚠️ ROWS, NOT DISTINCT PERSONS, BECAUSE POSTGRES REFUSES THE LATTER IN A WINDOW:
-    -- "DISTINCT is not implemented for window functions". In these groups each filer contributes one
-    -- row per transaction line, so the row count is the filer count; it is named for what it counts.
-    (count(*) over (partition by ${key}) > ${MANY_FILERS}) as econ_many_rows`;
+    row_number() over (${part} order by ${t}.accession, ${t}.id) as econ_rank,
+    (row_number() over (${part} order by ${t}.accession, ${t}.id) > 1
+     and ${spans} and ${oneOwner}) as econ_dup,
+    (${spans} and ${manyOwners}) as econ_independent,
+    (${spans} and ${noOwner}) as econ_uncertain`;
 };
 
 /**
@@ -155,6 +150,15 @@ export const ECON_PRIMARY = 'econ_dup is not true';
 export const econDuplicatesSql = (w = 'w') => `count(*) filter (where ${w}.econ_dup is true)`;
 
 /**
+ * How many disclosures in a window could not be judged, because no filer on them carries an owner CIK.
+ *
+ * ⚠️ THIS IS THE NUMBER THAT MAKES THE UNCERTAINTY PUBLISHABLE. Without it a reader cannot tell a
+ * figure we have corrected from one we know may be double-counted — Medline's net is out by about
+ * $1.98bn and nothing in the total says so. 350 rows across 38 tickers carry this flag today.
+ */
+export const econUncertainSql = (w = 'w') => `count(*) filter (where ${w}.econ_uncertain is true)`;
+
+/**
  * Is this set of rows one economic transaction? The JS mirror, for fixtures and for callers that
  * already hold the rows.
  *
@@ -170,11 +174,31 @@ export function isOneEconomicTransaction(rows) {
   if (list.length < 2) return false;
   const field = (r, k) => (r?.[k] ?? r?.[k.replace(/_([a-z])/g, (_, c) => c.toUpperCase())]);
   const same = (k) => new Set(list.map((r) => String(field(r, k) ?? ''))).size === 1;
+
+  // 1. The same transaction, described the same way. Not evidence of anything yet.
   if (!['ticker', 'transaction_date', 'transaction_code', 'security_title', 'shares', 'price_per_share']
     .every(same)) return false;
-  // Separate filings are the premise: one accession is one disclosure, not several.
+
+  // 2. Separate filings are the premise: one accession is one disclosure, not several.
   if (new Set(list.map((r) => field(r, 'accession'))).size < 2) return false;
+
+  // 3. Eligibility, matching `eligible` in the SQL exactly. A zero price has no dollars to
+  //    double-count, and a zero or absent balance is the coincidence-prone case — every director who
+  //    sells out ends at nought, and every grant row carries nought.
+  const positive = (v) => v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) > 0;
+  if (!list.every((r) => positive(field(r, 'price_per_share'))
+    && positive(field(r, 'total_value')) && positive(field(r, 'shares_owned_after')))) return false;
+
+  // 4. The balance must actually match. A missing one is unknowable, never independent.
   const balances = list.map((r) => field(r, 'shares_owned_after'));
   if (balances.some((b) => b == null || b === '')) return null;
-  return new Set(balances.map(Number)).size === 1;
+  if (new Set(balances.map(Number)).size !== 1) return false;
+
+  // 5. ⚠️ AND THEN THE EVIDENCE, WHICH IS THE WHOLE POINT. Everything above is still only matching
+  //    numbers; `owner_cik` is the first thing here that says who owns the shares.
+  const ciks = list.map((r) => field(r, 'owner_cik'))
+    .map((c) => (c == null || c === '' ? null : String(c)));
+  if (ciks.every((c) => c === null)) return null;   // no evidence either way → uncertain, retained
+  if (ciks.some((c) => c === null)) return null;    // partial evidence is not evidence
+  return new Set(ciks).size === 1;                  // one owner → one transaction; many → independent
 }
