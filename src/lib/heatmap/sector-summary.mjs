@@ -106,6 +106,7 @@ export function summarizeGroup(sector, rows, { leaders = 3 } = {}) {
     marketCap: capped.length ? capped.reduce((s, r) => s + fin(r.marketCap), 0) : null,
     capCovered: capped.length,
     pctCapWeighted: capWeightedReturn(rows),
+    pctEqualWeighted: measured.length ? measured.reduce((sum, r) => sum + fin(r.pct), 0) / measured.length : null,
     pctMedian: median(measured.map((r) => r.pct)),          // rule 3 — null when nothing measured
     advancing: measured.filter((r) => fin(r.pct) > 0).length,
     declining: measured.filter((r) => fin(r.pct) < 0).length,

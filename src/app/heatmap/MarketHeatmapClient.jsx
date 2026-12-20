@@ -1,12 +1,15 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, BrandStyles, TopNav, Footer, TickerLogo, Skel } from '../../lib/cp-shared';
 import HeatmapCanvas from '../../components/heatmap/HeatmapCanvas';
 import InfoTip from '../../components/InfoTip';
 import { useTickerHover, TickerHoverPreview } from '../../components/TickerHoverChart';
 import { TIMEFRAMES, DEFAULT_TIMEFRAME, TIMEFRAME_LABEL, NO_RETURN } from '../../lib/heatmap/heatmap-window.mjs';
-import { scaleFor } from '../../lib/heatmap/heatmap-layout.mjs';
+import { CAP_WEIGHT, EQUAL_WEIGHT, heatColor, scaleFor } from '../../lib/heatmap/heatmap-layout.mjs';
+import { isRealtime } from '../../lib/entitlement-rules.mjs';
+import HeatmapConstituents from './HeatmapConstituents';
+import { NO_ADS } from '../../lib/adsense.mjs';
 import {
   DEFAULT_UNIVERSE, availableUniverses, universeById,
   ALL_SECTORS, SECTOR_OTHER, sectorOptions, filterBySector,
@@ -77,6 +80,7 @@ const REASON_COPY = {
 // poll costs a KV read, never a Tiingo batch, so 60s picks up a new snapshot promptly without
 // upstream cost — and a viewer polling faster could not cause a rebuild even if they tried.
 const HEATMAP_POLL_MS = 60000;
+const EMPTY_ROWS = Object.freeze([]);
 
 /**
  * ⚠️ MOST ACTIVE IS HIDDEN, NOT REMOVED — AND THIS ONE CONSTANT IS THE WHOLE MECHANISM.
@@ -138,6 +142,8 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
     setUniverseState(u && u.available ? id : DEFAULT_UNIVERSE);
   };
   const [sector, setSector] = useState(ALL_SECTORS);
+  const [weightMode, setWeightMode] = useState(CAP_WEIGHT);
+  const [showConstituents, setShowConstituents] = useState(false);
   const [data, setData] = useState(initial || null);
   const [status, setStatus] = useState('ready');
   const { hover, bind: bindHover } = useTickerHover();
@@ -158,24 +164,30 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
       try {
         const r = await fetch('/api/me/plan', { cache: 'no-store' });
         const j = r.ok ? await r.json() : null;
-        if (alive) setEntitled(j?.tier === 'elite');
+        if (alive) setEntitled(isRealtime(j?.tier));
       } catch { if (alive) setEntitled(false); }
     })();
     return () => { alive = false; };
   }, []);
 
+  const requestId = useRef(0);
   const load = useCallback(async (tf, uni, rt) => {
+    // A slow response for an older selection must never replace a newer board.
+    const id = ++requestId.current;
     setStatus('loading');
     try {
       const q = `timeframe=${encodeURIComponent(tf)}&universe=${encodeURIComponent(uni)}${rt ? '&rt=1' : ''}`;
       const r = await fetch(`/api/heatmap/performance?${q}`, rt ? { cache: 'no-store' } : undefined);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      setData(await r.json());
+      const next = await r.json();
+      if (id !== requestId.current) return;
+      if (next?.timeframe !== tf || next?.universe !== uni || !Array.isArray(next?.rows)) throw new Error('Unexpected board');
+      setData(next);
       setStatus('ready');
     } catch {
       // The previous board stays on screen and the state is named: an empty heatmap and a failed
       // request look identical and mean opposite things.
-      setStatus('error');
+      if (id === requestId.current) setStatus('error');
     }
   }, []);
 
@@ -184,12 +196,14 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   // ⚠️ EXCEPT FOR AN ENTITLED READER, WHOSE FIRST PAINT IS WRONG. The SSR board is a statically
   // cached EOD page — correct and fast for everyone else, and stale by definition for someone who
   // is paying for live prices. So the moment entitlement resolves, the real board is fetched.
-  const [first, setFirst] = useState(true);
+  const first = useRef(true);
   useEffect(() => {
-    if (first && !entitled) { setFirst(false); return; }
-    setFirst(false);
+    if (first.current) {
+      first.current = false;
+      if (initial && !entitled) return;
+    }
     load(timeframe, universe, entitled);
-  }, [timeframe, universe, entitled]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [timeframe, universe, entitled, load, initial]);
 
   // ⚠️ A SERVER SNAPSHOT THAT REFRESHES EVERY 15s IS WORTH NOTHING IF THE BROWSER NEVER ASKS AGAIN.
   // This component fetched exactly once, so even a correct payload would have frozen on screen.
@@ -205,10 +219,12 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   // split as the board (`rt=1` is a cache key, never an authorisation) and the same rule that the
   // poll costs a KV read rather than a provider call — one shared snapshot serves every viewer.
   const [movers, setMovers] = useState(initialMovers);
+  const moversRequestId = useRef(0);
   const loadMovers = useCallback(async (rt) => {
+    const id = ++moversRequestId.current;
     try {
       const r = await fetch(`/api/market-movers${rt ? '?rt=1' : ''}`, rt ? { cache: 'no-store' } : undefined);
-      if (r.ok) setMovers(await r.json());
+      if (r.ok) { const next = await r.json(); if (id === moversRequestId.current) setMovers(next); }
     } catch { /* the previous lists stay on screen rather than blanking */ }
   }, []);
 
@@ -237,8 +253,11 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
     return () => clearInterval(id);
   }, [entitled, sessionOpen, loadMovers]);
 
-  const allRows = data?.rows || [];
+  const allRows = data?.rows || EMPTY_ROWS;
   const sectors = useMemo(() => sectorOptions(allRows), [allRows]);
+  useEffect(() => {
+    if (data && sector !== ALL_SECTORS && !sectors.includes(sector)) setSector(ALL_SECTORS);
+  }, [data, sector, sectors]);
   // ⚠️ THE CRAWLABLE HALF OF THE BOARD. Derived from the rows already in `data`, so it costs no
   // query and cannot disagree with the treemap above it. Always built from allRows rather than the
   // sector-filtered `rows`: the table IS the sector comparison, so filtering it to one sector would
@@ -303,7 +322,14 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   // Everything that makes a claim about the numbers therefore reads the PAYLOAD's timeframe. The
   // chips keep using the selected one, because those describe intent rather than data.
   const shownTimeframe = data?.timeframe || timeframe;
+  const shownUniverse = data?.universe || universe;
+  const boardName = shownUniverse === 'all' ? 'All eligible securities' : (universeById(shownUniverse)?.label || 'Selected universe') + ' by market cap';
   const scale = scaleFor(shownTimeframe);
+  const drillSector = (id) => {
+    setSector(id);
+    setShowConstituents(true);
+    requestAnimationFrame(() => document.getElementById('heatmap-constituents')?.scrollIntoView({block:'start'}));
+  };
   const go = (t) => router.push(`/ticker/${encodeURIComponent(t)}`);
 
   const chip = (on) => ({
@@ -313,7 +339,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   });
   const field = {
     fontFamily: "'DM Sans',sans-serif", fontSize: 12.5, color: C.ink, background: C.white,
-    border: `1px solid ${C.border}`, borderRadius: 6, padding: '6px 9px',
+    border: `1px solid ${C.border}`, borderRadius: 6, padding: '6px 9px', maxWidth: '100%',
   };
 
   // The hover card. Positioned to flip and clamp so it survives the top row of tiles and the right
@@ -339,7 +365,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           <div style={{ fontSize: 11, color: C.muted, marginTop: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{row.company}</div>
         )}
         <div style={{ borderTop: `1px solid ${C.surface}`, marginTop: 7, paddingTop: 5 }}>
-          {line(`${timeframe} return`, row.pct == null ? '—' : pctText(row.pct))}
+          {line(`${shownTimeframe} return`, row.pct == null ? '—' : pctText(row.pct))}
           {line('Price', priceText(row.price))}
           {line('Market cap', capText(row.marketCap))}
           {line('Sector', row.sector || SECTOR_OTHER)}
@@ -406,7 +432,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   const SectorTable = () => {
     if (!summary?.market || summary.sectors.length < 2) return null;
     const totalCap = summary.market.marketCap || 0;
-    const narrative = sectorNarrative(summary, { timeframe: shownTimeframe, asOf: longDay(data?.asOf) });
+    const narrative = sectorNarrative(summary, { timeframe: shownTimeframe, asOf: data?.freshness === 'realtime' ? undefined : longDay(data?.asOf) });
     const th = { textAlign: 'left', padding: '6px 10px', fontSize: 10, fontWeight: 700, letterSpacing: '0.04em',
       color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', borderBottom: `1px solid ${C.border}` };
     const thR = { ...th, textAlign: 'right' };
@@ -428,7 +454,9 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
       const baseR = foot ? { ...tdR, fontWeight: 700, background: C.bg } : tdR;
       return (
         <tr key={s.sector}>
-          <th scope="row" style={{ ...base, fontWeight: 700, color: C.ink, whiteSpace: 'nowrap' }}>{s.sector}</th>
+          <th scope="row" style={{ ...base, fontWeight: 700, color: C.ink, whiteSpace: 'nowrap' }}>{foot ? s.sector : <button type="button" data-heatmap-sector={s.sector}
+            onClick={() => drillSector(s.sector)} style={{border:0,padding:0,background:'transparent',color:C.green,font:'inherit',cursor:'pointer',textAlign:'left',textDecoration:'underline'}}
+            title={`View ${s.sector} securities`}>{s.sector}</button>}</th>
           <td style={baseR}>{s.count.toLocaleString('en-US')}</td>
           <td style={baseR}>{capShort(s.marketCap) || <span style={{ color: C.dim }}>&mdash;</span>}</td>
           <td style={baseR}>{share == null ? <span style={{ color: C.dim }}>&mdash;</span> : `${share.toFixed(1)}%`}</td>
@@ -436,6 +464,9 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
             {/* ⚠️ null PRINTS AN EM DASH, NOT 0.00%. Rule 3: "we could not measure this sector" and
                 "this sector did not move" are different findings. */}
             {s.pctCapWeighted == null ? <span style={{ color: C.dim }}>&mdash;</span> : pctText(s.pctCapWeighted)}
+          </td>
+          <td style={{ ...pctStyle(s.pctEqualWeighted), ...(foot ? { background: C.bg } : {}) }}>
+            {pctText(s.pctEqualWeighted)}
           </td>
           <td style={{ ...pctStyle(s.pctMedian), fontWeight: 600, ...(foot ? { background: C.bg } : {}) }}>
             {s.pctMedian == null ? <span style={{ color: C.dim }}>&mdash;</span> : pctText(s.pctMedian)}
@@ -472,8 +503,8 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
               {/* ⚠️ THE METHODOLOGY, VISIBLE RATHER THAN BEHIND AN ICON. An aggregate whose weighting
                   is not stated is not a verifiable number, and this is the one place on the page a
                   reader or an AI search engine can check what the figures mean. */}
-              Weighted return is each security&rsquo;s return weighted by its market capitalization &mdash; the same
-              quantity the tiles above encode as area. The median is the unweighted midpoint of the same
+              Cap-weighted return uses market capitalization. Equal-weighted return gives each measurable security one equal vote.
+              Tiles above are currently sized by {weightMode === EQUAL_WEIGHT ? 'security count' : 'market capitalization'}. The median is the unweighted midpoint of the same
               securities: a wide gap between the two means the move is concentrated in the sector&rsquo;s largest
               names. Securities with no market capitalization or no return for this window are excluded from
               the weighted figure, which is why a sector&rsquo;s security count can exceed its advancing and
@@ -485,7 +516,8 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
                 <th scope="col" style={thR}>Securities</th>
                 <th scope="col" style={thR}>Market cap</th>
                 <th scope="col" style={thR}>Share</th>
-                <th scope="col" style={thR}>Weighted {shownTimeframe}</th>
+                <th scope="col" style={thR}>Cap-weighted {shownTimeframe}</th>
+                <th scope="col" style={thR}>Equal-weighted {shownTimeframe}</th>
                 <th scope="col" style={thR}>Median {shownTimeframe}</th>
                 <th scope="col" style={thR}>Adv / Decl</th>
                 <th scope="col" style={th} className="cp-hm-wide">Largest by market cap</th>
@@ -509,11 +541,11 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
       <div style={{ maxWidth: 1480, margin: '0 auto', padding: '18px 20px 40px' }}>
         <h1 style={{ fontSize: 22, fontWeight: 700, color: C.ink, margin: '0 0 2px' }}>Market Heatmap</h1>
         <div style={{ fontSize: 13, color: C.muted, margin: '0 0 12px' }}>
-          Tiles sized by market capitalization, colored by return over the selected window.
+          Tiles sized by {weightMode === EQUAL_WEIGHT ? 'equal security weights' : 'market capitalization'}, colored by return over the displayed window.
         </div>
 
         {/* ── CONTROLS ── */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }} {...NO_ADS}>
           <div style={{ display: 'flex', gap: 5 }}>
             {TIMEFRAMES.map((t) => (
               <button key={t} onClick={() => setTimeframe(t)} style={chip(timeframe === t)}
@@ -531,8 +563,12 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
             <option value={ALL_SECTORS}>All sectors</option>
             {sectors.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
-          {status === 'loading' && <span style={{ fontSize: 11.5, color: C.dim }}>Loading…</span>}
-          {status === 'error' && <span style={{ fontSize: 11.5, color: C.red }}>Couldn’t refresh — showing the last board.</span>}
+          <select value={weightMode} onChange={e => setWeightMode(e.target.value)} style={field} aria-label="Tile sizing">
+            <option value={CAP_WEIGHT}>Market cap size</option>
+            <option value={EQUAL_WEIGHT}>Equal-weight size</option>
+          </select>
+          {status === 'loading' && <span style={{ fontSize: 11.5, color: C.dim }}>Loading… showing {boardName}, {shownTimeframe}</span>}
+          {status === 'error' && <span style={{ fontSize: 11.5, color: C.red }}>Couldn’t refresh — showing {boardName}, {shownTimeframe}. <button type="button" onClick={()=>load(timeframe, universe, entitled)} style={field}>Retry</button></span>}
         </div>
 
         {/* ── FRESHNESS. Exactly what data this is, and the two sessions it is measured between. ── */}
@@ -589,13 +625,24 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           </div>
         )}
 
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',margin:'8px 0',fontSize:12,color:C.muted}} {...NO_ADS}>
+          <strong style={{color:C.ink}}>{boardName} · {shownTimeframe}{sector !== ALL_SECTORS ? ` · ${sector}` : ''}</strong>
+          <div aria-label={`Return color scale from minus ${scale} to plus ${scale} percent`} style={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}>
+            {[-scale,-scale/2,0,scale/2,scale].map(v=><span key={v} style={{background:heatColor(v,scale),color:'#fff',fontSize:10,fontWeight:700,padding:'4px 6px',borderRadius:3}}>{v>0?'+':''}{v}%</span>)}
+            <span style={{fontSize:10,marginLeft:5}}>Gray = unavailable</span>
+          </div>
+        </div>
+        <HeatmapConstituents key={shownUniverse+'|'+shownTimeframe+'|'+sector} rows={rows} timeframe={shownTimeframe}
+          title={sector === ALL_SECTORS ? 'Selected' : sector} boardName={boardName}
+          open={showConstituents} onToggle={()=>setShowConstituents(v=>!v)} />
+
         {/* ── THE BOARD. Full width and the dominant element on the page: this is what the page is
                for, and the leadership cards read as its summary rather than as its equal. The height
                is a viewport-relative band with a floor and a ceiling, so a wide desktop gets a strong
                landscape treemap without the page becoming a single tall screen of colour. ── */}
         <div className="cp-hm-board" style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
           <HeatmapCanvas rows={data ? rows : null} onPick={go} scale={scale} renderTooltip={renderTooltip}
-            onCoverage={setCoverage} emptyLabel="No securities match this filter."
+            onCoverage={setCoverage} weightMode={weightMode} emptyLabel="No securities match this filter."
             // THE MAP SIZES ITSELF. A fixed clamp knew nothing about how many sectors were on the
             // board, so Top 500 crushed its thinnest sector into 7.7px and clipped the header off the
             // bottom. It now takes the height its own geometry needs and the page scrolls.
@@ -626,10 +673,10 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           ) : null}
           {coverage.hidden > 0 && (
             <span>
-              {coverage.hidden.toLocaleString()} are too small to draw at this size — choose a sector, or a smaller universe, to see them.
+              {coverage.hidden.toLocaleString()} are too small to draw at this size — choose a sector or open the securities list to see them.
             </span>
           )}
-          <span>Color saturates at ±{scale}% for {timeframe}.</span>
+          <span>Color saturates at ±{scale}% for {shownTimeframe}.</span>
         </div>
 
         {/* ── SECTOR PERFORMANCE. Reads as the treemap's own summary, directly beneath it: the

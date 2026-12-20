@@ -153,6 +153,14 @@ const CHECKS = [
   { group: 6, kind: 'fixture', fast: true, name: 'news-ticker-filter',
     label: 'news ticker search and trending filters preserve matches',
     script: 'verify-news-ticker-filter.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'heatmap-layout',
+    label: 'heatmap windows, geometry and eligible universe', script: 'verify-heatmap.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'heatmap-sector-summary',
+    label: 'sector aggregation and missing data', script: 'verify-sector-summary.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'heatmap-presentation',
+    label: 'equal-weight tiles, constituent ordering and entitlement parity', script: 'verify-heatmap-presentation.mjs', pure: true },
+  { group: 6, kind: 'preview', fast: false, name: 'heatmap-interaction-browser',
+    label: 'heatmap sizing, drilldown and mobile constituent interaction', script: 'verify-heatmap-interaction-browser.mjs', needsEnv: 'PREVIEW_URL' },
   // ⚠️ THE PREVIEW IN A REAL BROWSER. Overflow needs layout and a signup gate needs rendered text;
   // neither is visible to a fetch of the HTML. Takes the preview URL in PREVIEW_URL.
   { group: 6, kind: 'preview', fast: false, name: 'screener-evidence-browser',
