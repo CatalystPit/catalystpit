@@ -24,7 +24,7 @@ eq(calculateReviewedCap(ref('META'),{...ctx,session:'2027-01-19',now:Date.parse(
 prices.set('BRK.A',{price:863236.63});prices.set('BRK.B',{price:576.17});
 eq(calc('BRK.B'),480476*863236.63+1403805594*576.17,'Berkshire unlike classes use separate quotes');
 eq(calc('ERIE'),46189068*100+2542/(1/2400)*100,'ERIE conversion ratio is not 1:1');
-eq(calc('TRI'),444962490*100,'TRI excludes preference and founders stock');
+eq(calc('TRI'),433458865*100,'TRI November 6-K supplies updated post-split common shares');
 eq(calc('COIN'),(223729527+41033891)*100,'COIN classes have equal economic rights');
 eq(calc('DASH'),(411998576+23977755)*100,'DASH Class C is zero, A/B are convertible');
 eq(calc('CRWV'),(465847732+90277992)*100,'CoreWeave Class B converts 1:1');
@@ -58,6 +58,11 @@ eq(splitEvidenceOk({ok:true,bars:bars.map((b,i)=>({...b,splitFactor:i===1?2:1}))
 eq(splitEvidenceOk({ok:true,bars:bars.map(b=>({...b,splitFactor:null}))},from,session),false);
 eq(splitEvidenceOk({ok:false,bars},from,session),false);
 eq(new Set(referencePriceRequests(session,now).map(r=>r.ticker)).size,referencePriceRequests(session,now).length,'one split request per listed symbol');
+const requestByTicker=new Map(referencePriceRequests(session,now).map(r=>[r.ticker,r]));
+for (const t of ['BRK.A','BRK.B','BF.A','BF.B','LEN.B','MKC.V','GOOG','GOOGL','TRI']) {
+  eq(requestByTicker.get(t)?.vendorTicker,t.replace('.','-'),'Tiingo uses a vendor symbol without changing canonical '+t);
+}
+eq(requestByTicker.get('TRI')?.from,'2026-10-31','post-split count requires evidence only after the reported date');
 for (const r of CAP_REFERENCE) {
  eq(/^https:\/\/www\.sec\.gov\/Archives\/edgar\/data\//.test(r.source),true);
  eq(r.legs.every(l=>Number.isSafeInteger(l.shares)&&l.shares>0&&l.sharesPerQuote>0),true);
@@ -65,6 +70,8 @@ for (const r of CAP_REFERENCE) {
 const screener=readFileSync(new URL('../src/lib/screener-data.js',import.meta.url),'utf8');
 const fundamentals=readFileSync(new URL('../src/lib/sec/run-fundamentals-ingest.mjs',import.meta.url),'utf8');
 const heatmap=readFileSync(new URL('../src/lib/heatmap/heatmap-store.js',import.meta.url),'utf8');
+eq(screener.includes('getDailyBars(r.vendorTicker,{from:r.from,to:r.to})'),true,'use vendor-specific class symbol');
+eq(screener.includes('splitChecks.set(r.ticker,splitEvidenceOk(result,r.from,r.to))'),true,'evidence stays keyed by canonical symbol');
 eq(screener.includes('publishedCap(t,typeByT.get(t),m?.marketCap,capReview.caps)'),true);
 eq(screener.includes('singleSecurityCap({price:bar?.close'),true);
 eq(fundamentals.includes('singleSecurityCap({'),true);

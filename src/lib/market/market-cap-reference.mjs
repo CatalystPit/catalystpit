@@ -1072,21 +1072,22 @@ export const CAP_REFERENCE = [
     "tickers": [
       "TRI"
     ],
-    "accession": "0001193125-26-094222",
-    "filingDate": "2026-03-05",
-    "form": "40-F",
-    "source": "https://www.sec.gov/Archives/edgar/data/1075124/000119312526094222/tri-20251231_htm.xml",
+    "accession": "0001193125-26-456883",
+    "filingDate": "2026-11-11",
+    "form": "6-K",
+    "source": "https://www.sec.gov/Archives/edgar/data/1075124/000119312526456883/d129320dex991.htm",
     "basis": "listed-common-equity",
     "legs": [
       {
         "ticker": "TRI",
-        "shares": 444962490,
-        "asOf": "2025-12-31",
-        "member": "ifrs-full:OrdinarySharesMember",
+        "shares": 433458865,
+        "asOf": "2026-10-31",
+        "member": null,
         "sharesPerQuote": 1
       }
     ],
-    "maxAgeDays": 400,
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1075124/000119312526094222/tri-20251231_htm.xml",
     "excluded": "Preference shares and special founders share, not ordinary common equity."
   },
   {

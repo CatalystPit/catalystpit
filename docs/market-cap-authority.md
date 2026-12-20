@@ -14,7 +14,9 @@ Reviewed December 20, 2026. The signed-out public screener and heatmap exposed t
 
 ## Evidence
 
-Each entry in `src/lib/market/market-cap-reference.mjs` includes the exact SEC XBRL instance link, accession, filing date, count date and class member. Listed class mappings are explicit, including GOOG/GOOGL, BRK.A/B, LEN/LEN.B, BF.A/B, NWS/NWSA, and MKC/MKC.V. Meta's existing structure and conversion terms have a fixed review cutoff. TSM's 5:1 ADS terms are in its annual report; ARM's 1:1 and PDD's 4:1 terms are on their annual cover pages. Other valuation evidence includes:
+Tiingo class-share split-history requests use a dash in the vendor symbol but retain the canonical dot symbol for internal evidence and pricing. Thomson Reuters uses the [November 11, 2026 SEC 6-K exhibit](https://www.sec.gov/Archives/edgar/data/1075124/000119312526456883/d129320dex991.htm) reporting 433,458,865 common shares outstanding at October 31, after the May reverse split; the previous annual count is no longer used.
+
+Each entry in `src/lib/market/market-cap-reference.mjs` includes the exact SEC filing or exhibit link, accession, filing date, count date and class member. Listed class mappings are explicit, including GOOG/GOOGL, BRK.A/B, LEN/LEN.B, BF.A/B, NWS/NWSA, and MKC/MKC.V. Meta's existing structure and conversion terms have a fixed review cutoff. TSM's 5:1 ADS terms are in its annual report; ARM's 1:1 and PDD's 4:1 terms are on their annual cover pages. Other valuation evidence includes:
 
 - Datadog [2026 Q3 10-Q](https://www.sec.gov/Archives/edgar/data/1561550/000162828026070292/ddog-20260930.htm), equal economic rights except voting and conversion.
 - Robinhood [2025 10-K](https://www.sec.gov/Archives/edgar/data/1783879/000178387926000029/hood-20251231.htm), one-for-one conversion.

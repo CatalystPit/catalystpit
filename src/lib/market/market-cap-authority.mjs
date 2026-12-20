@@ -42,13 +42,15 @@ export function singleCommonListings(index, types) {
 export function referencePriceRequests(session, now=Date.now()) {
   if (!day(session) || !isTradingDay(session) || session>lastCompletedSession(now) ||
       days(session,lastCompletedSession(now))>7) return [];
+  // Reviewed US listing symbols are canonical internally; Tiingo uses dashes
+  // for class suffixes. Never rename the stored ticker or the split-evidence key.
   const req=new Map();
   for (const ref of CAP_REFERENCE) {
     if (ref.validBefore && session>=ref.validBefore) continue;
     for (const leg of ref.legs) {
       if (days(leg.asOf,session)<0 || days(leg.asOf,session)>ref.maxAgeDays) continue;
       const old=req.get(leg.ticker);
-      if (!old || leg.asOf<old.from) req.set(leg.ticker,{ticker:leg.ticker,from:leg.asOf,to:session});
+      if (!old || leg.asOf<old.from) req.set(leg.ticker,{ticker:leg.ticker,vendorTicker:leg.ticker.replace('.', '-'),from:leg.asOf,to:session});
     }
   }
   return [...req.values()];
