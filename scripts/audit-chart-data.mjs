@@ -6,6 +6,7 @@ import { writeFile } from 'node:fs/promises';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
 import { lastCompletedSession, previousTradingDay, sessionsSince } from '../src/lib/market/market-session.mjs';
 import { rsiLatest } from '../src/lib/chart/chart-indicators.mjs';
+import { analyzeSeries } from '../src/lib/price-continuity.mjs';
 
 if (!process.env.DATABASE_URL_READONLY) throw new Error('Missing DATABASE_URL_READONLY — audit NOT run');
 const db = neon(process.env.DATABASE_URL_READONLY);
@@ -83,7 +84,8 @@ issue('unlicensed_stored', candles.filter(r=>r.unlicensed).map(r=>({ticker:r.tic
 issue('invalid_licensed_candles', candles.filter(r=>r.invalid).map(r=>({ticker:r.ticker,rows:r.invalid})), 'structural OHLC or volume violations');
 issue('uncompleted_or_weekend', candles.filter(r=>r.after_completed||r.weekends).map(r=>({ticker:r.ticker,afterCompleted:r.after_completed,weekends:r.weekends})), 'daily data beyond close or on a weekend');
 issue('duplicate_days', candles.filter(r=>r.duplicate_days), 'more than one stored candle for symbol/date');
-const scope=universe.filter(r=>r.asset_type==='stock'||r.asset_type==='etf');
+const stockEtf=assetType=>['stock','etf'].includes(String(assetType||'').toLowerCase());
+const scope=universe.filter(r=>stockEtf(r.asset_type));
 const coverage = rows => rows.map(r=>({ticker:r.ticker,assetType:r.asset_type,exchange:r.exchange,
   price:r.price,ipoDate:date(r.ipo_date),bars:cm.get(r.ticker)?.licensed||0,
   earliest:cm.get(r.ticker)?.earliest||null,latest:cm.get(r.ticker)?.latest||null}));
@@ -91,8 +93,8 @@ const missing=coverage(universe.filter(r=>!cm.get(r.ticker)?.latest));
 const stale=coverage(universe.filter(r=>cm.get(r.ticker)?.latest && cm.get(r.ticker).latest!==completed));
 issue('no_licensed_completed_history', missing, 'all screener rows, including non-stock/unclassified');
 issue('stale_licensed_history', stale.map(r=>({...r,sessionsBehind:sessionsSince(r.latest,now)})), 'last completed candle predates market session; classify before repair');
-report.coverage = {stockEtf:scope.length,stockEtfNoHistory:missing.filter(r=>['stock','etf'].includes(r.assetType)).length,
- stockEtfStale:stale.filter(r=>['stock','etf'].includes(r.assetType)).length,
+report.coverage = {stockEtf:scope.length,stockEtfNoHistory:missing.filter(r=>stockEtf(r.assetType)).length,
+ stockEtfStale:stale.filter(r=>stockEtf(r.assetType)).length,
  stockEtfCurrent:scope.filter(r=>cm.get(r.ticker)?.latest===completed).length,
  allScreenerCurrent:universe.filter(r=>cm.get(r.ticker)?.latest===completed).length,
  cachedOutsideScreener:candles.filter(r=>!map.has(r.ticker)).length};
@@ -103,7 +105,7 @@ section('3. Reconcile current closes and technical values across the screener');
 // last 253 sessions and a 400-calendar-day history. Report differences against both;
 // do not call a noncomparable stale series a passing comparison.
 const ready=universe.filter(r=>cm.get(r.ticker)?.latest===completed);
-const missingTechnical=[], priceDiff=[], changeDiff=[], rsiDiff=[], smaDiff=[], gaps=[];
+const missingTechnical=[], priceDiff=[], changeDiff=[], rsiDiff=[], smaDiff=[], gaps=[], continuity=[];
 let comparedPrice=0, comparedChange=0, comparedRSI=0, comparedSMA=0;
 const windowFrom=new Date(new Date(completed+'T00:00:00Z').getTime()-400*86400000).toISOString().slice(0,10);
 const spy=await query(`select date::text from ticker_daily_candles
@@ -120,6 +122,8 @@ for (let i=0;i<ready.length;i+=500) {
     const s=map.get(b.ticker), cs=b.closes.map(Number), dates=b.dates;
     const first=cs.length?dates[0]:null, last=cs.at(-1);
     if (!cs.length || dates.at(-1)!==completed || cs.some(n=>!Number.isFinite(n)||n<=0)) continue;
+    const quality=analyzeSeries(cs.map((close,j)=>({close,date:dates[j]})));
+    if(quality.breaks.length) continuity.push({ticker:b.ticker,lastBreak:quality.lastBreak,breaks:quality.breaks});
     if (isNum(s.price)) {comparedPrice++; if(!closeEnough(s.price,last,0.0001)) priceDiff.push({ticker:b.ticker,stored:s.price,close:last,updatedAt:s.updated_at});}
     else priceDiff.push({ticker:b.ticker,stored:null,close:last,updatedAt:s.updated_at});
     if (dates.at(-2)===prior) {
@@ -145,13 +149,14 @@ for (let i=0;i<ready.length;i+=500) {
   }
   if ((i/500)%10===0) console.log(`  compared batch ${i/500+1} of ${Math.ceil(ready.length/500)}`);
 }
-report.compared={eligibleCurrent:ready.length,price:comparedPrice,change:comparedChange,rsi:comparedRSI,sma:comparedSMA};
+report.compared={relativeVolumePresent:universe.filter(r=>isNum(r.rel_vol)).length, volumePresent:universe.filter(r=>isNum(r.volume)).length,eligibleCurrent:ready.length,price:comparedPrice,change:comparedChange,rsi:comparedRSI,sma:comparedSMA};
 console.log('COMPARED '+JSON.stringify(report.compared));
 issue('price_disagreement_or_missing',priceDiff,'latest licensed close vs screener price (timestamps included for investigation)');
 issue('change_disagreement_or_missing',changeDiff,'matching two completed sessions vs stored daily change');
 issue('rsi_disagreement',rsiDiff,'both shipped calculation windows differ by more than 0.5 points');
 issue('sma_disagreement',smaDiff,'stored moving average differs from candle arithmetic');
 issue('technical_missing',missingTechnical,'enough valid bars but absent technical');
+issue('possible_price_series_breaks',continuity,'sustained level changes detected by existing continuity authority; split or symbol history needs confirmation');
 issue('internal_session_gaps',gaps,'SPY traded but this ticker had no bar within observed history; possible halt/illiquidity');
 issue('relative_volume_disagreement',universe.filter(r=>isNum(r.rel_vol) &&
  (!isNum(r.volume)||!isNum(r.avg_vol)||Number(r.avg_vol)<=0||!closeEnough(r.rel_vol,Number(r.volume)/Number(r.avg_vol),0.01))),
@@ -178,7 +183,7 @@ console.log('DISCLOSURES '+JSON.stringify(report.disclosures));
 issue('insider_open_market_missing_value',form.filter(r=>r.zero_or_missing_value>0),'actual P/S disclosures with zero or missing value; current positive-dollar timeline predicate may omit them');
 issue('insider_action_disagreement',form.filter(r=>r.wrong_action>0),'stored action disagrees with SEC transaction code');
 issue('insider_reversed_clock_or_accession',form.filter(r=>r.reversed_clock||r.missing_accession),'source row needs investigation, never invent date or link');
-issue('insider_timeline_cap',form.filter(r=>r.rows>4000),'raw rows above timeline cap (upper bound; actual gated rows may be fewer)');
+issue('insider_timeline_cap',form.filter(r=>r.rows>4000),'source rows above the former 4000-row timeline cap; verify served timeline independently');
 issue('congress_timeline_cap',congress.filter(r=>r.rows>2000),'disclosure rows above timeline cap');
 issue('congress_identity_or_clock',congress.filter(r=>r.reversed_clock||r.unknown_member),'source identity/date needs investigation');
 issue('catalyst_timeline_cap',catalyst.filter(r=>r.rows>2000),'8-K source rows above timeline cap');
