@@ -360,7 +360,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
   const politicians = data?.politicians || [];
   const catalysts = data?.catalysts || [];
   const timeStr = lastUp ? lastUp.toLocaleTimeString("en-US", {hour:"2-digit", minute:"2-digit", timeZone:"America/New_York"}) : "--:--";
-  // Index quotes for the MARKETS card: prefer /api/quotes, fall back to the already-loaded ticker tape.
+  // ETF quotes for the MARKETS card: prefer /api/quotes, fall back to the already-loaded ticker tape.
   const tapeMap = {};
   tickersPriced.forEach((t) => { if (t.sym) tapeMap[t.sym] = { price: t.price, changePct: t.chg }; });
   const idxQ = (sym) => idxQuotes[sym] || tapeMap[sym] || null;
@@ -398,16 +398,16 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
         {/* LEFT */}
         <div style={{display:"flex", flexDirection:"column", gap:16, minWidth:0}}>
 
-          {/* MARKETS — index candlestick charts (daily) */}
+          {/* MARKETS — ETF candlestick charts (daily) */}
           <div style={{background:C.white, border:`1px solid ${C.border}`, borderRadius:8, overflow:"hidden"}}>
             <div style={{padding:"10px 16px", borderBottom:`1px solid ${C.border}`, background:C.surface,
               display:"flex", alignItems:"center", gap:7}}>
               <Dot/>
-              <span style={{fontSize:13, fontWeight:600, color:C.ink}}>MARKETS</span>
+              <span style={{fontSize:13, fontWeight:600, color:C.ink}}>MARKET ETFs</span>
               <span style={{marginLeft:"auto", fontFamily:"'DM Sans',sans-serif", fontSize:9, color:C.dim, letterSpacing:"0.8px"}}>DAILY</span>
             </div>
             {/* Two columns give each chart ~180px at 390px and ~145px at 320px, which is below what
-                the widget can draw: the right column was visibly clipped at 390 and the S&P 500
+                the widget can draw: the right column was visibly clipped at 390 and the SPY
                 cell rendered EMPTY at 320. `.cp-mkt-grid` collapses to one column ≤430px, where a
                 full-width chart has room. Unchanged above that. */}
             <div className="cp-mkt-grid" style={{display:"grid", gridTemplateColumns:"1fr 1fr", gap:1, background:C.border}}>
@@ -417,10 +417,10 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                   equity pipeline as the other three, so this tile has no special case anywhere:
                   same quote source, same bars endpoint, same chart. No VIX value is sourced,
                   synthesised, proxied or retained for it. */}
-              {[["SPY","S&P 500"],["QQQ","Nasdaq"],["DIA","Dow"],["UVXY","UVXY"]].map(([sym,label]) => { const q = idxQ(sym); return (
-                <div key={sym} style={{background:C.white, padding:"8px 10px"}}>
+              {IDX_SYMS.map((sym) => { const q = idxQ(sym); return (
+                <div key={sym} data-market-etf={sym} style={{background:C.white, padding:"8px 10px"}}>
                   <div style={{display:"flex", alignItems:"baseline", gap:6, marginBottom:4, flexWrap:"wrap"}}>
-                    <span style={{fontSize:10.5, fontWeight:700, color:C.muted, letterSpacing:"0.3px"}}>{label}</span>
+                    <span style={{fontSize:10.5, fontWeight:700, color:C.muted, letterSpacing:"0.3px"}}>{sym}</span>
                     {q?.price != null && <span className="cp-num" style={{fontSize:11, fontWeight:600, color:C.ink}}>{q.price >= 1000 ? (+q.price).toLocaleString(undefined,{maximumFractionDigits:2}) : (+q.price).toFixed(2)}</span>}
                     {q?.changePct != null && <span className="cp-num" style={{fontSize:10.5, fontWeight:600, color:q.changePct >= 0 ? C.green : C.red}}>{q.changePct > 0 ? "+" : ""}{q.changePct.toFixed(2)}%</span>}
                   </div>
@@ -430,7 +430,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             </div>
           </div>
 
-          {/* MARKET BREADTH — directly beneath the four index charts. Reads one precomputed snapshot;
+          {/* MARKET BREADTH — directly beneath the four ETF charts. Reads one precomputed snapshot;
               the market-wide calculation happens in /api/cron/market-breadth, not here. */}
           <MarketBreadth />
 

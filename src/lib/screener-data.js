@@ -1590,7 +1590,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       for (let i=0;i<requests.length && Date.now()<deadline;i+=8) {
         await Promise.all(requests.slice(i,i+8).map(async r=>{
           try {
-            const result=await getDailyBars(r.ticker,{from:r.from,to:r.to});
+            const result=await getDailyBars(r.vendorTicker,{from:r.from,to:r.to});
             splitChecks.set(r.ticker,splitEvidenceOk(result,r.from,r.to));
           } catch { splitChecks.set(r.ticker,false); }
         }));
