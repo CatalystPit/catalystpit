@@ -43,9 +43,12 @@ export function selectIndexCompanies(rows, membership) {
   const allowed=new Set(membership.tickers);
   const best=new Map();
   for (const r of rows) {
-    if (!allowed.has(r.ticker) || !(r.marketCap>0)) continue;
+    if (!allowed.has(r.ticker)) continue;
     const key=indexCompanyKey(r.ticker), prev=best.get(key);
-    if (!prev || r.avgVol>prev.avgVol || (r.avgVol===prev.avgVol && r.marketCap>prev.marketCap)) best.set(key,r);
+    // Prefer a class with a known cap, then select by liquidity.
+    const cap = Number.isFinite(r.marketCap) && r.marketCap > 0;
+    const prevCap = Number.isFinite(prev?.marketCap) && prev.marketCap > 0;
+    if (!prev || (cap && !prevCap) || (cap === prevCap && (r.avgVol>prev.avgVol || (r.avgVol===prev.avgVol && r.marketCap>prev.marketCap)))) best.set(key,r);
   }
   return [...best.values()].sort((a,b)=>b.marketCap-a.marketCap || a.ticker.localeCompare(b.ticker));
 }
@@ -54,6 +57,7 @@ export function membershipCoverage(index, rows) {
   const {tickers,...meta}=index;
   const represented=new Set(rows.map(r=>indexCompanyKey(r.ticker)));
   return {...meta, representedCompanies:represented.size,
+    missingMarketCapCompanies:rows.filter(r=>!(Number.isFinite(r.marketCap)&&r.marketCap>0)).map(r=>indexCompanyKey(r.ticker)),
     missingCompanies:[...new Set(tickers.map(indexCompanyKey))].filter(t=>!represented.has(t))};
 }
 export const indexSnapshotKey = index => 'index-'+index.id+'-'+(index.effectiveAt||index.reviewedAt);

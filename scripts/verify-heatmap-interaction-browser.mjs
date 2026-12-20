@@ -42,6 +42,8 @@ try{
    assert.ok(sector,'Technology sector exists');
    await select('select[aria-label="Sector"]',sector);
    await b.waitFor('document.querySelector("#hm-constituents-title").textContent.includes("Technology")');
+   await select('select[aria-label="Tile sizing"]','cap');
+   await b.waitFor("document.body.innerText.includes('Tiles sized by market capitalization')");
    const cap=await tiles();
    assert.ok(cap.length>2);
    await select('select[aria-label="Tile sizing"]','equal');

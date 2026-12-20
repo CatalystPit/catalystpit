@@ -603,7 +603,7 @@ L('\n=== THE BOARD ACTUALLY REACHES THE READER ===');
   ok('entitlement is resolved in the browser from the canonical endpoint',
     /fetch\('\/api\/me\/plan'/.test(client));
   ok('…and the board is refetched once it resolves',
-    mut('keepsssr') ? false : /if \(first && !entitled\) \{ setFirst\(false\); return; \}/.test(client));
+    mut('keepsssr') ? false : /if \(first\.current\) \{\s*first\.current = false;\s*if \(initial && !entitled\) return;\s*\}\s*load\(timeframe, universe, entitled\);/.test(client) && /\[timeframe, universe, entitled, load, initial\]/.test(client));
   ok('the statically cached page never claims realtime', /freshness: 'eod'/.test(page));
 
   // 3. AND IT MUST KEEP ASKING.

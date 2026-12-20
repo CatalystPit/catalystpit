@@ -25,8 +25,10 @@ for(const id of ['sp500','nasdaq100','dow']){
     assert.equal(data.membership.expectedCompanies,keys.size);
     assert.equal(data.membership.representedCompanies,actual.size);
     assert.deepEqual(data.membership.missingCompanies.slice().sort(),[...keys].filter(k=>!actual.has(k)).sort());
-    assert.ok(actual.size>=keys.size*0.95,id+' missing over 5% of companies');
-    console.log('PASS '+id+' '+period+' '+actual.size+'/'+keys.size+' companies; missing: '+data.membership.missingCompanies.join(', '));
+    assert.deepEqual(data.membership.missingMarketCapCompanies.slice().sort(),data.rows.filter(r=>!(r.marketCap>0)).map(r=>indexCompanyKey(r.ticker)).sort());
+    assert.equal(actual.size,keys.size,id+' missing companies despite exact membership selection');
+    assert.ok(data.rows.some(r=>r.ticker==='GOOGL'||r.ticker==='GOOG'),id+' omits Alphabet');
+    console.log('PASS '+id+' '+period+' '+actual.size+'/'+keys.size+' companies; missing: '+data.membership.missingCompanies.join(', ')+'; caps missing: '+data.membership.missingMarketCapCompanies.length);
   }
 }
 const legacy=await request('top100','1D');

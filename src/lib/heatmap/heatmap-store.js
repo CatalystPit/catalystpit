@@ -115,8 +115,8 @@ export async function heatmapUniverse(limit = 500, index = null) {
   //
   // The ratio is not in our data and cannot be guessed per ticker, so the derivation is gone rather
   // than bounded by a plausibility threshold: a cap we cannot compute correctly is one we should not
-  // draw. Securities with no stored cap stay off the board, and the board says less rather than
-  // something false.
+  // draw. Legacy size rankings require a stored cap. Named index members without one remain
+  // visible in equal-weight sizing, never assigned an invented cap.
   const res = await db.execute(sql`
     select s.ticker,
            coalesce(s.company, i.name, m.name) as company,
@@ -127,7 +127,7 @@ export async function heatmapUniverse(limit = 500, index = null) {
       left join screener_meta     m on m.ticker = s.ticker
       left join security_identity i on i.ticker = s.ticker
       ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
-     where coalesce(s.market_cap, m.market_cap) > 0
+     where ${index ? sql`true` : sql`coalesce(s.market_cap, m.market_cap) > 0`}
        -- ⚠️ THE RESOLVED TYPE, NOT screener_meta's STALE COPY. See heatmap-universe.mjs: that
        -- column disagrees with the venue's own symbol directory on 6,000+ securities and cannot be
        -- corrected, so filtering on it put 7.75% notes, SPAC units, warrants and closed-end funds
@@ -141,7 +141,7 @@ export async function heatmapUniverse(limit = 500, index = null) {
     ticker: String(r.ticker),
     company: r.company || null,
     sector: r.sector || null,
-    marketCap: Number(r.market_cap) || null,
+    marketCap: Number(r.market_cap) > 0 ? Number(r.market_cap) : null,
     avgVol: Number(r.avg_vol) || 0,
   }));
 
