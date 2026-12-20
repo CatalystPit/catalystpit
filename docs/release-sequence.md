@@ -25,7 +25,15 @@ change ships before the data it corrects.** Each stage leaves the product correc
 |---|---|
 | database | `neondb` · role `neondb_owner` |
 | WAL LSN | `19/9A1049A8` |
-| UTC | `2026-12-20T16:54:46Z` |
+| UTC | `2026-12-20T11:54:46Z` |
+
+⚠️ **THIS TIMESTAMP WAS RECORDED FIVE HOURS LATE AND IS CORRECTED HERE.** The capture read
+`now() at time zone 'utc'`, but this server's `TimeZone` is already **GMT**, so `now()` is UTC
+already — `AT TIME ZONE 'utc'` stripped the zone to a naive timestamp, which the driver then handed
+back re-tagged as UTC, adding five hours. A restore point five hours late would restore to a moment
+*after* the migrations and after whatever else ran, which is the opposite of what it is for. The LSN
+is exact and was never affected. On this database use `now()` as it stands, and cross-check any
+recorded time against an independent clock — the GitHub deployment log is what caught this one.
 
 Neon point-in-time restore covers this within its history retention window. No branch was taken, so
 no storage cost was added.
@@ -98,9 +106,20 @@ which is not the one first proposed. Three differences, all deliberate:
   a read privilege alters no data, and the role has never held a write privilege — verified before and
   after: *non-SELECT privileges: NONE*.
 
-## Stage 4 — merge and deploy the code
+## Stage 4 — merge and deploy the code (**done 2026-12-20**)
 
-Merge `integration/all-three` into `main`; Vercel deploys from `origin/main`.
+Merged as `868a829` (PR #13, merge commit; `a78b47a` and PR #15's `e8c5ef7` both remain ancestors).
+Vercel Production deployment of `868a829` succeeded at `2026-12-20T12:21:14Z`.
+
+**Verified on production, not inferred:** `/market-discovery` serves 200; `/scan` carries the
+cross-source section, its rows and the absence-is-not-evidence sentence in the served bytes;
+`/api/insiders?view=notable` carries `valueWithheld`; `/api/screener` rows carry
+`insiderValueWithheld` and `insiderEconDuplicates` from 0035. The app exposes no commit SHA, so each
+of these is a behaviour only this release's code produces.
+
+**`/api/insiders`: all 45 view × window combinations answered 200** with a real payload —
+`scripts/verify-insiders-api.mjs`, which exists because one window is not a test of a route whose
+window decides its cache key.
 
 What changes on deploy, in the order a reader would notice it:
 
