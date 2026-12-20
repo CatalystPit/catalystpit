@@ -32,7 +32,8 @@
 // that single record (`facts.totalValueLabel`). Two records on one bar do not get their values
 // added together — that would be this file inventing a total — they get a count instead.
 //
-// Pure: no DOM, no chart library, no imports.
+// Pure: no DOM or chart library.
+import { markerLabelFor } from './evidence-markers.mjs';
 
 /** How many inline labels an exported chart may carry before it stops being a price chart. */
 export const MAX_SHARE_LABELS = 6;
@@ -88,14 +89,13 @@ export function shareMarkerLabel(group) {
   const family = group?.family;
   if (!LABELLED_FAMILIES.has(family)) return null;
   const items = Array.isArray(group?.items) ? group.items : [];
-  const n = items.length;
-  const dir = group?.direction;
-  const word = dir === 'negative' ? 'Insider Sell'
-    : dir === 'mixed' ? 'Insider activity'
-      : 'Insider Buy';
-  if (n > 1) return `${word}${dir === 'mixed' ? '' : 's'} ×${n}`;
-  const value = items[0]?.facts?.totalValueLabel;
-  return value ? `${word} ${value}` : word;
+  if (group.direction === 'mixed') return 'INSIDER ACTIVITY' + (items.length > 1 ? ` (${items.length} EVENTS)` : '');
+  if (!items.length) return null;
+  // The chart and image now read the same canonical facts, including the
+  // distinction between reporting persons, entries, events and planned sales.
+  return markerLabelFor(items.map(item => ({
+    family: 'insider', direction: group.direction, ...item,
+  }))) || null;
 }
 
 /**
