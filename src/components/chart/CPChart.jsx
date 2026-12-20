@@ -1070,7 +1070,7 @@ export default function CPChart({
   function viewportMarkers(markers) {
     const ts = chartRef.current?.timeScale();
     if (!ts) return markers;
-    try { return layoutMarkerLabels(markers, time => ts.timeToCoordinate(time), ts.width()); }
+    try { return layoutMarkerLabels(markers, time => ts.timeToCoordinate(time), ts.width(), evidenceVisRef.current?.congressLabels); }
     catch { return markers; }
   }
 

@@ -34,6 +34,7 @@
 // single disclosures are big enough to stand alone, with stated thresholds and a version string.
 // The chart asks it; it does not hold an opinion of its own about what is significant.
 import { highSignificance, roleWord } from '../consensus/high-significance.mjs';
+import { congressLabelMode } from './evidence-visibility.mjs';
 
 // ── family appearance ────────────────────────────────────────────────────────
 // Concrete hex, never `var(--cp-*)`: these are painted on a canvas, which cannot resolve CSS
@@ -416,24 +417,32 @@ function compactCongressText(text) {
 }
 
 /**
- * The viewport may shorten a visible purchase/discretionary-sale or Congress label,
- * but never erase it.
+ * Insider purchase/discretionary-sale labels never disappear because of crowding.
  * Planned and unknown-plan arrows arrive with empty text and stay popup-only.
- * Reserve insider and Congressional labels first, then expand them where space permits.
- * Other family labels remain collision-aware; every marker and all of its
- * click/hover evidence remain attached to exactly the same candle.
+ * Smart Congress labels use spare horizontal space after insider arrows are
+ * reserved. All labels retains the previous unrestricted text behavior, while
+ * Dots only changes just the text. All modes preserve the marker and popup.
  */
-export function layoutMarkerLabels(markers, coordinateForTime, width) {
-  if (!Array.isArray(markers) || !Number.isFinite(width) || width <= 0) return markers || [];
+export function layoutMarkerLabels(markers, coordinateForTime, width, mode = 'smart') {
+  if (!Array.isArray(markers)) return markers || [];
+  const congressMode = congressLabelMode(mode);
+  // Dots-only must still take effect before the chart has measured its viewport.
+  if (!Number.isFinite(width) || width <= 0) {
+    return congressMode === 'dots' ? markers.map(m => isCongressMarker(m) && m.text ? { ...m, text: '' } : m) : markers;
+  }
   const box = (x, text) => {
-    const extent = Math.min(width, text.length * 7 + 14) / 2;
+    // A conservative text width plus padding. Do not clamp long words to the
+    // viewport: a label wider than the chart simply cannot fit in Smart mode.
+    const extent = (text.length * 7 + 14) / 2;
     return { l: x - extent, r: x + extent };
   };
   const candidates = markers.map((m, index) => {
     if (!m.text) return null;
+    const congress = isCongressMarker(m);
+    if (congress && congressMode === 'dots') return null;
     const x = coordinateForTime(m.time);
     if (!Number.isFinite(x) || x < 0 || x > width) return null;
-    return { index, m, x, arrow: isInsiderArrow(m), congress: isCongressMarker(m) };
+    return { index, m, x, arrow: isInsiderArrow(m), congress };
   }).filter(Boolean);
   candidates.sort((a, b) => Number(b.arrow || b.congress) - Number(a.arrow || a.congress)
     || Number(b.arrow) - Number(a.arrow)
@@ -443,24 +452,31 @@ export function layoutMarkerLabels(markers, coordinateForTime, width) {
   const laneFor = c => intervals[c.m.position] || intervals.aboveBar;
   const fits = (c, rect) => rect.l >= 0 && rect.r <= width
     && !laneFor(c).some(v => v.index !== c.index && rect.l < v.r && rect.r > v.l);
-
-  // A neighboring label can block the long form, not the transaction label.
-  // Lightweight Charts stacks markers sharing a bar; very dense neighboring
-  // bars can still be zoomed in for space. Never silence a visible insider
-  // transaction label or Congressional trade label. Popup-only arrows have no text.
-  for (const c of candidates.filter(c => c.arrow || c.congress)) {
-    const text = c.arrow ? compactArrowText(c.m.text) : compactCongressText(c.m.text);
+  const reserve = (c, text, rect = box(c.x, text)) => {
     labels.set(c.index, text);
-    laneFor(c).push({ index: c.index, ...box(c.x, text) });
-  }
-  for (const c of candidates) {
-    const rect = box(c.x, c.m.text);
-    if (!fits(c, rect)) continue;
-    labels.set(c.index, c.m.text);
     const lane = laneFor(c);
     const i = lane.findIndex(v => v.index === c.index);
     if (i >= 0) lane[i] = { index: c.index, ...rect };
     else lane.push({ index: c.index, ...rect });
+  };
+
+  // Insider labels keep their existing priority, and All mode preserves all
+  // visible Congress text. Smart mode does not pre-reserve Congressional text;
+  // its labels have to fit beside the already-visible arrows.
+  for (const c of candidates.filter(c => c.arrow || (c.congress && congressMode === 'all'))) {
+    reserve(c, c.arrow ? compactArrowText(c.m.text) : compactCongressText(c.m.text));
+  }
+  for (const c of candidates) {
+    const rect = box(c.x, c.m.text);
+    if (fits(c, rect)) {
+      reserve(c, c.m.text, rect);
+      continue;
+    }
+    if (c.congress && congressMode === 'smart') {
+      const compact = compactCongressText(c.m.text);
+      const compactRect = box(c.x, compact);
+      if (fits(c, compactRect)) reserve(c, compact, compactRect);
+    }
   }
   return markers.map((m, i) => {
     const text = labels.get(i) ?? '';

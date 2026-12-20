@@ -239,7 +239,7 @@ sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
   const pm = buildEvidenceMarkers([pelosi],DAILY).markers[0];
   check('Nancy Pelosi purchase is a named purple dot', pm.text==='Nancy Pelosi BUY' && pm.shape==='circle' && pm.color===markerPalette('light').congress);
   check('a real built Congressional marker stays labeled even at the viewport edge',
-    layoutMarkerLabels([pm],()=>4,320)[0].text==='N. Pelosi BUY');
+    layoutMarkerLabels([pm],()=>4,320,'all')[0].text==='N. Pelosi BUY');
   check('named Congressional sale remains purple and says SELL',
     markerLabelFor([{...pelosi,facts:{...pelosi.facts,disclosedSide:congressDisclosureSide([{action:'SELL_PARTIAL'}])}}])==='Nancy Pelosi SELL');
   check('mixed disclosure is not called a buy only',
@@ -263,7 +263,7 @@ sec('ZOOM-AWARE LABELS');
     {id:'b|congress',time:'b',position:'aboveBar',shape:'circle',size:1,text:'Nancy Pelosi BUY',color:'#5A2A98'},
     {id:'c',time:'c',position:'belowBar',shape:'arrowUp',size:2.6,text:'CEO BUY $1M'},
   ];
-  const compressed = layoutMarkerLabels(m, t=>({a:180,b:200,c:200}[t]), 400);
+  const compressed = layoutMarkerLabels(m, t=>({a:180,b:200,c:200}[t]), 400, 'all');
   check('crowded insider and Congressional markers both retain their meaning',
     compressed[0].text.includes('SELL $255K') && compressed[1].text==='N. Pelosi BUY' && compressed[2].text===m[2].text);
   check('decluttering preserves every clickable marker and its identity/color',
@@ -287,7 +287,7 @@ sec('ZOOM-AWARE LABELS');
     {id:'sep24|institution',time:'sep24',position:'aboveBar',shape:'circle',size:1,color:'#B59427',text:'2'},
   ];
   for (const width of [320, 768, 1440]) {
-    const dense = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width);
+    const dense = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width,'all');
     check('discretionary buys and sells retain text at '+width+'px',
       dense[0].text.includes('SELL $616K') && dense[2].text.includes('SELL $919K') && dense[3].text.includes('BUY $100K'));
     check('planned arrow stays visible but unlabeled at '+width+'px', dense[1].text==='');
@@ -302,9 +302,45 @@ sec('ZOOM-AWARE LABELS');
   check('visible insider arrow at the edge is never made blank',
     layoutMarkerLabels([be[0]],()=>3,320)[0].text.includes('$616K'));
   check('visible purple dot at the edge is never made blank',
-    layoutMarkerLabels([be[4]],()=>3,320)[0].text.includes('Pelosi BUY'));
+    layoutMarkerLabels([be[4]],()=>3,320,'all')[0].text.includes('Pelosi BUY'));
   check('off-screen purple text remains hidden',
     layoutMarkerLabels([be[4]],()=>-3,320)[0].text==='');
+  // Smart is the default, and it suppresses text only, not a single marker.
+  const smart = layoutMarkerLabels(m,t=>({a:180,b:200,c:200}[t]),400);
+  check('Smart default reserves insider labels and hides overlapping Congress text',
+    smart[0].text.includes('SELL $255K') && smart[1].text==='' && smart[2].text.includes('BUY $1M'));
+  check('Smart restores the full Congress name once zoom provides space',
+    layoutMarkerLabels(m,t=>({a:180,b:460,c:200}[t]),700)[1].text==='Nancy Pelosi BUY');
+  check('Smart uses a compact name when it fits but the full name does not',
+    layoutMarkerLabels([be[4]],()=>57,114)[0].text==='N. Pelosi BUY');
+  check('Smart does not force a clipped label at the chart edge',
+    layoutMarkerLabels([be[4]],()=>3,320)[0].text==='');
+
+  const purpleOnly = be.slice(4,8);
+  const coordinates = {sep18:100,sep21:119,sep22:138,sep23:157};
+  for (const width of [320,768,1440]) {
+    const crowded = layoutMarkerLabels(purpleOnly,t=>coordinates[t],width);
+    const all = layoutMarkerLabels(purpleOnly,t=>coordinates[t],width,'all');
+    check('Smart de-clutters a tight cluster of Congress dots at '+width+'px',
+      crowded.some(x=>x.text) && crowded.some(x=>!x.text) && all.every(x=>x.text));
+    const boxes=crowded.filter(x=>x.text).map(x=>{
+      const extent=(x.text.length*7+14)/2; return [coordinates[x.time]-extent,coordinates[x.time]+extent];
+    });
+    check('Smart reserves non-overlapping text intervals at '+width+'px',
+      boxes.every((b,i)=>boxes.every((a,j)=>i===j || b[1]<=a[0] || a[1]<=b[0])));
+    check('Smart retains all markers unchanged except text at '+width+'px',
+      crowded.every((x,i)=>Object.keys(purpleOnly[i]).filter(k=>k!=='text').every(k=>x[k]===purpleOnly[i][k])));
+    const dots = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width,'dots');
+    check('Dots only removes Congress text but neither dots nor insider labels at '+width+'px',
+      dots.slice(4,8).every(x=>x.text==='') && dots[0].text.includes('SELL $616K') &&
+      dots[1].text==='' && dots[3].text.includes('BUY $100K') &&
+      dots.every((x,i)=>x.id===be[i].id&&x.shape===be[i].shape&&x.color===be[i].color));
+  }
+  check('Dots only keeps its policy even before the canvas has a measured width',
+    layoutMarkerLabels(purpleOnly,()=>null,0,'dots').every(x=>x.text===''));
+  check('unrecognized modes fall back to Smart',
+    JSON.stringify(layoutMarkerLabels(m,t=>({a:180,b:200,c:200}[t]),400,'broken'))===JSON.stringify(smart));
+
 
 }
 

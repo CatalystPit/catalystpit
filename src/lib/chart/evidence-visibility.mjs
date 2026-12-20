@@ -34,6 +34,21 @@ export const EVIDENCE_FAMILIES = Object.freeze([
 
 export const FAMILY_IDS = Object.freeze(EVIDENCE_FAMILIES.map((f) => f.id));
 
+// Labels are a display preference, independent of whether the Congress evidence
+// family itself is visible. The modes do not remove filings or marker groups.
+export const CONGRESS_LABEL_MODES = Object.freeze([
+  Object.freeze({ id: 'smart', label: 'Smart', detail: 'Show names where they fit; zoom in to reveal more' }),
+  Object.freeze({ id: 'all', label: 'All labels', detail: 'Keep every visible Congress label, even when crowded' }),
+  Object.freeze({ id: 'dots', label: 'Dots only', detail: 'Purple dots with full details on hover or click' }),
+]);
+export const congressLabelMode = value => CONGRESS_LABEL_MODES.some(m => m.id === value) ? value : 'smart';
+
+export function setCongressLabelMode(vis, mode) {
+  const base = vis || defaultVisibility();
+  if (!CONGRESS_LABEL_MODES.some(m => m.id === mode) || base.congressLabels === mode) return base;
+  return { ...base, congressLabels: mode };
+}
+
 const KEY = 'cp_chart_evidence';
 const VERSION = 1;
 const isBrowser = () => typeof window !== 'undefined' && !!window.localStorage;
@@ -48,7 +63,7 @@ const k = () => chartScopeKey(KEY);
 export function defaultVisibility() {
   const families = {};
   for (const f of FAMILY_IDS) families[f] = true;
-  return { enabled: true, families };
+  return { enabled: true, families, congressLabels: 'smart' };
 }
 
 /**
@@ -97,16 +112,16 @@ export function toggleFamily(vis, id) {
   const effectivelyOn = isVisible(base, { family: id });
 
   if (effectivelyOn) {
-    return { enabled: base.enabled, families: { ...base.families, [id]: false } };
+    return { ...base, enabled: base.enabled, families: { ...base.families, [id]: false } };
   }
   // Turning one family on while the master is off means "show me this one", not "show everything".
   // Re-enabling the master without narrowing would resurrect families the user never asked for.
   if (!base.enabled) {
     const families = {};
     for (const f of FAMILY_IDS) families[f] = f === id;
-    return { enabled: true, families };
+    return { ...base, enabled: true, families };
   }
-  return { enabled: true, families: { ...base.families, [id]: true } };
+  return { ...base, enabled: true, families: { ...base.families, [id]: true } };
 }
 
 /** The master switch. Turning it back on restores every family, which is what "All evidence" means. */
@@ -115,10 +130,10 @@ export function toggleAll(vis) {
   if (base.enabled && FAMILY_IDS.some((f) => base.families?.[f] === false)) {
     // Some families are off: "All evidence" turns everything back ON rather than off. A master that
     // switched off from a partially-on state would destroy the user's selection on a mis-click.
-    return defaultVisibility();
+    return { ...base, enabled: true, families: defaultVisibility().families };
   }
-  if (base.enabled) return { enabled: false, families: { ...base.families } };
-  return { enabled: true, families: { ...base.families } };
+  if (base.enabled) return { ...base, enabled: false, families: { ...base.families } };
+  return { ...base, enabled: true, families: { ...base.families } };
 }
 
 // ── persistence ──────────────────────────────────────────────────────────────
@@ -136,6 +151,7 @@ export function loadVisibility() {
     if (!raw || typeof raw !== 'object') return defaultVisibility();
     const out = defaultVisibility();
     if (typeof raw.enabled === 'boolean') out.enabled = raw.enabled;
+    out.congressLabels = congressLabelMode(raw.congressLabels);
     const fams = raw.families;
     if (fams && typeof fams === 'object') {
       // Only ids this build knows are honoured. A family that was removed must not linger as a
@@ -155,7 +171,7 @@ export function saveVisibility(vis) {
     for (const id of FAMILY_IDS) families[id] = vis.families?.[id] !== false;
     const key = k();
     if (!key) return;   // identity unknown — dropping the write beats writing it to the wrong account
-    window.localStorage.setItem(key, JSON.stringify({ v: VERSION, enabled: !!vis.enabled, families }));
+    window.localStorage.setItem(key, JSON.stringify({ v: VERSION, enabled: !!vis.enabled, families, congressLabels: congressLabelMode(vis.congressLabels) }));
   } catch { /* quota, private mode, disabled storage — a lost preference is not a broken chart */ }
 }
 

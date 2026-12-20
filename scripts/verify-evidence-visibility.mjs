@@ -10,6 +10,7 @@
 import {
   EVIDENCE_FAMILIES, FAMILY_IDS, defaultVisibility, isVisible, filterEvidence,
   visibleFamilyCount, allFamiliesOn, toggleFamily, toggleAll, loadVisibility, saveVisibility,
+  CONGRESS_LABEL_MODES, congressLabelMode, setCongressLabelMode,
 } from '../src/lib/chart/evidence-visibility.mjs';
 import { buildEvidenceMarkers, snapToBar } from '../src/lib/chart/evidence-markers.mjs';
 import { makeEvidence, FAMILY, DIRECTION } from '../src/lib/evidence/model.mjs';
@@ -18,6 +19,7 @@ import { makeEvidence, FAMILY, DIRECTION } from '../src/lib/evidence/model.mjs';
 // read and write by design (see chart-scope.mjs), so this harness signs in as a fixed test user
 // exactly as a real browser does before any of these round-trips can happen.
 import { setChartScope, chartScopeKey } from '../src/lib/chart/chart-scope.mjs';
+import fs from 'node:fs';
 setChartScope('user_verify_harness', { resolved: true });
 // ⚠️ ASKED FOR, NOT HARD-CODED, so a future change to the key format cannot leave this fixture
 // writing somewhere the product no longer reads.
@@ -63,6 +65,36 @@ check('every family has a trader-facing label',
 check('the registry is frozen so a consumer cannot mutate it',
   Object.isFrozen(EVIDENCE_FAMILIES) && EVIDENCE_FAMILIES.every((f) => Object.isFrozen(f)));
 check('defaults are everything on', allFamiliesOn(defaultVisibility()));
+check('Smart is the default Congress label mode', defaultVisibility().congressLabels === 'smart');
+check('the three mutually exclusive Congress label modes exist',
+  CONGRESS_LABEL_MODES.map(m=>m.id).join('|') === 'smart|all|dots');
+{
+  const menu=fs.readFileSync(new URL('../src/components/chart/ChartMenu.jsx',import.meta.url),'utf8');
+  const chart=fs.readFileSync(new URL('../src/components/chart/CPChart.jsx',import.meta.url),'utf8');
+  check('the real shared Evidence menu renders all three radio choices and selection',
+    menu.includes('CONGRESS_LABEL_MODES.map') && menu.includes('role="menuitemradio"') &&
+    menu.includes('active={congressLabelMode(vis?.congressLabels) === mode.id}') &&
+    menu.includes('onChange(setCongressLabelMode(vis, mode.id))'));
+  check('wide toolbar and narrow overflow menu both use the same Evidence rows',
+    chart.split('evidenceMenuItems({ theme, vis: evidenceVis, onChange: setEvidenceVis })').length===3);
+}
+
+check('changing just label density does not filter out evidence',
+  ['smart','all','dots'].every(mode=>filterEvidence(ALL,setCongressLabelMode(defaultVisibility(),mode))===ALL));
+{
+  const v = setCongressLabelMode(defaultVisibility(),'dots');
+  check('the label mode is preserved by individual visibility toggles',
+    toggleFamily(toggleFamily(v,'congress'),'congress').congressLabels==='dots');
+  check('the mode survives turning all evidence off and back on',
+    toggleAll(toggleAll(v)).congressLabels==='dots');
+  check('the mode survives restoring all from a partially visible chart',
+    toggleAll(toggleFamily(v,'congress')).congressLabels==='dots');
+  check('the mode survives enabling only one family from all-off',
+    toggleFamily(toggleAll(v),'congress').congressLabels==='dots');
+  check('invalid mode commands do not overwrite a valid preference',
+    setCongressLabelMode(v,'broken')===v && congressLabelMode('broken')==='smart');
+}
+
 
 // ── 2. filtering ─────────────────────────────────────────────────────────────
 sec('FILTERING');
@@ -165,6 +197,17 @@ sec('PERSISTENCE');
   saveVisibility(v);
   check('a saved preference round-trips', loadVisibility().families.congress === false);
   check('untouched families come back on', loadVisibility().families.insider === true);
+  for (const mode of ['smart','all','dots']) {
+    saveVisibility(setCongressLabelMode(v,mode));
+    check('saved '+mode+' label mode round-trips independently of visibility',
+      loadVisibility().congressLabels===mode && loadVisibility().families.congress===false);
+  }
+  store.set(SCOPED_EVIDENCE_KEY, JSON.stringify({v:1,enabled:true,families:{congress:false}}));
+  check('old preferences automatically migrate to Smart without restoring a hidden family',
+    loadVisibility().congressLabels==='smart' && !loadVisibility().families.congress);
+  store.set(SCOPED_EVIDENCE_KEY, JSON.stringify({congressLabels:'bogus'}));
+  check('corrupt label modes load as Smart',loadVisibility().congressLabels==='smart');
+
   saveVisibility(toggleAll(defaultVisibility()));
   check('the master switch round-trips', loadVisibility().enabled === false);
 
