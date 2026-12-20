@@ -63,7 +63,7 @@ export function roleWord(title) {
   const t = String(title || '');
   if (/chief\s+executive|(^|\W)ceo(\W|$)/i.test(t)) return 'CEO';
   if (/chief\s+financial|(^|\W)cfo(\W|$)/i.test(t)) return 'CFO';
-  if (/president/i.test(t)) return 'President';
+  if (isLeadRole(t) && /\bpresident\b/i.test(t)) return 'President';
   return 'An officer';
 }
 

@@ -53,7 +53,7 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
   const gated = gatedTradesSql({
     since: "'-infinity'::date", sources: SRC,
     where: `and t.ticker = __CP_TICKER_BIND__ and t.filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS})) and t.total_value > 0`,
-    columns: `, t.transaction_code, t.title, t.filing_date, t.accession, t.filing_url,
+    columns: `, t.transaction_code, t.title, t.filing_date, t.accession, t.filing_url, t.owner_cik,
        t.price_per_share, t.shares,
        coalesce(t.rule_10b5_1, false) as planned,
        coalesce(t.is_derivative, false) as derivative,
@@ -64,7 +64,7 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
   if (pieces.length !== 2) throw new Error('insider timeline ticker binding missing');
   const res = await db.execute(sql`
     select action, transaction_code, total_value, executive, title, filing_date, accession, filing_url,
-           transaction_date, price_per_share, shares, planned, derivative, officer, director,
+           transaction_date, price_per_share, shares, planned, derivative, officer, director, owner_cik,
            irreconcilable, econ_dup, econ_uncertain
       from (${sql.raw(pieces[0])}${ticker}${sql.raw(pieces[1])}) g
      order by filing_date asc

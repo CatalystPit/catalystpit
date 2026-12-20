@@ -214,6 +214,11 @@ export function markerLabelFor(items) {
   const transactions = Number(f.transactions) || 0;
   const people = Number(side === 'BUY' ? f.buyers : f.sellers) || 0;
   if (transactions > 1 || people > 1) {
+    // A grouped filing can still describe one identified reporting person. Only
+    // an explicit full-group CIK/role attestation from the facts builder permits it.
+    if (people === 1 && ['CEO','CFO','President'].includes(f.singleReportingRole)) {
+      return `${f.singleReportingRole.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+    }
     const count = Math.max(transactions, people);
     return `INSIDER ${side}S ×${count}${value ? ' ' + value : ''}`;
   }

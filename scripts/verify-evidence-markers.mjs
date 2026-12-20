@@ -18,7 +18,7 @@ import {
   TIER_SIZE, tierFor, markerLabelFor,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
-import { chartInsiderGroup, insiderBuyFacts } from '../src/lib/evidence/insider-facts.mjs';
+import { chartInsiderGroup, insiderBuyFacts, singleReportingRole } from '../src/lib/evidence/insider-facts.mjs';
 import { makeEvidence, FAMILY, DIRECTION } from '../src/lib/evidence/model.mjs';
 import { timeframe, DEFAULT_TIMEFRAME } from '../src/lib/chart/chart-source.mjs';
 
@@ -571,6 +571,15 @@ sec('\u26a0\ufe0f ALL DISPLAYED INSIDER TRANSACTIONS HAVE DIRECTION LABELS');
   check('single CFO sale can be named', markerLabelFor([{family:'insider', type:'insider_discretionary_sell', direction:'negative', facts:{title:'CFO', sellers:1, transactions:1, totalValueLabel:'$250K'}}]) === 'CFO SELL $250K');
   check('a group of transactions inside one evidence item never credits their dollars to its lead role',
     markerLabelFor([{...bigBuy, facts:facts({buyers:3,transactions:4})}]) === 'INSIDER BUYS ×4 $10.0M');
+  const sameOwner = [{owner_cik:'123',title:'CEO',executive:'A',total_value:100},{owner_cik:'123',title:'Chief Executive Officer',executive:'A',total_value:200}];
+  const allOne = insiderBuyFacts(sameOwner);
+  check('one positively identified CEO with several transactions keeps its role and whole canonical amount',
+    markerLabelFor([{...bigBuy,facts:allOne}]) === 'CEO BUY $300');
+  check('different, absent, or inconsistent CIK/role evidence cannot name one person',
+    singleReportingRole([sameOwner[0],{...sameOwner[1],owner_cik:'124'}])===null &&
+    singleReportingRole([sameOwner[0],{...sameOwner[1],owner_cik:null}])===null &&
+    singleReportingRole([sameOwner[0],{...sameOwner[1],title:'CFO'}])===null);
+  check('a vice president is not relabeled President', markerLabelFor([{...bigBuy,facts:{title:'Executive Vice President',transactions:1,totalValueLabel:'$100K'}}]) === 'INSIDER BUY $100K');
   check('unknown transaction is neutral rather than a purchase',
     buildEvidenceMarkers([{...bigBuy,type:'insider_grant'}],DAILY).markers[0].shape === 'circle');
   check('\u2026and no engine summary sentence is painted onto the canvas',

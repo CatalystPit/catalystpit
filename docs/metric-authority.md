@@ -89,7 +89,7 @@ copies disagreed. Each row below was a real defect, found in production, after r
 | | |
 |---|---|
 | **Authority** | `src/lib/chart/evidence-markers.mjs` — `markerLabelFor` |
-| **Rule** | Every visible insider buy/sell arrow carries its direction label. Same-bar buys and sells are distinct. A single transaction with a known filed role may be named; multiple transactions/people get a group label, not a role. Multiple evidence items get a count rather than a reconstructed total. The historical timeline uses shared price and economic-identity gates, withholds group dollars when any amount is unreliable/uncertain, and never changes filing placement or the Evidence toggle. |
+| **Rule** | Every visible insider buy/sell arrow carries its direction label. Same-bar buys and sells are distinct. A single transaction with a known filed role may be named. A single canonical evidence item containing multiple transactions may name a role only when every row has the same positive reporting-owner CIK and the same verified lead role; otherwise it gets a group label. Multiple evidence items get a count rather than a reconstructed total. The historical timeline uses shared price and economic-identity gates, withholds group dollars when any amount is unreliable/uncertain, and never changes filing placement or the Evidence toggle. |
 | **Date basis** | Date-only Postgres columns render with `timeZone: 'UTC'`. Without it a `2026-08-12` date shows as "Aug 11" west of UTC. |
 | **Regression test** | `verify-chart-insider-attribution.mjs` · fixtures: TSM (32 records / 31 people), FCNCA (50 records / 1 buyer), MAIR (single), MTDR, LAC |
 
