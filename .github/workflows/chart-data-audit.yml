@@ -1,0 +1,34 @@
+name: Chart data audit (read only)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/audit-chart-data.mjs'
+      - '.github/workflows/chart-data-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: chart-data-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  audit:
+    name: chart-data-audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - name: Full-universe production audit (no vendor requests)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/audit-chart-data.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chart-data-audit
+          path: chart-data-audit.json
+          if-no-files-found: warn
+          retention-days: 7
