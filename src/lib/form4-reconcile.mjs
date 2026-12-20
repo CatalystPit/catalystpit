@@ -33,7 +33,7 @@ import { parseForm4, validateRow } from './form4.mjs';
 import { isIngestableTicker } from './security-identity.mjs';
 import { parseAcceptanceDatetime, filingDayFallback } from './sec-acceptance.mjs';
 import { resolveIssuerSymbol } from './issuer-symbol-resolve.mjs';
-import { insertTradeRows, writeQuarantine, applyAmendments } from './form4-write.mjs';
+import { insertTradeRows, writeQuarantine, applyAmendments, writeReportingOwners } from './form4-write.mjs';
 
 export const RECONCILE_SOURCE = 'form4-reconcile';
 export const MAX_ATTEMPTS = 6;
@@ -158,7 +158,7 @@ export async function reconcileDay({ query, day, deadline, maxFetch = 400, paced
   if (!missing.length) { stat.remaining = all.length - held.size; return stat; }
 
   const cikClasses = await cikTickerClasses();
-  const rows = [], quar = [], amend = [];
+  const rows = [], quar = [], amend = [], owners = [];
   const unresolvedAccessions = new Set();
   const runAt = new Date().toISOString();
 
@@ -185,6 +185,13 @@ export async function reconcileDay({ query, day, deadline, maxFetch = 400, paced
       continue;
     }
     if (out.meta?.isAmendment) amend.push({ accession: f.accession, ...out.meta });
+    // ⚠️ THE REPORTING OWNERS, WHICH THE PARSER HAS ALWAYS RETURNED AND NOTHING EVER STORED. This is
+    // the positive evidence of common beneficial ownership that the economic-duplicate rule needs; see
+    // writeReportingOwners in form4-write.mjs and drizzle/0036. Collected for every filing, amendment
+    // or not, because a joint filing is exactly the case where owner_cik on the trade row is null.
+    if (out.meta?.ownerCiks?.length) {
+      owners.push({ accession: f.accession, ownerCiks: out.meta.ownerCiks });
+    }
     quar.push(...out.quarantine.map((q) => ({ ...q, filingDate: q.filingDate ?? day })));
 
     const rawSymbol = (xml.match(/<issuerTradingSymbol>([^<]*)</)?.[1] || '').trim();
@@ -219,6 +226,10 @@ export async function reconcileDay({ query, day, deadline, maxFetch = 400, paced
     const w = await insertTradeRows(query, rows, { source: RECONCILE_SOURCE, recoveredAt: runAt });
     stat.written = w.written; stat.enriched = w.enriched;
   }
+  // ⚠️ AFTER the trades, and never able to fail them. See writeReportingOwners: a filing whose owners
+  // we could not record is still a filing we hold, and the rule degrades to "cannot tell" — which is
+  // where it already is. Throwing here would turn an enrichment into a lost ingest.
+  stat.reportingOwners = await writeReportingOwners(query, owners, { source: RECONCILE_SOURCE });
   stat.quarantined = await writeQuarantine(query, quar);
   stat.superseded = await applyAmendments(query, amend);
   stat.amendments = amend.length;

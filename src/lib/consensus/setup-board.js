@@ -11,6 +11,10 @@
 // board, ticker page, and later Watchlist and Alerts — renders from.
 
 import { consensusRow, BOARD_FAMILIES, CONCURRENCY } from './board.mjs';
+// ⚠️ ONE RULE FOR INSIDER DOLLARS. This board RANKS on them, so an unreconcilable figure does not
+// merely display wrongly — it decides the order.
+import { gatedTradesSql, valueWithheldSql } from '../insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { loadBuildContext, chunkTickers, CHUNK } from './build-context.mjs';
 import { qualifies, labelFor, marketState, MARKET_STATE_LABEL, setupDirection, leanDirection, isActive, orderSetups, SETUP, SETUP_LABEL, SETUP_VERSION, freshCatalysts } from './setup.mjs';
 import {
@@ -76,15 +80,29 @@ export async function selectSetupCandidates(db, sql, { limit = EVALUATE_LIMIT } 
   // being fully present in the evidence. Every window below is now the engine's own.
   const [ins, con, cat] = await Promise.all([
     // DOLLARS, NOT ROW COUNTS. One $10M officer purchase must outrank twenty small filings.
+    //
+    // ⚠️ AND BECAUSE IT IS DOLLARS, IT WAS DECIDED BY THE WORST FIGURE IN IT. Measured on the live
+    // table: LONA contributed $9,919,161,281 of P-coded "buy_usd" and LOOP $3,228,306,064 — each from a
+    // single filing whose stated price cannot be reconciled with its own close. One unreconcilable row
+    // outranking twenty real filings is the exact failure this comment warns about, inverted.
+    //
+    // ⚠️ `any_usd` IS NOT GATED TO BUY/SELL AND MUST NOT BE. It is a presence measure — did anything at
+    // all happen — so a grant belongs in it. What is removed is only the unreconcilable DOLLAR, and
+    // only where a dollar was being claimed.
     db.execute(sql`
-      select ticker,
-             coalesce(sum(total_value) filter (where transaction_code = 'P'
-               and coalesce(is_derivative,false) = false), 0)::float8 buy_usd,
-             coalesce(sum(total_value), 0)::float8 any_usd
-        from insider_trades
-       where filing_date >= current_date - 45
-         and total_value > 0 and coalesce(superseded_by,'') = ''
-       group by ticker`),
+      select w.ticker,
+             coalesce(sum(w.total_value) filter (where w.transaction_code = 'P'
+               and coalesce(w.is_derivative,false) = false
+               and w.irreconcilable is not true), 0)::float8 buy_usd,
+             coalesce(sum(w.total_value) filter (where w.irreconcilable is not true), 0)::float8 any_usd,
+             ${sql.raw(valueWithheldSql('w'))}::int value_withheld
+        from (${sql.raw(gatedTradesSql({
+    since: 'current_date - 400',
+    sources: LICENSED_CANDLE_SOURCES_SQL,
+    where: `and t.total_value > 0 and coalesce(t.superseded_by,'') = '' and t.filing_date >= current_date - 45`,
+    columns: ', t.transaction_code, t.is_derivative',
+  }))}) w
+       group by w.ticker`),
     // Amount matters here for the same reason dollars matter for insiders: a $500,001-$1,000,000
     // disclosure and a $1,001-$15,000 one are not the same signal, and counting rows treated them
     // identically — which is why BE, carrying a large disclosed purchase and the first

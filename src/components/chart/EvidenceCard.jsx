@@ -20,10 +20,27 @@ const FAMILY_LABEL = {
   congress: 'CONGRESS', market: 'PRICE',
 };
 
+// ⚠️ timeZone: 'UTC' — A FILED DATE IS A CALENDAR DATE, NOT AN INSTANT.
+//
+// transaction_date, filing_date, period_of_report and quarter_end are Postgres DATE columns. They
+// serialise as '2026-08-12', which `new Date()` parses as midnight UTC — and toLocaleDateString then
+// converts that instant into the VIEWER's zone. Every viewer west of UTC therefore read every SEC
+// date one day early: in America/New_York, 2026-08-12 rendered as "Aug 11, 2026".
+//
+// Measured on MTDR, where it was reported: Joseph Foran's 2026-08-12 purchase showed as Aug 11, and
+// the filing it came from showed Aug 13 instead of Aug 14. The dates were correct in the database and
+// correct in the filing; only the rendering moved them.
+//
+// ⚠️ IT IS NOT A DISPLAY NICETY. These dates are the evidence — a reader checks them against EDGAR,
+// and a purchase attributed to the wrong day is a different fact about an identifiable person. The
+// chart's own axis already formats in UTC for exactly this reason (CPChart.jsx), so this was the one
+// surface still converting.
 const fmtDay = (v) => {
   if (!v) return null;
   const d = new Date(v);
-  return isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  return isNaN(d.getTime())
+    ? null
+    : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 };
 // 8-K carries a real timestamp; Form 4 and Congress are day-resolution, so a time would be invented.
 const fmtWhen = (v) => {

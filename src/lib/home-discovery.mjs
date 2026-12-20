@@ -29,16 +29,6 @@ const rows = (res) => (Array.isArray(res) ? res : (res?.rows ?? []));
 /** How many rows each homepage table shows. Small on purpose: a dense table, not a screener. */
 export const DISCOVERY_LIMIT = 10;
 
-/**
- * ⚠️ COVERAGE IS NOT UNIFORM AND THE SURFACE MUST NOT PRETEND IT IS. Measured 2026-12-19 over
- * 18,354 rows: change_pct 14,263 · volume 16,757 · hi52/lo52 14,802 · but rel_vol only 2,438 (13%).
- * A relative-volume table is therefore drawn from a far smaller pool than a gainers table, and the
- * component states the pool rather than implying a market-wide ranking.
- */
-export const COVERAGE = Object.freeze({
-  changePct: 14263, volume: 16757, hi52: 14802, relVol: 2438, universe: 18354,
-});
-
 const COLS = sql`ticker, company, sector, price, change_pct, volume, rel_vol, market_cap, rsi14, hi52, lo52`;
 
 /**
@@ -60,51 +50,52 @@ export async function loadDiscovery({ limit = DISCOVERY_LIMIT } = {}) {
     ),
     -- Each branch is a ranked slice of base, tagged so one result set carries every table.
     ranked as (
-      select 'gainers' as cat, * from (select *, row_number() over (order by change_pct desc) rn from base where change_pct is not null) t where rn <= ${limit}
+      select 'gainers' as cat, * from (select *, row_number() over (order by change_pct desc nulls last, ticker) rn from base where change_pct is not null) t where rn <= ${limit}
       union all
-      select 'losers', * from (select *, row_number() over (order by change_pct asc) rn from base where change_pct is not null) t where rn <= ${limit}
+      select 'losers', * from (select *, row_number() over (order by change_pct asc nulls last, ticker) rn from base where change_pct is not null) t where rn <= ${limit}
       union all
-      select 'mostActive', * from (select *, row_number() over (order by volume desc) rn from base where volume is not null) t where rn <= ${limit}
+      select 'mostActive', * from (select *, row_number() over (order by volume desc nulls last, ticker) rn from base where volume is not null) t where rn <= ${limit}
       union all
-      select 'unusualVolume', * from (select *, row_number() over (order by rel_vol desc) rn from base where rel_vol is not null and rel_vol >= 2) t where rn <= ${limit}
+      select 'unusualVolume', * from (select *, row_number() over (order by rel_vol desc nulls last, ticker) rn from base where rel_vol is not null and rel_vol >= 2) t where rn <= ${limit}
       -- ⚠️ "NEW" 52-WEEK HIGH MEANS THE LAST CLOSE IS AT OR THROUGH THE STORED HIGH, not merely
       -- near it. hi52 is itself a stored close-based extreme, so price >= hi52 is the honest test
       -- and needs no tolerance invented for it.
       union all
-      select 'high52', * from (select *, row_number() over (order by change_pct desc nulls last) rn from base where hi52 is not null and price is not null and price >= hi52) t where rn <= ${limit}
+      select 'high52', * from (select *, row_number() over (order by change_pct desc nulls last, ticker) rn from base where hi52 is not null and price is not null and price >= hi52) t where rn <= ${limit}
       union all
-      select 'low52', * from (select *, row_number() over (order by change_pct asc nulls last) rn from base where lo52 is not null and price is not null and price <= lo52) t where rn <= ${limit}
+      select 'low52', * from (select *, row_number() over (order by change_pct asc nulls last, ticker) rn from base where lo52 is not null and price is not null and price <= lo52) t where rn <= ${limit}
       union all
-      select 'overbought', * from (select *, row_number() over (order by rsi14 desc) rn from base where rsi14 is not null and rsi14 >= 70) t where rn <= ${limit}
+      select 'overbought', * from (select *, row_number() over (order by rsi14 desc nulls last, ticker) rn from base where rsi14 is not null and rsi14 >= 70) t where rn <= ${limit}
       -- rsi14 > 0 mirrors the published Oversold screen: a reading of exactly 0 needs fourteen
       -- sessions without one up-close, which describes a security that barely trades.
       union all
-      select 'oversold', * from (select *, row_number() over (order by rsi14 asc) rn from base where rsi14 is not null and rsi14 > 0 and rsi14 <= 30) t where rn <= ${limit}
+      select 'oversold', * from (select *, row_number() over (order by rsi14 asc nulls last, ticker) rn from base where rsi14 is not null and rsi14 > 0 and rsi14 <= 30) t where rn <= ${limit}
       union all
-      select 'insiderBuying', * from (select *, row_number() over (order by insider_net_90d desc) rn from base where insider_buy_90d is true and insider_net_90d is not null) t where rn <= ${limit}
+      select 'insiderBuying', * from (select *, row_number() over (order by insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and insider_net_90d is not null) t where rn <= ${limit}
       union all
-      select 'insiderClusters', * from (select *, row_number() over (order by insider_buyers_90d desc, insider_net_90d desc) rn from base where insider_buy_90d is true and insider_buyers_90d >= 2) t where rn <= ${limit}
+      select 'insiderClusters', * from (select *, row_number() over (order by insider_buyers_90d desc nulls last, insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and insider_buyers_90d >= 2) t where rn <= ${limit}
       union all
-      select 'congressBuying', * from (select *, row_number() over (order by market_cap desc) rn from base where congress_buy_90d is true) t where rn <= ${limit}
+      select 'congressBuying', * from (select *, row_number() over (order by market_cap desc nulls last, ticker) rn from base where congress_buy_90d is true) t where rn <= ${limit}
       union all
-      select 'institutionalAccumulation', * from (select *, row_number() over (order by fund_net_qoq desc, market_cap desc) rn from base where fund_net_qoq >= 2) t where rn <= ${limit}
+      select 'institutionalAccumulation', * from (select *, row_number() over (order by fund_net_qoq desc nulls last, market_cap desc nulls last, ticker) rn from base where fund_net_qoq >= 2) t where rn <= ${limit}
       union all
-      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
+      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
     )
     -- ⚠️ THE ELIGIBLE UNIVERSE IS COUNTED, NOT ASSERTED. The surface states how many securities these
     -- rankings are drawn from, and that number changes every night as the snapshot rebuilds — so it
     -- is read from the same materialized CTE the rankings use rather than written into the component
     -- as a figure that was true once. One extra aggregate over a CTE already in memory.
-    , meta as (select count(*)::int as universe_n from base)
+    , meta as (select count(*)::int as universe_n, count(rel_vol)::int as relative_n from base)
     select r.cat, r.rn, r.ticker, r.company, r.sector, r.price, r.change_pct, r.volume, r.rel_vol,
            r.market_cap, r.rsi14, r.hi52, r.lo52, r.insider_net_90d, r.insider_buyers_90d,
-           r.fund_net_qoq, r.updated_at, m.universe_n
+           r.fund_net_qoq, r.updated_at, m.universe_n, m.relative_n
       from ranked r cross join meta m
      order by r.cat, r.rn`);
 
   const out = {
     asOf: null,
     universe: null,
+    relativeVolumeCount: null,
     gainers: [], losers: [], mostActive: [], unusualVolume: [], high52: [], low52: [],
     overbought: [], oversold: [], insiderBuying: [], insiderClusters: [], congressBuying: [],
     institutionalAccumulation: [], multipleCatalysts: [],
@@ -112,7 +103,7 @@ export async function loadDiscovery({ limit = DISCOVERY_LIMIT } = {}) {
   for (const r of rows(res)) {
     if (!out.asOf && r.updated_at) out.asOf = new Date(r.updated_at).toISOString();
     if (out.universe == null && r.universe_n != null) out.universe = Number(r.universe_n);
-    if (out.universe == null && r.universe_n != null) out.universe = Number(r.universe_n);
+    if (r.relative_n != null) out.relativeVolumeCount = Number(r.relative_n);
     const bucket = out[r.cat];
     if (!bucket) continue;
     bucket.push({

@@ -205,9 +205,34 @@ export function tierFor(items) {
  */
 export function markerLabelFor(items) {
   const list = Array.isArray(items) ? items : [items];
-  const ins = list.find((e) => e?.family === 'insider' && /buy/i.test(String(e?.type || '')));
-  if (!ins) return '';
-  const f = ins.facts || {};
+  const buys = list.filter((e) => e?.family === 'insider' && /buy/i.test(String(e?.type || '')));
+  if (!buys.length) return '';
+
+  // ⚠️ NEVER NAME ONE PERSON FOR SEVERAL PEOPLE'S PURCHASES.
+  //
+  // This did `list.find(...)` — the FIRST insider buy on the bar — and printed that record's role
+  // beside that record's value, while the marker itself stands for EVERY insider record on the bar.
+  // A reader attributes the whole arrow to the named role, so a bar holding several executives'
+  // purchases announced one of them as the buyer.
+  //
+  // Measured on MTDR, filing date 2026-08-12: three purchase rows from TWO different people —
+  // Elsener (EVP, Reservoir Engineering) $43,299 and Foran (Chairman and CEO) $36,641 + $159,755 —
+  // collapse into one marker. Whichever role won the `find`, the label made a claim about an
+  // identifiable individual that the filings do not support.
+  //
+  // ⚠️ share-marker-labels.mjs ALREADY HAD THIS RULE AND STATED WHY: "Two records on one bar do not
+  // get their values added together — that would be this file inventing a total — they get a count
+  // instead." The exported image was already correct; only the live chart was not. Same rule, same
+  // reason: a count is a fact about the bar, a name is a claim about a person.
+  //
+  // ⚠️ ONE RECORD MAY BE NAMED; MORE THAN ONE MAY NOT — and the test is the record count, not the
+  // number of distinct people. Even where every record belongs to the SAME executive, the canonical
+  // per-record value describes only part of what the arrow covers, so naming a role and a figure
+  // beside it still misdescribes the marker. A count is the only thing true of the whole bar.
+  // (MTDR's accession 0001540655-26-000018 is the one-buyer case: Foran bought on 08-12 AND 08-13.)
+  if (buys.length > 1) return `INSIDER BUYS ×${buys.length}`;
+
+  const f = buys[0].facts || {};
   const value = f.totalValueLabel;
   if (!value) return '';                    // no canonical value, no label — never a computed one
   const role = roleWord(f.leadRoleTitle || f.title);

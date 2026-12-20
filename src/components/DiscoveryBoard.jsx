@@ -12,7 +12,7 @@
 // news, research, Top Stories or Pit Consensus sections. That is why the swap could be made without
 // modifying the component that owns the rest of the page.
 import { C } from '../lib/cp-tokens.mjs';
-import { COVERAGE } from '../lib/home-discovery.mjs';
+import { discoveryHref, DISCOVERY_ROOMS } from '../lib/discovery-links.mjs';
 
 const fmtInt = (v) => (Number.isFinite(Number(v)) ? Number(v).toLocaleString('en-US') : '—');
 const fmtPrice = (v) => (Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—');
@@ -48,9 +48,9 @@ const fmtMoney = (v) => {
 // padding, no zebra striping. The brief asked for compact professional tables, and the thing that
 // makes a financial table readable is column alignment and consistent numeric formatting, not
 // decoration.
-const TD = { padding: '4px 7px', fontSize: 11, color: C.text, whiteSpace: 'nowrap' };
+const TD = { padding: '6px 10px', fontSize: 12.5, color: C.text, whiteSpace: 'nowrap' };
 const NUM = { ...TD, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
-const TH = { padding: '4px 7px', fontSize: 9, letterSpacing: '0.5px', color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', fontWeight: 700 };
+const TH = { padding: '6px 10px', fontSize: 10, letterSpacing: '0.5px', color: C.dim, textTransform: 'uppercase', whiteSpace: 'nowrap', fontWeight: 700 };
 const THNUM = { ...TH, textAlign: 'right' };
 
 function Chg({ v }) {
@@ -63,7 +63,7 @@ function Chg({ v }) {
 function Tkr({ row }) {
   return (
     <a href={`/ticker/${encodeURIComponent(row.ticker)}`}
-      style={{ color: C.ink, fontWeight: 700, textDecoration: 'none', fontSize: 11.5 }}
+      style={{ color: C.ink, fontWeight: 700, textDecoration: 'none', fontSize: 13 }}
       title={row.company || row.ticker}>
       {row.ticker}
     </a>
@@ -77,17 +77,19 @@ function Tkr({ row }) {
  * volume covers 2,438 of 18,354 rows — the table says so. A ranking presented as market-wide when it
  * is not is the kind of quiet overstatement this codebase keeps having to undo.
  */
-function Panel({ title, href, rows, cols, note, empty = 'No rows today.' }) {
+function Panel({ title, href, rows, cols, note, id, empty = 'No rows today.' }) {
+  // ⚠️ scrollMarginTop KEEPS THE HEADING CLEAR OF THE STICKY NAV: without it an in-page jump scrolls
+  // the title under TopNav and the reader lands on an unlabelled table.
   return (
-    <section style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <section id={id} style={{ scrollMarginTop: 76, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${C.border}`, background: C.surface }}>
-        <h2 style={{ margin: 0, fontSize: 11.5, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
-        <a href={href} style={{ marginLeft: 'auto', fontSize: 10, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
+        <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
+        <a href={href} style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
       </header>
-      {note && <p style={{ margin: 0, padding: '4px 10px', fontSize: 9.5, color: C.dim, borderBottom: `1px solid ${C.border}`, lineHeight: 1.4 }}>{note}</p>}
+      {note && <p style={{ margin: 0, padding: '5px 10px', fontSize: 11, color: C.dim, borderBottom: `1px solid ${C.border}`, lineHeight: 1.4 }}>{note}</p>}
       <div style={{ overflowX: 'auto' }}>
         {rows.length === 0
-          ? <p style={{ margin: 0, padding: '10px', fontSize: 11, color: C.dim }}>{empty}</p>
+          ? <p style={{ margin: 0, padding: '10px', fontSize: 12.5, color: C.dim }}>{empty}</p>
           : (
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
@@ -121,14 +123,22 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
   const asOf = d.asOf ? new Date(d.asOf) : null;
 
   const panels = [
-    { title: 'Top Gainers', href: '/screener?sort=changePct&dir=desc', rows: d.gainers || [], cols: PRICE_COLS },
-    { title: 'Top Losers', href: '/screener?sort=changePct&dir=asc', rows: d.losers || [], cols: PRICE_COLS },
-    { title: 'Most Active', href: '/screener?sort=volume&dir=desc', rows: d.mostActive || [], cols: PRICE_COLS },
+    { title: 'Top Gainers', href: discoveryHref('gainers'), id: 'gainers', rows: d.gainers || [], cols: PRICE_COLS },
+    { title: 'Top Losers', href: discoveryHref('losers'), id: 'losers', rows: d.losers || [], cols: PRICE_COLS },
+    { title: 'Most Active', href: discoveryHref('mostActive'), id: 'mostActive', rows: d.mostActive || [], cols: PRICE_COLS },
     {
       title: 'Unusual Volume',
-      href: '/research/screens/unusual-volume',
+      href: discoveryHref('unusualVolume'), id: 'unusualVolume',
       rows: d.unusualVolume || [],
-      note: `Relative volume is stored for ${fmtInt(COVERAGE.relVol)} of ${fmtInt(COVERAGE.universe)} securities, so this ranks a smaller pool than the price tables.`,
+      // ⚠️ COVERAGE IS COUNTED, NEVER WRITTEN DOWN. This read a frozen COVERAGE constant measured on
+      // 2026-12-19 (rel_vol 2,438 of 18,354) — a figure that was true once and silently decays into
+      // a false claim as the snapshot rebuilds nightly. PR #12 replaces it with a count taken from
+      // the same materialized CTE the rankings come from, and this branch adopts that shape rather
+      // than restoring the constant. Until that lands, d.relativeVolumeCount is simply absent and
+      // the note states the rule without a number. A missing count must never print as a number.
+      note: d.relativeVolumeCount != null && d.universe != null
+        ? `Daily relative volume is available for ${fmtInt(d.relativeVolumeCount)} of ${fmtInt(d.universe)} eligible stocks. Minimum 2×.`
+        : 'Daily volume at least twice its average. Stocks without a measured ratio are excluded.',
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
         { k: 'Rel Vol', num: true, get: (r) => (Number.isFinite(Number(r.relVol)) ? `${Number(r.relVol).toFixed(1)}x` : '—') },
@@ -136,11 +146,11 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
         { k: 'Chg', num: true, get: (r) => <Chg v={r.changePct} /> },
       ],
     },
-    { title: 'New 52-Week Highs', href: '/research/screens/near-52-week-high', rows: d.high52 || [], cols: PRICE_COLS },
-    { title: 'New 52-Week Lows', href: '/screener?sort=changePct&dir=asc', rows: d.low52 || [], cols: PRICE_COLS },
+    { title: 'New 52-Week Highs', href: discoveryHref('high52'), id: 'high52', rows: d.high52 || [], cols: PRICE_COLS },
+    { title: 'New 52-Week Lows', href: discoveryHref('low52'), id: 'low52', rows: d.low52 || [], cols: PRICE_COLS },
     {
       title: 'Overbought (RSI ≥ 70)',
-      href: '/research/screens/overbought',
+      href: discoveryHref('overbought'), id: 'overbought',
       rows: d.overbought || [],
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
@@ -151,7 +161,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Oversold (RSI ≤ 30)',
-      href: '/research/screens/oversold',
+      href: discoveryHref('oversold'), id: 'oversold',
       rows: d.oversold || [],
       cols: [
         { k: 'Ticker', get: (r) => <Tkr row={r} /> },
@@ -162,7 +172,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Insider Buying',
-      href: '/insiders',
+      href: discoveryHref('insiderBuying'), id: 'insiderBuying',
       rows: d.insiderBuying || [],
       note: 'Open-market purchases reported on SEC Form 4 in the last 90 days. Net dollar value, not share count.',
       cols: [
@@ -174,7 +184,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Insider Cluster Buying',
-      href: '/insiders/ceo-cfo-buying',
+      href: discoveryHref('insiderClusters'), id: 'insiderClusters',
       rows: d.insiderClusters || [],
       note: 'Two or more distinct insiders buying the same company — several people, not one.',
       cols: [
@@ -186,7 +196,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Congressional Buying',
-      href: '/politicians',
+      href: discoveryHref('congressBuying'), id: 'congressBuying',
       rows: d.congressBuying || [],
       note: 'Purchases disclosed under the STOCK Act in the last 90 days. Disclosure can lag the trade by up to 45 days.',
       cols: [
@@ -198,7 +208,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Institutional Accumulation',
-      href: '/institutions',
+      href: discoveryHref('institutionalAccumulation'), id: 'institutionalAccumulation',
       rows: d.institutionalAccumulation || [],
       note: 'Net 13F adds minus trims across the most recent reported quarter. 13F is quarterly and filed up to 45 days after quarter end.',
       cols: [
@@ -210,7 +220,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
     {
       title: 'Multiple Catalysts',
-      href: '/consensus',
+      href: discoveryHref('multipleCatalysts'), id: 'multipleCatalysts',
       rows: d.multipleCatalysts || [],
       note: 'Insiders buying AND institutions adding AND a material 8-K — three independent disclosures by three different parties.',
       cols: [
@@ -222,14 +232,24 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
     },
   ];
 
+  // ⚠️ THE JUMP LIST IS DERIVED FROM `panels`, NOT WRITTEN OUT BESIDE IT. A hand-kept second list is
+  // a second source of truth that drifts the first time a category is added or renamed — and the
+  // board's own "All →" links just demonstrated what a stale parallel list costs. `short` trims the
+  // parenthetical from titles like "Overbought (RSI ≥ 70)" so the chips stay one line on a phone.
+  const jumpTargets = [
+    ...panels.filter((p) => p.id).map((p) => ({ id: p.id, short: p.title.replace(/\s*\(.*\)$/, '') })),
+    { id: 'earnings', short: 'Earnings' },
+    ...(dividends.length > 0 ? [{ id: 'dividends', short: 'Ex-Dividend' }] : []),
+  ];
+
   return (
-    <main style={{ background: C.bg, minHeight: '100vh', padding: '12px 0 40px' }}>
-      <div style={{ maxWidth: 1760, margin: '0 auto', padding: '0 14px' }}>
+    <main style={{ background: C.bg, padding: '0 0 28px' }}>
+      <div style={{ maxWidth: 1380, margin: '0 auto', padding: '16px 24px' }}>
 
         {/* ⚠️ FRESHNESS IS STATED, NOT IMPLIED. The snapshot is rebuilt nightly, so a visitor at
             14:00 is reading the morning's figures and the header says which. "Live" would be a lie. */}
         <header style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: 10, marginBottom: 10 }}>
-          <h1 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: C.ink, letterSpacing: '-0.3px' }}>
+          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800, color: C.ink, letterSpacing: '-0.4px' }}>
             Market Discovery
           </h1>
           {/* ⚠️ THE UNIVERSE IS STATED ON THE PAGE, NOT LEFT TO BE INFERRED. Every ranking here is
@@ -237,7 +257,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
               filter the published screens use, so a reader clicking through gets the list they were
               shown. The count comes from the query itself because it changes with every nightly
               rebuild; a number written into this file would be true once. */}
-          <span style={{ fontSize: 10.5, color: C.muted }}>
+          <span style={{ fontSize: 12, color: C.muted }}>
             End-of-day snapshot{asOf ? ` · built ${asOf.toISOString().slice(0, 16).replace('T', ' ')} UTC` : ''}
             {d.universe ? ` · ranked from ${fmtInt(d.universe)} eligible securities` : ''}
             {' · '}common stock above $1, averaging 100,000+ shares a day
@@ -261,12 +281,55 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
             full-width column with no media query and no horizontal page scroll; at 1760 it lays out
             four. The brief asked for both viewports to get real attention, and one rule that is
             correct at every width beats two that disagree in the middle. */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 10, alignItems: 'start' }}>
+        {/* ══ CATEGORY JUMP NAV ═══════════════════════════════════════════════════════════════════
+            ⚠️ THE PAGE IS 6,156px TALL ON A 390px PHONE — fifteen stacked tables is over sixteen
+            screens, and a reader after congressional buying should not scroll past nine price tables
+            to reach it.
+
+            ⚠️ PLAIN ANCHORS, NO SCRIPT. These are href="#id" links to the section ids Panel renders,
+            so jumping costs no JavaScript and the board stays a server component with zero client
+            bundle — the property that made it free to add in the first place. scroll-margin-top on
+            each section keeps the heading clear of the sticky nav.
+
+            ⚠️ SHOWN AT EVERY WIDTH, NOT HIDDEN BEHIND A BREAKPOINT. It wraps to one line on desktop,
+            where it reads as a contents strip, and to several on a phone, where it is navigation.
+            Hiding it above a breakpoint would need a media query and a second list to feed it. */}
+        <nav
+          aria-label="Jump to category"
+          style={{
+            display: 'flex', flexWrap: 'wrap', gap: 6, margin: '0 0 12px', padding: '8px 10px',
+            background: C.white, border: `1px solid ${C.border}`, borderRadius: 8,
+          }}
+        >
+          <span style={{
+            fontSize: 10, fontWeight: 700, color: C.muted, textTransform: 'uppercase',
+            letterSpacing: '0.4px', alignSelf: 'center', marginRight: 2,
+          }}
+          >
+            Jump to
+          </span>
+          {jumpTargets.map((t) => (
+            <a
+              key={t.id}
+              href={`#${t.id}`}
+              style={{
+                fontSize: 11.5, fontWeight: 600, color: C.ink, textDecoration: 'none',
+                padding: '3px 8px', borderRadius: 999, background: C.surface,
+                border: `1px solid ${C.border}`, whiteSpace: 'nowrap',
+              }}
+            >
+              {t.short}
+            </a>
+          ))}
+        </nav>
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12, alignItems: 'start' }}>
           {panels.map((p) => <Panel key={p.title} {...p} />)}
 
           <Panel
             title="Reported Earnings"
-            href="/filings"
+            href={DISCOVERY_ROOMS.earnings}
+            id="earnings"
             rows={earnings.map((e) => ({ ...e, ticker: e.ticker }))}
             note="Companies that have FILED results on SEC Form 8-K, Item 2.02. Catalyst Pit does not license a forward earnings calendar, so this reports what has happened rather than estimating what will."
             empty="No Item 2.02 filings in the last 14 days."
@@ -284,7 +347,8 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
           {dividends.length > 0 && (
             <Panel
               title="Upcoming Ex-Dividend"
-              href="/dividends"
+              href={DISCOVERY_ROOMS.dividends}
+              id="dividends"
               rows={dividends}
               note="Ex-dividend dates in the next 14 days. Buy before the ex-date to receive the payment. Amounts are per share, as declared."
               cols={[

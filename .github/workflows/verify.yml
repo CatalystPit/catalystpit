@@ -1,0 +1,228 @@
+# AUTOMATED RELEASE PROTECTION
+#
+# ⚠️ WHY THIS EXISTS. Every defect corrected in PR #13 was found by a person, after it shipped, one at
+# a time: an insider ranking led by a warrant exercise misread by a factor of a thousand, a staleness
+# query that was invalid SQL while three hand-written copies of it passed, average volume standing in
+# for actual volume, a seeding queue that re-asked the same twenty-five dead symbols for ever. Every
+# one of them is now covered by a check. None of those checks ran automatically.
+#
+# ⚠️ THREE TIERS, BECAUSE THEY ANSWER DIFFERENT QUESTIONS AND COST DIFFERENT AMOUNTS.
+#
+#   fast          every pull request. Build, fixtures and the bounded live reads. A few minutes.
+#   comprehensive before release, and on demand. Adds the disposable-Postgres write paths.
+#   health        the existing scheduled jobs' own verdicts, READ ONLY, reported and never gating.
+#
+# ⚠️ AND NO PRODUCTION WRITE CREDENTIALS, EVER. The write tests run against a disposable Postgres
+# service container created and destroyed per job. DATABASE_URL is used only for bounded READ-ONLY
+# queries, and the write harness refuses to load if TEST_DATABASE_URL looks like Neon.
+#
+# ⚠️ COST. GitHub Actions is already available to this repository (see eod-candles.yml). This adds no
+# subscription, no Vercel cron entry and no recurring database scan — the expensive integration tier
+# runs on a label or on demand, not on every commit.
+
+name: Verify
+
+on:
+  pull_request:
+    branches: [main]
+    # ⚠️ `labeled` IS HERE BECAUSE APPLYING full-verify DID NOTHING. The comprehensive job is gated on
+    # that label, but a pull_request run only starts on open/synchronize/reopen by default — so the
+    # label went on, no run was triggered, and the newest run still showed `comprehensive: skipped`.
+    # The gate looked satisfied from the workflow file and was not satisfied in fact.
+    types: [opened, synchronize, reopened, labeled]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      comprehensive:
+        description: 'Run the full gate including disposable-Postgres write paths'
+        type: boolean
+        default: true
+
+concurrency:
+  # One run per branch. A force-push supersedes its predecessor rather than queueing behind it.
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── TIER 1: every pull request ────────────────────────────────────────────────────────────────
+  fast:
+    name: fast
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # ⚠️ THE SECRETS CONTEXT IS NOT AVAILABLE IN AN `if:` CONDITION, AND USING IT THERE CREATED ZERO
+    # JOBS. Run 50572944871 did not fail a check — it produced no jobs at all, because three step
+    # conditions referenced `secrets.*` directly and the workflow could not be evaluated. A workflow
+    # that cannot start is indistinguishable, on the PR page, from one that has not been asked to.
+    #
+    # Availability is therefore computed ONCE here, as a boolean string in the job environment, and the
+    # steps test `env`. The credential itself never appears in a condition — only the answer to "is it
+    # configured", which is not a secret.
+    env:
+      HAS_DB: ${{ secrets.DATABASE_URL_READONLY != '' }}
+      HAS_CLERK: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # ⚠️ THE BUILD IS A CHECK IN ITS OWN RIGHT. A backtick inside a SQL comment terminates the
+      # template literal holding it; `node --check` still reports the file as valid JavaScript, and
+      # only the build catches it. It has broken this repository eight times.
+      # ⚠️ THE DETERMINISTIC CHECKS RUN WHETHER OR NOT ANY SECRET IS CONFIGURED, and they are the ones a
+      # pull request is really about: the insider valuation rule, the staleness policy, YTD, beta, quote
+      # fields, vendor-refusal classification, ad-free parity and alert delivery all run on fixtures with
+      # no database, no vendor and no credential. The first run of this workflow failed outright because
+      # the repository has no secrets yet — which told the reviewer nothing about the code and would, if
+      # made a required check in that state, have blocked every merge for a configuration reason.
+      - name: Fixtures (no database, no vendor, no credentials)
+        run: npm run verify:fixtures
+
+      # ⚠️ THE BUILD IS ITS OWN STEP BECAUSE IT NEEDS A CLERK PUBLISHABLE KEY. It was inside the
+      # credential-free group above, where it failed on a checkout with no configuration while the step
+      # name said it needed none — a true failure reported for a misleading reason.
+      - name: Production build
+        if: env.HAS_CLERK == 'true'
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          printf '%s\n' \
+            "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
+            "CLERK_SECRET_KEY=$CLERK_SECRET_KEY" \
+            "DATABASE_URL=$DATABASE_URL" > .env.build.local
+          npm run verify:release -- --kind=build
+
+      # ⚠️ AND THE CHECKS THAT NEED PRODUCTION READS ARE SKIPPED, NOT FAILED, WHEN THERE IS NO KEY. A
+      # check that could not run must stay distinguishable from one that passed; the step name says so
+      # in the job summary, and verify-release prints each one as SKIP rather than counting it.
+      - name: Build and live read-only checks
+        if: env.HAS_DB == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
+          TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        run: |
+          # The verifier reads .env.build.local for the build and .env.local for the checks; in CI
+          # those come from secrets instead. Written here rather than committed.
+          printf '%s\n' \
+            "DATABASE_URL=$DATABASE_URL" \
+            "TIINGO_API_KEY=$TIINGO_API_KEY" \
+            "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
+            "CLERK_SECRET_KEY=$CLERK_SECRET_KEY" > .env.local
+          cp .env.local .env.build.local
+          npm run verify:fast
+
+      - name: Say what was not checked
+        if: env.HAS_DB != 'true'
+        run: |
+          echo "::notice title=Live checks skipped::No DATABASE_URL secret is configured, so the"\
+               "production read-only group did not run. The deterministic group above did."
+
+      # ⚠️ A REQUIRED CHECK MUST NOT REPORT SUCCESS WHILE ITS MANDATORY PARTS WERE SKIPPED. The run on
+      # be76494 was green with BOTH the production build and the live read-only group skipped — green
+      # because nothing could run, which is the precise failure mode a branch-protection rule would then
+      # enshrine. "Skip rather than fail" is right for an individual check, and wrong for the JOB: the
+      # skip has to surface somewhere, and this is where.
+      #
+      # So the job's own conclusion states whether the gate was able to do its work. While the two
+      # secrets are absent this step fails on purpose and names them; it blocks no merge today, because
+      # branch protection is deliberately not enabled yet, and it is exactly what must be satisfied
+      # BEFORE it is.
+      - name: Confirm the mandatory checks actually ran
+        run: |
+          missing=""
+          [ "$HAS_CLERK" = "true" ] || missing="$missing NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
+          [ "$HAS_DB" = "true" ]    || missing="$missing DATABASE_URL_READONLY"
+          if [ -n "$missing" ]; then
+            echo "::error title=Gate incomplete::The deterministic checks passed, but these are NOT" \
+                 "configured, so the production build and the live read-only group did not run:$missing." \
+                 "Add them as repository secrets before making this check required — otherwise a green" \
+                 "tick would mean 'nothing could be checked' rather than 'the code is sound'."
+            exit 1
+          fi
+          echo "Every mandatory check ran."
+
+  # ── TIER 2: the write paths, against a disposable database ────────────────────────────────────
+  comprehensive:
+    name: comprehensive
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # ⚠️ NOT ON EVERY COMMIT. It provisions a database and exercises the real rebuild; on a pull
+    # request it runs only when asked for with the `full-verify` label, which keeps a routine push
+    # cheap without making the expensive tier optional at release time.
+    if: >
+      github.event_name == 'workflow_dispatch'
+      || github.event_name == 'push'
+      || contains(github.event.pull_request.labels.*.name, 'full-verify')
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: disposable
+          POSTGRES_DB: cptest
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Prepare the disposable database
+        env:
+          TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          # The schema comes from schema.js; the tables created by raw SQL elsewhere are mirrored from
+          # production's information_schema — columns only, no rows, read only.
+          DATABASE_URL="$TEST_DATABASE_URL" npx drizzle-kit push --force
+          printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env.local
+          node --env-file=.env.local scripts/lib/mirror-raw-tables.mjs
+      - name: Full gate
+        env:
+          TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
+          TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+        run: |
+          printf '%s\n' \
+            "DATABASE_URL=$DATABASE_URL" \
+            "TIINGO_API_KEY=$TIINGO_API_KEY" \
+            "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
+            "CLERK_SECRET_KEY=$CLERK_SECRET_KEY" > .env.local
+          cp .env.local .env.build.local
+          npm run verify:release
+
+  # ── TIER 3: what production itself says, reported and never gating ────────────────────────────
+  health:
+    name: health (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # ⚠️ continue-on-error BY DESIGN. A scheduled job that has not run yet, or a vendor that was down
+    # last night, is not a regression in the code under review. Failing a release for it is how a gate
+    # becomes something people bypass — fear-greed being 40 hours late was being reported as a FAILING
+    # ASSERTION next to seven merely out-of-date ones.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm }
+      - run: npm ci
+      - name: Production job state
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          printf 'DATABASE_URL=%s\n' "$DATABASE_URL" > .env.local
+          node --import ./scripts/lib/node-resolve-hook.mjs --env-file=.env.local \
+            scripts/monitor-stale-securities.mjs || true
+          node --import ./scripts/lib/node-resolve-hook.mjs --env-file=.env.local \
+            scripts/verify-pipelines.mjs || true

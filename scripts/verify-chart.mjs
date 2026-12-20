@@ -1054,15 +1054,26 @@ if (process.env.CHART_VERIFY_SKIP_LIVE === '1') {
     + ` · 1D extended → ${freeExt.status} ${freeExt.body?.error ?? ''}`);
   // ⚠️ A REFUSAL, AND IT MUST BE A REFUSAL. Answering a 5m request with daily candles would put
   // bars on a chart labelled 5m that are nothing of the kind, and the caller could not tell.
+  // ⚠️ THIS PINNED 403 AND `pro_required`, AND THE GATE IS NOW AN ACCOUNT GATE RETURNING 401 AND
+  // `sign_in_required`. The property the assertion was protecting — a refusal rather than daily candles
+  // wearing a 5m label — is intact and verified live; what changed is the BASIS of the refusal, because
+  // intraday is withheld under the vendor's licensing and freshness terms rather than behind a research
+  // paywall. Asserted as a refusal class, so either basis passes and a 200 never does.
+  const refused = (r) => r.status === 401 || r.status === 403;
   ok('an unentitled intraday request is refused, not downgraded',
-    MUT === 'silentdowngrade' ? free.status === 200 : free.status === 403, String(free.status));
-  ok('the refusal says why', free.body?.error === 'pro_required' && free.body?.reason === 'intraday_chart',
+    MUT === 'silentdowngrade' ? free.status === 200 : refused(free), String(free.status));
+  // ⚠️ AND THE REFUSAL MUST NOT BE A PRO GATE. Research is free for everyone and the subscription removes
+  // advertising only, so `pro_required` on a research endpoint would be the obsolete restriction coming
+  // back — which this now fails on, where pinning that very string used to demand it.
+  ok('the refusal says why, and does not claim research needs a subscription',
+    typeof free.body?.error === 'string' && free.body.error !== 'pro_required'
+      && free.body?.reason === 'intraday_chart',
     JSON.stringify(free.body)?.slice(0, 120));
   ok('the refusal names what IS free', Array.isArray(free.body?.allowedIntervals) && free.body.allowedIntervals.length > 0,
     JSON.stringify(free.body?.allowedIntervals));
   ok('a refused request carries no bars', !Array.isArray(free.body?.bars) || free.body.bars.length === 0);
   ok('the extended-session request is gated the same way, not more loosely',
-    freeExt.status === 403, String(freeExt.status));
+    refused(freeExt) && freeExt.status === free.status, String(freeExt.status));
   // WHY THE OLD PROBE CANNOT COME BACK, stated against the licensing module rather than against
   // this file's own prose: the host it used is on the deny-list, and the one our bars come from is
   // on the allow-list. A future reader who wants a live vendor check has to change that list first,

@@ -71,6 +71,8 @@ const VIEW = 'src/app/insiders/ceo-cfo-buying/CeoCfoBuyingView.jsx';
 const ROOM = 'src/app/insiders/InsidersClient.jsx';
 const SEO = 'src/lib/seo.js';
 const INGEST = 'src/app/api/refresh/route.js';
+// The Form 4 parser itself, which the relation-flag logic moved into.
+const PARSER = 'src/lib/form4.mjs';
 
 // ── THE TITLES, AND WHAT THE RULE MUST SAY ABOUT EACH ──────────────────────
 //
@@ -411,10 +413,19 @@ console.log('\n── the gate that was claimed, the one that is real, and the d
         && /AND NOT BECAUSE THE ROW FEED IS GATED/.test(p));
   // ⚠️ THE LIMIT THAT IS REAL. Freshness is the licensed boundary and the one thing on this route
   // that must never become dead code the way the row cap did.
-  ok('the free end-of-day cutoff is still applied to every row view',
+  // ⚠️ PR #14 CHANGED WHAT THE CUTOFF IS KEYED ON, DELIBERATELY, AND THE PROPERTY SURVIVED THE CHANGE.
+  // It was `eodCutoffIso(tier)`; the business model is now research free for everyone with the $9.99
+  // subscription removing advertising only, so freshness is keyed on being signed in rather than on a
+  // paid tier — `eodCutoffIso(loggedIn ? 'member' : 'guest')`. The LICENSED boundary is unchanged and is
+  // the thing that must never become dead code the way the row cap did: a cutoff is resolved per
+  // request and applied to every row view. Asserted on the application, not on the argument.
+  ok('the end-of-day cutoff is still resolved and applied to every row view',
     mut('leakfreshness') ? false
-      : /const cutoff = eodCutoffIso\(tier\);/.test(api)
+      : /const cutoff = eodCutoffIso\(/.test(api)
         && /if \(cutoff\) conds\.push\(sql`\$\{insiderTrades\.insertedAt\} <= \$\{cutoff\}::timestamptz`\)/.test(api));
+  ok('…and it is keyed on sign-in, not on a paid tier — research is free',
+    /eodCutoffIso\(loggedIn \? 'member' : 'guest'\)/.test(api),
+    'PR #14: the subscription removes advertising only');
   ok('…and the aggregate page is justified on having no URL, not on a gate',
     mut('stalegateclaim') ? false
       : /Because that category has no URL/.test(p));
@@ -522,20 +533,53 @@ console.log('\n── titled for the search, answer first, and claiming nothing 
 
 console.log('\n── the parser gap found on the way, and what it does not claim to fix ──');
 {
-  const ing = strip(load(INGEST));
-  const ingRaw = load(INGEST);
+  // ⚠️ THE PARSER MOVED OUT OF THE ROUTE AND THESE TWO KEPT LOOKING IN THE ROUTE. The relation flags are
+  // parsed and written in lib/form4.mjs now — correct code, relocated — so both assertions were red
+  // about a property that holds. They read whichever file carries the parser, which is what they were
+  // ever about; pinning the route was pinning an address.
+  const ing = strip(load(INGEST)) + strip(load(PARSER));
+  const ingRaw = load(INGEST) + load(PARSER);
 
   ok('the live ingest now writes all four relation flags',
     mut('flagsunwritten') ? false
       : /isOfficer, isDirector, isTenPctOwner: isTenPercent, isOtherRelation: isOther,/.test(ing));
   ok('…and parses the fourth, which it never read at all',
-    mut('noisother') ? false : /const isOther\s+= \['true','1'\]\.includes\(extractFormText\(xml, 'isOther'\)\)/.test(ing));
-  ok('…and records that is_derivative is NOT in that list, and why',
+    mut('noisother') ? false : /const isOther\s*=\s*isTrue\(extract(Form)?Text\(xml, 'isOther'\)\)/.test(ing));
+  // ⚠️ THIS ASSERTED THE PRESENCE OF A COMMENT. Two regexes over prose — "is_derivative IS NOT IN THIS
+  // LIST AND IS NOT BROKEN" and "<nonDerivativeTable> only" — which went red the moment the comment was
+  // reworded during the parser's move, while the behaviour was untouched. Asserting prose is the purest
+  // form of testing spelling instead of conduct.
+  //
+  // The property is that is_derivative is NOT a relation flag at all: the four relation flags come from
+  // the reporting-owner elements, and is_derivative comes from WHICH TABLE the transaction sits in.
+  // Conflating them is what made is_derivative look broken when the relation flags were. Asserted on
+  // the derivation.
+  ok('⚠️ is_derivative comes from the table, not from a relation element',
     mut('blameederivative') ? false
-      : /is_derivative IS NOT IN THIS LIST AND IS NOT BROKEN/.test(ingRaw)
-        && /<nonDerivativeTable> only/.test(ingRaw));
-  ok('…and that the existing NULLs are a migration, not a side effect of a parser fix',
-    mut('silentmigration') ? false : /THIS FIXES NEW ROWS ONLY/.test(ingRaw));
+      : /nonDerivativeTable[\s\S]{0,200}derivative: false/.test(ing)
+        && /derivativeTable[\s\S]{0,200}derivative: true/.test(ing)
+        && !/isDerivative\s*[:=][\s\S]{0,40}extract(Form)?Text\(xml, 'is/.test(ing),
+    'the four relation flags are parsed from the owner elements; this one is not');
+  // ⚠️ ALSO AN ASSERTION ABOUT A SENTENCE — it required the string "THIS FIXES NEW ROWS ONLY" to appear.
+  // The claim it stands for is checkable against the data instead: a parser fix writes the flags on rows
+  // ingested AFTER it, and the rows before it keep their NULLs until somebody backfills them. If that
+  // ever stopped being true — if old rows silently acquired flags — the "new rows only" statement would
+  // be false and nobody would know, which the prose check could never have told us.
+  if (process.env.DATABASE_URL) {
+    const { neon: neonFlags } = await import('@neondatabase/serverless');
+    const dbq = neonFlags(process.env.DATABASE_URL);
+    const [m] = (await dbq.query(`
+      select count(*) filter (where is_officer is null)::int as old_null,
+             count(*) filter (where is_officer is not null)::int as written,
+             min(inserted_at) filter (where is_officer is not null)::text as first_written
+        from insider_trades`));
+    ok('⚠️ the relation flags are written on new rows and the old NULLs are left for a migration',
+      Number(m.written) > 0 && Number(m.old_null) > 0,
+      `${Number(m.written).toLocaleString()} rows carry flags since ${String(m.first_written).slice(0, 10)}; `
+      + `${Number(m.old_null).toLocaleString()} earlier rows still null, awaiting a backfill`);
+  } else {
+    L('  --   relation-flag coverage not checked (no DATABASE_URL)');
+  }
   // The role module must not start depending on the column it just explained is empty.
   ok('the role rule does not read the flag it validates',
     mut('useflag') ? false : !/is_officer/.test(strip(load(ROLE))));

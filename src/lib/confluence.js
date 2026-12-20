@@ -2,6 +2,10 @@ import { sql, and, eq, gte, gt, inArray, desc, isNotNull } from 'drizzle-orm';
 import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings } from './schema';
 import { quartersAndSummaryState, readFundQoq } from './fund-qoq';
+// ⚠️ ONE RULE FOR INSIDER DOLLARS, imported. This scoring input summed raw total_value, so LONA and
+// LOOP each pushed themselves up the confluence board on one unreconcilable filing.
+import { gatedTradesSql, sideTotalSql } from './insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from './licensing/providers.mjs';
 
 // Confluence engine — cross-references the three "smart money" datasets we already own (insiders,
 // Congress, 13F) to find tickers where multiple signals STACK the same direction. dir='bull'
@@ -80,13 +84,23 @@ async function computeConfluenceUncached(dir = 'bull', { forceLiveRollup = false
   const since = sql`current_date - make_interval(days => ${WINDOW_DAYS})`;
 
   // ── 1) Insiders (Form 4) — open-market buys/sells in the window ──
-  const insRowsP = db.select({
-    ticker: insiderTrades.ticker,
-    val: sql`coalesce(sum(${insiderTrades.totalValue}), 0)`.mapWith(Number),
-    execs: sql`count(distinct ${insiderTrades.executive})`.mapWith(Number),
-  }).from(insiderTrades)
-    .where(and(eq(insiderTrades.action, action), gt(insiderTrades.totalValue, 0), gte(insiderTrades.transactionDate, since), sql`insider_trades.superseded_by IS NULL`))
-    .groupBy(insiderTrades.ticker);
+  //
+  // ⚠️ `val` IS A SCORING INPUT, so an unreconcilable figure does not just show wrongly — it moves a
+  // ticker up the confluence board. Measured: LONA contributed $9,919,162,058 and LOOP $3,226,666,180
+  // to this sum, each on the strength of one filing. The gate is the same one every other surface now
+  // reads; `execs` is deliberately NOT gated, because the people did file.
+  const insRowsP = db.execute(sql`
+    select w.ticker,
+           ${sql.raw(sideTotalSql('w', String(action).toUpperCase()))} as val,
+           count(distinct w.executive)::int as execs
+      from (${sql.raw(gatedTradesSql({
+    since: 'current_date - make_interval(days => ' + Number(WINDOW_DAYS) + ')',
+    sources: LICENSED_CANDLE_SOURCES_SQL,
+    where: `and upper(t.action) = '${String(action).toUpperCase()}' and t.total_value > 0`,
+  }))}) w
+     group by w.ticker`).then((r) => (r.rows ?? r).map((x) => ({
+    ticker: x.ticker, val: Number(x.val) || 0, execs: Number(x.execs) || 0,
+  })));
 
   // ── 2) Congress (STOCK Act) — purchases/sales DISCLOSED in the window ──
   //

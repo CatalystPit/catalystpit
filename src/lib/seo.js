@@ -95,6 +95,15 @@ export const INDEXABLE_ROUTES = [
   // different number most hours of the trading day. It is a sub-path of nothing — /scan sets
   // disclosures against price, which is a different question from "what was disclosed".
   { path: '/filings/material-8k', priority: 0.8, changeFrequency: 'hourly' },
+  // ⚠️ ITEM 2.02 IS A DIFFERENT OBJECT FROM /filings/material-8k, not a filtered view of it. That
+  // room is every material item code; this one is "who reported results", which is the question
+  // people actually search. It sits beside it for the same reason the two /insiders sub-paths do.
+  { path: '/filings/earnings-8k', priority: 0.7, changeFrequency: 'daily' },
+  // ⚠️ THE DISCOVERY BOARD'S OWN ROOM. Fifteen ranked tables over the nightly screener snapshot —
+  // gainers, losers, unusual volume, new highs and lows, overbought and oversold, insider and
+  // congressional buying, institutional accumulation. Daily, because that snapshot rebuilds once a
+  // night at 08:30 UTC and nothing on the page moves between rebuilds.
+  { path: '/market-discovery', priority: 0.8, changeFrequency: 'daily' },
   { path: '/politicians', priority: 0.8, changeFrequency: 'daily' },
   { path: '/institutions', priority: 0.8, changeFrequency: 'daily' },
   { path: '/consensus', priority: 0.8, changeFrequency: 'daily' },

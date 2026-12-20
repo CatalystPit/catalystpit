@@ -61,6 +61,26 @@ export async function GET(request) {
       + (res.skipped?.length ? ` · skipped ${res.skipped.join(',')}` : '')
       + ` · ${Math.round((res.ms ?? 0) / 1000)}s`;
     await beat(wrote, res.upserts, wrote ? note : `WROTE NOTHING · ${note}`);
+    // ⚠️ A SECOND HEARTBEAT, BECAUSE THESE ARE TWO DIFFERENT FACTS. "The rebuild ran" and "nothing it
+    // published is stale" are independent: the 2026-12-19 measurement found 238 securities with no
+    // current bar publishing a change_pct, and IPXG — delisted by Form 25 on 2026-12-02 — ranked in
+    // New 52-Week Lows at a price fourteen sessions old, under a perfectly green `screener` clock.
+    //
+    // ⚠️ `ok: res.staleness.ok`, NOT `ok: true` — the same arrangement heatmap-gate uses. A check that
+    // executed flawlessly and found a tradeable security showing nothing is not a success, and
+    // recording it as one leaves /api/health green through exactly the outage it exists to surface.
+    //
+    // No cron of its own: vercel.json is at the Pro cap of 40, and the classification is already done
+    // inside the rebuild, so this costs one row and no queries.
+    if (res?.staleness) {
+      try {
+        await recordJobRun('screener-staleness', {
+          ok: res.staleness.ok === true,
+          seen: Number(res.staleness.total) || 0,
+          note: res.staleness.note,
+        });
+      } catch { /* never fail the job on its own telemetry */ }
+    }
     return Response.json({ ok: wrote, ...res }, wrote ? undefined : { status: 500 });
   } catch (e) {
     console.log(`[screener] rebuild failed: ${e.message}`);

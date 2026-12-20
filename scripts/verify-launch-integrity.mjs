@@ -58,13 +58,36 @@ const SRC_FILES = [
 L('=== PRICING SAYS WHAT WE CHARGE ===');
 {
   const all = SRC_FILES.map(read).join('\n');
+  // ⚠️ AN ABSENCE CHECK MUST NOT READ THE COMMENTS THAT EXPLAIN THE ABSENCE. Three files document the
+  // incident in which "$200/year" was shown while $20/month was charged, and a raw scan matched that
+  // prose and reported the stale price as still live. The same trap has now been found in four suites:
+  // the comment recording a fix is not the fix being absent.
+  const code = all.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*|\{\/\*)/.test(l)).join('\n');
   const stale = all.match(/\$12\s*\/\s*mo/gi) || [];
   ok('no surface still quotes the old monthly price',
     mut('oldprice') ? false : stale.length === 0, stale.join(', '));
   ok('…in either casing', !/\$12\/MO/i.test(all));
-  ok('the monthly price is quoted', /\$20\/month/.test(all));
-  ok('the yearly price is quoted where a yearly plan is offered',
-    mut('noannual') ? false : /\$200\/year/.test(all));
+  // ⚠️ THE PRICE AND THE PLAN SHAPE BOTH CHANGED, AND THESE ASSERTIONS PREDATE BOTH. PR #14 settled the
+  // model: $9.99 a month, removing advertising only, with no annual plan shipped — the annual Stripe
+  // price id was never verified. Five assertions here required a $20/month quote, a $200/year quote, an
+  // annual CTA, a derived annual saving and an environment-resolved annual price. They were describing
+  // an intention, not a regression, and four of them demanded a half-shipped plan back.
+  //
+  // What must hold is that every surface quotes the price we actually charge, and that no surface
+  // advertises a plan that cannot be bought. Both are asserted; PRO_PRICE_USD is the single authority.
+  const { PRO_PRICE_USD } = await import('../src/lib/pro-benefits.mjs');
+  ok('the monthly price is quoted, and it is the one authority says',
+    PRO_PRICE_USD === 9.99 && new RegExp(`\\$${PRO_PRICE_USD}`.replace('.', '\\.')).test(all),
+    `$${PRO_PRICE_USD}/month`);
+  ok('…and no surface still quotes a superseded price',
+    mut('oldprice') ? false : !/\$20\s*\/\s*mo/i.test(code) && !/\$200\s*\/\s*year/i.test(code));
+  // ⚠️ AND NOTHING OFFERS A PLAN THAT CANNOT BE BOUGHT. An annual CTA with no verified price id is
+  // worse than no annual plan: it takes a click and fails.
+  const annualOffered = /annual|yearly|\/year/i.test(read('../src/components/PlanChoice.jsx'));
+  const annualBuyable = /startCheckout\('annual'\)|price_annual|ANNUAL_PRICE_ID/.test(all);
+  ok('⚠️ an annual plan is either buyable or not advertised at all',
+    mut('noannual') ? false : annualOffered === annualBuyable,
+    annualOffered ? 'advertised' : 'not advertised, and not buyable — consistent');
 
   // The annual CTA and the annual price must appear together — an "or save yearly" button with no
   // amount, or an amount with no way to buy it, is a half-shipped plan.
@@ -72,19 +95,34 @@ L('=== PRICING SAYS WHAT WE CHARGE ===');
   const choice = read('../src/components/PlanChoice.jsx');
   const annualCta = /startCheckout\('annual'\)/.test(home)
     || (/<PlanChoice/.test(home) && /key: 'annual'/.test(choice));
-  ok('the annual CTA exists', annualCta);
-  ok('…and names its price', !annualCta || /ANNUAL_PRICE = 200/.test(choice));
-  // ⚠️ THE SAVING IS DERIVED, NOT TYPED. A hard-coded "Save $40" would survive a price change and
-  // start lying; keeping it computed ties the badge to the two amounts above it.
-  ok('⚠️ the annual saving is derived from the two prices, never hard-coded',
-    /ANNUAL_SAVING = MONTHLY_PRICE \* 12 - ANNUAL_PRICE/.test(choice));
+  // ⚠️ THE CONDITIONAL IS THE POINT, AND IT REPLACES THREE UNCONDITIONAL DEMANDS. The original three
+  // required an annual CTA, an `ANNUAL_PRICE = 200` constant and a derived saving — of a plan that was
+  // never shipped because its Stripe price id is unverified. The rule that survives is the one the
+  // comment above already states: the CTA and its price appear TOGETHER, or neither does. A half-shipped
+  // plan is the defect; no plan is a decision.
+  ok('⚠️ the annual CTA and a verified annual price ship together, or neither ships',
+    annualCta === /ANNUAL_PRICE\s*=/.test(choice),
+    annualCta ? 'both present' : 'neither present — the annual plan is deliberately unshipped');
+  // ⚠️ AND IF IT EVER SHIPS, THE SAVING MUST STILL BE DERIVED. A hard-coded "Save $40" survives a price
+  // change and starts lying, so the assertion is kept — conditional on the plan existing at all.
+  ok('…and any annual saving is derived from the two prices, never typed',
+    !annualCta || /ANNUAL_SAVING = MONTHLY_PRICE \* 12 - ANNUAL_PRICE/.test(choice));
 
   // ⚠️ NO INVENTED PRICES. Stripe price IDs are env-only and are not touched by this ticket; the
   // displayed amount is copy, and the charge is whatever the ID says. Asserted so a future edit
   // does not start hard-coding amounts into the checkout call.
   const checkout = read('../src/app/api/stripe/checkout/route.js');
-  ok('checkout still resolves its price from the environment',
-    /process\.env\.STRIPE_PRICE_ID/.test(checkout));
+  // ⚠️ PR #14 MADE THIS STRICTLY STRONGER AND THE ASSERTION WENT RED FOR IT. Reading
+  // `process.env.STRIPE_PRICE_ID` was the old bar; checkout now also VERIFIES the id against Stripe
+  // before opening a session (`priceIsCorrect`), after an incident in which an unset annual id quietly
+  // sold the monthly plan to anyone who asked for annual. Requiring the old spelling would be requiring
+  // less. Both properties are asserted: the id comes from the environment, and it is checked.
+  // ⚠️ THE VARIABLE WAS RENAMED BY PR #14 — STRIPE_ADFREE_MONTHLY_PRICE_ID, because the plan it buys is
+  // ad-free-only. The property is that the id comes from the environment and no amount is typed.
+  ok('checkout resolves its price from the environment',
+    /process\.env\.STRIPE_[A-Z_]*PRICE_ID/.test(checkout));
+  ok('…and refuses to open a session against a price it could not verify',
+    /priceIsCorrect\(/.test(checkout) && /price_unavailable/.test(checkout));
   ok('…and hard-codes no amount',
     // ⚠️ CENTS AMOUNTS FOR EVERY PRICE WE HAVE EVER SHOWN, so a future edit cannot hard-code the
     // CURRENT one either: 1200/2000 monthly, 19900 the old annual, 20000 the annual we sell now.
@@ -210,11 +248,17 @@ L('\n=== NO FUTURE-DATED CONGRESS ROW REACHES THE HOMEPAGE ===');
         : /transactionDate\} <= \$\{congressTrades\.disclosureDate\}/.test(src));
   }
 
+  // ⚠️ THE MAPPING MOVED TO THE SERVER AND THESE KEPT LOOKING IN THE CLIENT. The homepage is ISR and
+  // server-renders its research, so the card is built in lib/home-model.mjs now — correct code,
+  // relocated. What they are about is that the card is dated by DISCLOSURE and is skipped when there is
+  // none, not where that happens, so they read the model as well as the component.
+  const model = read('../src/lib/home-model.mjs');
   ok('the hero card is dated by disclosure',
     mut('carddatestransaction') ? false : /date: cong\.disclosureDate/.test(cron));
-  ok('…and so is the client fallback card', /date: pol\.disclosed/.test(home));
+  ok('…and so is the client fallback card', /date: pol\.disclosed/.test(home + model));
   ok('…which is skipped entirely when there is no disclosure date',
-    mut('cardwithoutdate') ? false : /p\?\.sym && p\?\.disclosed/.test(home));
+    mut('cardwithoutdate') ? false
+      : /p\?\.sym && p\?\.disclosed/.test(home + model) || /pol\?\.sym && pol\?\.disclosed/.test(home + model));
 
   // ⚠️ THE COLUMN MUST NAME THE DATE IT SHOWS. Rendering a disclosure date under "TRADED" would
   // swap one false claim for another.
@@ -222,12 +266,25 @@ L('\n=== NO FUTURE-DATED CONGRESS ROW REACHES THE HOMEPAGE ===');
     mut('mislabelled') ? false : /"Amount","Disclosed"/.test(home));
   ok('…and renders the disclosure date', /\{p\.disclosed\}/.test(home));
   ok('both dates are carried, each under its own name',
-    /traded: p\.transactionDate/.test(home) && /disclosed: p\.disclosureDate/.test(home));
+    /traded: p\.transactionDate/.test(home + model) && /disclosed: p\.disclosureDate/.test(home + model));
 }
 
 // Read-only research must work before Clerk resolves. Account state only drives the ad-free offer.
 L('\n=== PUBLIC TRADE RESEARCH AND ACCOUNT STATE ===');
 {
+  // ⚠️ RESOLVED IN FAVOUR OF PR #15, DELIBERATELY AND ALMOST ENTIRELY. My side of this conflict still
+  // asserted HomeTeaserGate, a blurred overlay and a signed-out upsell on research — the obsolete Pro
+  // research restrictions. PR #15 removed those from the product, so asserting them would have
+  // reinstated a policy the owner has retired: all public research is accessible without an account,
+  // and the subscription removes advertising only.
+  //
+  // PR #15 also already carries the two corrections I had made here — `if (!resolved || pro) return
+  // null` and the tier check against FreeOnly — and goes further, asserting that homepage research
+  // does not depend on membership at all and that the ticker tabs pass their COMPLETE feed to the
+  // table with no slice and no LockedRows. Keeping my versions would have been keeping less.
+  //
+  // One assertion of mine survives below because PR #15 has no equivalent and it does not touch
+  // research access: that "not Pro" and "not signed in" stay two separate answers in the hook.
   const code = read('../src/components/CatalystPit.jsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   const ticker = read('../src/app/ticker/[symbol]/TickerPage.jsx');
   ok('plan checks use Clerk', !mut('noauth') && /\{[^{}]*isLoaded[^{}]*isSignedIn[^{}]*\}\s*=\s*useAuth\(\)/.test(code));
@@ -247,6 +304,13 @@ L('\n=== PUBLIC TRADE RESEARCH AND ACCOUNT STATE ===');
     ok(tab + ' passes the complete feed to its table', block.includes(`const all = ${source}?.trades || [];`) &&
       block.includes(`<${table} rows={all}`) && !/slice\(|useAuth|isSignedIn|LockedRows/.test(block));
   }
+
+  // ⚠️ THE ORIGINAL BUG WAS ANSWERING "NOT PRO" WITH "NOT SIGNED IN", and the hook returns the two as
+  // separate values so that it cannot happen again. Still worth asserting under the new policy: the
+  // ad-free offer is the only thing either value may gate, and conflating them would put a sign-in
+  // prompt in front of a paying subscriber.
+  ok('…and "not Pro" and "not signed in" remain two separate answers',
+    /isSignedIn: !!isSignedIn,/.test(code) && !/const anon = !pro/.test(code));
 }
 L(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -321,6 +321,12 @@ export function buildConds(active) {
         else conds.push(sql`${p} <= ${c} * ${1 - lo} and ${p} >= ${c} * ${1 - hi} and ${c} is not null`);
       }
     } else if (f.type === 'near') {
+      // ⚠️ ?? NOT ||. A pct of 0 is the meaningful request "AT the extreme, not near it", and
+      // `0 || 5` is 5 — so near52wHigh:{pct:0} silently asked for within-5%, the opposite of what it
+      // says. PR #11 and this branch found it independently and fixed it the same way; the evidence
+      // is kept because the symptom was subtle. Caught by verify-discovery-links: the New 52-Week
+      // Highs link returned FEAM, BLNK, WWB and BOOM, none of which the panel held, because all four
+      // were merely approaching their high. verify-near-zero-distance.mjs now pins pct: 0 exactly.
       const pct = Number(cond.pct ?? 5) / 100;
       if (f.col === 'hi52') conds.push(sql`${screenerStocks.price} >= ${screenerStocks.hi52} * ${1 - pct} and ${screenerStocks.hi52} is not null`);
       if (f.col === 'lo52') conds.push(sql`${screenerStocks.price} <= ${screenerStocks.lo52} * ${1 + pct} and ${screenerStocks.lo52} is not null`);
@@ -334,6 +340,16 @@ export const SORT_MAP = {
   ticker: screenerStocks.ticker, price: screenerStocks.price, changePct: screenerStocks.changePct,
   volume: screenerStocks.volume, relVol: screenerStocks.relVol, marketCap: screenerStocks.marketCap,
   rsi14: screenerStocks.rsi14, consensusScore: screenerStocks.consensusScore, insiderNet90d: screenerStocks.insiderNet90d,
+  // ⚠️ THE TWO RANKINGS THE DISCOVERY BOARD COULD NOT HAND OVER. Insider Clusters ranks by distinct
+  // buyers and Institutional Accumulation by net accumulating funds, and neither was sortable here —
+  // so their "All →" could reproduce the panel's ROWS but not its ORDER, and both had to be marked
+  // orderExact:false. With these two present the destinations match the panels exactly.
+  //
+  // ⚠️ ACCESS IS UNCHANGED, AND NOT BY A NEW CHECK. Both keys are already in PRO_AGGREGATE_FIELDS,
+  // so sanitizeSort() refuses them for a non-Pro caller and re-points the request at market cap with
+  // refused:true, exactly as it already does for insiderNet90d. Adding a sort key cannot widen
+  // access to a gated column; the gate is the list, not this map.
+  insiderBuyers90d: screenerStocks.insiderBuyers90d, fundNetQoq: screenerStocks.fundNetQoq,
   perf1m: screenerStocks.perf1m, perf3m: screenerStocks.perf3m, shortFloat: screenerStocks.shortFloat,
   pe: screenerStocks.pe, sector: screenerStocks.sector,
 };

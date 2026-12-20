@@ -1,6 +1,6 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
-import { appendLicensedEod, appendNote } from '../../../../lib/market/eod-append.mjs';
+import { appendLicensedEod, appendNote, seedNewTickers, seedNote } from '../../../../lib/market/eod-append.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -41,6 +41,19 @@ const beat = async (ok, seen, note) => {
   catch { /* never fail the job on its own telemetry */ }
 };
 
+// ⚠️ THE SEEDING VERDICT, ON ITS OWN CLOCK. `ok` is the pass's own answer, which is false only for
+// `vendor_down` — every attempt failing in transport with not one refusal among them. A refusal is the
+// vendor correctly saying a symbol does not exist, and twenty-five of those is a healthy pass.
+const beatSeed = async (seed) => {
+  try {
+    await recordJobRun('eod-seed', {
+      ok: seed?.ok !== false,
+      seen: Number(seed?.seeded) || 0,
+      note: seedNote(seed),
+    });
+  } catch { /* never fail the job on its own telemetry */ }
+};
+
 export async function GET(request) {
   const isVercelCron = request.headers.get('x-vercel-cron') === '1';
   let authorized = isVercelCron || request.headers.get('authorization') === `Bearer ${CRON_SECRET}`;
@@ -57,10 +70,60 @@ export async function GET(request) {
     const note = appendNote(res);
     console.log(`[eod-append] ${note}`);
     for (const p of res.problems.slice(0, 5)) console.log(`[eod-append] ${p}`);
+
+    // ⚠️ SEEDING RIDES THIS INVOCATION, because appendQueue CANNOT REACH A NEW SYMBOL. That queue is
+    // "tickers whose last bar is older than the last completed session", read from
+    // ticker_daily_candles — so a ticker with NO bars has no last bar, never enters it, and would
+    // never be extended. Measured 2026-12-19: SLTE, TSGB, MSGK and SRTM were all in screener_stocks,
+    // all filing 8-Ks, all with zero candles and therefore no price. Nothing was red.
+    //
+    // ⚠️ AFTER THE APPEND AND OUT OF WHAT IS LEFT OF THE BUDGET. Extending the market is the job;
+    // seeding is the hole in it. A seed is also the more expensive request — a two-year series rather
+    // than one bar — so it must never be able to crowd out the daily pass. Whatever time the append
+    // did not use is what seeding gets, and zero is a perfectly good answer.
+    //
+    // ⚠️ AND IT IS WRAPPED. A seeding failure must not fail the append that already succeeded.
+    let seed = null;
+    const left = BUDGET_MS - res.ms;
+    if (left > 20_000) {
+      try {
+        seed = await seedNewTickers({ budgetMs: Math.min(left - 10_000, 90_000) });
+        if (seed.examined) {
+          console.log(`[eod-append] seed ${seedNote(seed)}`);
+          for (const p of seed.problems.slice(0, 5)) console.log(`[eod-append] seed ${p}`);
+        }
+        // ⚠️ SEEDING GETS ITS OWN HEARTBEAT, BECAUSE THE APPEND'S SAYS NOTHING ABOUT IT. The verdict
+        // was logged here and then thrown away: `beat(res.ok, …)` carries only the append result, so a
+        // seeding pass where every single request timed out — `vendor_down`, the one unhealthy
+        // outcome — left /api/health entirely green. A console line is not monitoring.
+        //
+        // ⚠️ AND THEY STAY INDEPENDENT IN BOTH DIRECTIONS. A dead vendor must not mark the append
+        // failed when the append extended the whole market, and a healthy vendor must not cover for
+        // an append that wrote nothing. Two clocks, two answers; see TRACKED_JOBS.
+        await beatSeed(seed);
+      } catch (e) {
+        // ⚠️ A THROW IS A FAILED SEED, AND IT USED TO BE A LOG LINE ONLY. Every classified outcome
+        // reached the heartbeat and the one unclassified outcome — the pass blowing up — did not, so
+        // the single case where we know least left `eod-seed` showing whatever yesterday said. A
+        // database error, a bad migration or a bug in the queue itself all land here.
+        //
+        // ⚠️ AND IT IS RECORDED AS "COULD NOT CHECK", NOT AS A VENDOR VERDICT. seedQueue reads the
+        // database before any vendor call, so a throw is at least as likely to be ours as theirs;
+        // calling it vendor_down would blame the feed for our own exception.
+        const why = String(e?.message || e).slice(0, 120);
+        console.log(`[eod-append] seeding threw: ${why}`);
+        await beatSeed({ ok: false, outcome: 'threw', seeded: 0, examined: 0, reason: why });
+      }
+    }
+    // ⚠️ AND A PASS THAT NEVER RAN IS NOT A PASS THAT SUCCEEDED. When the append consumed the budget
+    // there is no seeding verdict at all, and leaving the clock untouched means the last verdict — good
+    // or bad — stands in for a check that did not happen. Recorded as skipped, which is healthy: the
+    // append having needed the whole invocation is the correct reason to skip.
+    else await beatSeed({ ok: true, outcome: 'skipped', seeded: 0, examined: 0, reason: `append used ${Math.round(res.ms / 1000)}s of the budget` });
     // `seen` is tickers extended, so the heartbeat distinguishes "nothing to do" (0, done) from
     // "could not do anything" (0, not done) — which recordJobRun's own ok flag then separates.
     await beat(res.ok, res.extended, note);
-    return Response.json({ ...res, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
+    return Response.json({ ...res, seed, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
   } catch (e) {
     console.log(`[eod-append] failed: ${e.message}`);
     await beat(false, 0, e.message);

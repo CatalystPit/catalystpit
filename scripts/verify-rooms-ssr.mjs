@@ -72,6 +72,63 @@ function ok(label, cond, detail) {
 // run can prove the assertion is load-bearing rather than vacuously true.
 const mut = (k) => (process.env.VERIFY_MUTATE || '').split(',').includes(k);
 
+/**
+ * Render CrossSourceBoards to HTML over a given server payload, with no Next runtime and no Clerk.
+ *
+ * ⚠️ THE COMPONENT IS BUNDLED INSIDE node_modules ON PURPOSE. React stays external so the component
+ * shares one React instance with the renderer, and node resolves a bare 'react' specifier only from
+ * inside the package tree. Same arrangement verify-home-teaser uses, for the same reason.
+ */
+async function renderCrossSource(initial) {
+  const { build } = await import('esbuild');
+  const { renderToString } = await import('react-dom/server');
+  const React = (await import('react')).default;
+  const { pathToFileURL } = await import('node:url');
+
+  const tmp = path.join(ROOT, 'node_modules', '.cache', 'cp-crosssource');
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+
+  const nextStub = path.join(tmp, 'next-stub.mjs');
+  fs.writeFileSync(nextStub, `
+export const useRouter = () => ({ push() {}, replace() {}, refresh() {}, prefetch() {}, back() {} });
+export const usePathname = () => '/scan';
+export const useSearchParams = () => new URLSearchParams();
+export const useParams = () => ({});
+export const redirect = () => {};
+export const notFound = () => {};
+export default {};
+`);
+  const clerkStub = path.join(tmp, 'clerk-stub.mjs');
+  fs.writeFileSync(clerkStub, `
+export const SignedIn = () => null;
+export const SignedOut = ({ children }) => children ?? null;
+export const UserButton = () => null;
+export const useAuth = () => ({ isLoaded: true, isSignedIn: false, userId: null });
+export const useUser = () => ({ isLoaded: true, isSignedIn: false, user: null });
+export const useClerk = () => ({ signOut: async () => {}, openUserProfile: () => {} });
+export const ClerkProvider = ({ children }) => children ?? null;
+export default {};
+`);
+
+  const out = path.join(tmp, 'cross-source-boards.mjs');
+  await build({
+    entryPoints: [path.join(ROOT, 'src/components/scan/CrossSourceBoards.jsx')],
+    bundle: true, format: 'esm', platform: 'node', outfile: out,
+    jsx: 'automatic', loader: { '.js': 'jsx' },
+    external: ['react', 'react-dom', 'react/jsx-runtime', 'server-only'],
+    alias: {
+      'next/navigation': nextStub, 'next/link': nextStub, 'next/image': nextStub,
+      '@clerk/nextjs': clerkStub,
+    },
+    logLevel: 'silent', absWorkingDir: ROOT,
+  });
+  const mod = await import(pathToFileURL(out).href);
+  const Boards = mod.default;
+  if (typeof Boards !== 'function') throw new Error('CrossSourceBoards is not the default export');
+  return renderToString(React.createElement(Boards, { initial }));
+}
+
 const srv = code('src/lib/rooms-server.mjs');
 
 // The four rooms this change covers, with the prop each one threads and the client that takes it.
@@ -633,7 +690,8 @@ L('\n=== 14. ⚠️ THE CROSS-SOURCE VIEWS ARRIVE WITH THE PAGE, NOT AFTER IT ==
   ok('a degraded read renders nothing rather than an empty finding',
     /if \(!out \|\| out\.degraded\) return null/.test(srv.slice(srv.indexOf('readCrossSourceViews'))));
 
-  // The rendered bytes, when a build is present: the rows have to actually be in the HTML.
+  // The rendered bytes, when a build is present: the section and its view names are in the HTML
+  // whatever the board held, because they are the component's own chrome.
   const xhtml = path.join(ROOT, '.next/server/app/scan.html');
   if (!fs.existsSync(xhtml)) L('  --    no build output; run `next build` to include the byte check');
   else {
@@ -642,9 +700,98 @@ L('\n=== 14. ⚠️ THE CROSS-SOURCE VIEWS ARRIVE WITH THE PAGE, NOT AFTER IT ==
     const views = ['Independent sources agree', 'Independent sources disagree', 'Newly disclosed'];
     ok('…along with the view names a crawler can read',
       views.every((v) => h.includes(v)), views.filter((v) => !h.includes(v)).join(', ') || 'all present');
-    // ⚠️ AND THE EVIDENCE DISCIPLINE SURVIVES SERIALISATION: the gap sentence is the one a crawler
-    // must see beside any absence, because a server-rendered board is the copy that gets indexed.
-    ok('…and the absence-is-not-evidence sentence travels with them', /an absence of filings/.test(h));
+  }
+
+  // ── THE ROW-LEVEL DISCLOSURE, FROM A DETERMINISTIC FIXTURE ──────────────────────────────────
+  //
+  // ⚠️ THIS ASSERTION USED TO READ THE BUILD'S BYTES, AND WAS REALLY A TEST OF THE BUILD MACHINE.
+  // `an absence of filings` appears only once a ROW is on the board, and the board is a KV-cached
+  // read of the published evidence: present in a local build, absent in CI, which has no KV binding
+  // and a least-privilege role that cannot assemble one. So green meant "this machine held
+  // production configuration" and red said nothing about the product — and handing CI a KV
+  // credential to turn it green would have been buying a pass rather than earning one.
+  //
+  // What it should have asked is whether THE SHIPPED COMPONENT prints the sentence beside a named
+  // absence. That is answered here by rendering it over a payload from the shipped builders —
+  // crossSourceRow and buildCrossViews, with one disclosure family deliberately inactive — with no
+  // database, no KV and no build. The preview check below asks the remaining question, of the
+  // deployment rather than of the local .next directory.
+  {
+    const { crossSourceRow, buildCrossViews, CROSS_VIEWS } = await import('../src/lib/scan/cross-source.mjs');
+    const fam = (o) => ({ trend: 'STABLE', descriptor: null, evidenceCount: 1, reasons: [], dates: {}, ...o });
+    const insiders = fam({ family: 'insiders', label: 'Insiders', state: 'POSITIVE', active: true });
+    const institutions = fam({ family: 'institutions', label: 'Institutions', state: 'POSITIVE', active: true });
+    const row = crossSourceRow({
+      ticker: 'FIXT',
+      canonical: {
+        state: 'POSITIVE_ALIGNMENT', stateLabel: 'Positive alignment', confidence: 'High',
+        why: ['two independent sources'], coverage: { active: 2, total: 4 },
+        drivers: [insiders, institutions], opposition: [], minorContrary: [], mixedFamilies: [],
+        families: [
+          insiders, institutions,
+          // ⚠️ THE WHOLE POINT OF THE FIXTURE: a family that filed NOTHING. It must be printed as a
+          // named gap with its reason, not omitted for a reader to mistake for agreement.
+          fam({ family: 'congress', label: 'Congress', state: 'INACTIVE', active: false,
+            inactiveReason: 'no disclosures in window' }),
+          fam({ family: 'structure', label: 'Price structure', state: 'MIXED', active: false }),
+        ],
+      },
+    }, { relVol: 2.4, relVolSession: '2026-12-18' });
+    ok('the fixture row is built by the shipped row builder', !!row && row.gaps.length > 0,
+      row ? `${row.gaps.length} gap(s)` : 'crossSourceRow returned null');
+
+    const views = buildCrossViews([row], { limit: 15 });
+    ok('…and qualifies for the first view, so the board is not empty by construction',
+      (views[CROSS_VIEWS[0].id]?.rows || []).length === 1,
+      `${views[CROSS_VIEWS[0].id]?.rows?.length ?? 0} rows on ${CROSS_VIEWS[0].id}`);
+
+    const raw = await renderCrossSource({ views });
+    // ⚠️ REACT'S TEXT SEPARATORS ARE REMOVED BEFORE ANY SENTENCE IS MATCHED. A server render emits
+    // `<!-- -->` between a literal and an interpolation, so the gap line arrives as
+    // `No current evidence from <!-- -->Congress<!-- --> — an absence of filings`. The first version
+    // of this check read the sentence straight out of the markup and went red on correct output —
+    // the same mistake as an assertion that pins a spelling. The separators are markup, not text.
+    const html = raw.replace(/<!-- -->/g, '');
+    ok('⚠️ the section heading renders without any configuration at all',
+      /CROSS-SOURCE EVIDENCE/.test(html));
+    ok('…and every view name is offered', CROSS_VIEWS.every((v) => html.includes(v.label)),
+      CROSS_VIEWS.filter((v) => !html.includes(v.label)).map((v) => v.id).join(', ') || 'all present');
+    ok('…and the server payload is rendered rather than a loading state',
+      html.includes('FIXT') && !/Reading the evidence board/.test(html));
+    // ⚠️ THE GAP MUST NAME THE FAMILY AND CARRY THE DISCLAIMER, in one sentence. Printing the name
+    // without the disclaimer invites "Congress is out" to be read as a view about the company;
+    // printing the disclaimer without the name tells a reader nothing they can check.
+    ok('⚠️ …and the absence-is-not-evidence sentence travels with the row',
+      mut('nogapline') ? false
+        : /No current evidence from Congress — an absence of filings, not a view about the company\./.test(html));
+  }
+
+  // ── AND THE DEPLOYMENT ITSELF, WHEN ONE IS GIVEN ────────────────────────────────────────────
+  //
+  // The fixture proves the component. Only the served page proves the deployment, and that is what
+  // the old byte check was reaching for; it just looked in .next instead of over the wire.
+  if (!process.env.PREVIEW_URL) {
+    L('  --    PREVIEW_URL unset — the served /scan is NOT checked here. A declared skip, not a pass.');
+  } else {
+    const url = new URL('/scan', process.env.PREVIEW_URL).href;
+    let body = '', status = 0;
+    // A fresh deployment's first request can land on a cold lambda; three attempts over six seconds
+    // outlast that window without hiding a repeatable fault.
+    for (let i = 0; i < 3; i++) {
+      try {
+        const res = await fetch(url, { headers: { 'user-agent': 'catalystpit-verify' } });
+        status = res.status; body = await res.text();
+        if (res.ok) break;
+      } catch (e) { status = 0; body = String(e.message || e); }
+      if (i < 2) await new Promise((r) => setTimeout(r, 3000));
+    }
+    ok(`the served /scan answers 200 (${url})`, status === 200, `status ${status}`);
+    if (status === 200) {
+      ok('⚠️ the served page carries the cross-source section', /CROSS-SOURCE EVIDENCE/.test(body));
+      ok('⚠️ …with rows in the served bytes, not after JavaScript', /Open evidence/.test(body));
+      ok('⚠️ …and the absence-is-not-evidence sentence beside them',
+        /an absence of filings/.test(body));
+    }
   }
 }
 

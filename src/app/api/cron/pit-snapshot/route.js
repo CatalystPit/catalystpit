@@ -2,6 +2,9 @@ import { db } from '../../../../lib/db';
 import { isRenderableTicker, firstRenderable } from '../../../../lib/security-identity.mjs';
 import { rankByImpact } from '../../../../lib/impact';
 import { insiderTrades, congressTrades } from '../../../../lib/schema';
+// ⚠️ ONE RULE FOR INSIDER DOLLARS — the homepage card publishes a cluster total and tiebreaks on it.
+import { gatedTradesSql, sideTotalSql, valueWithheldSql } from '../../../../lib/insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../../../../lib/licensing/providers.mjs';
 import { and, eq, inArray, desc, sql } from 'drizzle-orm';
 
 export const runtime = 'nodejs';
@@ -51,19 +54,34 @@ async function buildInsiders() {
 
 // Cluster buys: ≥3 distinct insiders, same ticker, 30d.
 async function buildClusters() {
-  return db.select({
-    ticker: insiderTrades.ticker,
-    buyers: sql`count(distinct ${insiderTrades.executive})`.mapWith(Number),
-    totalValue: sql`sum(${insiderTrades.totalValue})`.mapWith(Number),
-    lastBuy: sql`max(${insiderTrades.transactionDate})`,
-  }).from(insiderTrades)
-    // A cluster counts DISTINCT INSIDERS, so a superseded original and its correction are one
-    // person counted twice — it inflates the buyer count as well as the dollar total.
-    .where(and(eq(insiderTrades.action, 'BUY'), sql`${insiderTrades.transactionDate} >= current_date - interval '30 days'`, sql`insider_trades.superseded_by IS NULL`))
-    .groupBy(insiderTrades.ticker)
-    .having(sql`count(distinct ${insiderTrades.executive}) >= 3`)
-    .orderBy(sql`count(distinct ${insiderTrades.executive}) desc`, sql`sum(${insiderTrades.totalValue}) desc`)
-    .limit(5);
+  // ⚠️ RANKED ON PEOPLE FIRST, WHICH IS WHY THIS ONE IS NOT CURRENTLY WRONG — and exactly why it was
+  // worth fixing anyway. Measured on the live table, the top three are TSM (32 people), SPG (11) and
+  // MTDR (10), so no unreconcilable figure reaches the card today. But the dollar total is PUBLISHED
+  // on the homepage beside the count, and it is the tiebreak: the moment two tickers tie on people,
+  // the order is decided by a figure that may be a warrant exercise misread by a factor of a thousand.
+  // A latent version of the defect is still the defect.
+  //
+  // A cluster counts DISTINCT INSIDERS, so a superseded original and its correction are one person
+  // counted twice — it inflates the buyer count as well as the dollar total.
+  const r = await db.execute(sql`
+    select w.ticker,
+           count(distinct w.executive)::int as buyers,
+           ${sql.raw(sideTotalSql('w', 'BUY'))} as "totalValue",
+           ${sql.raw(valueWithheldSql('w'))}::int as "valueWithheld",
+           max(w.transaction_date) as "lastBuy"
+      from (${sql.raw(gatedTradesSql({
+    since: `current_date - interval '30 days'`,
+    sources: LICENSED_CANDLE_SOURCES_SQL,
+    where: `and upper(t.action) = 'BUY'`,
+  }))}) w
+     group by w.ticker
+    having count(distinct w.executive) >= 3
+     order by count(distinct w.executive) desc, ${sql.raw(sideTotalSql('w', 'BUY'))} desc
+     limit 5`);
+  return (r.rows ?? r).map((x) => ({
+    ticker: x.ticker, buyers: Number(x.buyers), totalValue: Number(x.totalValue),
+    valueWithheld: Number(x.valueWithheld) || 0, lastBuy: x.lastBuy,
+  }));
 }
 
 // Congress teaser: 3 newest trades (flat feed, mirrors /api/politicians?view=feed).

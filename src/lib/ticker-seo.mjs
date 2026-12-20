@@ -25,7 +25,14 @@ import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/
 // excludes rows using it; a second copy would let the two drift, and the symptom would be a net
 // that none of the filings printed beside it add up to. See insider-price-sanity.mjs for why the
 // number is 10 and for the five distinct causes a mismatch turned out to have.
-import { MAX_RECONCILABLE_PRICE_RATIO } from './insider-price-sanity.mjs';
+// ⚠️ THE RULE, NOT JUST THE THRESHOLD. The bundle used to restate the eligibility CASE and the sign
+// CASE inline, which is how the nightly rebuild came to carry a DIFFERENT rule and rank LONA's
+// .9bn warrant exercise on the public default screener. Both now read these emitters.
+import {
+  MAX_RECONCILABLE_PRICE_RATIO, irreconcilableSql, netSql, valueWithheldSql,
+} from './insider-price-sanity.mjs';
+// The shared net reads w.econ_dup, so this hand-written inner select must emit it as well.
+import { economicRankSql } from './insider-economic-identity.mjs';
 // ⚠️ THE ROW-VISIBILITY PREDICATE IS IMPORTED, NOT RETYPED HERE, and this is the fourth consumer of
 // it rather than a fourth copy. /ticker/[symbol]/insiders, the sitemap's bulk list and the canonical
 // page's link gate all ask different questions of the same set of filings, and this statement now
@@ -236,16 +243,7 @@ export const BUNDLE_SQL = `
                -- The condition is deliberately narrow: there WERE market transactions, and not one
                -- of them survived. A window with no purchases or sales at all keeps returning 0
                -- exactly as before, because that genuinely is a net of zero.
-               case
-                 when count(*) filter (where upper(w.action) in ('BUY', 'SELL')) > 0
-                  and count(*) filter (where upper(w.action) in ('BUY', 'SELL')
-                                         and w.irreconcilable is not true) = 0
-                   then null
-                 else sum(case when w.irreconcilable is true    then  0
-                               when upper(w.action) = 'BUY'     then  w.total_value
-                               when upper(w.action) = 'SELL'    then -w.total_value
-                               else 0 end)
-               end::numeric                                           as net,
+               ${netSql('w')}::numeric                                 as net,
                -- ⚠️ PUBLISHED, BECAUSE A SILENT EXCLUSION IS ITS OWN MISSTATEMENT. The buys and
                -- sells counts still include these filings — they happened, and the page still lists
                -- them — so without this number a reader sees "4 buys" over a net that only three of
@@ -254,8 +252,7 @@ export const BUNDLE_SQL = `
                -- gift contributes nothing to the net whatever its price says, so an irreconcilable
                -- OTHER row is not a filing "the net excludes" — it was never in it. Counting those
                -- gave LONA 2 withheld against 1 purchase, a sentence no reader could reconcile.
-               count(*) filter (where w.irreconcilable is true
-                                  and upper(w.action) in ('BUY', 'SELL'))::int as value_withheld,
+               ${valueWithheldSql('w')}::int                           as value_withheld,
                max(w.filing_date)::text                               as latest
           from (
             select t.action, t.total_value, t.filing_date,
@@ -265,15 +262,12 @@ export const BUNDLE_SQL = `
                    -- far from the market — Musk's Tesla exercise is $23.34 against a $404.66 close.
                    -- Judging those rows withheld $7.09bn that was genuinely paid. Mirrors
                    -- isMarketPriced in insider-price-sanity.mjs, which the view applies per row.
-                   case
-                     when upper(t.action) not in ('BUY', 'SELL') then null
-                     when t.price_per_share > 0 and ref.close > 0
-                       and (t.price_per_share / ref.close > ${MAX_RECONCILABLE_PRICE_RATIO}
-                            or t.price_per_share / ref.close < 1.0 / ${MAX_RECONCILABLE_PRICE_RATIO})
-                       then true
-                     when t.price_per_share > 0 and ref.close > 0 then false
-                     else null
-                   end as irreconcilable
+                   ${irreconcilableSql('t', 'ref')} as irreconcilable,
+                   -- ⚠️ AND THE ECONOMIC RANK, because the shared net reads w.econ_dup. A ticker page
+                   -- that counted an affiliated filer's restatement of the same block would disagree
+                   -- with the aggregate that no longer does — which is the drift this whole file's
+                   -- import exists to prevent.
+                   ${economicRankSql('t')}
               from insider_trades t
               -- left join for the same reason as insider_recent: no licensed close must never mean
               -- no insider history.

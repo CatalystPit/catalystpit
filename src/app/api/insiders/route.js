@@ -5,6 +5,10 @@ import { db } from '../../../lib/db';
 import { insiderTrades } from '../../../lib/schema';
 import { and, or, eq, gt, gte, ilike, inArray, desc, sql } from 'drizzle-orm';
 import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
+// ⚠️ THE SAME RULE THE TICKER PAGES APPLY, imported rather than restated. These aggregates were raw,
+// which is how the Insiders page's cluster board came to be topped by one unreconcilable filing.
+import { gatedTradesSql, sideTotalSql, valueWithheldSql } from '../../../lib/insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../../../lib/licensing/providers.mjs';
 // ⚠️ THE ROW RULES NOW LIVE IN lib/insider-queries.mjs, BECAUSE app/insiders/page.jsx READS THEM TOO.
 // The symbol predicate, the supersede predicate, the row-view registry and the enrichment moved
 // there verbatim when this room began server-rendering its first screen. Two copies of
@@ -52,7 +56,19 @@ const winDays = (w) => WINDOW_DAYS[w] || 30;
 const CONVICTION_BANDS = ['LOW', 'MODERATE', 'HIGH', 'VERY HIGH', 'EXTREME'];
 const CEO_CFO_SQL = sql`(${insiderTrades.title} ilike '%chief executive%' or ${insiderTrades.title} ilike '%CEO%' or ${insiderTrades.title} ilike '%chief financial%' or ${insiderTrades.title} ilike '%CFO%')`;
 // interval literal is from our own whitelist (winDays), never user input
-const sinceWindow = (w) => sql.raw(`current_date - interval '${winDays(w)} days'`);
+//
+// ⚠️ A STRING, NOT sql.raw(). This returned a drizzle SQL object, and three views interpolated it into
+// a JavaScript template literal to build gatedTradesSql's `since` — so the clause that reached Postgres
+// was `t.transaction_date >= '[object Object]'` and every uncached /api/insiders view answered 500.
+// It was invisible for as long as it was, because production writes the same KV keys this preview
+// reads: `insider:pulse:30d` and `insider:heatmap:30d` were being served from a HEALTHY deployment's
+// cache, and only the view whose key had lapsed showed the fault. Twice in a row that was a different
+// view, which is what a cache-masked hard failure looks like.
+//
+// Every other gatedTradesSql caller — confluence, setup-board, pit-snapshot, x-reply-context — already
+// passes a plain expression string, so this makes the one odd caller match the four correct ones.
+// A caller that needs it inside a drizzle template wraps it: sql.raw(since).
+const sinceWindow = (w) => `current_date - interval '${winDays(w)} days'`;
 
 
 // ⚠️ clusterBuys() USED TO LIVE HERE. It moved to lib/insider-queries.mjs beside the other
@@ -131,13 +147,21 @@ async function pulseView(window) {
   const key = `insider:pulse:${window}`;
   const cached = await kvGet(key); if (cached) return cached;
   const since = sinceWindow(window);
+  // ⚠️ THE DOLLARS ARE GATED NOW, THE COUNTS ARE NOT. These sums were raw, so the market-wide pulse
+  // carried LONA's $9,919,161,281 warrant exercise and LOOP's $3,226,448,505 account restatement
+  // inside "insiders bought" — two unreconcilable filings deciding a market-wide figure. The filings
+  // are still counted, and their shares, people and dates are untouched; only the stated dollars are
+  // left out. The rule is lib/insider-price-sanity.mjs, which every ticker page already applied.
   const agg = (await db.execute(sql`
-    SELECT coalesce(sum(total_value) filter (where action='BUY'),0) buy_val, count(*) filter (where action='BUY') buy_ct,
-           coalesce(sum(total_value) filter (where action='SELL'),0) sell_val, count(*) filter (where action='SELL') sell_ct,
-           count(distinct ticker) filter (where action='BUY') companies_buying,
-           count(*) filter (where action='BUY' and (title ilike '%chief executive%' or title ilike '%CEO%' or title ilike '%chief financial%' or title ilike '%CFO%')) ceocfo_buys
-    FROM insider_trades WHERE superseded_by IS NULL AND transaction_date >= ${since}`)).rows?.[0] || {};
-  const clu = (await db.execute(sql`SELECT count(*) n FROM (SELECT ticker FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${since} GROUP BY ticker HAVING count(distinct executive) >= 3) x`)).rows?.[0] || {};
+    SELECT ${sql.raw(sideTotalSql('w', 'BUY'))} buy_val, count(*) filter (where upper(w.action)='BUY') buy_ct,
+           ${sql.raw(sideTotalSql('w', 'SELL'))} sell_val, count(*) filter (where upper(w.action)='SELL') sell_ct,
+           count(distinct w.ticker) filter (where upper(w.action)='BUY') companies_buying,
+           count(*) filter (where upper(w.action)='BUY' and (w.title ilike '%chief executive%' or w.title ilike '%CEO%' or w.title ilike '%chief financial%' or w.title ilike '%CFO%')) ceocfo_buys,
+           ${sql.raw(valueWithheldSql('w'))}::int value_withheld
+    FROM (${sql.raw(gatedTradesSql({
+    since, sources: LICENSED_CANDLE_SOURCES_SQL, columns: ', t.title',
+  }))}) w`)).rows?.[0] || {};
+  const clu = (await db.execute(sql`SELECT count(*) n FROM (SELECT ticker FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${sql.raw(since)} GROUP BY ticker HAVING count(distinct executive) >= 3) x`)).rows?.[0] || {};
   const buyVal = +agg.buy_val || 0, sellVal = +agg.sell_val || 0;
   const out = { window, buyValue: buyVal, buyCount: +agg.buy_ct || 0, sellValue: sellVal, sellCount: +agg.sell_ct || 0,
     buySellRatio: sellVal > 0 ? +(buyVal / sellVal).toFixed(2) : null, companiesBuying: +agg.companies_buying || 0,
@@ -152,15 +176,29 @@ async function heatmapView(window, mode) {
   let cells = await kvGet(key);
   if (!cells) {
     const since = sinceWindow(window);
+    // ⚠️ THIS IS A RANKING OF DOLLARS, SO AN UNRECONCILABLE DOLLAR DECIDES IT. The heatmap ordered by
+    // the larger of a ticker's raw buy and sell totals and took the top 250, which put LONA and LOOP
+    // at the head of the board on the strength of one filing each. `largest` was the same figure
+    // again, so the biggest single transaction shown was the one we cannot state.
     const res = await db.execute(sql`
-      SELECT t.ticker, max(t.company) company, m.sector,
-        coalesce(sum(t.total_value) filter (where t.action='BUY'),0) buys,
-        coalesce(sum(t.total_value) filter (where t.action='SELL'),0) sells,
-        count(distinct t.executive) insiders, max(t.total_value) largest
-      FROM insider_trades t LEFT JOIN screener_meta m ON m.ticker = t.ticker
-      WHERE t.superseded_by IS NULL AND t.action IN ('BUY','SELL') AND t.transaction_date >= ${since} AND t.total_value > 0
-      GROUP BY t.ticker, m.sector HAVING coalesce(sum(t.total_value),0) > 0
-      ORDER BY greatest(coalesce(sum(t.total_value) filter (where t.action='BUY'),0), coalesce(sum(t.total_value) filter (where t.action='SELL'),0)) DESC
+      SELECT w.ticker, max(w.company) company, m.sector,
+        ${sql.raw(sideTotalSql('w', 'BUY'))} buys,
+        ${sql.raw(sideTotalSql('w', 'SELL'))} sells,
+        count(distinct w.executive) insiders,
+        max(w.total_value) filter (where w.irreconcilable is not true) largest,
+        ${sql.raw(valueWithheldSql('w'))}::int value_withheld
+      FROM (${sql.raw(gatedTradesSql({
+    since,
+    sources: LICENSED_CANDLE_SOURCES_SQL,
+    where: `and upper(t.action) in ('BUY','SELL') and t.total_value > 0`,
+    columns: ', t.company',
+  }))}) w
+      LEFT JOIN screener_meta m ON m.ticker = w.ticker
+      GROUP BY w.ticker, m.sector
+      -- A ticker whose every stated figure was withheld has no dollars to rank, so it leaves the
+      -- board rather than ranking at zero beside companies that genuinely netted nothing.
+      HAVING ${sql.raw(sideTotalSql('w', 'BUY'))} + ${sql.raw(sideTotalSql('w', 'SELL'))} > 0
+      ORDER BY greatest(${sql.raw(sideTotalSql('w', 'BUY'))}, ${sql.raw(sideTotalSql('w', 'SELL'))}) DESC
       LIMIT 250`);
     cells = (res?.rows || []).map(r => ({ ticker: r.ticker, company: r.company, sector: r.sector || 'Other',
       buys: +r.buys || 0, sells: +r.sells || 0, net: (+r.buys || 0) - (+r.sells || 0), insiders: +r.insiders || 0, largest: +r.largest || 0 }));
@@ -174,30 +212,110 @@ async function notableView(window) {
   const key = `insider:notable:${window}`;
   const cached = await kvGet(key); if (cached) return cached;
   const since = sinceWindow(window);
-  const top = async (cond) => (await db.execute(sql`SELECT ticker, company, executive, title, total_value, shares, shares_owned_after, transaction_date FROM insider_trades WHERE superseded_by IS NULL AND ${cond} AND transaction_date >= ${since} ORDER BY total_value DESC LIMIT 1`)).rows?.[0] || null;
+  // ⚠️ EVERY ONE OF THESE SEVEN RANKED ON RAW total_value AND SO WAS DECIDED BY THE WORST ROW IN IT.
+  // Production, before this change: ?view=notable&window=30d returned LOOP at $3,226,448,505 as the
+  // largest purchase, and &window=90d returned LONA at ~$9.92bn — the same two filings that topped the
+  // default screener. A ranking BY dollars cannot be led by a dollar figure we will not state.
+  //
+  // ⚠️ TWO DIFFERENT TREATMENTS, BECAUSE THESE ARE TWO DIFFERENT QUESTIONS.
+  //
+  //   Ranked BY dollars (largest CEO buy, largest CFO buy, largest purchase, biggest cluster): an
+  //   irreconcilable row is EXCLUDED from the ranking. It cannot be "the largest" when its size is the
+  //   thing in doubt, and leaving it in while blanking the number would publish a winner with no value.
+  //
+  //   Ranked by something else and DISPLAYING dollars (largest ownership increase — ranked on percent;
+  //   highest conviction — ranked on score): the row STAYS, because the thing it won on is sound, and
+  //   only the dollar figure is withheld. value: null with valueWithheld: true, so a reader is told
+  //   rather than shown a blank.
+  //
+  // The counts are never gated in either case. The filings happened.
+  const gated = (where, columns) => sql.raw(gatedTradesSql({
+    since, sources: LICENSED_CANDLE_SOURCES_SQL, where, columns,
+  }));
+  const ROW_COLS = ', t.company, t.title, t.shares, t.shares_owned_after';
+  const top = async (cond) => (await db.execute(sql`
+    SELECT w.ticker, w.company, w.executive, w.title, w.total_value, w.shares, w.shares_owned_after,
+           w.transaction_date
+      FROM (${gated(`and ${cond}`, ROW_COLS)}) w
+     WHERE w.irreconcilable is not true
+     ORDER BY w.total_value DESC LIMIT 1`)).rows?.[0] || null;
   // ⚠️ ALL SEVEN AT ONCE. Three of these already ran concurrently and the other four then ran one
   // after another, each waiting on the last for no reason — they share only `since` and none reads
   // another's result. On a cache miss that was four serialised round trips to Neon stacked on top of
   // the parallel three. Same queries, same results, same order of the object below.
   const one = async (q) => (await db.execute(q)).rows?.[0] || null;
   const [ceoBuy, cfoBuy, bigBuy, mostBuyers, bigCluster, ownInc, topConv] = await Promise.all([
-    top(sql`action='BUY' and (title ilike '%chief executive%' or title ilike '%CEO%')`),
-    top(sql`action='BUY' and (title ilike '%chief financial%' or title ilike '%CFO%')`),
-    top(sql`action='BUY'`),
-    one(sql`SELECT ticker, max(company) company, count(distinct executive) insiders, sum(total_value) total FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${since} GROUP BY ticker HAVING count(distinct executive) >= 2 ORDER BY count(distinct executive) DESC, sum(total_value) DESC LIMIT 1`),
-    one(sql`SELECT ticker, max(company) company, count(distinct executive) insiders, sum(total_value) total FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${since} GROUP BY ticker HAVING count(distinct executive) >= 3 ORDER BY sum(total_value) DESC LIMIT 1`),
-    one(sql`SELECT ticker, company, executive, title, total_value, (shares / nullif(shares_owned_after - shares, 0)) * 100 pct FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND shares_owned_after > shares AND total_value > 25000 AND transaction_date >= ${since} ORDER BY pct DESC LIMIT 1`),
+    // ⚠️ PLAIN STRINGS. `top` composes its condition into gatedTradesSql's `where`, which is SQL TEXT;
+    // a drizzle template here became `and [object Object]`, exactly as `since` did above.
+    top(`upper(t.action)='BUY' and (t.title ilike '%chief executive%' or t.title ilike '%CEO%')`),
+    top(`upper(t.action)='BUY' and (t.title ilike '%chief financial%' or t.title ilike '%CFO%')`),
+    top(`upper(t.action)='BUY'`),
+    // ⚠️ RANKED ON PEOPLE FIRST, SO THE TIEBREAK IS WHERE THE BAD FIGURE GETS IN. The dollar total is
+    // also published beside the count, so both the ordering and the number use the gated sum.
+    one(sql`SELECT w.ticker, max(w.company) company, count(distinct w.executive) insiders,
+                   ${sql.raw(sideTotalSql('w', 'BUY'))} total, ${sql.raw(valueWithheldSql('w'))}::int withheld
+              FROM (${gated(`and upper(t.action)='BUY'`, ', t.company')}) w
+             GROUP BY w.ticker HAVING count(distinct w.executive) >= 2
+             ORDER BY count(distinct w.executive) DESC, ${sql.raw(sideTotalSql('w', 'BUY'))} DESC LIMIT 1`),
+    one(sql`SELECT w.ticker, max(w.company) company, count(distinct w.executive) insiders,
+                   ${sql.raw(sideTotalSql('w', 'BUY'))} total, ${sql.raw(valueWithheldSql('w'))}::int withheld
+              FROM (${gated(`and upper(t.action)='BUY'`, ', t.company')}) w
+             GROUP BY w.ticker HAVING count(distinct w.executive) >= 3
+             ORDER BY ${sql.raw(sideTotalSql('w', 'BUY'))} DESC LIMIT 1`),
+    // ⚠️ RANKED ON PERCENT, WHICH IS A SHARE-COUNT FACT AND IS SOUND. The row stays whatever its price
+    // says; only its dollar figure is withheld. The `total_value > 25000` floor is kept as filed,
+    // because it selects which increases are worth showing, not what any of them is worth.
+    one(sql`SELECT w.ticker, w.company, w.executive, w.title, w.total_value, w.irreconcilable,
+                   (w.shares / nullif(w.shares_owned_after - w.shares, 0)) * 100 pct
+              FROM (${gated(`and upper(t.action)='BUY' and t.shares_owned_after > t.shares and t.total_value > 25000`, ROW_COLS)}) w
+             ORDER BY pct DESC LIMIT 1`),
     // Highest-conviction purchase in the window. Only score, band and approved tags leave
     // the server — the engine and its inputs stay in lib/conviction.server.js.
-    one(sql`SELECT ticker, company, executive, title, total_value, transaction_date, conviction, conviction_band, conviction_tags FROM insider_trades WHERE superseded_by IS NULL AND conviction IS NOT NULL AND transaction_date >= ${since} ORDER BY conviction DESC, total_value DESC LIMIT 1`),
+    // ⚠️ RANKED ON CONVICTION, so the row stays; but the tiebreak was total_value, which an
+    // irreconcilable figure would win, and the value is displayed. Both are handled below.
+    one(sql`SELECT w.ticker, w.company, w.executive, w.title, w.total_value, w.transaction_date,
+                   w.irreconcilable, w.conviction, w.conviction_band, w.conviction_tags
+              FROM (${gated('and t.conviction is not null', `${ROW_COLS}, t.conviction, t.conviction_band, t.conviction_tags`)}) w
+             ORDER BY w.conviction DESC,
+                      (case when w.irreconcilable is true then null else w.total_value end) DESC NULLS LAST
+             LIMIT 1`),
   ]);
-  const t = (r, x = {}) => r ? { ticker: r.ticker, company: r.company, executive: r.executive, title: r.title, value: +r.total_value || 0, date: r.transaction_date, ...x } : null;
+  // ⚠️ FOUR STATES, NOT TWO, AND `|| 0` COLLAPSED THEM ALL INTO ONE. `+r.total_value || 0` turns an
+  // absent figure, an unstated one and a withheld one into the same confident zero — and zero is a
+  // claim. A reader seeing "$0" cannot tell "this purchase was worth nothing" from "we will not state
+  // what this purchase was worth".
+  //
+  //   value: n, valueWithheld: false   stated, and reconcilable
+  //   value: 0, valueWithheld: false   genuinely zero — 798 code-P rows file a price of 0
+  //   value: null, valueWithheld: true the filing states a figure we cannot reconcile
+  //   value: null, valueWithheld: false no figure was filed at all
+  const money = (r) => (r?.irreconcilable === true
+    ? { value: null, valueWithheld: true }
+    : { value: r?.total_value == null ? null : +r.total_value, valueWithheld: false });
+  const t = (r, x = {}) => (r ? {
+    ticker: r.ticker, company: r.company, executive: r.executive, title: r.title,
+    ...money(r), date: r.transaction_date, ...x,
+  } : null);
+  // A cluster's total is a SUM, so "withheld" is a count of the figures it left out rather than a flag.
+  const clusterOf = (r) => (r ? {
+    ticker: r.ticker, company: r.company, insiders: +r.insiders,
+    value: r.total == null ? null : +r.total,
+    valuePartial: Number(r.withheld) > 0, withheldCount: Number(r.withheld) || 0,
+  } : null);
   const out = { window,
     largestCeoBuy: t(ceoBuy), largestCfoBuy: t(cfoBuy), largestPurchase: t(bigBuy),
-    mostInsidersBuying: mostBuyers ? { ticker: mostBuyers.ticker, company: mostBuyers.company, insiders: +mostBuyers.insiders, value: +mostBuyers.total || 0 } : null,
-    largestCluster: bigCluster ? { ticker: bigCluster.ticker, company: bigCluster.company, insiders: +bigCluster.insiders, value: +bigCluster.total || 0 } : null,
-    highestConviction: topConv ? { ticker: topConv.ticker, company: topConv.company, executive: topConv.executive, title: topConv.title, value: +topConv.total_value || 0, date: topConv.transaction_date, conviction: Math.round(+topConv.conviction), band: topConv.conviction_band, tags: parseTags(topConv.conviction_tags) } : null,
-        largestOwnershipIncrease: ownInc ? { ticker: ownInc.ticker, company: ownInc.company, executive: ownInc.executive, value: +ownInc.total_value || 0, pct: ownInc.pct != null ? +ownInc.pct : null } : null };
+    mostInsidersBuying: clusterOf(mostBuyers),
+    largestCluster: clusterOf(bigCluster),
+    highestConviction: topConv ? {
+      ticker: topConv.ticker, company: topConv.company, executive: topConv.executive,
+      title: topConv.title, ...money(topConv), date: topConv.transaction_date,
+      conviction: Math.round(+topConv.conviction), band: topConv.conviction_band,
+      tags: parseTags(topConv.conviction_tags),
+    } : null,
+    largestOwnershipIncrease: ownInc ? {
+      ticker: ownInc.ticker, company: ownInc.company, executive: ownInc.executive,
+      ...money(ownInc), pct: ownInc.pct != null ? +ownInc.pct : null,
+    } : null };
   await kvSet(key, out, 300);
   return out;
 }

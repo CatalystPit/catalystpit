@@ -1158,7 +1158,7 @@ export function TopNav({ active }) {
    * Because this list is non-empty, the More control now always exists, so its width is always
    * reserved by the overflow maths. See the alwaysMore argument to useNavOverflow.
    */
-  const MENU_ONLY = ["Dividends", "Fear & Greed", "Heatmap"];
+  const MENU_ONLY = ["Market Discovery", "Dividends", "Fear & Greed", "Heatmap"];
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // Where the fixed-position panel goes, measured from the button when it opens. Fixed coordinates
@@ -1216,6 +1216,7 @@ export function TopNav({ active }) {
   const linkColor = (l) => active === l ? "#FFFFFF" : "rgba(255,255,255,0.75)";
   // Most links map to /<lowercased>; multi-word names get an explicit path.
   const hrefFor = (l) => (l === "Pit Consensus" ? "/consensus"
+    : l === "Market Discovery" ? "/market-discovery"
     : l === "Fear & Greed" ? "/fear-greed"
       : l === "Pit Scan" ? "/scan"
       : `/${l.toLowerCase()}`);

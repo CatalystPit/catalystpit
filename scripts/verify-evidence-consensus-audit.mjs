@@ -13,6 +13,10 @@ let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ok   ' + n); } else { fail++; console.error(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 const L = (s) => console.log(`\n=== ${s} ===`);
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+// ⚠️ AN ABSENCE CHECK MUST NOT READ THE COMMENT THAT EXPLAINS THE ABSENCE. `/FREE_ROWS/.test(board)`
+// matched the comment recording why FREE_ROWS was removed, so it reported a tier gate as present on a
+// route that has none — passing for precisely the wrong reason.
+const stripComments = (src) => src.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
 
 L('⚠️ publicTime is when the market could know — for every source');
 {
@@ -101,8 +105,21 @@ L('⚠️ an engine failure is reported, never served as an absence');
 L('⚠️ the per-ticker board is tier-gated server-side; the per-ticker evidence is not tier-dependent');
 {
   const board = read('src/app/api/consensus-board/route.js');
-  ok('the board resolves a tier server-side', /await resolveUserTier\(\)/.test(board));
-  ok('⚠️ …and withholds the rows rather than shipping and hiding them', /FREE_ROWS/.test(board) && /lockedCount/.test(board));
+  // ⚠️ THE PRODUCT DECISION THESE TWO ENCODED WAS REVERSED ON PURPOSE, and PR #14 made it the whole
+  // business model: research is free for everyone and the $9.99 subscription removes advertising only.
+  // `FREE_ROWS` was deleted when first-party evidence became free to every visitor; lockedCount is 0.
+  // Demanding `resolveUserTier()` back is demanding that the board start gating rows again.
+  //
+  // ⚠️ AND THE SECOND ASSERTION WAS PASSING VACUOUSLY. `/FREE_ROWS/.test(board)` matched the COMMENT
+  // that explains why FREE_ROWS was removed — the same absence-check trap this codebase has hit before.
+  // It reported the gate as present on a route that has none.
+  //
+  // What must hold now is the opposite and it is worth asserting: the board withholds NOTHING, says so
+  // in a figure rather than silently, and still refuses to be shared-cached.
+  ok('⚠️ the board withholds no rows — research is free to every visitor',
+    /const lockedCount = 0;/.test(board) && !/\bconst FREE_ROWS\b/.test(stripComments(board)),
+    'PR #14: the subscription removes advertising only');
+  ok('…and it publishes that count rather than leaving it implied', /lockedCount,/.test(board));
   ok('…and is never shared-cacheable', /private, no-store/.test(board));
   // The per-ticker routes carry no tier, which is exactly what makes their public cache honest.
   for (const f of ['src/app/api/consensus/route.js', 'src/app/api/evidence/route.js']) {

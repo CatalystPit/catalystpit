@@ -13,7 +13,10 @@
     "verify:pipelines": "node scripts/verify-pipelines.mjs",
     "verify:watchlist": "node scripts/verify-watchlist-changes.mjs",
     "verify:impact": "node scripts/verify-impact.mjs",
-    "verify:evidence-alerts": "node scripts/verify-evidence-alerts.mjs"
+    "verify:evidence-alerts": "node scripts/verify-evidence-alerts.mjs",
+    "verify:release": "node scripts/verify-release.mjs",
+    "verify:fast": "node scripts/verify-release.mjs --fast",
+    "verify:fixtures": "node scripts/verify-release.mjs --kind=fixture"
   },
   "dependencies": {
     "@clerk/nextjs": "^6.39.3",
@@ -34,6 +37,7 @@
     "node": ">=18.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "drizzle-kit": "^0.31.10",
     "jsdom": "^30.1.1",
     "postgres": "^3.4.9"
