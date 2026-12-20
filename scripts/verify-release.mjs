@@ -280,6 +280,11 @@ for (const c of CHECKS.filter(want)) {
   const tail = r.out.split('\n').filter((l) => l.trim() && !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).pop() || '';
   results.push({ ...c, code: r.code, ms: r.ms, tail: tail.trim().slice(0, 90) });
   console.log(`  ${r.code === 0 ? 'PASS' : 'FAIL'}  ${c.label}  (${(r.ms / 1000).toFixed(0)}s)  ${tail.trim().slice(0, 70)}`);
+  // A bare pass/fail count hid the failed render assertion in CI. Print bounded named failures,
+  // not entire subprocess output (which may contain unrelated operational details).
+  if (r.code !== 0) for (const line of r.out.split('\n').filter(l => /^\s*FAIL\s+/.test(l)).slice(0,12)) {
+    console.log(`    ${line.trim().slice(0,240)}`);
+  }
 }
 
 // ── The verdict ─────────────────────────────────────────────────────────────────────────────────

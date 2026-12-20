@@ -173,8 +173,10 @@ const TARGETS = [
       check('the three sourced indices are offered',
         /S&amp;P 500|S&P 500/.test(html) && /Nasdaq-100/.test(html) && /Dow Jones 30/.test(html));
       check('no unsupported index licensing notice is shown', !/needs licensed index data/.test(html));
-      check('size-ranked legacy choices are not offered',
-        ['Top 100', 'Top 500', 'Top 2000', 'All eligible'].every((l) => !html.includes(l)));
+      const universeSelect = html.match(/<select\b[^>]*aria-label="Universe"[^>]*>([\s\S]*?)<\/select>/)?.[1] || '';
+      // Other market-wide panels can mention Top 100; the contract is the actual selector.
+      check('the universe selector offers exactly the three sourced indices',
+        [...universeSelect.matchAll(/<option\b[^>]*value="([^"]+)"/g)].map(m=>m[1]).join('|') === 'sp500|nasdaq100|dow');
       check('the index coverage is disclosed', /3 of 500 index companies represented/.test(text));
       // A security we could not measure keeps its tile and is never shown as 0%.
       check('an unmeasurable security is not rendered as a percentage', !/BNY[^<]*0\.0%/.test(html));
