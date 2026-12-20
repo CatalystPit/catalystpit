@@ -19,6 +19,8 @@ const KV_URL         = process.env.KV_REST_API_URL;
 const KV_TOKEN       = process.env.KV_REST_API_TOKEN;
 
 const PFX = 'catalystpit:ticker:';
+// Invalidate the old partial/closing-price range and null-coerced beta, including shared preview KV.
+const METRIC_KEY = 'metric:completed52w-v2';
 // Per-section TTLs (seconds): profile rarely changes; quote/news are live;
 // metric drifts slowly; notfound is a short negative cache so junk symbols
 // don't re-hit Finnhub on every keystroke-typo lookup.
@@ -541,7 +543,7 @@ export async function GET(request) {
     // Every cache key this request can read, fetched in ONE Redis command instead of seven. The
     // negative-cache short-circuit still happens first and still costs nothing extra: its value
     // arrives in the same MGET.
-    const KEYS = ['notfound', 'profile', 'quote', 'metric', 'news', 'ma50', 'shortint'];
+    const KEYS = ['notfound', 'profile', 'quote', METRIC_KEY, 'news', 'ma50', 'shortint'];
     const [nf, pProfile, pQuote, pMetric, pNews, pMa50, pShortInt] =
       await kvMGet(KEYS.map((k) => `${PFX}${sym}:${k}`));
     mark('mget');
@@ -558,7 +560,7 @@ export async function GET(request) {
     const [prof, quote, metric, news, ma50, shortInt] = await Promise.all([
       cached(`${PFX}${sym}:profile`, TTL.profile, () => fetchProfile(sym), pProfile),
       cached(`${PFX}${sym}:quote`,   TTL.quote,   () => fetchQuote(sym), pQuote),
-      cached(`${PFX}${sym}:metric`,  TTL.metric,  () => fetchMetric(sym), pMetric),
+      cached(`${PFX}${sym}:${METRIC_KEY}`,  TTL.metric,  () => fetchMetric(sym), pMetric),
       cachedNews(sym, pNews),
       cached(`${PFX}${sym}:ma50`,    TTL.ma50,     () => computeFiftyDayMA(sym), pMa50),
       cached(`${PFX}${sym}:shortint`, TTL.shortint, () => fetchHeroShortInterest(sym), pShortInt),
