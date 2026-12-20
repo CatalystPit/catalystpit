@@ -1,0 +1,31 @@
+name: Verify news viewport release (one-time)
+on:
+  push:
+    branches: ['verify/news-viewports-20261220']
+permissions:
+  contents: read
+jobs:
+  news-viewport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Wait for approved production news deployment
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 15 https://www.catalystpit.com/news -o /tmp/cp-news.html && grep -q 'cp-news-story' /tmp/cp-news.html && grep -q 'Material SEC filings' /tmp/cp-news.html; then
+              echo "Redesigned production news page found."
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "Production did not serve redesigned page within time limit."
+          exit 1
+      - name: Check news responsive layout on real Chrome
+        run: |
+          google-chrome --version
+          sed "s@^const PAGES = .*@const PAGES = ['/news'];@" scripts/verify-preview-viewports.mjs > scripts/verify-news-preview-local.mjs
+          node scripts/verify-news-preview-local.mjs https://www.catalystpit.com
