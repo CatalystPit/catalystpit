@@ -23,32 +23,6 @@ import {
 } from "../lib/cp-shared";
 
 /**
- * THE HOMEPAGE TEASER GATE — one component, because the bug was that there were none.
- *
- * ⚠️ WHAT THIS REPLACED: two hand-written, UNCONDITIONAL lock overlays. Not a broken auth check —
- * no auth check at all. This file never imported Clerk, never read a session, and never looked at
- * the `loggedIn` / `lockedCount` fields its own APIs were already returning. A signed-out visitor,
- * a signed-in Free user and a Pro subscriber all got the same "Sign in to explore…" overlay, and
- * making someone Pro changed nothing. The markup reads as a copy of the /insiders teaser
- * (InsidersClient.jsx:1117) with its `{lockedCount > 0 && (` wrapper stripped off.
- *
- * ⚠️ AUTHENTICATION AND ENTITLEMENT ARE TWO QUESTIONS, AND THE BUG WAS ANSWERING ONE WITH THE
- * OTHER. "Not Pro" is not "not signed in". A signed-in Free user is a customer we have already
- * converted; telling them to sign in is both wrong and insulting. So:
- *
- *   signed out            → the sign-in gate (unchanged copy — it was right for this case)
- *   signed in, not Pro    → the Pro treatment, pointing at the page that owns the real upgrade
- *   signed in, Pro        → nothing. Nothing is locked, so nothing pretends to be.
- *   still resolving       → nothing. NEVER the signed-out gate; a flash of "sign in" at someone
- *                           who is signed in is the same lie, just briefer.
- *
- * ⚠️ WHY THE PRO BRANCH LINKS OUT RATHER THAN SELLING HERE. The homepage rows come from
- * pit_snapshot, a session-less cron blob — every visitor gets the identical rows, so there is no
- * per-user withheld data on THIS surface to unlock. The genuinely gated history lives on
- * /insiders and /politicians, which already carry the canonical Pro lock and checkout. Pointing
- * there reuses that surface instead of growing a second checkout on the front door.
- */
-/**
  * DOES THIS VIEWER ALREADY HAVE PRO?
  *
  * ⚠️ ONE READ OF THE CANONICAL SOURCE, USED BY EVERY GATE ON THIS PAGE. /api/me/plan is
@@ -102,78 +76,16 @@ function FreeOnly({ children }) {
   return children;
 }
 
-/**
- * THE HOMEPAGE TEASER, AND WHO SEES THE BLUR.
- *
- * ⚠️ IT WAS RETURNING ITS CHILDREN UNCONDITIONALLY. Every visitor got three hardcoded placeholder
- * rows blurred at 4px — including signed-in members, who were being shown an imitation of data they
- * are entitled to read in full. Both call sites were already passing the props for both states
- * (anonTitle, anonSub, proTitle, proSub, href, proCta) and nothing consumed any of them.
- *
- * ⚠️ THE TEST IS CLERK'S AUTH STATE, NOT ENTITLEMENT, AND THAT DISTINCTION IS THE POINT.
- *
- * This is a sign-up prompt, not a paywall. The research APIs are free and stay free, so
- * useProEntitlement is deliberately NOT used here: a paying Ad-Free subscriber and a free
- * registered member are the same viewer for this decision, and routing it through entitlement would
- * quietly turn a homepage presentation choice into a second research paywall.
- *
- * ⚠️ NOTHING RENDERS WHILE isLoaded IS FALSE. Both wrong guesses are worse than a blank strip for a
- * frame: defaulting to signed-out flashes a "sign in" pitch at somebody already signed in, and
- * defaulting to signed-in shows an anonymous visitor the member view and then takes it away.
- */
-export function HomeTeaserGate({ children, href, anonTitle, anonSub, proTitle, proSub, proCta }) {
-  const { isLoaded, isSignedIn } = useAuth();
-  if (!isLoaded) return null;
-
-  // ⚠️ A SIGNED-IN MEMBER NEVER SEES A PLACEHOLDER. The table above already carries more real
-  // filings for them, so what belongs here is the way through to the full history — not a blurred
-  // imitation of it.
-  if (isSignedIn) {
-    return (
-      <a href={href} style={{
-        display:"flex", alignItems:"center", justifyContent:"space-between", gap:12,
-        padding:"12px 16px", borderTop:`1px solid ${C.surface}`, textDecoration:"none",
-        background:C.white,
-      }}>
-        <span style={{minWidth:0}}>
-          <span style={{display:"block", fontFamily:"'DM Sans',sans-serif", fontSize:13,
-            fontWeight:600, color:C.text}}>{proTitle}</span>
-          <span style={{display:"block", fontSize:11, color:C.muted, marginTop:2}}>{proSub}</span>
-        </span>
-        <span style={{flexShrink:0, fontFamily:"'DM Sans',sans-serif", fontSize:12, fontWeight:700,
-          color:C.green, whiteSpace:"nowrap"}}>{proCta} →</span>
-      </a>
-    );
-  }
-
-  // ⚠️ SIGNED OUT: the blurred teaser stays, with the prompt centred OVER it.
-  //
-  // redirect_url is what brings them back to this section's own research page rather than to the
-  // homepage — the whole reason each call site passes a different href.
+function TradeHistoryLink({ href, children }) {
   return (
-    <div style={{position:"relative"}}>
-      {children}
-      {/* A scrim between the blur and the prompt. Without it the button competes with the blurred
-          text behind it and "clearly visible" stops being true. pointerEvents:none so it cannot
-          intercept the click it exists to make readable. */}
-      <div style={{position:"absolute", inset:0, background:C.white, opacity:0.55,
-        pointerEvents:"none"}} />
-      <div style={{position:"absolute", inset:0, display:"flex", flexDirection:"column",
-        alignItems:"center", justifyContent:"center", gap:6, padding:"8px 16px",
-        textAlign:"center"}}>
-        <a href={`/sign-in?redirect_url=${encodeURIComponent(href)}`} style={{
-          display:"inline-block", padding:"9px 18px", borderRadius:6, background:C.green,
-          color:C.white, textDecoration:"none", fontFamily:"'DM Sans',sans-serif",
-          fontSize:13, fontWeight:700, whiteSpace:"nowrap",
-          boxShadow:"0 1px 3px rgba(0,0,0,.18)",
-        }}>
-          Sign In to See More
-        </a>
-        <span style={{fontFamily:"'DM Sans',sans-serif", fontSize:12, fontWeight:600,
-          color:C.text}}>{anonTitle}</span>
-        <span style={{fontSize:11, color:C.muted}}>{anonSub}</span>
-      </div>
-    </div>
+    <a href={href} style={{
+      display:"flex", alignItems:"center", justifyContent:"center", gap:8,
+      minHeight:44, padding:"10px 16px", borderTop:`1px solid ${C.greenBorder}`,
+      background:C.greenLight, color:C.green, textDecoration:"none",
+      fontFamily:"'DM Sans',sans-serif", fontSize:13, fontWeight:700,
+    }}>
+      {children} <span aria-hidden="true">→</span>
+    </a>
   );
 }
 
@@ -425,10 +337,6 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
   // anyway — a snapshot has a 24h TTL, so one written before that deploy outlives it, and the
   // front door should not show yesterday's ordering for a day. rankByImpact is stable, so
   // re-ranking an already-ranked list changes nothing.
-  // Clerk's auth state, read once here for the member row count below. The teaser gate reads it
-  // again through the same provider — Clerk's hooks share one context, so this is not a second
-  // source of truth and costs no additional request.
-  const { isLoaded: authLoaded, isSignedIn: authSignedIn } = useAuth();
 
   const rawNews = data?.news || [];
   const filingCards = data?.filingCards || [];
@@ -446,20 +354,9 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
   // Liberty Mutual filing that reached the card sits in this list, so without the gate the feed would
   // print "NONE" and link to a page that cannot exist. Filtered BEFORE the slice, so excluding a row
   // promotes the next real filing rather than leaving a short list.
-  // ⚠️ A SIGNED-IN MEMBER GETS THE ROWS THE BLUR WAS IMITATING, from data ALREADY FETCHED.
-  //
-  // /api/insiders is requested with limit=25 and /api/politicians with limit=24, and the homepage
-  // renders 10 and 6 of them. The three blurred placeholder rows under each section were therefore
-  // standing in front of real filings sitting unused in memory — so for a member the honest swap is
-  // to draw them, not to describe them. No extra request, no fabricated record, and nothing here
-  // invents a row that the filing feed did not return.
-  //
-  // Gated on authLoaded as well as isSignedIn so the widened slice lands in the SAME frame as the
-  // teaser below it. Keyed off isSignedIn alone, the table would render 10 rows, then grow to 13 a
-  // moment later — the flicker the gate itself is careful to avoid.
-  const moreForMembers = authLoaded && authSignedIn;
+  // Use the same compact sample for everyone. Full lists are public.
   const insidersShown = insiders.filter((i) => isRenderableTicker(i?.sym))
-    .slice(0, moreForMembers ? 13 : 10);
+    .slice(0, 13);
   const politicians = data?.politicians || [];
   const catalysts = data?.catalysts || [];
   const timeStr = lastUp ? lastUp.toLocaleTimeString("en-US", {hour:"2-digit", minute:"2-digit", timeZone:"America/New_York"}) : "--:--";
@@ -748,29 +645,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
               </tbody>
             </table>
             </div>
-            <HomeTeaserGate
-              anonTitle="Sign in to explore all insider trades"
-              anonSub="Free account · SEC Form 4 filings"
-              proTitle="More insider research"
-              proSub="Full Form 4 history, filters and pagination"
-              href="/insiders" proCta="Open Insiders">
-              {[1,2,3].map(i => (
-                <div key={i} style={{padding:"11px 16px", borderTop:`1px solid ${C.surface}`,
-                  display:"flex", gap:16, filter:"blur(4px)", userSelect:"none",
-                  pointerEvents:"none", opacity:0.6}}>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:13, fontWeight:600, color:C.green, width:60}}>████</div>
-                  <div style={{fontSize:13, color:C.text, flex:1}}>████████ ██████</div>
-                  <div style={{fontSize:12, color:C.muted, width:80}}>███ ██████</div>
-                  <div style={{width:60}}>
-                    <span style={{background:C.greenLight, padding:"3px 9px", borderRadius:3,
-                      fontSize:10, color:C.green, fontFamily:"'DM Sans',sans-serif", fontWeight:600}}>BUY</span>
-                  </div>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:14, fontWeight:700,
-                    color:C.green, width:70, textAlign:"right"}}>$██.█M</div>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:11, color:C.dim, width:60}}>██h ago</div>
-                </div>
-              ))}
-            </HomeTeaserGate>
+            <TradeHistoryLink href="/insiders">View All Insider Trades</TradeHistoryLink>
           </div>
 
           {/* POLITICIAN TRADES */}
@@ -802,7 +677,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                     six-row table makes the whole right-hand column jump on load. */}
                 {loading ? Array(6).fill(0).map((_, i) => (
                   <tr key={i}><td colSpan={6} style={{padding:"12px 16px"}}><Skel h={14} mb={0}/></td></tr>
-                )) : politicians.filter((p) => isRenderableTicker(p?.sym)).slice(0, moreForMembers ? 9 : 6).map((p, i, arr) => (
+                )) : politicians.filter((p) => isRenderableTicker(p?.sym)).slice(0, 9).map((p, i, arr) => (
                   <tr key={i} className={p.slug ? "hov" : undefined} onClick={p.slug ? () => goPolitician(p.slug) : undefined}
                     style={{borderBottom:i < arr.length - 1 ? `1px solid ${C.surface}` : "none",
                     transition:"background 0.15s", cursor:p.slug ? "pointer" : "default",
@@ -832,32 +707,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             <div style={{padding:"8px 16px", fontSize:10, color:C.dim, fontWeight:300, borderTop:`1px solid ${C.surface}`}}>
               Disclosed under the STOCK Act. Trades may be reported up to ~45 days after execution.
             </div>
-            <HomeTeaserGate
-              anonTitle="Sign in to explore all politician trades"
-              anonSub="Free account · STOCK Act disclosures"
-              proTitle="More congressional disclosures"
-              proSub="Full STOCK Act history, by member and by ticker"
-              href="/politicians" proCta="Open Politicians">
-              {[1,2,3].map(i => (
-                <div key={i} style={{padding:"11px 16px", borderTop:`1px solid ${C.surface}`,
-                  display:"flex", gap:16, filter:"blur(4px)", userSelect:"none",
-                  pointerEvents:"none", opacity:0.6}}>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:13, fontWeight:600, color:C.green, width:60}}>████</div>
-                  <div style={{fontSize:13, color:C.text, flex:1}}>████████ ██████</div>
-                  <div style={{width:74}}>
-                    <span style={{background:C.blueLight, padding:"3px 9px", borderRadius:3,
-                      fontSize:10, color:C.blue, fontFamily:"'DM Sans',sans-serif", fontWeight:600}}>DEM · ██</span>
-                  </div>
-                  <div style={{width:50}}>
-                    <span style={{background:C.greenLight, padding:"3px 9px", borderRadius:3,
-                      fontSize:10, color:C.green, fontFamily:"'DM Sans',sans-serif", fontWeight:600}}>BUY</span>
-                  </div>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:14, fontWeight:700,
-                    color:C.green, width:110, textAlign:"right"}}>$██K - $███K</div>
-                  <div style={{fontFamily:"'DM Sans',sans-serif", fontSize:11, color:C.dim, width:64}}>██████</div>
-                </div>
-              ))}
-            </HomeTeaserGate>
+            <TradeHistoryLink href="/politicians">View All Congressional Trades</TradeHistoryLink>
           </div>
 
         </div>

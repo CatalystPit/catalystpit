@@ -222,8 +222,10 @@ L('\n=== 5. FREE-TIER FRESHNESS, FROM THE CANONICAL RULE ===');
   const later = eodCutoffIso('free', t0 + 7 * 86400000);
   ok('the free cutoff never moves backwards over a week',
     new Date(later) >= new Date(eodCutoffIso('free', t0)));
-  ok('…and Pro has no cutoff at all, which is what makes the explicit tier load-bearing',
-    eodCutoffIso('pro', t0) === null && eodCutoffIso('free', t0) !== null);
+  const guest = eodCutoffIso("guest", t0);
+  ok("shared HTML keeps the guest cutoff and only authenticated feeds use member freshness",
+    guest !== null && ["free","pro","elite"].every(t => eodCutoffIso(t, t0) === guest)
+    && eodCutoffIso("member", t0) === null);
 }
 
 // ───────────────────────────────────────────────────────────────────────────
@@ -372,21 +374,10 @@ L('\n=== 10. /institutions PUBLISHES THE LOGGED-OUT VIEW, CAPPED EXACTLY AS THE 
   ok('…at the shared window, as a literal',
     Number(lit?.[1]) === Number(srv.match(/ROOM_CACHE_SECONDS\s*=\s*(\d+)/)?.[1]), lit?.[1]);
 
-  // ⚠️ THIS ROOM IS THE ONE THAT IS ROW-GATED, so the cap is the assertion that matters most.
-  // Shared HTML is the logged-out view by definition; publishing the signed-in product into an
-  // anonymous cache is the failure this guards.
-  // ⚠️ THIS ASSERTION PINNED THE PAYLOAD'S SPELLING AND WENT RED WHEN THE ACTIVITY FEED JOINED IT
-  // — `{ view: 'latest-filings', filings }` became `{ view: 'institutions-room', filings,
-  // activity }`. Correct code, extended; the rule never moved. What matters is that the cap is
-  // applied to whatever this reader returns and applied as the LOGGED-OUT view, so that is what is
-  // checked now. It is the third time in this work a check has measured an implementation's
-  // spelling instead of its rule.
-  ok('⚠️ the server render applies the logged-out row cap explicitly',
-    mut('nocap') ? false : /publicCap\([\s\S]{0,120}?\{ loggedIn: false \}\)/.test(srv));
-  ok('…and the cap has one definition, shared with the route',
-    /export function publicCap/.test(lib)
-      && /publicCapShared/.test(route)
-      && !/const publicCap = \(payload\) => \{/.test(route));
+  ok('13F data has no sign-in row limit on the server or API',
+    !/\bpublicCap(?:Shared)?\b/.test([lib, route, srv].join(' ')));
+  ok('the public filings feed and the directory stay bounded',
+    /latestFilings\(25, cutoff\)/.test(srv) && /Math\.min\(100,/.test(route));
 
   // ⚠️ AND ffRel IS THE LICENSING PREDICATE FOR fund_filings — same rule as ctCut and
   // NOT_SUPERSEDED. One definition, both callers.

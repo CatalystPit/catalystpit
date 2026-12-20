@@ -14,10 +14,7 @@ export const runtime = 'nodejs';
 // which ships 700+ rows for a heavy filer. Nothing here sends more than one page, and every filter
 // is applied in SQL so the count reflects the whole matching set rather than the current page.
 //
-// Gated the same way as the rest of Politicians: signed out sees a preview plus a locked count,
-// and the locked rows never leave the server.
-
-const FREE_PREVIEW_ROWS = 10;
+// All readers can page through the rows allowed by their disclosure cutoff.
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 const PAGE_SIZES = [25, 50, 100];
 
@@ -153,22 +150,20 @@ export async function GET(request) {
       volumeMax: sql`coalesce(sum(${congressTrades.amountMax}), 0)`.mapWith(Number),
     }).from(congressTrades).where(where);
 
-    const take = loggedIn ? pageSize : FREE_PREVIEW_ROWS;
-    const skip = loggedIn ? page * pageSize : 0;
     const raw = await db.select(cols).from(congressTrades)
       .leftJoin(congressTickerPrices, eq(congressTickerPrices.ticker, congressTrades.ticker))
       .leftJoin(tickerPriceQuality, eq(tickerPriceQuality.ticker, congressTrades.ticker))
-      .where(where).orderBy(...orderBy).limit(take).offset(skip);
+      .where(where).orderBy(...orderBy).limit(pageSize).offset(page * pageSize);
     const trades = raw.map(shapeTrade);
 
     return Response.json({
       trades,
       total,
       totals,
-      page: loggedIn ? page : 0,
-      pageSize: take,
-      pages: Math.ceil(total / (loggedIn ? pageSize : FREE_PREVIEW_ROWS)),
-      lockedCount: loggedIn ? 0 : Math.max(0, total - trades.length),
+      page,
+      pageSize,
+      pages: Math.ceil(total / pageSize),
+      lockedCount: 0,
       sort: sortKey,
       dir: p('dir') === 'asc' ? 'asc' : 'desc',
       tier, loggedIn,

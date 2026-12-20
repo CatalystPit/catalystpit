@@ -176,7 +176,7 @@ export function FundResearch({ ssr }) {
           {ssr.holdingsLockedCount ? (
             <div style={note}>
               Showing the {ssr.holdings.length} largest of {count(ssr.holdings.length + ssr.holdingsLockedCount)} reported
-              positions. The rest are available with a free account; the totals above are computed over all of them.
+              positions. Totals include all reported positions.
             </div>
           ) : null}
         </div>
@@ -348,8 +348,7 @@ export function MemberResearch({ ssr }) {
           </div>
           {ssr.recentLockedCount ? (
             <div style={note}>
-              Showing the {ssr.recent.length} most recent of {count(ssr.trades)} transactions. The rest are
-              available with a free account; the totals above are computed over all of them.
+              Showing the {ssr.recent.length} most recent of {count(ssr.trades)} transactions. Browse the transaction table for older disclosures.
             </div>
           ) : null}
           {source ? (

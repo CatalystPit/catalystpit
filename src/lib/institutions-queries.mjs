@@ -1,20 +1,4 @@
-// ── THE 13F READ, AND THE TWO RULES THAT TRAVEL WITH IT ────────────────────
-//
-// ⚠️ MOVED OUT OF /api/institutions BECAUSE app/institutions/page.jsx RENDERS THE FILINGS LIST NOW.
-//
-// Two of these are not conveniences, they are rules about who may see what, and a second copy of
-// either is a defect waiting to be written:
-//
-//   ffRel    the FREE end-of-day boundary for fund_filings, as a relation fragment. A caller that
-//            forgets it serves the Pro dataset. Five queries in the route depend on it.
-//   publicCap the LOGIN funnel. A logged-OUT caller sees at most PUBLIC_ROWS rows of any array in
-//            the payload, with the remainder reported as a locked count. This is a product
-//            decision about the funnel, not a licensing one — and it is why a crawler, which is
-//            always logged out, will only ever see ten rows of this room however it is rendered.
-//            Measured against production: directory 10 rows / 38 locked, largest 10 / 14,
-//            featured 10 / 33, latest-filings 10 / 15, out of a registry of 10,013 institutions.
-//
-// ⚠️ NOTHING HERE CHANGED ITS MEANING IN THE MOVE. Same SQL, same cap, same comments.
+// Public 13F queries share a disclosure cutoff and bounded result sizes.
 import { db } from './db.js';
 import { fundFilings } from './schema.js';
 import { sql } from 'drizzle-orm';
@@ -27,32 +11,7 @@ export const ffRel = (cutoff) => (cutoff
 /** The same rule for the drizzle builders, which cannot take a relation fragment. */
 export const ffCut = (cutoff) => (cutoff ? sql`${fundFilings.insertedAt} <= ${cutoff}::timestamptz` : undefined);
 
-// Logged-out sees at most this many records of any array; signed-in Free sees the full history at
-// the EOD cutoff. The gate is HAVING AN ACCOUNT, which is deliberately not the same as paying.
-// ⚠️ THE CONSTANT MOVED TO public-rows.mjs AND IS RE-EXPORTED HERE, so every existing caller is
-// unchanged. It moved because this module imports ./db, which made the one number describing what an
-// anonymous visitor may see unreadable from any module running outside the Next runtime — and
-// profile-reads.mjs, which serves the public profile pages, is import-light by design.
 export { PUBLIC_ROWS } from './public-rows.mjs';
-import { PUBLIC_ROWS } from './public-rows.mjs';
-
-/**
- * Apply the logged-out row cap, reporting what was withheld rather than silently truncating.
- *
- * ⚠️ A SERVER-RENDERED PUBLIC PAGE MUST PASS `loggedIn: false`. Shared HTML is read by everyone,
- * including every crawler, so it carries the logged-out view by definition. Passing anything else
- * would publish the signed-in product to an anonymous cache.
- */
-export function publicCap(payload, { loggedIn = false } = {}) {
-  if (loggedIn || !payload || typeof payload !== 'object') return payload;
-  const out = { ...payload, publicPreview: true, publicRowLimit: PUBLIC_ROWS };
-  for (const [k, v] of Object.entries(out)) {
-    if (!Array.isArray(v) || v.length <= PUBLIC_ROWS) continue;
-    out[k] = v.slice(0, PUBLIC_ROWS);
-    out[`${k}LockedCount`] = v.length - PUBLIC_ROWS;
-  }
-  return out;
-}
 
 /**
  * The most recent 13F filings across all registered managers, newest first.
@@ -248,21 +207,6 @@ export async function latestActivity({ windowDays = 45, maxPairs = 30, perManage
 }
 
 // ── THE CURATED DIRECTORY ───────────────────────────────────────────────────
-//
-// ⚠️ WHY THIS IS NOT A WAY AROUND publicCap, AND THE DIFFERENCE MATTERS.
-//
-// publicCap is a LOGIN FUNNEL over the live arrays this room serves: whatever the latest filings
-// and the latest activity happen to contain, a logged-out caller sees ten rows of it and a locked
-// count for the rest. That cap is untouched, here and everywhere else, and a crawler still sees
-// exactly ten rows of each of those feeds.
-//
-// This is a different publication: a NAMED, EDITORIALLY CHOSEN set of managers that already exists
-// in the product — the ~57 filers in lib/institutions.mjs, each with a slug, a label, the person
-// who runs it and a category. Publishing a list we chose is not publishing the uncapped version of
-// a list the funnel caps; it is the curated 13F directory the product was built around, which was
-// reachable only after JavaScript ran. Measured on production as Googlebot: /institutions served
-// 439 words and ten manager links out of a registry of 10,013.
-//
 // ⚠️ AND EVERY ROW IS A COMPLETE, ATTRIBUTED, DATED FACT WITH NO NUMBER OF OUR OWN IN IT: the
 // organisation, the person, the reporting period, the date it was disclosed, the number of
 // positions reported, the total value they reported, a link to our research on that manager and a

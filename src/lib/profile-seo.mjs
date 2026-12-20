@@ -329,10 +329,8 @@ export function fundLimits(v) {
     + ' revalued to any later price.',
   ];
   if (v.holdingsLockedCount) {
-    out.push(`This page shows the ${v.holdings.length} largest reported positions of`
-      + ` ${count(v.holdings.length + v.holdingsLockedCount)}. The remaining`
-      + ` ${count(v.holdingsLockedCount)} are available with a free account; the totals above are`
-      + ' computed over all of them.');
+    out.push(`This summary shows the ${v.holdings.length} largest reported positions of`
+      + ` ${count(v.holdings.length + v.holdingsLockedCount)}. Totals include all reported positions.`);
   }
   if (!v.prior) {
     out.push('We hold one quarter for this manager, so no quarter-over-quarter comparison is shown.'
@@ -541,9 +539,8 @@ export function memberLimits(v) {
     + ' a filing names the owner as someone other than the member, this page says so on the row.',
   ];
   if (v.recentLockedCount) {
-    out.push(`This page shows the ${v.recent.length} most recent of ${count(v.trades)} transactions.`
-      + ` The remaining ${count(v.recentLockedCount)} are available with a free account; the totals`
-      + ' above are computed over all of them.');
+    out.push(`This summary shows the ${v.recent.length} most recent of ${count(v.trades)} transactions.`
+      + ' Browse the transaction table for older disclosures.');
   }
   out.push('A disclosed transaction is not evidence of wrongdoing, and many are made by a managed'
     + ' account or a blind trust without the member\'s involvement. Nothing here is a trading signal.');

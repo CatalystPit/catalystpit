@@ -1,6 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
-import { C, startCheckout, LockedCta } from '../../lib/cp-shared';
+import { C } from '../../lib/cp-shared';
 import { fmtDate, partyStyle, chamberLabel, Chip } from './ui';
 import { formatDisclosureDelay, formatDisclosedAmount, formatSeat, tradeDirection, isLateDisclosure } from '../../lib/disclosure';
 
@@ -72,7 +72,6 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
   const rows = data?.trades || [];
   const total = data?.total || 0;
   const pages = data?.pages || 0;
-  const locked = data?.lockedCount || 0;
 
   return (
     <div style={{ marginTop: 22 }}>
@@ -210,16 +209,7 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
           </table>
         </div>
 
-        {locked > 0 && (
-          <div style={{ padding: '14px 12px', borderTop: `1px solid ${C.border}`, background: C.surface, textAlign: 'center' }}>
-            <div style={{ fontSize: 12.5, color: C.text, marginBottom: 8 }}>
-              {locked.toLocaleString('en-US')} more transactions. Sign in to see the full record.
-            </div>
-            <LockedCta compact />
-          </div>
-        )}
-
-        {!locked && pages > 1 && (
+        {pages > 1 && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '9px 12px', borderTop: `1px solid ${C.border}`, flexWrap: 'wrap' }}>
             <span style={{ fontSize: 11.5, color: C.muted }}>Page {page + 1} of {pages.toLocaleString('en-US')}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
