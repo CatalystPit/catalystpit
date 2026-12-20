@@ -195,6 +195,21 @@ export function tierFor(items) {
   catch { return 'routine'; }   // an unreadable record draws as ordinary, never as loud
 }
 
+// Positive integral counts only. The facts builder supplies counts of reported
+// entries, which need not be the number of individual market executions.
+function positiveCount(value) {
+  const n = Number(value);
+  return Number.isSafeInteger(n) && n > 0 ? n : 0;
+}
+
+/** Explicit count for the evidence popup, separate from the number of people. */
+export function insiderEntryDetail(ev) {
+  const side = insiderSide(ev);
+  const count = positiveCount(ev?.facts?.transactions);
+  if (!side || count <= 1) return null;
+  return `${count} reported ${side === 'buy' ? 'purchase' : 'sale'} entries`;
+}
+
 /**
  * Every insider arrow says what it represents. A group never attributes several
  * records' value to one named role, and an absent/withheld amount stays absent.
@@ -206,24 +221,26 @@ export function markerLabelFor(items) {
   const sides = new Set(list.map(insiderSide));
   if (sides.size !== 1 || sides.has(null)) return 'INSIDER ACTIVITY';
   const side = [...sides][0].toUpperCase();
-  // More than one evidence item represents a group; no single record's dollars describe it.
-  if (list.length > 1) return `INSIDER ${side}S ×${list.length}`;
+  // Several distinct evidence records sharing one candle do not prove a unique
+  // people count. State the number of records, not an ambiguous multiplier.
+  if (list.length > 1) return `INSIDER ${side}S (${list.length} EVENTS)`;
   const f = list[0].facts || {};
-  const value = f.totalValueLabel || '';
-  // A single evidence object can still represent many transactions/people.
-  const transactions = Number(f.transactions) || 0;
-  const people = Number(side === 'BUY' ? f.buyers : f.sellers) || 0;
-  if (transactions > 1 || people > 1) {
-    // A grouped filing can still describe one identified reporting person. Only
-    // an explicit full-group CIK/role attestation from the facts builder permits it.
-    if (people === 1 && ['CEO','CFO','President'].includes(f.singleReportingRole)) {
-      return `${f.singleReportingRole.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+  const value = f.totalValueLabel ? ' ' + f.totalValueLabel : '';
+  const transactions = positiveCount(f.transactions);
+  const people = positiveCount(side === 'BUY' ? f.buyers : f.sellers);
+  // Use the same count of reporting people the evidence popup reads. A person
+  // can report several trade rows; never turn those rows into extra insiders.
+  if (people > 1) return `${people} INSIDERS ${side}${value}`;
+  if (transactions > 1) {
+    if (people === 1) {
+      const role = ['CEO', 'CFO', 'President'].includes(f.singleReportingRole)
+        ? f.singleReportingRole.toUpperCase() : 'INSIDER';
+      return `${role} ${side}${value}`;
     }
-    const count = Math.max(transactions, people);
-    return `INSIDER ${side}S ×${count}${value ? ' ' + value : ''}`;
+    return `INSIDER ${side}S (${transactions} ENTRIES)${value}`;
   }
   const role = roleWord(f.leadRoleTitle || f.title);
-  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${side}${value}`;
 }
 
 /**
