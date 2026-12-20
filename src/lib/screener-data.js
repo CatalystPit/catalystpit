@@ -30,6 +30,10 @@ import { sessionVolume } from './market/session-volume.mjs';
 import { classifyStaleness, resolveSessionFacts, summariseStaleness } from './market/volume-staleness.mjs';
 import { buildStaleCandlesQuery, staleRowToSignals } from './market/stale-candles.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
+// ⚠️ YTD, BETA AND HISTORICAL EXTREMES HAVE ONE AUTHORITY — see docs/metric-authority.md. YTD was
+// measured from the first close OF the year, beta paired returns by position, and 'all time' meant
+// 'as far back as the table goes'.
+import { ytdReturn, alignedBeta, returnsByDate, extremeOverHistory } from './market/performance.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
 import { isExchangeTestSymbol } from './ticker-symbol.mjs';
@@ -41,6 +45,8 @@ import { applyCorporateActions } from './corporate-actions.mjs';
 import {
   irreconcilableSql, netSql, valueWithheldSql,
 } from './insider-price-sanity.mjs';
+// Economic identity: several affiliated filers may disclose one transaction. See its own module.
+import { econDuplicatesSql } from './insider-economic-identity.mjs';
 import { captureFundamentalSnapshot } from './fundamental-snapshot';
 
 // Populates the screener_stocks universe from data we ALREADY own (no external provider):
@@ -131,6 +137,11 @@ export async function ensureScreenerTables() {
   await db.execute(sql`ALTER TABLE screener_stocks ADD COLUMN IF NOT EXISTS breaking_today BOOLEAN DEFAULT FALSE`);
   await db.execute(sql`ALTER TABLE screener_stocks ADD COLUMN IF NOT EXISTS candlestick TEXT`);
   await db.execute(sql`ALTER TABLE screener_stocks ADD COLUMN IF NOT EXISTS pattern TEXT`);
+  // ⚠️ THE COVERAGE OF insider_net_90d. Additive, nullable and idempotent, so this runs safely against
+  // a database that already has the columns and one that does not — the same pattern every column
+  // above uses. null means "not yet measured", never "nothing withheld". See drizzle/0035.
+  await db.execute(sql`ALTER TABLE screener_stocks ADD COLUMN IF NOT EXISTS insider_value_withheld INTEGER`);
+  await db.execute(sql`ALTER TABLE screener_stocks ADD COLUMN IF NOT EXISTS insider_econ_duplicates INTEGER`);
   await db.execute(sql`ALTER TABLE screener_saved ADD COLUMN IF NOT EXISTS scope TEXT DEFAULT 'screener'`);
   _ensured = true;
 }
@@ -640,7 +651,7 @@ export async function backfillTechnicals({ days = 260 } = {}) {
 
   const now = new Date();
   const series = new Map();   // ticker -> chronological [{close,high,low,date}]
-  const spy = [];             // SPY chronological closes (market proxy for beta)
+  const spyBars = [];         // SPY chronological {date, close} — the market proxy for beta
   let gotDays = 0;
   // CALENDAR DAYS TO WALK BACK FOR `days` TRADING DAYS. The old bound was days + 30, which assumed
   // roughly 30 non-trading days in any window. The real ratio is about 30% — weekends alone are
@@ -682,15 +693,17 @@ export async function backfillTechnicals({ days = 260 } = {}) {
       select date::text as date, close from ticker_daily_candles
        where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and ticker = 'SPY' and date >= ${windowFrom}::date
        order by date asc`);
-    for (const r of (res.rows ?? res)) if (r.close != null) spy.push(Number(r.close));   // chronological
+    // ⚠️ THE DATES ARE KEPT NOW, NOT DISCARDED. This pushed bare closes, which is what forced beta to
+    // pair returns by position — the only thing a bare array can be indexed by. A security with a halt,
+    // a late listing or one missing vendor bar then had its Tuesday compared against the market's
+    // Monday, and every pair after the gap was wrong too.
+    for (const r of (res.rows ?? res)) if (r.close != null) spyBars.push({ date: r.date, close: Number(r.close) });
   }
-  gotDays = spy.length;
+  gotDays = spyBars.length;
 
-  // SPY daily returns (chronological) for beta.
-  const spyRet = [];
-  for (let i = 1; i < spy.length; i++) if (spy[i - 1] > 0) spyRet.push(spy[i] / spy[i - 1] - 1);
-  const spyVar = variance(spyRet);
-  const yearStart = `${now.getUTCFullYear()}-01-01`;
+  // ⚠️ DATE-KEYED, so every consumer pairs on the day rather than on the index. See
+  // market/performance.mjs — returnsByDate and alignedBeta.
+  const spyReturns = returnsByDate(spyBars);
 
   // Perf 3Y/5Y anchors: the first licensed close on or after the anniversary, per ticker. This was two
   // Polygon grouped snapshots; it is now one indexed query over history we already hold, which also
@@ -725,21 +738,35 @@ export async function backfillTechnicals({ days = 260 } = {}) {
     const rets = [];
     for (let i = 1; i < closes.length; i++) if (closes[i - 1] > 0) rets.push(closes[i] / closes[i - 1] - 1);
     const maxN = (n) => { const w = closes.slice(-n); return w.length ? Math.max(...w) : null; };
-    const ytdBase = arr.find((a) => a.date >= yearStart)?.close ?? null;
+    // ⚠️ THE THREE CORRECTED MEASURES COME FROM market/performance.mjs. See that file for what each
+    // was doing wrong; in short, YTD measured from the first close OF the year rather than the close
+    // the year started FROM (100 → 110 → 110 reported +0.00%), beta paired returns by position so any
+    // gap compared a stock's Tuesday with the market's Monday, and "all-time" meant "as far back as
+    // the candle table happens to go".
+    const ytd = ytdReturn(arr, now.getUTCFullYear());
+    const span = extremeOverHistory(arr);
+    const bt = alignedBeta(arr, spyReturns);
     rowsT.push({
       ticker: t,
       rsi14: rsi(closes), sma20: smaN(closes, 20), sma50: smaN(closes, 50), sma200: smaN(closes, 200),
       hi52: yr.length ? Math.max(...yr) : null, lo52: yr.length ? Math.min(...yr) : null, atr14: atr(arr),
       perf1w: perf(closes, 5), perf1m: perf(closes, 21), perf3m: perf(closes, 63), perf6m: perf(closes, 126), perf1y: perf(closes, 252),
-      perfYtd: (ytdBase > 0) ? (last / ytdBase - 1) * 100 : null,
+      // null when we hold no close before 1 January — a security that listed this year has a return
+      // since listing, which is a different measure and must not be published under this name.
+      perfYtd: ytd.pct,
       perf3y: (close3y.get(t) > 0) ? (last / close3y.get(t) - 1) * 100 : null,
       perf5y: (close5y.get(t) > 0) ? (last / close5y.get(t) - 1) * 100 : null,
       volatility: rets.length ? stddev(rets) * Math.sqrt(252) * 100 : null,   // annualized %
-      beta: (spyVar > 0) ? beta(rets, spyRet, spyVar) : null,
+      beta: bt.beta,
       // % from N-day high (0 = at high, negative = below) — Finviz-style distance-from-high
       high20d: (maxN(20) > 0) ? (last / maxN(20) - 1) * 100 : null,
       high50d: (maxN(50) > 0) ? (last / maxN(50) - 1) * 100 : null,
-      allTimeHigh: closes.length ? (last / Math.max(...closes) - 1) * 100 : null,
+      // ⚠️ THE COLUMN IS NAMED all_time_high AND IT IS NOT ALL TIME. It is the distance from the
+      // highest close in the history we hold, which for most securities is a vendor window of a few
+      // years. The figure is unchanged and still useful; what changes is that `extremeOverHistory`
+      // returns the coverage that produced it, so a surface can state the window instead of implying
+      // the security's whole life. Renaming the column is a schema change and is proposed separately.
+      allTimeHigh: span.pctFromHigh,
       candlestick: detectCandle(arr[arr.length - 1], arr[arr.length - 2]),
       pattern: detectPattern(arr),
     });
@@ -767,14 +794,12 @@ export async function backfillTechnicals({ days = 260 } = {}) {
 // ── stats helpers for volatility/beta ──
 const variance = (a) => { if (a.length < 2) return 0; const m = a.reduce((s, x) => s + x, 0) / a.length; return a.reduce((s, x) => s + (x - m) ** 2, 0) / a.length; };
 const stddev = (a) => Math.sqrt(variance(a));
-function beta(rets, spyRet, spyVar) {
-  const n = Math.min(rets.length, spyRet.length);
-  if (n < 20 || !spyVar) return null;
-  const r = rets.slice(-n), m = spyRet.slice(-n);
-  const rm = r.reduce((s, x) => s + x, 0) / n, mm = m.reduce((s, x) => s + x, 0) / n;
-  let cov = 0; for (let i = 0; i < n; i++) cov += (r[i] - rm) * (m[i] - mm);
-  return (cov / n) / spyVar;
-}
+// ⚠️ THE POSITION-PAIRED beta() WAS REMOVED, NOT KEPT ALONGSIDE. It took the last n returns of each
+// series by INDEX, so any gap in either one compared mismatched days, and it divided that window
+// covariance by the benchmark variance over a DIFFERENT window. market/performance.mjs pairs by
+// date. Leaving the old one importable would be a second implementation of a metric that already
+// has an authority — see docs/metric-authority.md.
+
 
 // ── technical helpers (operate on chronological arrays) ──
 const mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : null;
@@ -1119,6 +1144,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
     select w.ticker,
            ${sql.raw(netSql('w'))}::numeric                                    as net,
            ${sql.raw(valueWithheldSql('w'))}::int                              as withheld,
+           ${sql.raw(econDuplicatesSql('w'))}::int                             as econ_dups,
            count(distinct case when upper(w.action) = 'BUY' then w.executive end)::int as buyers,
            bool_or(upper(w.action) = 'BUY')                                    as buy,
            bool_or(upper(w.action) = 'SELL')                                   as sell
@@ -1152,6 +1178,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
     // `.mapWith(Number)` would turn every withheld window into a confident zero.
     net: r.net == null ? null : Number(r.net),
     withheld: Number(r.withheld) || 0,
+    econDups: Number(r.econ_dups) || 0,
     buyers: Number(r.buyers) || 0,
     buy: r.buy === true,
     sell: r.sell === true,
@@ -1868,6 +1895,12 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       high20d: pvt?.high20d ?? null, high50d: pvt?.high50d ?? null, allTimeHigh: pvt?.allTimeHigh ?? null,
       candlestick: pvt?.candlestick ?? null, pattern: pvt?.pattern ?? null,
       insiderNet90d: i?.net ?? null, insiderBuyers90d: i?.buyers ?? null, insiderBuy90d: !!i?.buy, insiderSell90d: !!i?.sell,
+      // ⚠️ THE NET'S COVERAGE, SO A PARTIAL TOTAL CAN SAY SO. A reader shown a net has no way to know it
+      // covers four of five filings, and a silent exclusion is its own misstatement. The counts are
+      // deliberately separate: "we cannot state this filing's value" and "this filing restates one
+      // already counted" are different facts and a reader can act on only one of them.
+      insiderValueWithheld: i?.withheld ?? null,
+      insiderEconDuplicates: i?.econDups ?? null,
       congressNet90d: c?.net ?? null, congressBuy90d: !!c?.buy,
       instOwnPct: ownPctByT.get(t) ?? null,
       fundNetQoq: fundNet.get(t) ?? null,
@@ -1936,6 +1969,11 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         high20d: sql`excluded.high20d`, high50d: sql`excluded.high50d`, allTimeHigh: sql`excluded.all_time_high`,
         candlestick: sql`excluded.candlestick`, pattern: sql`excluded.pattern`,
         insiderNet90d: sql`excluded.insider_net_90d`, insiderBuyers90d: sql`excluded.insider_buyers_90d`, insiderBuy90d: sql`excluded.insider_buy_90d`, insiderSell90d: sql`excluded.insider_sell_90d`,
+        // The net's coverage travels with the net. Listed here so the conflict path agrees with the
+        // insert path — a column written on insert and not on conflict is a column that goes stale on
+        // every row after the first run, which is the shape of defect this clause has carried before.
+        insiderValueWithheld: sql`excluded.insider_value_withheld`,
+        insiderEconDuplicates: sql`excluded.insider_econ_duplicates`,
         congressNet90d: sql`excluded.congress_net_90d`, congressBuy90d: sql`excluded.congress_buy_90d`,
         instOwnPct: sql`excluded.inst_own_pct`,
         fundNetQoq: sql`excluded.fund_net_qoq`, consensusScore: sql`excluded.consensus_score`,

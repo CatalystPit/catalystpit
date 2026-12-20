@@ -601,6 +601,15 @@ export const screenerStocks = pgTable('screener_stocks', {
   // ── proprietary Catalyst Pit signals (AVAILABLE NOW) ──
   insiderNet90d:    doublePrecision('insider_net_90d'),   // sum(buys)-sum(sells) $ over 90d
   insiderBuyers90d: integer('insider_buyers_90d'),        // distinct execs buying, 90d
+  // ⚠️ THE COVERAGE OF insider_net_90d, SO A PARTIAL TOTAL CAN SAY SO. The net withholds the dollar
+  // value of a filing whose stated price cannot be reconciled with our close, and excludes a further
+  // disclosure of a transaction already counted. Without this column a reader sees a net with no way
+  // to know it covers four of five filings — a silent exclusion is its own misstatement.
+  //
+  // Additive and nullable: an existing row reads null until the next rebuild writes it, and null here
+  // means 'not yet measured', never 'nothing withheld'.
+  insiderValueWithheld: integer('insider_value_withheld'),  // filings whose dollars the net left out
+  insiderEconDuplicates: integer('insider_econ_duplicates'), // further disclosures of counted trades
   insiderBuy90d:    boolean('insider_buy_90d').default(false),
   insiderSell90d:   boolean('insider_sell_90d').default(false),
   congressNet90d:   doublePrecision('congress_net_90d'),

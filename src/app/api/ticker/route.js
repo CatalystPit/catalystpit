@@ -6,6 +6,7 @@ import { resolveFloat } from '../../../lib/finra-short-interest.mjs';
 import { apiRateLimit } from '../../../lib/api-guard.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from '../../../lib/market/candles.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL, servableMetaSource } from '../../../lib/licensing/providers.mjs';
+import { shapeQuote, finiteOrNull } from '../../../lib/market/quote-shape.mjs';
 import { computePe } from '../../../lib/sec/xbrl-facts.mjs';
 import { claimRefreshAttempt, coalesce } from '../../../lib/market/refresh-policy.mjs';
 
@@ -143,19 +144,12 @@ const fetchQuote = async (sym) => {
     // ⚠️ realtime:false DELIBERATELY. This response is shared at the CDN and is user-independent, so it
     // must never carry an entitled real-time print. Pro's live quote arrives through /api/quotes, which
     // resolves entitlement per caller and is never shared-cached.
-    const q = (await getQuotes([sym], { realtime: false }))[sym];
-    if (!q || !Number.isFinite(Number(q.price))) return null;
-    const c = Number(q.price);
-    const pc = Number.isFinite(Number(q.prevClose)) ? Number(q.prevClose) : null;
-    return {
-      c,
-      d:  pc != null ? +(c - pc).toFixed(4) : null,
-      dp: Number.isFinite(Number(q.changePct)) ? Number(q.changePct) : (pc > 0 ? +(((c - pc) / pc) * 100).toFixed(4) : null),
-      h:  Number.isFinite(Number(q.high)) ? Number(q.high) : null,
-      l:  Number.isFinite(Number(q.low)) ? Number(q.low) : null,
-      o:  Number.isFinite(Number(q.open)) ? Number(q.open) : null,
-      pc,
-    };
+    // ⚠️ THE SHAPING MOVED TO market/quote-shape.mjs AND NOTHING ABOUT IT CHANGED. It was correct here
+    // — every field guarded with Number.isFinite before use — and completely untested, because the only
+    // way to reach it was to call this route with a vendor, a database and a cache behind it. The one
+    // question worth asking of it is what each absent field becomes, and that is now a fixture test:
+    // price 101, prevClose 100, changePct absent must publish +1%, never a confident 0%.
+    return shapeQuote((await getQuotes([sym], { realtime: false }))[sym]);
   } catch { return null; }
 };
 
@@ -232,7 +226,10 @@ const fetchMetric = async (sym) => {
     const beta = await db.execute(sql`select beta from screener_stocks where ticker = ${sym}`);
     const b = Number((beta.rows ?? beta)[0]?.beta);
 
-    const lastClose = Number(r.last_close);
+    // ⚠️ null, NOT 0.  made an absent close a /usr/bin/bash price that is finite and
+    // therefore passes every isFinite test after it. The two consumers below guard on > 0 and so were
+    // correct by accident; a relaxed guard would have published a P/E against a zero price.
+    const lastClose = finiteOrNull(r.last_close);
     const annual = metaOk ? Number(m.annual_dividend) : NaN;
 
     // ── SEC-DERIVED FUNDAMENTALS ────────────────────────────────────────────
@@ -311,7 +308,7 @@ const fetchMetric = async (sym) => {
         };
       })(),
       beta:      Number.isFinite(b) ? +b.toFixed(3) : null,
-      divYield:  (Number.isFinite(annual) && annual > 0 && lastClose > 0) ? +((annual / lastClose) * 100).toFixed(2) : null,
+      divYield:  (Number.isFinite(annual) && annual > 0 && lastClose != null && lastClose > 0) ? +((annual / lastClose) * 100).toFixed(2) : null,
       avgVol10d: haveVol && Number.isFinite(Number(r.avg_vol_10d)) ? +(Number(r.avg_vol_10d) / 1e6).toFixed(4) : null,
     };
   } catch { return null; }

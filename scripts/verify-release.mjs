@@ -63,6 +63,10 @@ const CHECKS = [
     label: 'one insider eligibility and sign rule, every surface', script: 'verify-insider-net-parity.mjs' },
   { group: 2, kind: 'live', fast: true, name: 'insider-price-sanity',
     label: 'irreconcilable figures withheld, exercises never judged', script: 'verify-insider-price-sanity.mjs' },
+  { group: 2, kind: 'live', fast: true, name: 'economic-identity',
+    label: 'one economic transaction counted once, none merged wrongly', script: 'verify-economic-identity.mjs' },
+  { group: 2, kind: 'fixture', fast: true, name: 'performance-metrics',
+    label: 'YTD, beta, extremes and quote fields from known inputs', script: 'verify-performance-metrics.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'volume-staleness',
     label: 'stale volume policy across consecutive rebuilds', script: 'verify-volume-staleness.mjs', pure: true },
   { group: 2, kind: 'live', fast: false, name: 'session-volume',
@@ -109,6 +113,21 @@ const CHECKS = [
   // ── 6. USER EXPERIENCE ────────────────────────────────────────────────────────────────────────
   { group: 6, kind: 'live', fast: false, name: 'render',
     label: 'pages render their controls and states', script: 'verify-render.mjs' },
+
+  // ── 7. BILLING AND ALERT DELIVERY (from PR #14) ───────────────────────────────────────────────
+  //
+  // ⚠️ IN THE GATE, NOT BESIDE IT. PR #14 shipped two suites and nothing ran them automatically —
+  // which is the same gap this whole file exists to close. Both are already isolated by design: the
+  // first touches no network, credential or database, and the second runs an in-process Postgres
+  // (@electric-sql/pglite, a devDependency — no service, no container, no subscription).
+  //
+  // ⚠️ AND THEY ARE `fast`. Ad-free parity is the product's only paid promise and alert delivery is
+  // the thing a subscriber notices first; both run in under two seconds, so there is no argument for
+  // deferring them to the expensive tier.
+  { group: 7, kind: 'fixture', fast: true, name: 'ad-free-delivery',
+    label: 'ad parity, webhook replay, checkout, queue caps', script: 'verify-ad-free-delivery.mjs', pure: true },
+  { group: 7, kind: 'integration', fast: true, name: 'ad-free-postgres',
+    label: 'alert recovery and pagination, in-process Postgres', script: 'verify-ad-free-postgres.mjs', pure: true },
 ];
 
 // ⚠️ PRODUCTION JOB STATE IS REPORTED, NOT GATED. A scheduled run that has not happened yet is not a
@@ -136,6 +155,7 @@ const run = (cmd, args, env) => new Promise((resolve) => {
 const GROUPS = {
   1: 'BUILD AND CODE INTEGRITY', 2: 'FINANCIAL DATA INTEGRITY', 3: 'PRODUCT CONSISTENCY',
   4: 'PIPELINE RELIABILITY', 5: 'SEO AND PUBLIC PAGE INTEGRITY', 6: 'USER EXPERIENCE',
+  7: 'BILLING AND ALERT DELIVERY',
 };
 
 const results = [];

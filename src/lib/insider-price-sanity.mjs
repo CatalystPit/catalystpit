@@ -1,3 +1,5 @@
+import { economicRankSql, ECON_PRIMARY } from './insider-economic-identity.mjs';
+
 // WHETHER A FORM 4'S STATED PRICE CAN BE RECONCILED WITH THE PRICE SERIES WE PUBLISH BESIDE IT.
 //
 // ⚠️ THIS IS NOT A CLAIM THAT THE FILING IS WRONG, AND THE WORDING MATTERS EVERYWHERE IT SURFACES.
@@ -234,6 +236,10 @@ export const irreconcilableSql = (t = 't', ref = 'ref') => `
  */
 export const netContributionSql = (w = 'w') => `
   case when ${w}.irreconcilable is true  then  0
+       -- ⚠️ A FURTHER DISCLOSURE OF AN ALREADY-COUNTED TRANSACTION CONTRIBUTES ZERO. Not because the
+       -- filing is wrong — it is a real filing by a real reporting person — but because the dollars
+       -- behind it have already been added once. See insider-economic-identity.mjs.
+       when ${w}.econ_dup is true        then  0
        when upper(${w}.action) = 'BUY'   then  ${w}.total_value
        when upper(${w}.action) = 'SELL'  then -${w}.total_value
        else 0 end`;
@@ -284,7 +290,13 @@ export const valueWithheldSql = (w = 'w') => `
  */
 export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => `
   select t.ticker, t.action, t.total_value, t.executive, t.transaction_date${columns},
-         ${irreconcilableSql('t', 'ref')} as irreconcilable
+         ${irreconcilableSql('t', 'ref')} as irreconcilable,
+         -- ⚠️ ECONOMIC IDENTITY TRAVELS WITH PRICE SANITY, so a caller cannot gate one and forget the
+         -- other. They are different rules about different defects — an unreconcilable PRICE and a
+         -- transaction disclosed by several affiliated filers — and both decide whether a dollar may be
+         -- added up. Medline's 2026-11-23 block was counted twice by two accessions and its Carlyle
+         -- block four times; see insider-economic-identity.mjs.
+         ${economicRankSql('t')}
     from insider_trades t
     -- left join for the same reason everywhere else: no licensed close must never mean no history.
     left join lateral (
@@ -306,7 +318,8 @@ export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => 
  */
 export const sideTotalSql = (w, side) => `
   coalesce(sum(${w}.total_value) filter (
-    where upper(${w}.action) = '${side}' and ${w}.irreconcilable is not true), 0)`;
+    where upper(${w}.action) = '${side}' and ${w}.irreconcilable is not true
+      and ${w}.econ_dup is not true), 0)`;
 
 /**
  * The one sentence every surface uses to explain a withheld figure. Kept here beside the threshold

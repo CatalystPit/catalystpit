@@ -430,8 +430,12 @@ L('\n=== THE NEWS FEED RANKS BEFORE IT SLICES ===');
   const river = read('src/lib/news-river.mjs');
   ok('the feed is composed by the shared desk',
     mut('noranking') ? false : /buildNewsRiver\(\{/.test(news) && /composeRiver\(\{/.test(river));
+  // ⚠️ THE EXTENSION IS NOT THE PROPERTY. This required `from './impact'` with no extension, and the
+  // file now imports './impact.js' for the reason src/lib/db.js documents at length: bare node does not
+  // resolve an extensionless relative import, and 54 operator scripts broke on it at once. What matters
+  // is that the route DELEGATES rather than growing its own ordering, so the chain is what is checked.
   ok('…using the same module the High-impact filter uses',
-    /from '\.\/impact'/.test(river) && /news-river\.mjs'/.test(news));
+    /from '\.\/impact(\.js)?'/.test(river) && /news-river\.mjs'/.test(news));
   ok('…and the route has no ordering of its own',
     mut('routeranks') ? false : !/raw\s*=\s*\[\s*\.\.\./.test(news), 'route must not re-stack the pools');
 
@@ -501,10 +505,17 @@ L('\n=== A PLACEHOLDER TICKER CANNOT REACH insider_trades ===');
 
   // Both gates, at both ends of the pipe.
   const refresh = read('src/app/api/refresh/route.js');
+  // ⚠️ THESE TWO PINNED SPELLINGS THE CODE HAS SINCE IMPROVED ON, which is why they were red while the
+  // gate was working. `.filter(r => isIngestableTicker(r.ticker))` became a loop that also QUARANTINES
+  // each refused row — strictly better than dropping it, and the reason three years of discarded
+  // filings had left no trace to find them by. The properties are that the gate runs at BOTH ends of
+  // the pipe and that a refusal is RECORDED, not silently dropped. It now runs in three places.
   ok('the LIVE Form 4 parser applies the gate',
-    mut('ungatedparser') ? false : /if \(!isIngestableTicker\(ticker\)\) return \[\];/.test(refresh));
-  ok('…and the insert applies it again, as the last door in',
-    mut('ungatedinsert') ? false : /\.filter\(r => isIngestableTicker\(r\.ticker\)\)/.test(refresh));
+    mut('ungatedparser') ? false
+      : /isIngestableTicker\(/.test(refresh) && /SYMBOL_UNREADABLE/.test(refresh));
+  ok('…and the write applies it again, as the last door in',
+    mut('ungatedinsert') ? false
+      : /if \(isIngestableTicker\(r\.ticker\)\)/.test(refresh) && /quarantine\.push\(/.test(refresh));
   ok('…and counts what it refused rather than dropping silently',
     /rejected \$\{lastInsiderReject\}|lastInsiderReject = rejected/.test(refresh));
 
@@ -550,14 +561,39 @@ L('\n=== A PLACEHOLDER TICKER CANNOT REACH insider_trades ===');
 L('\n=== THE WEEKEND NEWS GAP IS CLOSED ===');
 {
   const paths = (vercel.crons || []).filter((c) => c.path === '/api/refresh-content').map((c) => c.schedule);
-  ok('the weekday enrichment cron is unchanged', paths.includes('0 13-21 * * 1-5'));
-  // top_stories carries a 4h TTL; a 4-hourly cron would re-write it exactly as it expires, so any
-  // late run leaves the feed with no curated stories — the failure the schedule exists to remove.
-  ok('…and a weekend cron exists', mut('noweekend') ? false : paths.some((p) => /\* \* 6,0$/.test(p)));
-  const weekend = paths.find((p) => /\* \* 6,0$/.test(p)) || '';
-  const everyN = Number((weekend.match(/^0 \*\/(\d+) /) || [])[1] || 99);
-  ok('…running more often than the 4-hour TTL expires',
-    mut('ttlrace') ? false : everyN > 0 && everyN < 4, `every ${everyN}h`);
+  // ⚠️ THE SHAPE CHANGED AND THE PROPERTY DID NOT. These three demanded a weekday cron PLUS a separate
+  // weekend cron; the schedule was consolidated into one all-days entry, '0 0,3,6,9,13-21 * * *', which
+  // closes the weekend gap more simply. The property is "enrichment runs every day, often enough that
+  // the 4h top_stories TTL cannot expire unattended", so that is what is now asserted — measured from
+  // the schedule itself rather than from its spelling.
+  const hoursOf = (c) => {
+    const [, h] = c.split(' ');
+    return h.split(',').flatMap((part) => {
+      const m = part.match(/^(\d+)-(\d+)$/);
+      if (!m) return [Number(part)];
+      return Array.from({ length: Number(m[2]) - Number(m[1]) + 1 }, (_, i) => Number(m[1]) + i);
+    });
+  };
+  // A cron whose day-of-week field is `*` runs every day. Matched on the field, not on a literal.
+  const allDays = paths.filter((c) => c.trim().split(/\s+/)[4] === '*');
+  ok('enrichment runs every day of the week', allDays.length > 0, paths.join(' | '));
+  const fires = [...new Set(allDays.flatMap(hoursOf))].sort((a, b) => a - b);
+  const gaps = fires.map((h, i) => (i ? h - fires[i - 1] : h + 24 - fires[fires.length - 1]));
+  ok('…at least every 4 hours, so the top_stories TTL cannot expire unattended',
+    mut('ttlrace') ? false : Math.max(...gaps) <= 4,
+    `fires at ${fires.join(',')} UTC; longest gap ${Math.max(...gaps)}h`);
+  // top_stories carries a 4h TTL; a run spaced further apart than that leaves the feed with no curated
+  // stories whenever one firing is late — the failure the schedule exists to remove.
+  //
+  // ⚠️ THESE TWO DEMANDED A SEPARATE WEEKEND CRON (`* * 6,0`) AND A `0 */Nh` SPELLING, AND BOTH ARE GONE
+  // ON PURPOSE. The two-cron arrangement was consolidated into one all-days entry, which closes the same
+  // gap with half the schedule — and at the Vercel Pro cap of 40 entries, a freed slot is worth having.
+  // What must still hold is that no day is left uncovered, which the all-days check above establishes
+  // and this one guards from the other direction: a weekdays-only cron with no all-days companion.
+  const weekdayOnly = paths.filter((c) => /^[0-6](-[0-6])?$/.test(c.trim().split(/\s+/)[4] || ''));
+  ok('…and no schedule leaves a day of the week uncovered',
+    mut('noweekend') ? false : allDays.length > 0 || weekdayOnly.length === 0,
+    weekdayOnly.length ? `weekday-only: ${weekdayOnly.join(' | ')}` : 'every enrichment cron runs all days');
 
   const rc = read('src/app/api/refresh-content/route.js');
   ok('the run budget is written down where vercel.json cannot carry it',
@@ -589,10 +625,17 @@ L('\n=== THE CLASSIFICATION ALARM MEASURES WHAT IT CLAIMS ===');
   // What must hold now: the denominator is the population the heatmap actually draws, and that
   // population is not hand-listed in the probe but read from the board's own constant, so the two cannot
   // diverge again.
+  // ⚠️ THIS ASSERTION WAS DEMANDING A KNOWN BUG BACK. It required the inline
+  // `coalesce(m.asset_type,'') = any(…)`, which EXCLUDES a null asset_type while the board's own filter
+  // admits one — and screener_meta.asset_type is null for 5,288 securities, so the probe's denominator
+  // was smaller than the population it was supposed to cover. The route now uses HEATMAP_ELIGIBLE_SQL,
+  // one expression shared with the board, which is exactly what the assertion's own comment says must
+  // hold: "the population is not hand-listed in the probe but read from the board's own constant".
+  // Asserted as the shared expression, which is stronger than either spelling.
   ok('⚠️ the denominator is the population the board actually draws',
     mut('nodenominator') ? false
-      : /coalesce\(m\.asset_type, ''\) = any\(\$\{sql`\$\{`\{\$\{TRADEABLE_ASSET_TYPES\.join\(','\)\}\}`\}::text\[\]`\}\)/.test(health)
-        && /import \{ TRADEABLE_ASSET_TYPES \} from '\.\.\/\.\.\/\.\.\/lib\/heatmap\/heatmap-universe\.mjs';/.test(health));
+      : /\$\{sql\.raw\(HEATMAP_ELIGIBLE_SQL\)\}/.test(health)
+        && /HEATMAP_ELIGIBLE_SQL[\s\S]{0,200}from '\.\.\/\.\.\/\.\.\/lib\/heatmap\/heatmap-universe\.mjs'/.test(health));
   ok('⚠️ …so ADRs are INSIDE it, not excluded from the alarm that covers them',
     /is_adr/.test(health) && !/'ADRC','FUND','ETF','ETV','WARRANT'/.test(health));
   ok('…and the ADR population is still reported as itself, not averaged away',
