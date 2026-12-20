@@ -140,8 +140,17 @@ L('⚠️ subscription truth is server-side and counted once');
     hook.indexOf('verifySignature') < hook.indexOf('recordBillingEvent'));
   ok('⚠️ …and only after the entitlement is actually stamped',
     hook.indexOf('await setPlan(userId, plan, obj.customer)') < hook.indexOf('await observed(event, { userId, plan })'));
-  ok('a failed refetch records a failure instead of a success',
-    /observedFailure\(`checkout refetch failed/.test(hook) && /observedFailure\(`\$\{event\.type\} refetch failed/.test(hook));
+  // ⚠️ THIS PINNED TWO MESSAGE STRINGS — "checkout refetch failed" and "${event.type} refetch failed" —
+  // AND THE TWO CALL SITES HAVE SINCE BECOME ONE. Every synchronization failure, the checkout case
+  // included, now throws into a single catch that records it. The assertion was demanding two spellings
+  // of a thing that got better; the property it was really protecting is that the failure path records a
+  // FAILURE and never a conversion, so that is what is asserted, on the catch block itself.
+  const tail = hook.slice(hook.lastIndexOf('} catch'));
+  ok('a failed synchronization records a failure instead of a success',
+    /observedFailure\(/.test(tail) && !/\bobserved\(event/.test(tail) && /status: 503/.test(tail),
+    tail.replace(/\s+/g, ' ').slice(0, 96));
+  ok('…and a failure is written as a failure, not as a zero-row success',
+    /recordJobRun\('stripe-webhook', \{ ok: false/.test(hook));
   ok('⚠️ a 503 retry request does not log a billing event',
     !/observed\(event[\s\S]{0,120}refetch_failed/.test(hook));
 
