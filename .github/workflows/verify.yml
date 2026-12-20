@@ -118,6 +118,30 @@ jobs:
           echo "::notice title=Live checks skipped::No DATABASE_URL secret is configured, so the"\
                "production read-only group did not run. The deterministic group above did."
 
+      # ⚠️ A REQUIRED CHECK MUST NOT REPORT SUCCESS WHILE ITS MANDATORY PARTS WERE SKIPPED. The run on
+      # be76494 was green with BOTH the production build and the live read-only group skipped — green
+      # because nothing could run, which is the precise failure mode a branch-protection rule would then
+      # enshrine. "Skip rather than fail" is right for an individual check, and wrong for the JOB: the
+      # skip has to surface somewhere, and this is where.
+      #
+      # So the job's own conclusion states whether the gate was able to do its work. While the two
+      # secrets are absent this step fails on purpose and names them; it blocks no merge today, because
+      # branch protection is deliberately not enabled yet, and it is exactly what must be satisfied
+      # BEFORE it is.
+      - name: Confirm the mandatory checks actually ran
+        run: |
+          missing=""
+          [ "$HAS_CLERK" = "true" ] || missing="$missing NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY"
+          [ "$HAS_DB" = "true" ]    || missing="$missing DATABASE_URL_READONLY"
+          if [ -n "$missing" ]; then
+            echo "::error title=Gate incomplete::The deterministic checks passed, but these are NOT" \
+                 "configured, so the production build and the live read-only group did not run:$missing." \
+                 "Add them as repository secrets before making this check required — otherwise a green" \
+                 "tick would mean 'nothing could be checked' rather than 'the code is sound'."
+            exit 1
+          fi
+          echo "Every mandatory check ran."
+
   # ── TIER 2: the write paths, against a disposable database ────────────────────────────────────
   comprehensive:
     name: comprehensive
