@@ -1,0 +1,21 @@
+name: Verify screener evidence interactions (one-time)
+on:
+  push:
+    branches: ['verify/screener-evidence-20261220']
+permissions:
+  contents: read
+jobs:
+  screener-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Desktop and mobile evidence drawer in real Chrome
+        env:
+          PREVIEW_URL: 'https://catalystpit-git-product-screen-f92d60-bcoghill88-7673s-projects.vercel.app'
+        run: |
+          google-chrome --version
+          node scripts/verify-screener-evidence-browser.mjs
