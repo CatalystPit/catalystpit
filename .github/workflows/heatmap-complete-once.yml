@@ -1,0 +1,28 @@
+name: Complete benchmark heatmap acceptance
+on:
+  push:
+    branches: ['verify/heatmap-complete-benchmarks']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      PREVIEW_URL: https://catalystpit-git-product-heatma-f7d465-bcoghill88-7673s-projects.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Wait for the complete-member preview
+        run: |
+          for i in $(seq 1 36); do
+            if curl -fsSL --max-time 20 "$PREVIEW_URL/api/heatmap/performance?universe=dow&timeframe=1D" -o /tmp/heatmap.json && grep -q 'missingMarketCapCompanies' /tmp/heatmap.json; then exit 0; fi
+            sleep 10
+          done
+          exit 1
+      - name: Verify all named member companies and no unrelated tickers
+        run: node scripts/verify-heatmap-index-api.mjs
+      - name: Desktop and mobile interaction
+        run: node scripts/verify-heatmap-interaction-browser.mjs
