@@ -42,6 +42,8 @@ const arg = (n) => (process.argv.find((a) => a.startsWith(`--${n}=`)) || '').spl
 const has = (n) => process.argv.includes(`--${n}`);
 const ONLY_GROUP = arg('group');
 const ONLY_KIND = arg('kind');
+// 'fixture' means deterministic AND needing nothing configured. The build has its own kind because it
+// needs a Clerk key; ask for it explicitly with --kind=build or get it from a full run.
 const FAST = has('fast');
 const HOOK = './scripts/lib/node-resolve-hook.mjs';
 const DB_HOOK = './scripts/lib/disposable-db-hook.mjs';
@@ -51,8 +53,13 @@ const DB_HOOK = './scripts/lib/disposable-db-hook.mjs';
 // one, or exist in neither.
 const CHECKS = [
   // ── 1. BUILD AND CODE INTEGRITY ───────────────────────────────────────────────────────────────
-  { group: 1, kind: 'fixture', fast: true, name: 'build', label: 'production build compiles',
-    cmd: ['npx', 'next', 'build'], env: 'build' },
+  // ⚠️ THE BUILD IS NOT CREDENTIAL-FREE, AND CALLING IT A FIXTURE WAS WRONG. Next needs a Clerk
+  // publishable key at build time, so on a checkout with no .env.build.local it fails — which is what
+  // made the CI run red while reporting the group as "no database, no vendor, no credentials". A check
+  // that needs configuration must say so, or its absence looks like a code defect. Its own kind, run
+  // whenever the environment file exists.
+  { group: 1, kind: 'build', fast: true, name: 'build', label: 'production build compiles',
+    cmd: ['npx', 'next', 'build'], env: 'build', needsEnvFile: '.env.build.local' },
   { group: 1, kind: 'live', fast: true, name: 'stale-candles-sql',
     label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
@@ -181,6 +188,11 @@ for (const c of CHECKS.filter(want)) {
   // ⚠️ THE KEY IS READ FROM THE FILE THE CHILD WILL BE GIVEN, not from this process. The first run
   // skipped the vendor check for want of a key that .env.local had all along — the child gets it via
   // --env-file, so gating on the PARENT's environment reported a capable check as unrunnable.
+  if (c.needsEnvFile && !existsSync(c.needsEnvFile)) {
+    skipped.push([c.name, `${c.needsEnvFile} is absent — this check needs build-time configuration`]);
+    console.log(`  SKIP  ${c.label}  (no ${c.needsEnvFile})`);
+    continue;
+  }
   if (c.vendor && !process.env.TIINGO_API_KEY && !parseEnvFile('.env.local').TIINGO_API_KEY) {
     skipped.push([c.name, 'TIINGO_API_KEY is not set — this check calls the real feed']);
     console.log(`  SKIP  ${c.label}  (no vendor key)`);

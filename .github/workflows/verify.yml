@@ -64,6 +64,22 @@ jobs:
       - name: Fixtures (no database, no vendor, no credentials)
         run: npm run verify:fixtures
 
+      # ⚠️ THE BUILD IS ITS OWN STEP BECAUSE IT NEEDS A CLERK PUBLISHABLE KEY. It was inside the
+      # credential-free group above, where it failed on a checkout with no configuration while the step
+      # name said it needed none — a true failure reported for a misleading reason.
+      - name: Production build
+        if: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY != '' }}
+        env:
+          NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY }}
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
+        run: |
+          printf '%s\n' \
+            "NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" \
+            "CLERK_SECRET_KEY=$CLERK_SECRET_KEY" \
+            "DATABASE_URL=$DATABASE_URL" > .env.build.local
+          npm run verify:release -- --kind=build
+
       # ⚠️ AND THE CHECKS THAT NEED PRODUCTION READS ARE SKIPPED, NOT FAILED, WHEN THERE IS NO KEY. A
       # check that could not run must stay distinguishable from one that passed; the step name says so
       # in the job summary, and verify-release prints each one as SKIP rather than counting it.
