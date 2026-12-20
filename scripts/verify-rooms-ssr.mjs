@@ -177,7 +177,11 @@ for (const r of ROOMS) {
   // refetches on mount, and each announced it with an unconditional setLoading(true) — which blanks
   // the server's rows for the length of a request that returns the same thing.
   ok(`…and the mount refetch does not flash the server render away`,
-    mut('flash') ? false : /serverRendered/.test(client));
+    mut('flash') ? false : r.route === '/news'
+      // The news feed no longer re-enters loading at all. Refreshing is separate from initial load.
+      ? !/setLoading\(\s*true\s*\)/.test(client) && /setRefreshing\(true\)/.test(client)
+        && /setLoading\(false\)/.test(client)
+      : /serverRendered/.test(client));
 }
 
 // ───────────────────────────────────────────────────────────────────────────
