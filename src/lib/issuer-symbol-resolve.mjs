@@ -81,13 +81,41 @@ export function suffixOf(ticker) {
  * @param {string}   a.issuerCik      the issuer CIK from the filing (leading zeros optional)
  * @param {string}   a.securityTitle  the row's security title
  * @param {Map<string,Array<{ticker:string}>>} a.cikClasses  CIK -> every ticker SEC lists for it
- * @param {(t:string)=>string|null}   a.inUniverse  returns the spelling WE hold for a SEC ticker,
- *                                    or null when we hold no such security. Membership is checked,
- *                                    never assumed: a ticker SEC lists that we do not carry has no
- *                                    page to attribute a transaction to.
- * @returns {{ticker:string, basis:string} | {reject:string, detail:string}}
+ * @param {(t:string)=>(string|null|Promise<string|null>)} a.inUniverse  returns the spelling WE hold
+ *                                    for a SEC ticker, or null when we hold no such security.
+ *                                    Membership is checked, never assumed: a ticker SEC lists that we
+ *                                    do not carry has no page to attribute a transaction to.
+ *                                    ⚠️ MAY BE ASYNC — see `hold` below.
+ * @returns {Promise<{ticker:string, basis:string} | {reject:string, detail:string}>}
  */
-export function resolveIssuerSymbol({ rawSymbol, issuerCik, securityTitle, cikClasses, inUniverse }) {
+export async function resolveIssuerSymbol({ rawSymbol, issuerCik, securityTitle, cikClasses, inUniverse }) {
+  // ⚠️ THE LOOKUP IS AWAITED, AND NOT AWAITING IT CORRUPTED PRODUCTION DATA FOR FOUR DAYS.
+  //
+  // This function was synchronous and used `inUniverse(t)` as a value. Two of its four callers pass a
+  // pre-warmed synchronous map, so they were fine. The Form 4 RECONCILER passes
+  // `makeUniverseLookup(query)`, which is `async function inUniverse(...)` — so `ours` was a PROMISE.
+  // A promise is truthy, so the resolver reported success, the reconciler pushed the row with
+  // `ticker: <Promise>`, and the driver serialised it the way JSON.stringify serialises a promise:
+  //
+  //     ticker = '{}'
+  //
+  // 41 rows written between 2026-12-16 and 2026-12-19 carry that, every one of them a filing whose
+  // symbol the recovery path existed to repair. The row's shares, dates, person and accession are all
+  // correct; only the ticker is the empty object — so these are filings attributed to no company.
+  //
+  // Making the resolver async is the fix that leaves every caller correct: `await` on a plain value is
+  // the value, so the two synchronous-map callers are unaffected, and both production call sites
+  // already awaited this function. The guard below makes the class impossible rather than this
+  // instance unlikely — a lookup that answers with anything but a string or null is a wiring mistake,
+  // and a wiring mistake must not be able to become a ticker.
+  const hold = async (secTicker) => {
+    const v = await inUniverse(secTicker);
+    if (v !== null && v !== undefined && typeof v !== 'string') {
+      throw new TypeError(`resolveIssuerSymbol: inUniverse must answer with a string or null, got ${typeof v}`
+        + ` for ${JSON.stringify(secTicker)}. A thenable here becomes the ticker '{}'.`);
+    }
+    return v ?? null;
+  };
   // 1. A symbol that is already a symbol is never second-guessed. This function only ever runs on
   //    what the existing gate refused, and must not become a second opinion on what it accepted.
   if (isIngestableSymbol(rawSymbol)) return { ticker: String(rawSymbol).trim().toUpperCase(), basis: 'filed' };
@@ -103,7 +131,7 @@ export function resolveIssuerSymbol({ rawSymbol, issuerCik, securityTitle, cikCl
 
   // 2. One listed ticker for the CIK: unambiguous, whatever the filer typed.
   if (classes.length === 1) {
-    const ours = inUniverse(classes[0].ticker);
+    const ours = await hold(classes[0].ticker);
     if (!ours) {
       return { reject: RESOLVE_REJECT.NOT_IN_UNIVERSE,
         detail: `CIK ${cik} resolves to ${classes[0].ticker}, which is not in our security universe` };
@@ -114,7 +142,8 @@ export function resolveIssuerSymbol({ rawSymbol, issuerCik, securityTitle, cikCl
   // 3. Several classes: the filing has to say which one, and the tickers have to distinguish them.
   const want = classOf(securityTitle);
   const matches = classes.filter((c) => suffixOf(c.ticker) === want);
-  const resolved = matches.map((c) => ({ sec: c.ticker, ours: inUniverse(c.ticker) })).filter((x) => x.ours);
+  const resolved = (await Promise.all(matches.map(async (c) => ({ sec: c.ticker, ours: await hold(c.ticker) }))))
+    .filter((x) => x.ours);
 
   if (resolved.length === 1) return { ticker: resolved[0].ours, basis: want ? 'cik-class' : 'cik-primary' };
 
