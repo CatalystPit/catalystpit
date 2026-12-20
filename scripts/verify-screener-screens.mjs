@@ -281,8 +281,9 @@ ok('…and each row links to the company with a real anchor',
   /href=\{`\/ticker\/\$\{encodeURIComponent\(r\.ticker\)\}`\}/.test(client));
 ok('…and each screen links into the screener with a real anchor, not a button',
   /href=\{screenHref\(screen\)\}/.test(client));
-ok('the gated screens are named and pointed at their own rooms rather than omitted',
-  /Screens that need an account/.test(client)
+ok('disclosure presets are described as public and research rooms remain linked',
+  /More disclosure research/.test(client) && /without an account/.test(client)
+  && !/Screens that need an account|flow is part of CatalystPit Pro/.test(client)
   && ['/insiders', '/politicians', '/institutions'].every((r) => client.includes(`href="${r}"`)));
 // ⚠️ "REBUILT", NOT "AS OF". screener_stocks carries updated_at — when the row was written — and no
 // column saying which session its price came from. Calling one the other confuses two clocks.

@@ -1,5 +1,6 @@
 // Deterministic, zero vendor/database requests. Run in the fast gate on every PR.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { PRESETS } from '../src/lib/screener-presets.mjs';
 import { evidenceCriteria, rowEvidence } from '../src/lib/screener-evidence.mjs';
 
@@ -57,5 +58,10 @@ assert.equal(evidence.relVol.actual,'1.9999×');
 assert.equal(evidence.price.status,'match');
 assert.equal(evidence.avgVol.status,'match');
 assert.equal(evidence.avgVol.required,'≥ 0');
+
+// The page must not tell a public research visitor they need to pay or create an account.
+const client = readFileSync(new URL('../src/app/screener/ScreenerClient.jsx', import.meta.url),'utf8');
+assert.match(client,/Screen insider, congressional and institutional disclosures using the Presets above, without an account/);
+assert.doesNotMatch(client,/Screens that need an account|flow is part of CatalystPit Pro|Pro ranks by this/);
 
 console.log('Screener evidence fixtures passed: real presets, cutoffs, missing and mismatched values, excluded predicates, source links and precision.');

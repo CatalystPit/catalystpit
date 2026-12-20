@@ -283,17 +283,14 @@ function PublishedScreens({ data, bindHover }) {
 
       <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px' }}>
         <h3 style={{ fontSize: 12, fontWeight: 700, color: C.ink, margin: '0 0 6px' }}>
-          Screens that need an account
+          More disclosure research
         </h3>
         <p style={{ margin: 0, fontSize: 11.5, color: C.muted, fontWeight: 300, lineHeight: 1.6 }}>
-          Screening the whole universe by our ninety-day insider, congressional and institutional
-          flow is part of CatalystPit Pro, so those screens are not published here. The underlying
-          research is free to read, filing by filing:{' '}
+          Screen insider, congressional and institutional disclosures using the Presets above, without an account. Read the underlying research filing by filing:{' '}
           <a href="/insiders" style={{ color: C.green }}>insider buying and selling</a>,{' '}
           <a href="/politicians" style={{ color: C.green }}>congressional stock trades</a>,{' '}
           <a href="/institutions" style={{ color: C.green }}>13F institutional holdings</a> and{' '}
-          <a href="/heatmap" style={{ color: C.green }}>sector performance</a>. Every preset is also
-          in the Presets control above, where you can run it yourself.
+          <a href="/heatmap" style={{ color: C.green }}>sector performance</a>. 
         </p>
       </div>
     </section>
@@ -677,9 +674,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               the label was wrong, which is indistinguishable from the data being wrong. Now the
               control says which order was actually applied. */}
           {data?.sortRefused && (
-            <span title="Ranking by this column is a Pro feature. These results are ordered by market cap."
+            <span title="The requested ranking is unavailable. These results are ordered by market cap."
               style={{ fontSize: 10, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 4, padding: '3px 7px', whiteSpace: 'nowrap' }}>
-              ordered by Mkt Cap · <a href="/account" style={{ color: C.green, textDecoration: 'none', fontWeight: 600 }}>Pro ranks by this</a>
+              ordered by Mkt Cap
             </span>
           )}
           <input value={ticker} aria-label="Ticker prefix" onChange={(e) => { setPage(0); setTicker(e.target.value.trim().toUpperCase()); }} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
@@ -881,7 +878,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               — which is a statement about what has been publicly disclosed, not a claim that
               informed money is positioned or that the ticker will outperform. The filter and its
               calculation are unchanged; only the label is. */}
-          Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Descriptive &amp; fundamental filters unlock when a market-data feed is connected. Not investment advice.
+          Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Available filters are enabled; metrics without coverage are marked unavailable. Not investment advice.
         </div>
 
         {/* ⚠️ BELOW THE TOOL, NOT ABOVE IT. Somebody arriving on /screener to screen stocks must
