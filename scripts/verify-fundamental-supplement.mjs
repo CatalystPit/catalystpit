@@ -57,3 +57,10 @@ console.log('PASS: full-year filing is TTM when current; newer incomplete quarte
 assert.equal(selectCompanyFacts(docs,new Map([[1,['ADR']]]),now,new Set()).filter(f=>f.concept==='epsDiluted').length,0);
 assert.deepEqual(supplementalQueue([],new Map([[1,['EXAMPLE']],[2,['ADR']]]),new Map([['EXAMPLE',100]]),now),[1]);
 console.log('PASS: no ADR per-share supplementation; bounded stock-only refresh queue');
+
+// The real archive contained a member without a CIK. Run the streaming-reader fixture too.
+const {spawnSync}=await import('node:child_process');
+const {fileURLToPath}=await import('node:url');
+const py=spawnSync(process.platform==='win32'?'python':'python3',[fileURLToPath(new URL('./read-companyfacts-archive.py',import.meta.url)),'--self-test'],{encoding:'utf8'});
+assert.equal(py.status,0,py.error?.message||py.stderr);
+console.log(py.stdout.trim());
