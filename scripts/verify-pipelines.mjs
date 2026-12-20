@@ -140,6 +140,14 @@ L('\n=== EVERY TRACKED JOB HAS A CRON THAT COULD TICK IT ===');
     // its own cron would need a 41st slot that the Pro cap of 40 does not have.
     'screener-staleness': ['/api/cron/screener'],
     'screener-technicals': ['/api/cron/screener-technicals'],
+    // ⚠️ THESE THREE WERE THE STALE PILE THIS MAP WAS RESHAPED TO PREVENT. All three have had a real
+    // schedule for weeks — form4-reconcile and eod-append have their own cron entries in vercel.json,
+    // indexnow rides screener-meta the way security-types and halts do — and all three reported "not
+    // listed in DRIVEN_BY" while ticking perfectly. Four red lines about correct jobs is how a suite
+    // becomes unreadable, and an unreadable suite is where the next genuinely-missing job hides.
+    'form4-reconcile': ['/api/cron/form4-reconcile'],
+    'eod-append': ['/api/cron/eod-append'],
+    indexnow: ['/api/cron/screener-meta'],
     'screener-fundamentals': ['/api/cron/screener-fundamentals'],
     // Rides the meta refresh's schedule — no slot free at the Pro cap of 40 — with its own heartbeat,
     // exactly as `halts` rides the wire job. Naming the path that actually drives it states what is

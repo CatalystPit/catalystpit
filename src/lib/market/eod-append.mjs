@@ -38,7 +38,7 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { tickerDailyCandles } from '../schema.js';
-import { getDailyBars } from './tiingo.mjs';
+import { getDailyBars, getSecurity } from './tiingo.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from './candles.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
 import { lastCompletedSession } from './market-session.mjs';
@@ -224,6 +224,140 @@ export async function extendTicker({ ticker, lastBar, through, write = true }) {
       });
   }
   return { outcome: 'extended', rows: rows.length };
+}
+
+// ── SEEDING: A SYMBOL THAT HAS NEVER HAD A BAR ──────────────────────────────────────────────────
+//
+// ⚠️ appendQueue CANNOT REACH A NEW SYMBOL, BY CONSTRUCTION. Its queue is "tickers whose last bar is
+// older than the last completed session", derived from ticker_daily_candles — so a ticker with NO
+// bars has no last bar, never appears, and is never extended. Measured on 2026-12-19: FULC continues
+// as SLTE, TGL as TSGB, MSGS as MSGK, LRHC as SRTM, and all four successor symbols were in
+// screener_stocks, filing 8-Ks, with zero candles and therefore no price at all. Nothing was broken
+// and nothing would ever have fixed it.
+//
+// ⚠️ AND THE ONE THING THIS MUST NEVER DO IS MOVE PRICES BETWEEN SECURITIES. A shared CIK says the
+// same ISSUER files for both symbols. It does not say they are the same SECURITY:
+//
+//   LUCY / LUCYW        common and warrant under one CIK, two unrelated price series
+//   DGICA / DGICB       two classes trading at different prices on the same day
+//   a reverse split     the successor's prices are on a re-based scale and the predecessor's are not
+//   a merger exchange   0.4 acquirer shares per share — the series are not commensurable at all
+//
+// Copying FULC's bars onto SLTE would publish a history no security ever traded at. So seeding never
+// reads the predecessor. It fetches the SUCCESSOR'S OWN series, under its own symbol, from the same
+// licensed endpoint every other ticker is extended from — and if the vendor does not have it, the
+// symbol simply stays absent, which is the correct outcome and already the current one.
+
+/** How recent the vendor's own coverage must be before we believe a symbol is trading. */
+export const SEED_FRESHNESS_DAYS = 10;
+/** How much history to seed. 253 sessions is the longest technical reader; two years covers it. */
+export const SEED_LOOKBACK_DAYS = 760;
+
+/**
+ * Symbols we have a reason to track that have never had a licensed bar.
+ *
+ * ⚠️ IT IS NOT "EVERY TICKER THE VENDOR KNOWS". The candidate must already appear in our own tables —
+ * an issuer filing 8-Ks, or a row the screener universe built from one of its signal sources — so this
+ * can only ever fill a hole we already have, never discover new securities to pay for.
+ */
+export async function seedQueue({ limit = 25 } = {}) {
+  const r = await db.execute(sql`
+    with known as (
+      select distinct e.ticker from eightk_filings e where e.filed_at > now() - interval '120 days'
+      union
+      select distinct s.ticker from screener_stocks s
+    ),
+    have as (select distinct ticker from ticker_daily_candles)
+    select k.ticker from known k
+     where k.ticker ~ '^[A-Z]{1,5}(\\.[A-Z])?$'
+       and not exists (select 1 from have h where h.ticker = k.ticker)
+     order by k.ticker
+     limit ${limit}`);
+  return (r.rows ?? r).map((x) => x.ticker);
+}
+
+/**
+ * Seed one symbol's own licensed history.
+ *
+ * Two vendor checks, both of which must pass before a single row is written:
+ *   1. the vendor knows the symbol AND its coverage reaches the current session — a retired symbol
+ *      answers with an old lastTradeDate, which is how ACH's successor ACCH was caught as unknown;
+ *   2. the vendor actually returns bars for it.
+ */
+export async function seedTicker({ ticker, through, write = true, lookbackDays = SEED_LOOKBACK_DAYS }) {
+  const meta = await getSecurity(ticker);
+  if (!meta?.ok || !meta.security) return { outcome: 'unknown', reason: meta?.reason || 'no vendor record', rows: 0 };
+  const last = String(meta.security.lastTradeDate || '').slice(0, 10);
+  if (!last) return { outcome: 'unknown', reason: 'vendor record has no last trade date', rows: 0 };
+  const staleDays = Math.round((new Date(`${through}T00:00:00Z`) - new Date(`${last}T00:00:00Z`)) / 86400000);
+  if (!(staleDays <= SEED_FRESHNESS_DAYS)) {
+    return { outcome: 'retired', reason: `vendor coverage ends ${last}, ${staleDays} days before ${through}`, rows: 0 };
+  }
+
+  const from = new Date(`${through}T00:00:00Z`);
+  from.setUTCDate(from.getUTCDate() - lookbackDays);
+  const start = from.toISOString().slice(0, 10);
+  let res = await getDailyBars(ticker, { from: start, to: through });
+  // Same share-class spelling retry extendTicker does: a dot here is a dash at the vendor.
+  if ((!res.ok || !res.bars.length) && ticker.includes('.')) {
+    const retry = await getDailyBars(ticker.replace(/\./g, '-'), { from: start, to: through });
+    if (retry.ok && retry.bars.length) res = retry;
+  }
+  if (!res.ok) return { outcome: 'failed', reason: res.reason || 'no reason given', rows: 0 };
+
+  // Rule 1 again, on the response: never store a bar for a session that has not closed.
+  const bars = res.bars.filter((b) => String(b.time).slice(0, 10) <= through);
+  if (!bars.length) return { outcome: 'nobars', reason: `vendor returned nothing for ${start}..${through}`, rows: 0 };
+
+  // ⚠️ NO SPLIT RE-BASE BRANCH IS NEEDED HERE, and that is worth stating rather than leaving to be
+  // noticed. extendTicker has to refetch a whole series when a split appears, because it is appending
+  // new bars onto stored ones written on the old basis. A seed has no stored rows to be inconsistent
+  // with: the vendor returns the entire series already adjusted onto one basis, and that is what lands.
+  const rows = tiingoDailyToCanonical(bars.map((b) => ({ ...b, date: b.time })), { ticker });
+  if (!rows.length) return { outcome: 'nobars', reason: 'no canonical rows', rows: 0 };
+  assertCanonicalCandles(rows, { ticker });
+
+  if (write) {
+    for (let i = 0; i < rows.length; i += 500) {
+      await db.insert(tickerDailyCandles).values(rows.slice(i, i + 500).map((r) => ({
+        ticker, date: r.date, open: r.open, high: r.high, low: r.low,
+        close: r.close, volume: r.volume, source: r.source,
+      }))).onConflictDoNothing();
+    }
+  }
+  return { outcome: 'seeded', rows: rows.length, first: rows[0].date, last: rows[rows.length - 1].date };
+}
+
+/**
+ * One bounded seeding pass. Shares the append cron's invocation and its budget.
+ *
+ * @returns {{ok:boolean, examined:number, seeded:number, rowsWritten:number, unknown:number,
+ *   retired:number, failed:number, problems:string[], ms:number}}
+ */
+export async function seedNewTickers({
+  now = Date.now(), budgetMs = 60_000, paceMs = DEFAULT_PACE_MS, limit = 25, write = true,
+} = {}) {
+  const t0 = Date.now();
+  const elapsed = () => Date.now() - t0;
+  const through = lastCompletedSession(now);
+  const todo = await seedQueue({ limit });
+  const out = { through, examined: 0, seeded: 0, rowsWritten: 0, unknown: 0, retired: 0, failed: 0, nobars: 0, problems: [] };
+  for (const ticker of todo) {
+    if (elapsed() > budgetMs) break;
+    out.examined += 1;
+    try {
+      const r = await seedTicker({ ticker, through, write });
+      if (r.outcome === 'seeded') { out.seeded += 1; out.rowsWritten += r.rows; }
+      else { out[r.outcome] = (out[r.outcome] || 0) + 1; out.problems.push(`${ticker}: ${r.outcome} (${r.reason})`); }
+    } catch (e) {
+      out.failed += 1; out.problems.push(`${ticker}: ${String(e?.message || e).slice(0, 90)}`);
+    }
+    await sleep(paceMs);
+  }
+  // ⚠️ AN EMPTY QUEUE IS A SUCCESS. Most days there is no new symbol, and a pass that found nothing to
+  // seed has done its job — the same distinction the append pass draws between "nothing to do" and
+  // "nothing was done".
+  return { ...out, ok: true, ms: elapsed() };
 }
 
 /**

@@ -142,8 +142,17 @@ ok('item 3.01 on its own never produces a delisting',
   only301.every((r) => r.delist_signal !== true),
   `${only301.length} securities have 3.01 and nothing else`
   + (only301.length ? ` — e.g. ${only301.slice(0, 5).map((r) => r.ticker).join(' ')}` : ''));
-ok('…and is still reported, as a deficiency rather than a verdict',
-  only301.every((r) => r.listing_deficiency === true || r.last_bar > r.item301_at));
+// ⚠️ AND THE DEFICIENCY FLAG IS NOT "A 3.01 EXISTS" — it is "a 3.01 landed around the time the bars
+// stopped". The first version of this assertion accepted `last_bar > item301_at` as an alternative,
+// which is satisfied by a deficiency filed ten months earlier and so asserted almost nothing. The flag
+// tracks the same two-sided window the verdicts use, and nothing more.
+const WIN = 20;
+const dist = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
+const misreported = rows.filter((r) => r.item301_at
+  && r.listing_deficiency !== (dist(r.last_bar, r.item301_at) <= WIN));
+ok('…and the deficiency flag tracks the window, not the mere existence of a 3.01',
+  misreported.length === 0,
+  misreported.slice(0, 4).map((r) => `${r.ticker} 3.01@${r.item301_at} bar@${r.last_bar} (${dist(r.last_bar, r.item301_at)}d) flag=${r.listing_deficiency}`).join(' | '));
 
 // 2.01 must be corroborated by the SAME issuer, near the SAME date.
 const by201 = rows.filter((r) => r.delist_kind === 'acquisition');
@@ -154,11 +163,56 @@ ok('every acquisition verdict has corroboration within the window',
       || (r.item501_at && d(r.item501_at, r.item201_at) <= 30)
       || (r.form25_at && r.cik_25 === r.cik_201 && d(r.form25_at, r.item201_at) <= 30);
   }), `${by201.length} acquisition verdicts`);
-ok('every removal verdict is tied to the issuer behind the ticker today',
-  rows.filter((r) => r.delist_signal === true)
-    .every((r) => !r.cik_now
-      || (r.delist_kind === 'form_25' ? !r.cik_25 || r.cik_25 === r.cik_now
-                                      : !r.cik_201 || r.cik_201 === r.cik_now)));
+// ── 5b. EVERY FILING BELONGS TO THE ISSUER BEHIND THE TICKER TODAY ──────────────────────────────
+// ⚠️ THE CHECK USED TO BE PER-BRANCH, AND ONE BRANCH DID NOT HAVE IT: item 5.01 could corroborate a
+// 2.01 while belonging to a different issuer. It is now an inner join in each item CTE, so this holds
+// for EVERY item in the row, not only the one the verdict happened to use.
+for (const [label, col] of [['Form 25', 'cik_25'], ['item 3.01', 'cik_301'], ['item 2.01', 'cik_201']]) {
+  const present = rows.filter((r) => r[col] != null);
+  ok(`every ${label} in the result is filed by the ticker's current CIK`,
+    present.every((r) => r[col] === r.cik_now), `${present.length} rows carry one`);
+}
+// ⚠️ AND A MISSING IDENTIFIER MUST YIELD NO EVIDENCE AT ALL, rather than passing as a match.
+ok('no removal verdict exists without a current CIK to tie it to',
+  rows.filter((r) => r.delist_signal === true).every((r) => r.cik_now != null));
+
+// ── 5c. REPEATED FILINGS OF ONE ITEM CODE ───────────────────────────────────────────────────────
+// ⚠️ EZRA FILED ITEM 2.01 FOUR TIMES. `order by filed_at` took the first — 2026-09-16, 69 days from
+// its last bar — and the twenty-day window then correctly rejected it, losing the real event to an
+// older unrelated filing of the same code. The selection is now the filing NEAREST the last bar.
+const repeats = await s.query(`
+  select e.ticker, count(*)::int n, min(e.filed_at)::date::text first, max(e.filed_at)::date::text last
+    from eightk_filings e
+   where ',' || e.items || ',' like '%,2.01,%'
+     and e.ticker = any(ARRAY[${rows.map((r) => `'${r.ticker}'`).join(',') || `''`}]::text[])
+   group by e.ticker having count(*) > 1`);
+ok('the result set contains securities with repeated filings of one item', repeats.length > 0,
+  repeats.map((r) => `${r.ticker}x${r.n}`).join(' '));
+for (const rep of repeats) {
+  const row = rows.find((r) => r.ticker === rep.ticker);
+  const dist = (a, b) => Math.abs((new Date(a) - new Date(b)) / 86400000);
+  // The chosen filing must be no further from the last bar than the earliest one was.
+  ok(`${rep.ticker}: the 2.01 chosen is the one nearest its last bar, not the earliest`,
+    dist(row.item201_at, row.last_bar) <= dist(rep.first, row.last_bar),
+    `chose ${row.item201_at} (${dist(row.item201_at, row.last_bar)}d) over ${rep.first} (${dist(rep.first, row.last_bar)}d), last bar ${row.last_bar}`);
+}
+
+// ── 5d. REASSIGNED TICKERS ──────────────────────────────────────────────────────────────────────
+// ⚠️ A TICKER REASSIGNED TO A NEW ISSUER INHERITS THE OLD ISSUER'S FILING HISTORY, and that history
+// says nothing about the new security. Three tickers in the table carry filings from two CIKs.
+const multiCik = await s.query(`
+  select ticker, count(distinct cik)::int ciks, string_agg(distinct cik, ' ') list
+    from eightk_filings group by ticker having count(distinct cik) > 1`);
+ok('tickers with filings from more than one CIK exist to test against', multiCik.length > 0,
+  multiCik.map((r) => `${r.ticker}(${r.ciks})`).join(' '));
+for (const m of multiCik) {
+  const row = rows.find((r) => r.ticker === m.ticker);
+  if (!row) { console.log(`  ....  ${m.ticker} has a current bar — not in the stale set`); continue; }
+  const others = m.list.split(' ').filter((c) => c !== row.cik_now);
+  ok(`${m.ticker}: no evidence is taken from the ${others.length} CIK(s) that are not current`,
+    [row.cik_25, row.cik_301, row.cik_201].filter(Boolean).every((c) => !others.includes(c)),
+    `current ${row.cik_now}, also filed under ${others.join(' ')}`);
+}
 
 // ── 6. The successor rule cannot fire on a security that traded today ────────────────────────────
 const changed = classed.filter((r) => r.staleness === 'symbol_changed');

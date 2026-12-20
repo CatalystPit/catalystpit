@@ -1,6 +1,6 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
-import { appendLicensedEod, appendNote } from '../../../../lib/market/eod-append.mjs';
+import { appendLicensedEod, appendNote, seedNewTickers } from '../../../../lib/market/eod-append.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -57,10 +57,36 @@ export async function GET(request) {
     const note = appendNote(res);
     console.log(`[eod-append] ${note}`);
     for (const p of res.problems.slice(0, 5)) console.log(`[eod-append] ${p}`);
+
+    // ⚠️ SEEDING RIDES THIS INVOCATION, because appendQueue CANNOT REACH A NEW SYMBOL. That queue is
+    // "tickers whose last bar is older than the last completed session", read from
+    // ticker_daily_candles — so a ticker with NO bars has no last bar, never enters it, and would
+    // never be extended. Measured 2026-12-19: SLTE, TSGB, MSGK and SRTM were all in screener_stocks,
+    // all filing 8-Ks, all with zero candles and therefore no price. Nothing was red.
+    //
+    // ⚠️ AFTER THE APPEND AND OUT OF WHAT IS LEFT OF THE BUDGET. Extending the market is the job;
+    // seeding is the hole in it. A seed is also the more expensive request — a two-year series rather
+    // than one bar — so it must never be able to crowd out the daily pass. Whatever time the append
+    // did not use is what seeding gets, and zero is a perfectly good answer.
+    //
+    // ⚠️ AND IT IS WRAPPED. A seeding failure must not fail the append that already succeeded.
+    let seed = null;
+    const left = BUDGET_MS - res.ms;
+    if (left > 20_000) {
+      try {
+        seed = await seedNewTickers({ budgetMs: Math.min(left - 10_000, 90_000) });
+        if (seed.examined) {
+          console.log(`[eod-append] seeded ${seed.seeded}/${seed.examined} new symbols · ${seed.rowsWritten} rows`);
+          for (const p of seed.problems.slice(0, 5)) console.log(`[eod-append] seed ${p}`);
+        }
+      } catch (e) {
+        console.log(`[eod-append] seeding threw: ${String(e?.message || e).slice(0, 120)}`);
+      }
+    }
     // `seen` is tickers extended, so the heartbeat distinguishes "nothing to do" (0, done) from
     // "could not do anything" (0, not done) — which recordJobRun's own ok flag then separates.
     await beat(res.ok, res.extended, note);
-    return Response.json({ ...res, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
+    return Response.json({ ...res, seed, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
   } catch (e) {
     console.log(`[eod-append] failed: ${e.message}`);
     await beat(false, 0, e.message);

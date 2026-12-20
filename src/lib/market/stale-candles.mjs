@@ -95,22 +95,53 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
   -- For a reassigned ticker that is precisely the wrong pairing — the old issuer's filing date beside
   -- the new issuer's CIK, or the reverse — and the CIK test exists to catch reassignment. distinct on
   -- keeps date, issuer and accession together, as one filing event.
+  -- ⚠️ "SAME ISSUER" IS ENFORCED ONCE, HERE, AND NOWHERE ELSE. It used to be a condition repeated on
+  -- each branch of the verdict, and one branch did not have it: item 5.01 could corroborate a 2.01
+  -- while belonging to a DIFFERENT issuer, which is exactly the pairing the CIK test exists to refuse.
+  -- A rule written in four places has four chances to be written wrong, which is also how the verdict
+  -- and its label drifted apart. Each item CTE now joins cik_now on the CIK, so every filing below
+  -- belongs to the issuer behind the ticker TODAY by construction, and no consumer has to remember.
+  --
+  -- ⚠️ A MISSING IDENTIFIER MATCHES NOTHING. This is an inner join on equality: a filing whose CIK we
+  -- do not have, or a ticker with no current CIK, yields no row and therefore no evidence. The old
+  -- form read "cn.cik is null or e.cik is null or e.cik = cn.cik", which reads "we do not know who
+  -- filed this" as "it was the right issuer" — the permissive reading of an absence, on the one test
+  -- whose whole purpose is to catch a reassigned symbol.
+  --
+  -- ⚠️ AND THE FILING CHOSEN IS THE ONE NEAREST THE LAST BAR, not the earliest. Ordering by filed_at
+  -- took the FIRST filing of each item, so EZRA — which filed item 2.01 four times between 2026-09-16
+  -- and 2026-11-09, with its last bar on 2026-11-24 — offered up the September one, 69 days away,
+  -- which the window then correctly rejected. The real event was lost to an older, unrelated filing of
+  -- the same item code. Repeated filings are normal; the relevant one is the one that happened when
+  -- the security stopped trading.
   f25 as (
     select distinct on (e.ticker) e.ticker, e.filed_at::date d, e.cik, e.accession
-      from eightk_filings e join last_bar l on l.ticker = e.ticker
-     where e.items in ('25','25-NSE') order by e.ticker, e.filed_at),
+      from eightk_filings e
+      join last_bar l on l.ticker = e.ticker
+      join cik_now cn on cn.ticker = e.ticker and cn.cik = e.cik
+     where e.items in ('25','25-NSE')
+     order by e.ticker, abs(e.filed_at::date - l.d)),
   i301 as (
     select distinct on (e.ticker) e.ticker, e.filed_at::date d, e.cik, e.accession
-      from eightk_filings e join last_bar l on l.ticker = e.ticker
-     where ',' || e.items || ',' like '%,3.01,%' order by e.ticker, e.filed_at),
+      from eightk_filings e
+      join last_bar l on l.ticker = e.ticker
+      join cik_now cn on cn.ticker = e.ticker and cn.cik = e.cik
+     where ',' || e.items || ',' like '%,3.01,%'
+     order by e.ticker, abs(e.filed_at::date - l.d)),
   i201 as (
     select distinct on (e.ticker) e.ticker, e.filed_at::date d, e.cik, e.accession
-      from eightk_filings e join last_bar l on l.ticker = e.ticker
-     where ',' || e.items || ',' like '%,2.01,%' order by e.ticker, e.filed_at),
+      from eightk_filings e
+      join last_bar l on l.ticker = e.ticker
+      join cik_now cn on cn.ticker = e.ticker and cn.cik = e.cik
+     where ',' || e.items || ',' like '%,2.01,%'
+     order by e.ticker, abs(e.filed_at::date - l.d)),
   i501 as (
     select distinct on (e.ticker) e.ticker, e.filed_at::date d, e.cik, e.accession
-      from eightk_filings e join last_bar l on l.ticker = e.ticker
-     where ',' || e.items || ',' like '%,5.01,%' order by e.ticker, e.filed_at),
+      from eightk_filings e
+      join last_bar l on l.ticker = e.ticker
+      join cik_now cn on cn.ticker = e.ticker and cn.cik = e.cik
+     where ',' || e.items || ',' like '%,5.01,%'
+     order by e.ticker, abs(e.filed_at::date - l.d)),
   -- ⚠️ HAS THIS SYMBOL BEEN REPLACED? The same CIK filing under a DIFFERENT ticker after this
   -- ticker's last bar. FULC continues as SLTE, TGL as TSGB, INDV as SUPN, ACH as ACCH.
   --
@@ -209,20 +240,25 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
     -- then classified by its gap and its filing activity like any other.
     cross join lateral (
       select
-        (f25.d is not null and (cn.cik is null or f25.cik is null or f25.cik = cn.cik)
-         and l.d <= f25.d + ${WIND_DOWN_DAYS}) as f25_ok,
+        -- ⚠️ NO CIK TEST HERE, AND THAT IS NOT AN OMISSION. Every filing reaching this lateral already
+        -- belongs to the issuer behind the ticker today, enforced by the join in each item CTE above.
+        -- Repeating it per branch is what left item 5.01 without one.
+        --
+        -- ⚠️ THE WINDOW IS TWO-SIDED. It read "l.d <= f25.d + 20" — the bars did not continue more than
+        -- twenty days past the filing — which bounds nothing on the other side: a Form 25 filed two
+        -- months after a security went quiet satisfied it, and with the nearest-filing selection above
+        -- it would then be paired with a stop it has nothing to do with. A removal and a last bar
+        -- belong within twenty days of EACH OTHER, in either order: an exchange files a Form 25 about
+        -- ten days before it takes effect, and the paperwork can equally land days after the close.
+        (f25.d is not null and abs(l.d - f25.d) <= ${WIND_DOWN_DAYS}) as f25_ok,
         (i201.d is not null
-         and (cn.cik is null or i201.cik is null or i201.cik = cn.cik)
-         and l.d <= i201.d + ${WIND_DOWN_DAYS}
+         and abs(l.d - i201.d) <= ${WIND_DOWN_DAYS}
          and (
-              (i301.d is not null and i301.cik = i201.cik
-               and abs(i301.d - i201.d) <= ${CORROBORATION_DAYS})
+              (i301.d is not null and abs(i301.d - i201.d) <= ${CORROBORATION_DAYS})
            or (i501.d is not null and abs(i501.d - i201.d) <= ${CORROBORATION_DAYS})
-           or (f25.d is not null and f25.cik = i201.cik
-               and abs(f25.d - i201.d) <= ${CORROBORATION_DAYS})
+           or (f25.d is not null and abs(f25.d - i201.d) <= ${CORROBORATION_DAYS})
          )) as acq_ok,
-        (i301.d is not null and (cn.cik is null or i301.cik is null or i301.cik = cn.cik)
-         and l.d <= i301.d + ${WIND_DOWN_DAYS}) as deficiency
+        (i301.d is not null and abs(l.d - i301.d) <= ${WIND_DOWN_DAYS}) as deficiency
     ) ev`;
 }
 
