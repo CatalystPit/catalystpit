@@ -10,6 +10,7 @@
 // ⚠️ IT NEVER ASKS THE SERVER WHETHER *THIS* TICKER IS ON. It reads the one set that
 // alert-subs-client fetched for the page. A hundred scan rows cost one request, not a hundred.
 
+import { tickerActionHref } from '../lib/ticker-return.mjs';
 import { useEffect, useState } from 'react';
 import { useAuth } from '@clerk/nextjs';
 import { loadAlertSubs, onAlertSubsChange, toggleAlert, UNKNOWN_SUBS } from '../lib/alerts/alert-subs-client';
@@ -106,7 +107,7 @@ export default function AlertToggle({ symbol, variant = 'text', onNotice = null 
 ${caveat}`;
     // Signed out, so there is one destination and no checkout: create the free account. startCheckout
     // is deliberately NOT called from this control any more — nothing it gates is purchasable.
-    const go = (e) => { e.preventDefault(); e.stopPropagation(); window.location.href = '/sign-up'; };
+    const go = (e) => { e.preventDefault(); e.stopPropagation(); window.location.href = tickerActionHref('/sign-up', window.location, sym); };
     if (variant === 'icon') {
       // The dense watchlist row: the bell stays, dimmed, and offers the upgrade instead of posting.
       return (

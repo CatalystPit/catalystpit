@@ -1,4 +1,5 @@
 'use client';
+import TickerAuthLink from '../TickerAuthLink';
 import { Fragment, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTheme, useRealtimeQuotes, isRealtimeQuote } from '../../lib/cp-shared';
 import {
@@ -2705,11 +2706,11 @@ export default function CPChart({
                   Back to {timeframe(DEFAULT_TIMEFRAME)?.short ?? DEFAULT_TIMEFRAME}
                 </button>
               )}
-              <a href="/sign-in"
+              <TickerAuthLink symbol={sym} href="/sign-in"
                 style={{ background: '#5AB87A', color: '#fff', borderRadius: 5, padding: '6px 12px',
                   fontSize: 12, fontWeight: 600, textDecoration: 'none' }}>
                 Sign in
-              </a>
+              </TickerAuthLink>
             </div>
           </div>
         )}

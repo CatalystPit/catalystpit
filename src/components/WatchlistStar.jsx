@@ -1,4 +1,5 @@
 'use client';
+import { tickerActionHref } from '../lib/ticker-return.mjs';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@clerk/nextjs';
@@ -38,7 +39,7 @@ export default function WatchlistStar({ symbol }) {
 
   async function toggle() {
     if (!isLoaded) return;
-    if (!isSignedIn) { router.push('/sign-in'); return; }
+    if (!isSignedIn) { router.push(tickerActionHref('/sign-in', window.location, symbol)); return; }
     if (busy) return;
 
     const next = !on;
@@ -70,7 +71,7 @@ export default function WatchlistStar({ symbol }) {
       title={label}
       aria-label={label}
       aria-pressed={showFilled}
-      disabled={busy}
+      disabled={!isLoaded || busy}
       style={{
         display: 'inline-flex', alignItems: 'center', gap: 6,
         background: showFilled ? C.greenLight : C.white,
@@ -78,7 +79,7 @@ export default function WatchlistStar({ symbol }) {
         color: showFilled ? C.green : C.muted,
         borderRadius: 6, padding: '6px 12px', height: 32,
         fontFamily: "'DM Sans',sans-serif", fontSize: 12, fontWeight: 600,
-        cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1,
+        cursor: !isLoaded || busy ? 'wait' : 'pointer', opacity: !isLoaded || busy ? 0.6 : 1,
         transition: 'all 0.15s', whiteSpace: 'nowrap',
       }}
       onMouseEnter={e => { if (!busy) e.currentTarget.style.borderColor = C.greenBorder; }}

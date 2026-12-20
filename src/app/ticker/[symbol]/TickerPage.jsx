@@ -1,4 +1,5 @@
 'use client';
+import TickerAuthLink from '../../../components/TickerAuthLink';
 import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
@@ -517,10 +518,10 @@ function LockedRows({ what, remaining }) {
           {/* ⚠️ THIS SOLD A SUBSCRIPTION TO SEE RESEARCH THAT IS NOW FREE, at a price that no longer
               exists. The full history is public; what the reader may still need is an account, so
               that is what the button asks for. */}
-          <a href="/sign-up" style={{ background: C.green, color: '#fff', border: 'none', whiteSpace: 'nowrap', textDecoration: 'none', display: 'inline-block',
+          <TickerAuthLink href="/sign-up" style={{ background: C.green, color: '#fff', border: 'none', whiteSpace: 'nowrap', textDecoration: 'none', display: 'inline-block',
             padding: '8px 16px', borderRadius: 6, fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: "'DM Sans',sans-serif" }}>
             Create a free account
-          </a>
+          </TickerAuthLink>
         </div>
       </div>
     </div>
@@ -2040,14 +2041,14 @@ function FuturesView({ fut }) {
  * a signed-out reader is shown the account route instead, which is the honest next step for them.
  */
 function ResearchNext({ symbol }) {
-  const item = (href, title, detail) => (
-    <a key={href} href={href} style={{
+  const item = (href, title, detail, Link = 'a') => (
+    <Link key={href} href={href} style={{
       display: 'block', textDecoration: 'none', border: `1px solid ${C.border}`, borderRadius: 8,
       padding: '11px 13px', background: C.white, minWidth: 0,
     }}>
       <div style={{ fontSize: 12.5, fontWeight: 600, color: C.ink, marginBottom: 3 }}>{title}</div>
       <div style={{ fontSize: 11.5, color: C.muted, lineHeight: 1.45 }}>{detail}</div>
-    </a>
+    </Link>
   );
   return (
     <div style={{ marginTop: 28, paddingTop: 18, borderTop: `1px solid ${C.border}` }}>
@@ -2067,7 +2068,7 @@ function ResearchNext({ symbol }) {
         </SignedIn>
         <SignedOut>
           {item('/sign-up', 'Keep this research',
-            'A free account adds a watchlist, a portfolio and alerts on the names you follow.')}
+            `Return to ${symbol} after signup to add it to your watchlist or set an alert.`, TickerAuthLink)}
         </SignedOut>
       </div>
     </div>
