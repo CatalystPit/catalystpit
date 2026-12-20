@@ -18,7 +18,11 @@ for (let n=2;n<=300;n++) {
 }
 const src = readFileSync(new URL('../src/lib/screener-data.js',import.meta.url),'utf8');
 assert.match(src,/b\.date <= c\.date[\s\S]*?b\.source = any[\s\S]*?order by b\.date desc limit 30/);
-assert.match(src,/order by date desc limit 253/);
+// A calendar-year high/low may need more than 253 rows (and a vendor may carry extra rows).
+// The wider query establishes the calendar range; session-count RSI/performance stay at 253.
+assert.match(src,/order by date desc limit 270/);
+assert.match(src,/const closes = series\.slice\(-253\)\.map/);
+assert.match(src,/completed52WeekRange\(series, poly\.date\)/);
 assert.doesNotMatch(src,/coalesce\(excluded\.volume, screener_stocks\.volume\)/);
 
 // ⚠️ THESE TWO ASSERTIONS USED TO PIN THE SPELLING:

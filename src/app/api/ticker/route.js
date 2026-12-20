@@ -7,6 +7,8 @@ import { apiRateLimit } from '../../../lib/api-guard.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from '../../../lib/market/candles.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL, servableMetaSource } from '../../../lib/licensing/providers.mjs';
 import { shapeQuote, finiteOrNull } from '../../../lib/market/quote-shape.mjs';
+import { completed52WeekRange } from '../../../lib/market/performance.mjs';
+import { lastCompletedSession } from '../../../lib/market/market-session.mjs';
 import { computePe } from '../../../lib/sec/xbrl-facts.mjs';
 import { claimRefreshAttempt, coalesce } from '../../../lib/market/refresh-policy.mjs';
 
@@ -17,6 +19,8 @@ const KV_URL         = process.env.KV_REST_API_URL;
 const KV_TOKEN       = process.env.KV_REST_API_TOKEN;
 
 const PFX = 'catalystpit:ticker:';
+// Invalidate the old partial/closing-price range and null-coerced beta, including shared preview KV.
+const METRIC_KEY = 'metric:completed52w-v2';
 // Per-section TTLs (seconds): profile rarely changes; quote/news are live;
 // metric drifts slowly; notfound is a short negative cache so junk symbols
 // don't re-hit Finnhub on every keystroke-typo lookup.
@@ -188,34 +192,24 @@ const fetchProfile = async (sym) => {
  */
 const fetchMetric = async (sym) => {
   try {
+    const through = lastCompletedSession();
     const res = await db.execute(sql`
       with lic as (
-        select close, volume, date
+        select close, high, low, volume, date
           from ticker_daily_candles
          where ticker = ${sym} and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
-           and date >= current_date - 400
+           and date >= ${through}::date - 400 and date <= ${through}::date
+           and extract(isodow from date) between 1 and 5
       )
       select
-        (select max(close) from (select close from lic order by date desc limit 252) w)      as high52,
-        (select min(close) from (select close from lic order by date desc limit 252) w)      as low52,
-        (select count(*)  from (select close from lic order by date desc limit 252) w)       as n52,
+        (select jsonb_agg(jsonb_build_object('date',date::text,'high',high,'low',low)) from lic) as range_bars,
         (select avg(volume) from (select volume from lic order by date desc limit 10) v)     as avg_vol_10d,
         (select count(volume) from (select volume from lic order by date desc limit 10) v)   as n_vol,
         (select close from lic order by date desc limit 1)                                   as last_close`);
     const r = (res.rows ?? res)[0] || {};
 
-    // ⚠️ A RANGE IS ONLY A 52-WEEK RANGE IF THERE IS A YEAR BEHIND IT, and this guard exists because the
-    // first version of this query did not have one. Measured on SPY while the licensed rebuild was still
-    // in flight: high 773.38, low 762.63, last 762.63 — a 1.4% "52-week range", computed from the handful
-    // of sessions that happened to be present. Every number was arithmetically correct and the label was
-    // a lie, which is the exact failure mode this whole change exists to remove. Min/max over a short
-    // window degrades silently; a count does not.
-    //
-    // 150 sessions is ~60% of a trading year: enough that the extremes are meaningful, loose enough to
-    // cover a recent listing's genuinely shorter history rather than demanding data that cannot exist.
-    const n52 = Number(r.n52) || 0;
+    const range = completed52WeekRange(r.range_bars, through);
     const nVol = Number(r.n_vol) || 0;
-    const haveYear = n52 >= 150;
     const haveVol = nVol >= 10;
 
     const meta = await db.execute(sql`
@@ -224,7 +218,7 @@ const fetchMetric = async (sym) => {
     const metaOk = servableMetaSource(m.source);
 
     const beta = await db.execute(sql`select beta from screener_stocks where ticker = ${sym}`);
-    const b = Number((beta.rows ?? beta)[0]?.beta);
+    const b = finiteOrNull((beta.rows ?? beta)[0]?.beta);
 
     // ⚠️ null, NOT 0.  made an absent close a /usr/bin/bash price that is finite and
     // therefore passes every isFinite test after it. The two consumers below guard on > 0 and so were
@@ -265,8 +259,8 @@ const fetchMetric = async (sym) => {
     const pe = computePe({ price: lastClose, epsTtm: haveEps ? epsTtm : null });
 
     return {
-      high52:    haveYear && Number.isFinite(Number(r.high52)) ? +Number(r.high52).toFixed(4) : null,
-      low52:     haveYear && Number.isFinite(Number(r.low52)) ? +Number(r.low52).toFixed(4) : null,
+      high52:    range.high !== null ? +range.high.toFixed(4) : null,
+      low52:     range.low !== null ? +range.low.toFixed(4) : null,
       // Millions, matching the unit the page already formats.
       marketCap: metaOk && Number(m.market_cap) > 0 ? +(Number(m.market_cap) / 1e6).toFixed(2) : null,
       peTTM:     pe.ok ? +pe.value.toFixed(4) : null,
@@ -549,7 +543,7 @@ export async function GET(request) {
     // Every cache key this request can read, fetched in ONE Redis command instead of seven. The
     // negative-cache short-circuit still happens first and still costs nothing extra: its value
     // arrives in the same MGET.
-    const KEYS = ['notfound', 'profile', 'quote', 'metric', 'news', 'ma50', 'shortint'];
+    const KEYS = ['notfound', 'profile', 'quote', METRIC_KEY, 'news', 'ma50', 'shortint'];
     const [nf, pProfile, pQuote, pMetric, pNews, pMa50, pShortInt] =
       await kvMGet(KEYS.map((k) => `${PFX}${sym}:${k}`));
     mark('mget');
@@ -566,7 +560,7 @@ export async function GET(request) {
     const [prof, quote, metric, news, ma50, shortInt] = await Promise.all([
       cached(`${PFX}${sym}:profile`, TTL.profile, () => fetchProfile(sym), pProfile),
       cached(`${PFX}${sym}:quote`,   TTL.quote,   () => fetchQuote(sym), pQuote),
-      cached(`${PFX}${sym}:metric`,  TTL.metric,  () => fetchMetric(sym), pMetric),
+      cached(`${PFX}${sym}:${METRIC_KEY}`,  TTL.metric,  () => fetchMetric(sym), pMetric),
       cachedNews(sym, pNews),
       cached(`${PFX}${sym}:ma50`,    TTL.ma50,     () => computeFiftyDayMA(sym), pMa50),
       cached(`${PFX}${sym}:shortint`, TTL.shortint, () => fetchHeroShortInterest(sym), pShortInt),

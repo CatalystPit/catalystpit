@@ -37,7 +37,7 @@ import { pickSessionDates } from './market/session-quorum.mjs';
 // ⚠️ YTD, BETA AND HISTORICAL EXTREMES HAVE ONE AUTHORITY — see docs/metric-authority.md. YTD was
 // measured from the first close OF the year, beta paired returns by position, and 'all time' meant
 // 'as far back as the table goes'.
-import { ytdReturn, alignedBeta, returnsByDate, extremeOverHistory } from './market/performance.mjs';
+import { ytdReturn, alignedBeta, returnsByDate, extremeOverHistory, completed52WeekRange } from './market/performance.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
 import { isExchangeTestSymbol } from './ticker-symbol.mjs';
@@ -643,7 +643,9 @@ export async function backfillMeta({ cap = 6000, concurrency = 4, staleDays = 14
 // filtered to licensed rows. That also removes ~262 vendor requests per run.
 export async function backfillTechnicals({ days = 260 } = {}) {
   await ensureScreenerTables();
-  const uni = new Set((await db.select({ t: screenerStocks.ticker }).from(screenerStocks)).map((r) => r.t));
+  const priorRows = await db.select({ t: screenerStocks.ticker, hi52: screenerStocks.hi52, lo52: screenerStocks.lo52, beta: screenerStocks.beta }).from(screenerStocks);
+  const uni = new Set(priorRows.map(r => r.t));
+  const previouslyMeasured = new Set(priorRows.filter(r=>r.hi52!=null || r.lo52!=null || r.beta!=null).map(r=>r.t));
   if (!uni.size) return { error: 'empty universe. Run the main rebuild first' };
 
   const now = new Date();
@@ -729,12 +731,14 @@ export async function backfillTechnicals({ days = 260 } = {}) {
   const close5y = await closesAgo(5);
 
   const rowsT = [];
-  for (const [t, revArr] of series) {
-    if (revArr.length < 2) continue;
+  for (const t of uni) {
+    const revArr = series.get(t) ?? [];
+    // Clear old technicals if the licensed series has disappeared; partial history is not a range.
+    if (revArr.length < 2) { if (previouslyMeasured.has(t)) rowsT.push({ ticker: t }); continue; }
     const arr = revArr.slice().reverse();            // chronological (oldest→newest)
     const closes = arr.map((a) => a.close);
     const last = closes[closes.length - 1];
-    const yr = closes.slice(-252);
+    const range52 = completed52WeekRange(arr, through);
     const rets = [];
     for (let i = 1; i < closes.length; i++) if (closes[i - 1] > 0) rets.push(closes[i] / closes[i - 1] - 1);
     const maxN = (n) => { const w = closes.slice(-n); return w.length ? Math.max(...w) : null; };
@@ -745,11 +749,12 @@ export async function backfillTechnicals({ days = 260 } = {}) {
     // the candle table happens to go".
     const ytd = ytdReturn(arr, now.getUTCFullYear());
     const span = extremeOverHistory(arr);
-    const bt = alignedBeta(arr, spyReturns);
+    const bt = arr.at(-1)?.date === through && spyBars.at(-1)?.date === through
+      ? alignedBeta(arr, spyReturns) : { beta: null };
     rowsT.push({
       ticker: t,
       rsi14: rsi(closes), sma20: smaN(closes, 20), sma50: smaN(closes, 50), sma200: smaN(closes, 200),
-      hi52: yr.length ? Math.max(...yr) : null, lo52: yr.length ? Math.min(...yr) : null, atr14: atr(arr),
+      hi52: range52.high, lo52: range52.low, atr14: atr(arr),
       perf1w: perf(closes, 5), perf1m: perf(closes, 21), perf3m: perf(closes, 63), perf6m: perf(closes, 126), perf1y: perf(closes, 252),
       // null when we hold no close before 1 January — a security that listed this year has a return
       // since listing, which is a different measure and must not be published under this name.
@@ -1668,35 +1673,37 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // carried-forward prevTech values below are exactly what a ticker outside maxCandleTickers has
   // always been served, and the screener-technicals cron recomputes the tail on its own schedule.
   const tech = new Map();
+  const processedTech = new Set();
   const candleSet = poly ? [...poly.map.keys()].sort().slice(0, maxCandleTickers) : [];
   let techChunks = 0;
   for (let i = 0; i < candleSet.length; i += 150) {
     if (elapsed() > PHASE_WALLS.technicals) { skipped.push(`technicals(${techChunks}/${Math.ceil(candleSet.length / 150)} chunks)`); break; }
     techChunks++;
     const batch = candleSet.slice(i, i + 150);
+    batch.forEach(t => processedTech.add(t));
     // 253 closes cover the longest reader here (252-session performance).
     const chunk = await db.execute(sql`
-      select t.ticker, b.date, b.high, b.low, b.close
+      select t.ticker, b.date::text as date, b.high, b.low, b.close
       from unnest(${sql.raw(textArrayLiteral(batch))}) as t(ticker)
       cross join lateral (
         select date, high, low, close from ticker_daily_candles
         where ticker = t.ticker and date <= ${poly.date}::date
           and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
           and extract(isodow from date) between 1 and 5
-        order by date desc limit 253
+        order by date desc limit 270
       ) b order by t.ticker, b.date`);
     const rows = chunk.rows ?? chunk;
     const grouped = new Map();
     for (const r of rows) { const a = grouped.get(r.ticker) || []; a.push(r); grouped.set(r.ticker, a); }
     for (const [t, series] of grouped) {
       if (series.length < 2) continue;
-      const closes = series.map((s) => s.close);
+      const closes = series.slice(-253).map((s) => s.close);
       const last = series[series.length - 1], prev = series[series.length - 2];
-      const yr = closes.slice(-252);
+      const range52 = completed52WeekRange(series, poly.date);
       tech.set(t, {
         price: last.close, changePct: prev.close ? ((last.close - prev.close) / prev.close) * 100 : null,
         rsi14: rsi(closes), sma20: smaN(closes, 20), sma50: smaN(closes, 50), sma200: smaN(closes, 200),
-        hi52: yr.length ? Math.max(...yr) : null, lo52: yr.length ? Math.min(...yr) : null, atr14: atr(series),
+        hi52: range52.high, lo52: range52.low, atr14: atr(series),
         perf1w: perf(closes, 5), perf1m: perf(closes, 21), perf3m: perf(closes, 63), perf6m: perf(closes, 126), perf1y: perf(closes, 252),
       });
     }
@@ -1910,12 +1917,14 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       // current bar beyond a short vendor gap; see market/volume-staleness.mjs.
       rsi14: tk?.rsi14 ?? pvt?.rsi14 ?? null, sma20: tk?.sma20 ?? pvt?.sma20 ?? null,
       sma50: tk?.sma50 ?? pvt?.sma50 ?? null, sma200: tk?.sma200 ?? pvt?.sma200 ?? null,
-      hi52: tk?.hi52 ?? pvt?.hi52 ?? null, lo52: tk?.lo52 ?? pvt?.lo52 ?? null, atr14: tk?.atr14 ?? pvt?.atr14 ?? null,
+      // An evaluated null is authoritative; never resurrect an incomplete range from an older run.
+      hi52: px == null ? null : processedTech.has(t) ? tk?.hi52 ?? null : pvt?.hi52 ?? null,
+      lo52: px == null ? null : processedTech.has(t) ? tk?.lo52 ?? null : pvt?.lo52 ?? null, atr14: tk?.atr14 ?? pvt?.atr14 ?? null,
       perf1w: tk?.perf1w ?? pvt?.perf1w ?? null, perf1m: tk?.perf1m ?? pvt?.perf1m ?? null,
       perf3m: tk?.perf3m ?? pvt?.perf3m ?? null, perf6m: tk?.perf6m ?? pvt?.perf6m ?? null,
       perf1y: tk?.perf1y ?? pvt?.perf1y ?? null,
       perfYtd: pvt?.perfYtd ?? null, perf3y: pvt?.perf3y ?? null, perf5y: pvt?.perf5y ?? null,
-      volatility: pvt?.volatility ?? null, beta: pvt?.beta ?? null,
+      volatility: pvt?.volatility ?? null, beta: px == null ? null : pvt?.beta ?? null,
       high20d: pvt?.high20d ?? null, high50d: pvt?.high50d ?? null, allTimeHigh: pvt?.allTimeHigh ?? null,
       candlestick: pvt?.candlestick ?? null, pattern: pvt?.pattern ?? null,
       insiderNet90d: i?.net ?? null, insiderBuyers90d: i?.buyers ?? null, insiderBuy90d: !!i?.buy, insiderSell90d: !!i?.sell,

@@ -66,7 +66,21 @@ export async function GET(request) {
   await beat(false, 0, 'started');
 
   try {
-    const res = await appendLicensedEod({ budgetMs: BUDGET_MS });
+    const started = Date.now();
+    let historyRepair = null;
+    // One approved finite repair on the existing job, never on previews. Require the real
+    // configured secret even though the regular Vercel cron also accepts its platform marker.
+    if (process.env.VERCEL_ENV === 'production' && CRON_SECRET &&
+        request.headers.get('authorization') === `Bearer ${CRON_SECRET}`) {
+      try {
+        const { runApprovedHistoryRepair } = await import('../../../../lib/market/history-repair-runner.mjs');
+        historyRepair = await runApprovedHistoryRepair({ budgetMs: 140_000 });
+      } catch {
+        console.log('[history-repair] pass interrupted; inspect cursor and per-symbol results');
+        historyRepair = { active: false, reason: 'repair_pass_interrupted' };
+      }
+    }
+    const res = await appendLicensedEod({ budgetMs: Math.max(20_000, BUDGET_MS - (Date.now() - started)) });
     const note = appendNote(res);
     console.log(`[eod-append] ${note}`);
     for (const p of res.problems.slice(0, 5)) console.log(`[eod-append] ${p}`);
@@ -84,7 +98,7 @@ export async function GET(request) {
     //
     // ⚠️ AND IT IS WRAPPED. A seeding failure must not fail the append that already succeeded.
     let seed = null;
-    const left = BUDGET_MS - res.ms;
+    const left = BUDGET_MS - (Date.now() - started);
     if (left > 20_000) {
       try {
         seed = await seedNewTickers({ budgetMs: Math.min(left - 10_000, 90_000) });
@@ -123,7 +137,7 @@ export async function GET(request) {
     // `seen` is tickers extended, so the heartbeat distinguishes "nothing to do" (0, done) from
     // "could not do anything" (0, not done) — which recordJobRun's own ok flag then separates.
     await beat(res.ok, res.extended, note);
-    return Response.json({ ...res, seed, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
+    return Response.json({ ...res, seed, historyRepair, problems: res.problems.slice(0, 20) }, res.ok ? undefined : { status: 500 });
   } catch (e) {
     console.log(`[eod-append] failed: ${e.message}`);
     await beat(false, 0, e.message);
