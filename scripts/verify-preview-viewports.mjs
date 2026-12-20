@@ -12,7 +12,7 @@ const BASE = process.argv[2] || process.env.PREVIEW_URL;
 if (!BASE) { console.error('usage: verify-preview-viewports.mjs <preview-url>'); process.exit(2); }
 
 const WIDTHS = [1920, 1440, 1366, 768, 390];
-const PAGES = ['/', '/market-discovery', '/screener', '/ticker/AAPL', '/insiders', '/politicians', '/charts', '/news'];
+const PAGES = ['/', '/market-discovery', '/screener', '/ticker/AAPL', '/insiders', '/politicians', '/charts', '/news', '/heatmap'];
 
 let failures = 0;
 const ok = (label, pass, detail = '') => {

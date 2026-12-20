@@ -15,7 +15,7 @@ import { heatColor, layoutTiles, tileCoverage, fitBoardHeight, showsTicker, show
 export default function HeatmapCanvas({
   rows, onPick, scale = 3, renderTooltip = null, emptyLabel = 'No market data yet.', onCoverage = null,
   // The Terminal panel keeps its fixed-height box; the dedicated page grows to fit its universe.
-  autoHeight = false, minHeight = 460, maxHeight = 2200,
+  autoHeight = false, minHeight = 460, maxHeight = 2200, weightMode = 'cap',
 }) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [hover, setHover] = useState(null);      // { row, rect }
@@ -38,18 +38,20 @@ export default function HeatmapCanvas({
   // nothing about how many sectors were on the board, so at Top 500 the thinnest sector was given
   // 7.7px and its header painted past the bottom edge.
   const fittedH = useMemo(
-    () => (autoHeight && rows?.length ? fitBoardHeight(rows, size.w, { minHeight, maxHeight }) : null),
-    [autoHeight, rows, size.w, minHeight, maxHeight],
+    () => (autoHeight && rows?.length ? fitBoardHeight(rows, size.w, { minHeight, maxHeight, weightMode }) : null),
+    [autoHeight, rows, size.w, minHeight, maxHeight, weightMode],
   );
   const boardH = fittedH ?? size.h;
 
-  const tiles = useMemo(() => layoutTiles(rows, size.w, boardH), [rows, size.w, boardH]);
+  const tiles = useMemo(() => layoutTiles(rows, size.w, boardH, { weightMode }), [rows, size.w, boardH, weightMode]);
 
   // Report how much of the universe actually fitted, so the page can disclose the remainder. In an
   // effect rather than during render, because it is a parent state update.
   useEffect(() => {
-    if (onCoverage) onCoverage(tileCoverage(rows, tiles));
-  }, [tiles, rows, onCoverage]);
+    if (onCoverage) onCoverage(tileCoverage(rows, tiles, weightMode));
+  }, [tiles, rows, onCoverage, weightMode]);
+
+  useEffect(() => { setHover(null); }, [rows, weightMode, boardH]);
 
   return (
     <div ref={wrap} style={{ position: 'relative', width: '100%',
@@ -68,7 +70,7 @@ export default function HeatmapCanvas({
             textTransform: 'uppercase', padding: '2px 4px', whiteSpace: 'nowrap', pointerEvents: 'none' }}>{t.name}</div>
         )
         : (
-          <button key={`t${i}`}
+          <button key={`t${i}`} data-heatmap-ticker={t.ticker}
             onClick={() => onPick?.(t.ticker)}
             // The native title stays as the no-JS/assistive fallback even when a rich card is shown.
             title={`${t.ticker}${t.pct != null ? `  ${t.pct > 0 ? '+' : ''}${t.pct.toFixed(2)}%` : ''}`}

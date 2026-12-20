@@ -60,7 +60,18 @@ export const SECTOR_OTHER = 'Other';
  * large-cap board is foreign issuers that file 20-F and therefore carry no SIC code to derive a
  * sector from; "Other" is an honest answer and a wrong sector is a false fact on a trading surface.
  */
-export function groupBySector(rows) {
+export const CAP_WEIGHT = 'cap';
+export const EQUAL_WEIGHT = 'equal';
+
+// Geometry only. In equal-size mode a name contributes one unit of area, not a fake cap.
+export function tileWeight(row, weightMode = CAP_WEIGHT) {
+  if (!row?.ticker) return 0;
+  if (weightMode === EQUAL_WEIGHT) return 1;
+  const cap = Number(row.marketCap);
+  return Number.isFinite(cap) && cap > 0 ? cap : 0;
+}
+
+export function groupBySector(rows, weightMode = CAP_WEIGHT) {
   const bySec = new Map();
   for (const r of rows || []) {
     if (!r?.ticker) continue;
@@ -69,7 +80,7 @@ export function groupBySector(rows) {
     bySec.get(s).push(r);
   }
   return [...bySec.entries()]
-    .map(([name, items]) => ({ name, items, value: items.reduce((a, x) => a + (Number(x.marketCap) || 0), 0) }))
+    .map(([name, items]) => ({ name, items, value: items.reduce((a, x) => a + tileWeight(x, weightMode), 0) }))
     .filter((s) => s.value > 0)
     .sort((a, b) => b.value - a.value);
 }
@@ -122,10 +133,10 @@ export const MIN_SECTOR_HEIGHT = SECTOR_HEADER_PX + MIN_TILE_ROW_PX;
  *
  * Deterministic: same rows and width in, same height out. Nothing measures the DOM.
  */
-export function fitBoardHeight(rows, width, { minHeight = 460, maxHeight = 2200, step = 20 } = {}) {
+export function fitBoardHeight(rows, width, { minHeight = 460, maxHeight = 2200, step = 20, weightMode = CAP_WEIGHT } = {}) {
   const w = Number(width);
   if (!Array.isArray(rows) || !rows.length || !(w >= 40)) return minHeight;
-  const groups = groupBySector(rows);
+  const groups = groupBySector(rows, weightMode);
   if (!groups.length) return minHeight;
 
   // FLOOR 1 — DENSITY. Five hundred securities on a 460px board is not clipped, but it is a wall of
@@ -167,19 +178,18 @@ export function fitBoardHeight(rows, width, { minHeight = 460, maxHeight = 2200,
 export const MIN_TILE_AREA = 16;
 
 /**
- * Lay the board out: sectors by total market cap, securities by market cap within their sector.
+ * Lay the board out by market cap (default) or by equal security weight within each sector.
  *
- * TILE AREA IS MARKET CAP, never the return — size is how much of the market a name represents and
- * colour is how it moved, which is the whole grammar of a heatmap. Returns a flat list of
+ * TILE AREA IS THE SELECTED WEIGHT, never the return. Colour is how a security moved. Returns a flat list of
  * { kind: 'sector' | 'tile' } so a renderer can draw it in one pass.
  */
-export function layoutTiles(rows, width, height, { minArea = MIN_TILE_AREA } = {}) {
+export function layoutTiles(rows, width, height, { minArea = MIN_TILE_AREA, weightMode = CAP_WEIGHT } = {}) {
   if (!Array.isArray(rows) || !rows.length) return [];
   const w = Number(width), h = Number(height);
   if (!(w >= 40) || !(h >= 40)) return [];
 
   const out = [];
-  for (const sr of treemap(groupBySector(rows), 0, 0, w, h)) {
+  for (const sr of treemap(groupBySector(rows, weightMode), 0, 0, w, h)) {
     // THE HEADER CANNOT EXCEED ITS SECTOR. Clamped rather than fixed, so a thin band paints a short
     // header inside its own rect instead of spilling past it — and past the canvas when that band is
     // at the bottom, which is exactly the clipping this replaced.
@@ -192,7 +202,7 @@ export function layoutTiles(rows, width, height, { minArea = MIN_TILE_AREA } = {
     // a forced-short canvas degrades to "header only" rather than to tiles of negative height.
     if (innerH < 1 || sr.w < 1) continue;
 
-    const items = sr.items.map((it) => ({ ...it, value: Number(it.marketCap) || 0 }));
+    const items = sr.items.map((it) => ({ ...it, value: tileWeight(it, weightMode) }));
     for (const tr of treemap(items, sr.x, innerY, sr.w, innerH)) {
       // Below the legibility floor the tile is omitted rather than painted invisibly. See
       // MIN_TILE_AREA: this is what keeps "all eligible" a usable board instead of 5,553 specks.
@@ -210,8 +220,8 @@ export function layoutTiles(rows, width, height, { minArea = MIN_TILE_AREA } = {
  * bottom of its universe is lying about the market by omission; one that says "1,240 smaller
  * securities are not shown at this size" is telling the reader exactly where to look next.
  */
-export function tileCoverage(rows, tiles) {
-  const total = (rows || []).filter((r) => r?.ticker && Number(r.marketCap) > 0).length;
+export function tileCoverage(rows, tiles, weightMode = CAP_WEIGHT) {
+  const total = (rows || []).filter((r) => tileWeight(r, weightMode) > 0).length;
   const drawn = (tiles || []).filter((t) => t.kind === 'tile').length;
   return { total, drawn, hidden: Math.max(0, total - drawn) };
 }
