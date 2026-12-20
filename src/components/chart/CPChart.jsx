@@ -2464,7 +2464,7 @@ export default function CPChart({
       {showToolbar && showEvidenceLegend && !inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline={false} />}
       {!intraday && (meta?.priceContinuity?.possibleBreaks > 0 || meta?.priceContinuity?.usable === false) && (
         <div role="status" style={{ flexShrink: 0, margin: '3px 0', padding: '4px 8px', fontSize: 11, color: p.text, border: `1px solid ${p.border}`, borderRadius: 4 }}>
-          {meta.priceContinuity.lastBreak ? `Possible price-series break on ${meta.priceContinuity.lastBreak}. Historical comparisons across it may be unreliable.` : 'Historical quotes may be too small or inconsistent for reliable return comparisons.'}
+          {meta.priceContinuity.lastBreak ? `Large historical price change on ${meta.priceContinuity.lastBreak}. Check news or corporate actions before interpreting returns across it.` : 'Historical quotes may be too small or inconsistent for reliable return comparisons.'}
         </div>
       )}
 

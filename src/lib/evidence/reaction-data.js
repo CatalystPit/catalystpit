@@ -37,7 +37,6 @@
 import { sql } from 'drizzle-orm';
 import { db } from '../db';
 import { computeReaction, HORIZONS, BENCHMARK } from './reaction.mjs';
-import { analyzeSeries } from '../price-continuity.mjs';
 import { isReactionEligible } from './institution-clock.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
 import { lastCompletedSession, isTradingDay } from '../market/market-session.mjs';
@@ -140,13 +139,10 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
     if (bars.length < 2) return list;
 
     const q = rows(qualityRes)[0] || {};
-    // The existing price-quality table may lag ingestion. Check the already
-    // loaded window too; no new query or price adjustment. Possible breaks
-    // suppress only horizons crossing them, unless the series is unusable.
-    const continuity = analyzeSeries(bars);
-    const usable = q.usable !== false && continuity.usable;
-    const breaks = [...new Set([...(Array.isArray(q.breaks) ? q.breaks.map(String) : []),
-      ...continuity.breaks.map(b => b.date)])];
+    // A ticker absent from ticker_price_quality has not been scanned; treated as usable, which is
+    // what every other surface does. The break list is the harder guard and applies regardless.
+    const usable = q.usable !== false;
+    const breaks = Array.isArray(q.breaks) ? q.breaks.map(String) : [];
 
     return list.map((e) => {
       if (!isReactionEligible(e)) return e;

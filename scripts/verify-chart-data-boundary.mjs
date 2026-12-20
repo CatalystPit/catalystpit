@@ -27,7 +27,7 @@ const before=JSON.stringify(step);
 const continuity=chartContinuity(step);
 check('sharp sustained level shift is flagged, not repaired by inventing prices',continuity.possibleBreaks===1&&continuity.lastBreak===step[30].date&&JSON.stringify(step)===before);
 check('ordinary stable data has no continuity warning',chartContinuity(step.map(b=>({...b,close:10}))).possibleBreaks===0);
-check('the warning is delivered and rendered by the shared chart',read('src/app/api/chart-daily/route.js').includes('priceContinuity: chartContinuity(finalRows)')&&read('src/lib/chart/chart-source.mjs').includes('payload?.meta?.priceContinuity')&&read('src/components/chart/CPChart.jsx').includes('Possible price-series break'));
+check('the warning is delivered and rendered by the shared chart',read('src/app/api/chart-daily/route.js').includes('priceContinuity: chartContinuity(finalRows)')&&read('src/lib/chart/chart-source.mjs').includes('payload?.meta?.priceContinuity')&&read('src/components/chart/CPChart.jsx').includes('Large historical price change'));
 const route=read('src/app/api/chart-daily/route.js');
 const coverage=route.slice(route.indexOf('const [cov]'),route.indexOf('const minStored'));
 const response=route.slice(route.indexOf('const storedRows'),route.indexOf('const { bars: finalRows'));
@@ -59,5 +59,5 @@ check('chart selection retains nonderivative P/S shares without a positive-dolla
 check('chart has no silent 4000-row truncation; digest remains bounded',timeline.includes("sql.raw(chart ? '' : 'limit 4000')"));
 check('Congress public disclosure stays valid even if transaction date is impossible or mixed',timeline.includes('eventClock(transactionDay, day)')&&timeline.includes('eventTime: transactionClock')&&timeline.includes('transactionDate: disclosedTransactionDate'));
 const reactionData=read('src/lib/evidence/reaction-data.js');
-check('market reaction also inspects already loaded completed closes for unrecorded breaks',reactionData.includes('const continuity = analyzeSeries(bars)')&&reactionData.includes('q.usable !== false && continuity.usable')&&reactionData.includes('...continuity.breaks.map(b => b.date)'));
+check('a heuristic chart warning does not automatically suppress market reactions',!reactionData.includes('analyzeSeries(bars)')&&reactionData.includes('const usable = q.usable !== false'));
 console.log(checks+' chart data boundary assertions passed');
