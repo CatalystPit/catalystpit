@@ -159,9 +159,31 @@ string, so the next caller fails loudly at the call site instead of three layers
 
 Run **after** stage 4 has been observed for at least one full cron cycle, and one at a time.
 
-**5a — reporting owners, historic.** Re-read retained SEC documents and populate
-`form4_reporting_owners`. Reads our own archive; no SEC refetch, no write outside the new table.
-*Rollback:* `TRUNCATE form4_reporting_owners`.
+**5a — reporting owners, historic.** ⚠️ **THIS DESCRIPTION WAS WRONG AND IS CORRECTED HERE.** It said
+"reads our own archive; no SEC refetch". There is no archive: `form4-reconcile.mjs` fetches each
+document from `https://www.sec.gov/Archives/...` through `paced()`. Measured instead:
+
+| | |
+|---|---|
+| distinct accessions in `insider_trades` | **162,670** |
+| already carrying an `owner_cik` on their rows | **162,005** |
+| carrying none at all — the joint filings | **665** |
+| `form4_reporting_owners` rows today | 0 |
+
+So it splits in two, and only the second half touches the network:
+
+- **5a-i — from our own rows, no SEC request at all.** `form4.mjs` stores an `owner_cik` only when a
+  submission names *exactly one* reporting owner, so a non-null CIK already **is** that filing's
+  complete owner set. 162,005 accessions insert straight from `insider_trades` with
+  `source = 'backfill-from-trades'`. One statement, no network, no parse.
+- **5a-ii — 665 documents re-read from EDGAR.** The joint filings, which is precisely where the
+  evidence is missing. At the reconciler's existing pacing this is minutes, not hours, and it is
+  bounded by a count we can state in advance. **Medline is in this set** — 75 MDLN accessions, 59
+  with a CIK and 16 without, and the 2026-11-23 block's filers (Carlyle, Blackstone, Hellman &
+  Friedman entities) all land here.
+
+*Rollback:* `TRUNCATE form4_reporting_owners`. Nothing else is written.
+*Still to write:* the 5a-ii runner. 5a-i is a single INSERT … SELECT and needs no script.
 
 **5b — issuer symbols.** `scripts/backfill-issuer-symbols.mjs --dry-run` first; `--apply` is **not
 implemented** and the owner reviews the dry run before any write path is added.
@@ -195,8 +217,33 @@ deliberate rather than a surprise.
   mechanism ships; the evidence arrives with 5a.
 - **499 malformed issuer symbols remain**, ratcheted so a new one fails the gate. No new filing can
   acquire one — `resolveIssuerSymbol` has run at ingest since before this release.
-- **Branch protection is not enabled.** Required checks would be `fast` and `comprehensive`; enable only
-  once both are green, and only with the owner's approval.
+- **Branch protection is not enabled** — confirmed against the API: `main` returns *"Branch not
+  protected"*. Prepared for approval, not applied:
+
+  ```
+  gh api -X PUT repos/CatalystPit/catalystpit/branches/main/protection \
+    -H "Accept: application/vnd.github+json" \
+    -F "required_status_checks[strict]=true" \
+    -f "required_status_checks[contexts][]=fast" \
+    -f "required_status_checks[contexts][]=comprehensive" \
+    -F "enforce_admins=false" \
+    -F "required_pull_request_reviews=null" \
+    -F "restrictions=null"
+  ```
+
+  ⚠️ **`health (report only)` IS DELIBERATELY NOT A REQUIRED CHECK**, although it ran green on `main`.
+  It reports production job state — a late or failed cron — which is not a property of the code under
+  review. Requiring it would block every merge on last night's weather, and the one thing worse than
+  an unblocked merge is a required check people learn to override.
+
+  ⚠️ **`enforce_admins=false` and no required review** are chosen for a single-maintainer repository:
+  with reviews required and no second account, nothing could ever merge. The protection being bought
+  here is "the gate ran and was green", not "someone else looked".
+
+  **Before enabling:** both contexts must have reported on `main` at least once under these exact
+  names, or the setting silently blocks every merge waiting for a check that never arrives. They have —
+  `fast`, `comprehensive` and `health (report only)` all reported on `868a829`.
+  *Rollback:* `gh api -X DELETE repos/CatalystPit/catalystpit/branches/main/protection`.
 - **`rel_vol` is still 0 in production** until the first rebuild after stage 4. The writer ships here and
   is proven by `verify-rebuild-write-path` against a disposable Postgres; `verify-screener-coverage`
   records it as pending rather than dead, and that entry comes out once the column fills.
