@@ -1,0 +1,33 @@
+name: Verify map-first heatmap (one-time)
+on:
+  push:
+    branches: ['verify/heatmap-map-first-20261220']
+permissions:
+  contents: read
+jobs:
+  map-first:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Wait for PR preview
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS --max-time 15 'https://catalystpit-git-product-heatma-32176d-bcoghill88-7673s-projects.vercel.app/heatmap' -o /tmp/cp-hm.html && grep -q 'class="cp-hm-heading"' /tmp/cp-hm.html; then
+              exit 0
+            fi
+            sleep 8
+          done
+          echo "Preview did not serve map-first heatmap."
+          exit 1
+      - name: Actual above-fold geometry and interaction checks
+        env:
+          PREVIEW_URL: 'https://catalystpit-git-product-heatma-32176d-bcoghill88-7673s-projects.vercel.app'
+        run: node scripts/verify-heatmap-interaction-browser.mjs
+      - name: Five-width viewport sweep
+        run: |
+          sed "s@^const PAGES = .*@const PAGES = ['/heatmap'];@" scripts/verify-preview-viewports.mjs > scripts/verify-heatmap-viewports-local.mjs
+          node scripts/verify-heatmap-viewports-local.mjs 'https://catalystpit-git-product-heatma-32176d-bcoghill88-7673s-projects.vercel.app'
