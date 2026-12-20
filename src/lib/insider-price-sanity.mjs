@@ -178,6 +178,136 @@ export function valueIsIrreconcilable(action, pricePerShare, referenceClose) {
   return priceIsIrreconcilable(pricePerShare, referenceClose);
 }
 
+// ── ⚠️ THE SAME RULE, AS SQL, BECAUSE THE AGGREGATE WAS NOT APPLYING IT ─────
+//
+// The per-row functions above were used by every TICKER-level surface and by none of the
+// MARKET-level ones. Measured on the live default /screener ranking, 2026-12-19:
+//
+//   1. LONA   $9,919,160,504    a warrant exercise, share count stated ÷1000, on a $2.57 stock
+//   2. LOOP   $3,226,556,313    a director restating separately managed accounts he no longer advises
+//  11. UUU       $92,490,546    18,000 shares at "$5,134" against a $5.13 close — price ×1000
+//  17. PAM       $69,065,431    ordinary shares priced in the 1:25 ADR's currency and unit
+//
+// The first two are the top two rows of the page a signed-out visitor lands on. The aggregate also
+// SUBTRACTED every non-BUY: 14,110 rows carrying $20,899,516,059 of grants, option exercises, gifts
+// and tax withholding were being treated as sales in the ninety-day window, which is a far larger
+// systematic error than the four headline tickers and silently distorts every ticker that has a
+// grant. "Never turn an unknown into a sale" is exactly what `else -total_value` did.
+//
+// So the rule is emitted here, once, and both the ticker bundle and the nightly rebuild read it from
+// this file. There must not be a second copy: an aggregate that disagrees with the rows it is made of
+// publishes a net that no listed filing adds up to.
+
+/**
+ * Is this row's stated value irreconcilable? SQL mirror of `valueIsIrreconcilable`.
+ *
+ * ⚠️ THREE-VALUED ON PURPOSE. `null` means the question could not be asked — no stated price, no
+ * licensed close, or an action whose price is not a market price. A caller must test `is true`, never
+ * `= true` or `not false`, or every unpriced row becomes a withheld one.
+ *
+ * @param {string} t alias of insider_trades in the caller's query.
+ * @param {string} ref alias of the lateral supplying our licensed close for that transaction date.
+ */
+export const irreconcilableSql = (t = 't', ref = 'ref') => `
+  case
+    when upper(${t}.action) not in ('BUY', 'SELL') then null
+    when ${t}.price_per_share > 0 and ${ref}.close > 0
+      and (${t}.price_per_share / ${ref}.close > ${MAX_RECONCILABLE_PRICE_RATIO}
+           or ${t}.price_per_share / ${ref}.close < 1.0 / ${MAX_RECONCILABLE_PRICE_RATIO})
+      then true
+    when ${t}.price_per_share > 0 and ${ref}.close > 0 then false
+    else null
+  end`;
+
+/**
+ * The signed contribution of one row to a net.
+ *
+ * ⚠️ EVERYTHING THAT IS NOT A BUY OR A SELL CONTRIBUTES ZERO, and that is the whole correction. A
+ * grant is not a sale. An option exercise is not a sale. A gift, a conversion and a tax withholding
+ * are not sales. The rebuild's `else -total_value` subtracted all of them, so a company that granted
+ * restricted stock to its officers appeared to have had insiders dumping it.
+ *
+ * ⚠️ AND AN IRRECONCILABLE FIGURE CONTRIBUTES ZERO RATHER THAN ITS STATED VALUE. It is not negated,
+ * not halved and not guessed at — see the header: nothing here infers what the true figure was.
+ *
+ * @param {string} w alias of a subquery that has already computed `irreconcilable`.
+ */
+export const netContributionSql = (w = 'w') => `
+  case when ${w}.irreconcilable is true  then  0
+       when upper(${w}.action) = 'BUY'   then  ${w}.total_value
+       when upper(${w}.action) = 'SELL'  then -${w}.total_value
+       else 0 end`;
+
+/**
+ * The net itself, which is NULL when every market transaction in the window was withheld.
+ *
+ * ⚠️ NOT ZERO. Zero is a statement — "insiders bought and sold to a wash" — and it is a different
+ * statement from "there were purchases and we cannot state their value". A window containing no
+ * purchases or sales at all still returns 0, because that genuinely is a net of nothing.
+ *
+ * @param {string} w alias of the subquery carrying `action`, `total_value` and `irreconcilable`.
+ */
+export const netSql = (w = 'w') => `
+  case
+    when count(*) filter (where upper(${w}.action) in ('BUY', 'SELL')) > 0
+     and count(*) filter (where upper(${w}.action) in ('BUY', 'SELL')
+                            and ${w}.irreconcilable is not true) = 0
+      then null
+    else sum(${netContributionSql(w)})
+  end`;
+
+/**
+ * How many figures the net left out, so a partial coverage can be disclosed rather than hidden.
+ *
+ * ⚠️ BUY AND SELL ONLY, OR THE NUMBER OVERSTATES ITSELF. A grant or exercise contributes nothing to a
+ * net whatever its price says, so an irreconcilable OTHER row is not a filing the net excluded — it
+ * was never in it. Counting those gave LONA "2 withheld" against 1 purchase.
+ */
+export const valueWithheldSql = (w = 'w') => `
+  count(*) filter (where ${w}.irreconcilable is true
+                     and upper(${w}.action) in ('BUY', 'SELL'))`;
+
+/**
+ * The whole gated row source, so a caller writes `from (${gatedTradesSql(...)}) w` and gets `action`,
+ * `total_value`, `executive`, `ticker` and `irreconcilable` without restating the lateral.
+ *
+ * ⚠️ THE LATERAL IS ONE INDEX LOOKUP PER TRADE, INSIDE ONE STATEMENT. It is not a request per row:
+ * (ticker, date) is the candle table's primary key, so each row costs a single descending index probe.
+ * Measured over the 90-day window — 39,711 rows, 3,428 tickers — 351 ms becomes 639 ms, once per
+ * nightly rebuild, with buffer READS falling from 8,992 to 7,106.
+ *
+ * @param {object} o
+ * @param {string} o.since SQL expression for the start of the window, already safe to interpolate.
+ * @param {string} o.sources SQL array expression of licensed candle sources.
+ * @param {string} [o.where] extra conditions, ANDed, e.g. "and t.action in ('BUY','SELL')".
+ * @param {string} [o.columns] extra columns to carry through, e.g. ", t.company, t.title".
+ */
+export const gatedTradesSql = ({ since, sources, where = '', columns = '' }) => `
+  select t.ticker, t.action, t.total_value, t.executive, t.transaction_date${columns},
+         ${irreconcilableSql('t', 'ref')} as irreconcilable
+    from insider_trades t
+    -- left join for the same reason everywhere else: no licensed close must never mean no history.
+    left join lateral (
+      select c.close from ticker_daily_candles c
+       where c.ticker = t.ticker and c.source = any(${sources})
+         and c.date <= t.transaction_date and c.close > 0
+       order by c.date desc limit 1
+    ) ref on true
+   where t.superseded_by is null
+     and t.transaction_date >= ${since}
+     ${where}`;
+
+/**
+ * A one-sided total — all the buys, or all the sells — with irreconcilable figures left out.
+ *
+ * ⚠️ THE COUNTS ARE NOT GATED AND THE DOLLARS ARE, which is deliberate and is the same split the
+ * ticker pages make. The filing happened; the person, the shares and the date are all exactly what
+ * the Form 4 says. Only the dollar figure, whose two inputs disagree, goes unpublished.
+ */
+export const sideTotalSql = (w, side) => `
+  coalesce(sum(${w}.total_value) filter (
+    where upper(${w}.action) = '${side}' and ${w}.irreconcilable is not true), 0)`;
+
 /**
  * The one sentence every surface uses to explain a withheld figure. Kept here beside the threshold
  * so the explanation cannot drift from the rule, and worded to blame neither side — see cause 5.

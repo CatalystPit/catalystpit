@@ -5,6 +5,10 @@ import { db } from '../../../lib/db';
 import { insiderTrades } from '../../../lib/schema';
 import { and, or, eq, gt, gte, ilike, inArray, desc, sql } from 'drizzle-orm';
 import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
+// ⚠️ THE SAME RULE THE TICKER PAGES APPLY, imported rather than restated. These aggregates were raw,
+// which is how the Insiders page's cluster board came to be topped by one unreconcilable filing.
+import { gatedTradesSql, sideTotalSql, valueWithheldSql } from '../../../lib/insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../../../lib/licensing/providers.mjs';
 // ⚠️ THE ROW RULES NOW LIVE IN lib/insider-queries.mjs, BECAUSE app/insiders/page.jsx READS THEM TOO.
 // The symbol predicate, the supersede predicate, the row-view registry and the enrichment moved
 // there verbatim when this room began server-rendering its first screen. Two copies of
@@ -131,12 +135,20 @@ async function pulseView(window) {
   const key = `insider:pulse:${window}`;
   const cached = await kvGet(key); if (cached) return cached;
   const since = sinceWindow(window);
+  // ⚠️ THE DOLLARS ARE GATED NOW, THE COUNTS ARE NOT. These sums were raw, so the market-wide pulse
+  // carried LONA's $9,919,161,281 warrant exercise and LOOP's $3,226,448,505 account restatement
+  // inside "insiders bought" — two unreconcilable filings deciding a market-wide figure. The filings
+  // are still counted, and their shares, people and dates are untouched; only the stated dollars are
+  // left out. The rule is lib/insider-price-sanity.mjs, which every ticker page already applied.
   const agg = (await db.execute(sql`
-    SELECT coalesce(sum(total_value) filter (where action='BUY'),0) buy_val, count(*) filter (where action='BUY') buy_ct,
-           coalesce(sum(total_value) filter (where action='SELL'),0) sell_val, count(*) filter (where action='SELL') sell_ct,
-           count(distinct ticker) filter (where action='BUY') companies_buying,
-           count(*) filter (where action='BUY' and (title ilike '%chief executive%' or title ilike '%CEO%' or title ilike '%chief financial%' or title ilike '%CFO%')) ceocfo_buys
-    FROM insider_trades WHERE superseded_by IS NULL AND transaction_date >= ${since}`)).rows?.[0] || {};
+    SELECT ${sql.raw(sideTotalSql('w', 'BUY'))} buy_val, count(*) filter (where upper(w.action)='BUY') buy_ct,
+           ${sql.raw(sideTotalSql('w', 'SELL'))} sell_val, count(*) filter (where upper(w.action)='SELL') sell_ct,
+           count(distinct w.ticker) filter (where upper(w.action)='BUY') companies_buying,
+           count(*) filter (where upper(w.action)='BUY' and (w.title ilike '%chief executive%' or w.title ilike '%CEO%' or w.title ilike '%chief financial%' or w.title ilike '%CFO%')) ceocfo_buys,
+           ${sql.raw(valueWithheldSql('w'))}::int value_withheld
+    FROM (${sql.raw(gatedTradesSql({
+    since: `'${since}'`, sources: LICENSED_CANDLE_SOURCES_SQL, columns: ', t.title',
+  }))}) w`)).rows?.[0] || {};
   const clu = (await db.execute(sql`SELECT count(*) n FROM (SELECT ticker FROM insider_trades WHERE superseded_by IS NULL AND action='BUY' AND transaction_date >= ${since} GROUP BY ticker HAVING count(distinct executive) >= 3) x`)).rows?.[0] || {};
   const buyVal = +agg.buy_val || 0, sellVal = +agg.sell_val || 0;
   const out = { window, buyValue: buyVal, buyCount: +agg.buy_ct || 0, sellValue: sellVal, sellCount: +agg.sell_ct || 0,
@@ -152,15 +164,29 @@ async function heatmapView(window, mode) {
   let cells = await kvGet(key);
   if (!cells) {
     const since = sinceWindow(window);
+    // ⚠️ THIS IS A RANKING OF DOLLARS, SO AN UNRECONCILABLE DOLLAR DECIDES IT. The heatmap ordered by
+    // the larger of a ticker's raw buy and sell totals and took the top 250, which put LONA and LOOP
+    // at the head of the board on the strength of one filing each. `largest` was the same figure
+    // again, so the biggest single transaction shown was the one we cannot state.
     const res = await db.execute(sql`
-      SELECT t.ticker, max(t.company) company, m.sector,
-        coalesce(sum(t.total_value) filter (where t.action='BUY'),0) buys,
-        coalesce(sum(t.total_value) filter (where t.action='SELL'),0) sells,
-        count(distinct t.executive) insiders, max(t.total_value) largest
-      FROM insider_trades t LEFT JOIN screener_meta m ON m.ticker = t.ticker
-      WHERE t.superseded_by IS NULL AND t.action IN ('BUY','SELL') AND t.transaction_date >= ${since} AND t.total_value > 0
-      GROUP BY t.ticker, m.sector HAVING coalesce(sum(t.total_value),0) > 0
-      ORDER BY greatest(coalesce(sum(t.total_value) filter (where t.action='BUY'),0), coalesce(sum(t.total_value) filter (where t.action='SELL'),0)) DESC
+      SELECT w.ticker, max(w.company) company, m.sector,
+        ${sql.raw(sideTotalSql('w', 'BUY'))} buys,
+        ${sql.raw(sideTotalSql('w', 'SELL'))} sells,
+        count(distinct w.executive) insiders,
+        max(w.total_value) filter (where w.irreconcilable is not true) largest,
+        ${sql.raw(valueWithheldSql('w'))}::int value_withheld
+      FROM (${sql.raw(gatedTradesSql({
+    since: `'${since}'`,
+    sources: LICENSED_CANDLE_SOURCES_SQL,
+    where: `and upper(t.action) in ('BUY','SELL') and t.total_value > 0`,
+    columns: ', t.company',
+  }))}) w
+      LEFT JOIN screener_meta m ON m.ticker = w.ticker
+      GROUP BY w.ticker, m.sector
+      -- A ticker whose every stated figure was withheld has no dollars to rank, so it leaves the
+      -- board rather than ranking at zero beside companies that genuinely netted nothing.
+      HAVING ${sql.raw(sideTotalSql('w', 'BUY'))} + ${sql.raw(sideTotalSql('w', 'SELL'))} > 0
+      ORDER BY greatest(${sql.raw(sideTotalSql('w', 'BUY'))}, ${sql.raw(sideTotalSql('w', 'SELL'))}) DESC
       LIMIT 250`);
     cells = (res?.rows || []).map(r => ({ ticker: r.ticker, company: r.company, sector: r.sector || 'Other',
       buys: +r.buys || 0, sells: +r.sells || 0, net: (+r.buys || 0) - (+r.sells || 0), insiders: +r.insiders || 0, largest: +r.largest || 0 }));
