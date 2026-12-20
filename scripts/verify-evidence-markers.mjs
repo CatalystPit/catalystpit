@@ -203,6 +203,8 @@ sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
     disclosedSide:congressDisclosureSide([{action:'BUY'}])}};
   const pm = buildEvidenceMarkers([pelosi],DAILY).markers[0];
   check('Nancy Pelosi purchase is a named purple dot', pm.text==='Nancy Pelosi BUY' && pm.shape==='circle' && pm.color===markerPalette('light').congress);
+  check('a real built Congressional marker stays labeled even at the viewport edge',
+    layoutMarkerLabels([pm],()=>4,320)[0].text==='N. Pelosi BUY');
   check('named Congressional sale remains purple and says SELL',
     markerLabelFor([{...pelosi,facts:{...pelosi.facts,disclosedSide:congressDisclosureSide([{action:'SELL_PARTIAL'}])}}])==='Nancy Pelosi SELL');
   check('mixed disclosure is not called a buy only',
@@ -223,16 +225,16 @@ sec('ZOOM-AWARE LABELS');
 {
   const m = [
     {id:'a',time:'a',position:'aboveBar',shape:'arrowDown',size:1,text:'INSIDER SELL $255K'},
-    {id:'b',time:'b',position:'aboveBar',shape:'circle',size:1,text:'Nancy Pelosi BUY',color:'#5A2A98'},
+    {id:'b|congress',time:'b',position:'aboveBar',shape:'circle',size:1,text:'Nancy Pelosi BUY',color:'#5A2A98'},
     {id:'c',time:'c',position:'belowBar',shape:'arrowUp',size:2.6,text:'CEO BUY $1M'},
   ];
   const compressed = layoutMarkerLabels(m, t=>({a:180,b:200,c:200}[t]), 400);
-  check('compressed labels do not overlap on the same side, arrows retain priority',
-    compressed[0].text===m[0].text && !compressed[1].text && compressed[2].text===m[2].text);
+  check('crowded insider and Congressional markers both retain their meaning',
+    compressed[0].text.includes('SELL $255K') && compressed[1].text==='N. Pelosi BUY' && compressed[2].text===m[2].text);
   check('decluttering preserves every clickable marker and its identity/color',
     compressed.length===m.length && compressed.every((x,i)=>x.id===m[i].id&&x.shape===m[i].shape&&x.color===m[i].color));
   const expanded = layoutMarkerLabels(m,t=>({a:180,b:460,c:200}[t]),700);
-  check('zooming in restores the named purple label without another request',
+  check('zooming in restores full labels without another request',
     expanded.every((x,i)=>x.text===m[i].text));
   check('off-screen text never covers the visible chart',
     layoutMarkerLabels(m,t=>({a:-30,b:460,c:200}[t]),700)[0].text==='');
@@ -243,17 +245,31 @@ sec('ZOOM-AWARE LABELS');
     {id:'be-planned',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:''},
     {id:'be-next',time:'sep21',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'INSIDER SELL $919K'},
     {id:'be-buy',time:'sep18',position:'belowBar',shape:'arrowUp',size:1,color:'#1E5C38',text:'INSIDER BUY $100K'},
+    {id:'sep18|congress',time:'sep18',position:'aboveBar',shape:'circle',size:1,color:'#5A2A98',text:'Nancy Pelosi BUY'},
+    {id:'sep21|congress',time:'sep21',position:'aboveBar',shape:'circle',size:1,color:'#5A2A98',text:'Pete Sessions SELL'},
+    {id:'sep22|congress',time:'sep22',position:'aboveBar',shape:'circle',size:1,color:'#5A2A98',text:'CONGRESS BUY/SELL (2 EVENTS)'},
+    {id:'sep23|congress',time:'sep23',position:'aboveBar',shape:'circle',size:1,color:'#5A2A98',text:'CONGRESS TRADE'},
+    {id:'sep24|institution',time:'sep24',position:'aboveBar',shape:'circle',size:1,color:'#B59427',text:'2'},
   ];
   for (const width of [320, 768, 1440]) {
     const dense = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width);
     check('discretionary buys and sells retain text at '+width+'px',
       dense[0].text.includes('SELL $616K') && dense[2].text.includes('SELL $919K') && dense[3].text.includes('BUY $100K'));
     check('planned arrow stays visible but unlabeled at '+width+'px', dense[1].text==='');
+    check('named purple buys and sales keep their labels at '+width+'px',
+      dense[4].text.includes('Pelosi BUY') && dense[5].text.includes('Sessions SELL'));
+    check('mixed/unknown Congress disclosures are not presented as a one-sided trade at '+width+'px',
+      dense[6].text==='CONGRESS BUY/SELL (2 EVENTS)' && dense[7].text==='CONGRESS TRADE');
+    check('the non-Congress circle still follows the collision rule at '+width+'px',dense[8].text==='');
     check('popup identity and arrow styling stay unchanged at '+width+'px',
       dense.every((x,i)=>x.id===be[i].id&&x.time===be[i].time&&x.shape===be[i].shape&&x.color===be[i].color&&x.position===be[i].position));
   }
   check('visible insider arrow at the edge is never made blank',
     layoutMarkerLabels([be[0]],()=>3,320)[0].text.includes('$616K'));
+  check('visible purple dot at the edge is never made blank',
+    layoutMarkerLabels([be[4]],()=>3,320)[0].text.includes('Pelosi BUY'));
+  check('off-screen purple text remains hidden',
+    layoutMarkerLabels([be[4]],()=>-3,320)[0].text==='');
 
 }
 

@@ -375,6 +375,9 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 // Only directional insider markers use arrowUp/arrowDown. The existing marker
 // color, side, date, ID and evidence mapping must never depend on label layout.
 const isInsiderArrow = m => m.shape === 'arrowUp' || m.shape === 'arrowDown';
+// The stable group key identifies the evidence family regardless of theme.
+// Institutional circles and other markers must not acquire Congressional labels.
+const isCongressMarker = m => m.shape === 'circle' && String(m.id || '').endsWith('|congress');
 
 // Retain the original canonical value and role/count information.
 // The arrow already establishes that it is insider activity, so the generic
@@ -385,10 +388,17 @@ function compactArrowText(text) {
     .replace(/^(\d+) INSIDERS BUY/, '$1 BUYERS');
 }
 
+// Shorten simple, two-part names only. Grouped disclosures and longer names
+// retain their canonical wording; never guess an identity or transaction side.
+function compactCongressText(text) {
+  return text.replace(/^(\p{L})[\p{L}'’.-]* ([\p{L}'’.-]+) (BUY\/SELL|BUY|SELL|TRADE)$/u, '$1. $2 $3');
+}
+
 /**
- * The viewport may shorten a visible purchase/discretionary-sale label, but never erase it.
+ * The viewport may shorten a visible purchase/discretionary-sale or Congress label,
+ * but never erase it.
  * Planned and unknown-plan arrows arrive with empty text and stay popup-only.
- * Reserve all insider labels first, then expand them where space permits.
+ * Reserve insider and Congressional labels first, then expand them where space permits.
  * Other family labels remain collision-aware; every marker and all of its
  * click/hover evidence remain attached to exactly the same candle.
  */
@@ -402,9 +412,10 @@ export function layoutMarkerLabels(markers, coordinateForTime, width) {
     if (!m.text) return null;
     const x = coordinateForTime(m.time);
     if (!Number.isFinite(x) || x < 0 || x > width) return null;
-    return { index, m, x, arrow: isInsiderArrow(m) };
+    return { index, m, x, arrow: isInsiderArrow(m), congress: isCongressMarker(m) };
   }).filter(Boolean);
-  candidates.sort((a, b) => Number(b.arrow) - Number(a.arrow)
+  candidates.sort((a, b) => Number(b.arrow || b.congress) - Number(a.arrow || a.congress)
+    || Number(b.arrow) - Number(a.arrow)
     || Number(b.m.size || 0) - Number(a.m.size || 0) || b.x - a.x || a.index - b.index);
   const intervals = { aboveBar: [], belowBar: [] };
   const labels = new Map();
@@ -414,9 +425,10 @@ export function layoutMarkerLabels(markers, coordinateForTime, width) {
 
   // A neighboring label can block the long form, not the transaction label.
   // Lightweight Charts stacks markers sharing a bar; very dense neighboring
-  // bars can still be zoomed in for space. Never make an actual arrow silent.
-  for (const c of candidates.filter(c => c.arrow)) {
-    const text = compactArrowText(c.m.text);
+  // bars can still be zoomed in for space. Never silence a visible insider
+  // transaction label or Congressional trade label. Popup-only arrows have no text.
+  for (const c of candidates.filter(c => c.arrow || c.congress)) {
+    const text = c.arrow ? compactArrowText(c.m.text) : compactCongressText(c.m.text);
     labels.set(c.index, text);
     laneFor(c).push({ index: c.index, ...box(c.x, text) });
   }
