@@ -2,6 +2,7 @@
 import { Dropdown, MenuItem, MenuLabel } from './ChartUI';
 import {
   EVIDENCE_FAMILIES, allFamiliesOn, toggleAll, toggleFamily, visibleFamilyCount,
+  CONGRESS_LABEL_MODES, congressLabelMode, setCongressLabelMode,
 } from '../../lib/chart/evidence-visibility.mjs';
 
 // The chart-level view controls.
@@ -28,8 +29,8 @@ import {
  * render identical rows — the same arrangement viewMenuItems uses, and for the same reason: two
  * copies of a menu drift the first time either is edited.
  *
- * Every row is `menuitemcheckbox` with `closeOnPick={false}`: these are toggles a user flips two or
- * three of in a row, and a menu that shut after each one would make that four trips.
+ * Family rows are checkboxes. Congress label density is a separate one-of-many
+ * preference; changing it never turns any evidence family on or off.
  */
 export function evidenceMenuItems({ theme, vis, onChange }) {
   const all = allFamiliesOn(vis);
@@ -49,6 +50,14 @@ export function evidenceMenuItems({ theme, vis, onChange }) {
         </MenuItem>
       );
     }),
+    <MenuLabel key="__congress_labels" theme={theme}>Congress labels</MenuLabel>,
+    ...CONGRESS_LABEL_MODES.map(mode => (
+      <MenuItem key={`congress-label-${mode.id}`} theme={theme} role="menuitemradio"
+        title={mode.detail} active={congressLabelMode(vis?.congressLabels) === mode.id}
+        onClick={() => onChange(setCongressLabelMode(vis, mode.id))}>
+        {mode.label}
+      </MenuItem>
+    )),
   ];
 }
 

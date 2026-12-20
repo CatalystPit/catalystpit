@@ -585,7 +585,7 @@ console.log('\n── the arrows have to say what they are ──');
     /text: g\.popupOnly \? '' : g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
   ok('discretionary insider and Congress labels use the zoom-aware viewport layout',
     /g\.label = markerLabelFor\(g\.items\)/.test(em) &&
-    /layoutMarkerLabels\(markers, time => ts\.timeToCoordinate\(time\), ts\.width\(\)\)/.test(cs));
+    /layoutMarkerLabels\(markers, time => ts\.timeToCoordinate\(time\), ts\.width\(\), evidenceVisRef\.current\?\.congressLabels\)/.test(cs));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
