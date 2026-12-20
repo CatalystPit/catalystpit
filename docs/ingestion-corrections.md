@@ -138,14 +138,22 @@ directors, whose sets are disjoint, provably are not.
 
 1. Add the table and write to it on ingest. **No change to `insider_trades`, no backfill required for
    new filings.** Observe one cycle.
-2. Backfill historic accessions by re-reading the retained SEC documents — a read of our own archive,
-   no SEC refetch, no production write beyond the new table.
+2. Backfill historic accessions. ⚠️ **"A read of our own archive, no SEC refetch" was wrong — there is
+   no archive.** Measured: of 162,670 accessions, 162,005 already carry an `owner_cik`, which IS the
+   complete owner set for a single-owner filing, so those insert from our own rows with no network.
+   Only the **665** joint filings needed a document re-read, at the reconciler's existing pacer.
+   Executed 2026-12-20: 164,748 rows (162,005 + 2,743), 3 documents unretrievable.
 3. Extend `economicRankSql` with a fourth evidence tier: owner sets intersect → one transaction. The
    parity harness gains fixtures for it, and `isOneEconomicTransaction` gains the same tier, because
    the two are tested for identical verdicts.
-4. Medline's assertion in `verify-economic-identity` flips from "flagged uncertain" to "merged on
-   evidence". **That is the intended sequence and the test says so in its comment**, so the change will
-   be deliberate rather than a surprise.
+4. ⚠️ **MEDLINE DOES NOT FLIP, AND STEP 4 AS WRITTEN WAS WRONG.** The backfill ran; the evidence says
+   its accessions name **no reporting person in common**, because each submission names a different
+   layer of one ownership chain (the partnership, its GP, the manager, the parent) rather than the same
+   people twice. Affiliation by chain of control is not affiliation by shared signatory, and only the
+   second is what this tier tests. Medline's assertion therefore stays "flagged uncertain", and
+   `verify-ownership-evidence` now guards that it stays — see docs/release-sequence.md, stage 5c, for
+   the measured owner sets. The tier still earns its place: 47 groups merge on evidence
+   ($160,624,158 of double counting) and 100 move from "cannot tell" to a stated independence.
 
 ### Rollback
 
