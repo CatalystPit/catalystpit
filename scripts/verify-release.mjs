@@ -132,6 +132,11 @@ const CHECKS = [
     label: 'impact tiers and 8-K ordering', script: 'verify-impact.mjs' },
 
   // ── 6. USER EXPERIENCE ────────────────────────────────────────────────────────────────────────
+  // ⚠️ THE PREVIEW IN A REAL BROWSER. Overflow needs layout and a signup gate needs rendered text;
+  // neither is visible to a fetch of the HTML. Takes the preview URL in PREVIEW_URL.
+  { group: 6, kind: 'preview', fast: false, name: 'preview-viewports',
+    label: 'the preview fits 1920/1440/1366/768/390 and gates no research',
+    script: 'verify-preview-viewports.mjs', needsEnv: 'PREVIEW_URL' },
   { group: 6, kind: 'live', fast: false, name: 'render',
     label: 'pages render their controls and states', script: 'verify-render.mjs' },
 
