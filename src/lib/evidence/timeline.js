@@ -23,8 +23,10 @@
 // on its transaction date.
 
 import { sql } from 'drizzle-orm';
-import { insiderBuyFacts, insiderSellFacts, sharedEventDay, eventClock } from './insider-facts.mjs';
+import { insiderBuyFacts, insiderSellFacts, sharedEventDay, eventClock, chartInsiderGroup } from './insider-facts.mjs';
 import { db } from '../db';
+import { gatedTradesSql } from '../insider-price-sanity.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
 import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, implausibleBreadth, breadthChangeContext } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
@@ -45,23 +47,29 @@ export const MAX_RANGE_DAYS = HISTORY_WINDOW_DAYS;
 // ── insiders, one item per filing date ───────────────────────────────────────
 
 async function insiderTimeline(ticker, { from, to, coverage }) {
+  // Use the existing market-wide price and economic-identity gates with the
+  // original bounded filing-date/ticker predicate. Bind the ticker through
+  // Drizzle, never concatenate a symbol into raw SQL.
+  const gated = gatedTradesSql({
+    since: "'-infinity'::date", sources: SRC,
+    where: `and t.ticker = __CP_TICKER_BIND__ and t.filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS})) and t.total_value > 0`,
+    columns: `, t.transaction_code, t.title, t.filing_date, t.accession, t.filing_url,
+       t.price_per_share, t.shares,
+       coalesce(t.rule_10b5_1, false) as planned,
+       coalesce(t.is_derivative, false) as derivative,
+       coalesce(t.is_officer, false) as officer,
+       coalesce(t.is_director, false) as director`,
+  });
+  const pieces = gated.split('__CP_TICKER_BIND__');
+  if (pieces.length !== 2) throw new Error('insider timeline ticker binding missing');
   const res = await db.execute(sql`
     select action, transaction_code, total_value, executive, title, filing_date, accession, filing_url,
-           -- ⚠️ THE SAME THREE COLUMNS resolve.js NEEDED, FOR THE SAME REASON. Without them a
-           -- Form 4 on the chart has no second clock, no share count and no price.
-           transaction_date, price_per_share, shares,
-           coalesce(rule_10b5_1, false) as planned,
-           coalesce(is_derivative, false) as derivative,
-           coalesce(superseded_by, '')   as superseded,
-           coalesce(is_officer, false)   as officer,
-           coalesce(is_director, false)  as director
-      from insider_trades
-     where ticker = ${ticker}
-       and filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS}))
-       and total_value > 0
+           transaction_date, price_per_share, shares, planned, derivative, officer, director,
+           irreconcilable, econ_dup, econ_uncertain
+      from (${sql.raw(pieces[0])}${ticker}${sql.raw(pieces[1])}) g
      order by filing_date asc
      limit 4000`);
-  const all = rows(res).filter((x) => !x.superseded);
+  const all = rows(res).filter(x => x.econ_dup !== true);
   if (!all.length) return [];
 
   const isBuy = (x) => x.transaction_code === OPEN_MARKET_BUY && !x.derivative;
@@ -82,10 +90,10 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
     const t = ms(day);
     if (t == null || t < from || t > to) continue;
 
-    const dayBuys = items.filter(isBuy);
+    const dayBuys = chartInsiderGroup(items.filter(isBuy));
     // Discretionary sells only. A 10b5-1 sale was decided months earlier and is the noise the
     // engine filters out everywhere else; it must not become a chart marker either.
-    const daySells = items.filter((x) => x.action === 'SELL' && !x.planned);
+    const daySells = chartInsiderGroup(items.filter((x) => x.action === 'SELL' && !x.planned));
 
     if (dayBuys.length) {
       const officer = dayBuys.find((x) => x.officer);

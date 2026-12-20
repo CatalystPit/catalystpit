@@ -95,6 +95,19 @@ export function usdLabel(n) {
 }
 
 /**
+ * Chart groups must not label a partial sum as the whole event. The same price
+ * and economic-identity authority that drives the screener supplies these flags.
+ * Keep every independent disclosure and its non-dollar facts. If any amount is
+ * withheld/uncertain, remove the whole group's dollars rather than implying zero
+ * or publishing an unresolved overcount.
+ */
+export function chartInsiderGroup(rows) {
+  const list = (Array.isArray(rows) ? rows : []).filter(x => x && x.econ_dup !== true);
+  const withheld = list.some(x => x.irreconcilable === true || x.econ_uncertain === true);
+  return withheld ? list.map(x => ({ ...x, total_value: null, price_per_share: null })) : list;
+}
+
+/**
  * The facts block for a group of Form 4 purchase rows.
  *
  * ⚠️ topBuyer IS A PERSON'S TOTAL, NOT THEIR LARGEST TICKET. Three $400K purchases by one officer

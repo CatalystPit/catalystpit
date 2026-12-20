@@ -15,9 +15,10 @@
 import {
   buildEvidenceMarkers, snapToBar, barEpoch, evidenceAtBar, groupKey,
   markerStyleFor, markerPalette, MAX_MARKERS,
-  TIER_SIZE, MIN_LABEL_GAP_BARS, tierFor, markerLabelFor,
+  TIER_SIZE, tierFor, markerLabelFor,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
+import { chartInsiderGroup, insiderBuyFacts } from '../src/lib/evidence/insider-facts.mjs';
 import { makeEvidence, FAMILY, DIRECTION } from '../src/lib/evidence/model.mjs';
 import { timeframe, DEFAULT_TIMEFRAME } from '../src/lib/chart/chart-source.mjs';
 
@@ -166,10 +167,10 @@ const sameDay = [
 {
   const { markers, byKey } = buildEvidenceMarkers(sameDay, DAILY, { theme: 'light' });
   check('three same-day same-family items make ONE marker', markers.length === 1);
-  check('the grouped marker shows its count', markers[0].text === '3');
+  check('the grouped marker shows its count', markers[0].text === 'INSIDER BUYS ×3');
   check('the underlying evidence stays reachable', byKey.get(markers[0].id)?.length === 3);
-  check('a single item shows no count badge',
-    buildEvidenceMarkers([sameDay[0]], DAILY, { theme: 'light' }).markers[0].text === '');
+  check('a single item shows direction without an invented amount',
+    buildEvidenceMarkers([sameDay[0]], DAILY, { theme: 'light' }).markers[0].text === 'INSIDER BUY');
 }
 {
   // Two families on one bar stay two markers: they are different kinds of evidence.
@@ -183,9 +184,11 @@ const sameDay = [
     ev({ family: FAMILY.INSIDER, type: 'insider_discretionary_sell', source: 'sec_form4', sourceId: 'q', publicTime: '2026-09-15', direction: DIRECTION.NEGATIVE, materiality: 0.55, quality: 0.9 }),
   ];
   const { markers } = buildEvidenceMarkers(both, DAILY, { theme: 'light' });
-  check('a mixed-direction group does not masquerade as one-way pressure',
-    markers.length === 1 && markers[0].color === markerPalette('light').insiderBuy === false
-    || markers[0].text === '2');
+  check('same-day buys and sells stay separate, correctly labelled and colored',
+    markers.length === 2 && markers.some(m => m.shape === 'arrowUp' && m.text === 'INSIDER BUY' && m.color === pal.insiderBuy)
+      && markers.some(m => m.shape === 'arrowDown' && m.text === 'INSIDER SELL' && m.color === pal.insiderSell));
+  check('both disclosure groups are independently inspectable on the same candle',
+    evidenceAtBar(buildEvidenceMarkers(both, DAILY).byKey, '2026-09-15').length === 2);
 }
 {
   // Far more evidence than a chart can carry: the least material is dropped, and we are told.
@@ -469,7 +472,7 @@ sec('THE EVIDENCE WINDOW COVERS THE DEFAULT CHART');
 //      exactly like a 0.45 breadth change.
 //   3. The batched prefetch mirrors that query, so a column added in one and not the other
 //      would make the board and the ticker page disagree about the same filing.
-sec('\u26a0\ufe0f IMPORTANT INSIDER ACTIVITY IS RECOGNISABLE WITHOUT LABELS');
+sec('\u26a0\ufe0f ALL DISPLAYED INSIDER TRANSACTIONS HAVE DIRECTION LABELS');
 {
   // ⚠️ THE PROMOTION IS DECIDED BY highSignificance(), NOT BY THIS FILE. It is the existing
   // canonical attention tag, with its own stated thresholds and its own version string. The chart
@@ -512,10 +515,10 @@ sec('\u26a0\ufe0f IMPORTANT INSIDER ACTIVITY IS RECOGNISABLE WITHOUT LABELS');
     markerLabelFor([ev({ family: FAMILY.INSIDER, type: 'insider_buy', source: 'sec_form4',
       direction: DIRECTION.POSITIVE, materiality: 0.65, publicTime: '2026-09-10T00:00:00Z',
       summary: 'x', facts: facts({ leadRoleTitle: null, title: 'EVP, Operations' }) })]) === 'INSIDER BUY $10.0M');
-  check('\u26a0\ufe0f a missing canonical value produces NO label, never a computed one',
+  check('\u26a0\ufe0f a missing canonical value keeps the role/direction but never invents a dollar figure',
     markerLabelFor([ev({ family: FAMILY.INSIDER, type: 'insider_buy', source: 'sec_form4',
       direction: DIRECTION.POSITIVE, materiality: 0.65, publicTime: '2026-09-10T00:00:00Z',
-      summary: 'x', facts: facts({ totalValueLabel: null }) })]) === '');
+      summary: 'x', facts: facts({ totalValueLabel: null }) })]) === 'CEO BUY');
   // ⚠️ SELLS ARE NOT PROMOTED, AND THAT IS THE HONEST READING. highSignificance covers
   // open-market PURCHASES only, by its own design. Promoting a sale would need a threshold this
   // file invented, which is exactly what must not happen \u2014 so a sale keeps its red arrow and its
@@ -525,19 +528,19 @@ sec('\u26a0\ufe0f IMPORTANT INSIDER ACTIVITY IS RECOGNISABLE WITHOUT LABELS');
     summary: '2 insiders sold $40.0M outside a 10b5-1 plan',
     facts: { sellers: 2, transactions: 2, totalValue: 40_000_000, totalValueLabel: '$40.0M' } });
   check('\u26a0\ufe0f no insider SALE is promoted, because no canonical rule grades one',
-    tierFor([bigSell]) === 'routine' && markerLabelFor([bigSell]) === '');
+    tierFor([bigSell]) === 'routine' && markerLabelFor([bigSell]) === 'INSIDER SELLS ×2 $40.0M');
 
-  // ⚠️ LABELS COLLIDE INTO HOVER, THEY DO NOT STACK.
+  // The owner explicitly wants every displayed arrow labelled, including nearby events.
   {
     const near = [bigBuy, ev({ family: FAMILY.INSIDER, type: 'insider_officer_buy', source: 'sec_form4',
       sourceId: 'acc-2', direction: DIRECTION.POSITIVE, materiality: 0.8, facts: facts(),
       publicTime: '2026-09-11T00:00:00Z', summary: 'CEO open-market purchase of $10.0M' })];
     const b2 = buildEvidenceMarkers(near, DAILY, { theme: 'light' });
     const labelled = b2.markers.filter((m) => /BUY/.test(m.text));
-    check('\u26a0\ufe0f two labels one bar apart do not both print', labelled.length === 1);
-    check('\u26a0\ufe0f \u2026and the one that lost its words KEPT its prominent marker',
+    check('\u26a0\ufe0f two close-by buys both retain their labels', labelled.length === 2);
+    check('\u26a0\ufe0f \u2026and both retain their canonical prominent size',
       b2.markers.length === 2 && b2.markers.every((m) => m.size === TIER_SIZE.prominent));
-    check('the gap rule is stated, not magic', Number.isFinite(MIN_LABEL_GAP_BARS) && MIN_LABEL_GAP_BARS > 0);
+    check('both nearby labels refer to their own records', labelled.every(m => m.text === 'CEO BUY $10.0M'));
   }
 
   const buy = bigBuy;
@@ -561,15 +564,15 @@ sec('\u26a0\ufe0f IMPORTANT INSIDER ACTIVITY IS RECOGNISABLE WITHOUT LABELS');
       const st = markerStyleFor({ family: f, direction: DIRECTION.POSITIVE }, markerPalette('light'));
       return `${st.shape}|${st.position}|${st.color}`;
     })).size === 4);
-  // ⚠️ AND STILL NO PERMANENT LABELS. The fix must not turn the chart into an annotated mess.
-  // \u26a0\ufe0f A ROUTINE MARKER IS NEVER ANNOTATED. Only a promoted one may carry words, which is what
-  // keeps the chart readable when forty markers share a screen.
-  check('\u26a0\ufe0f a routine marker carries no text label',
-    at('2026-09-11').text === '' && at('2026-09-09').text === '');
-  check('\u2026while the promoted one says exactly what it is', at('2026-09-10').text === 'CEO BUY $10.0M');
-  check('\u2026and text is only ever a group count or an earned label',
-    built.markers.every((m) => m.text === '' || /^\d+$/.test(m.text) || /^(CEO|CFO|PRESIDENT|INSIDER) BUY /.test(m.text)));
-  // \u26a0\ufe0f THE ENGINE'S SENTENCES STAY OFF THE CANVAS. A label is three canonical tokens, not a summary.
+  check('ordinary sales show their amount and direction; non-insider markers remain compact',
+    at('2026-09-11').text === 'INSIDER SELLS ×2 $40.0M' && at('2026-09-09').text === '');
+  check('promoted buys still show the verified role and amount', at('2026-09-10').text === 'CEO BUY $10.0M');
+  check('a smaller purchase also carries its direction label', buildEvidenceMarkers([{...smallBuy,publicTime:'2026-09-14'}], DAILY).markers[0]?.text === 'CEO BUY $20K');
+  check('single CFO sale can be named', markerLabelFor([{family:'insider', type:'insider_discretionary_sell', direction:'negative', facts:{title:'CFO', sellers:1, transactions:1, totalValueLabel:'$250K'}}]) === 'CFO SELL $250K');
+  check('a group of transactions inside one evidence item never credits their dollars to its lead role',
+    markerLabelFor([{...bigBuy, facts:facts({buyers:3,transactions:4})}]) === 'INSIDER BUYS ×4 $10.0M');
+  check('unknown transaction is neutral rather than a purchase',
+    buildEvidenceMarkers([{...bigBuy,type:'insider_grant'}],DAILY).markers[0].shape === 'circle');
   check('\u2026and no engine summary sentence is painted onto the canvas',
     built.markers.every((m) => !/purchase|open-market|insiders sold/i.test(m.text)));
 
@@ -630,6 +633,19 @@ sec('\u26a0\ufe0f A FORM 4 CARRIES ITS OWN SECOND CLOCK AND ITS OWN FIGURES');
     (facts.match(/pricePerShare: list\.length === 1 \?/g) || []).length === 1);
   check('\u2026while share counts, which sum exactly, are always reported',
     (facts.match(/const shares = list\.reduce\(/g) || []).length === 1);
+
+  check('chart rows use the shared price/economic identity gate and parameterized symbol',
+    /gatedTradesSql\(\{/.test(timeline) && timeline.includes('sql.raw(pieces[0])}${ticker}${sql.raw(pieces[1])}') &&
+    timeline.includes('chartInsiderGroup(items.filter(isBuy))'));
+  const good = {total_value:100,price_per_share:10,shares:10,executive:'A',title:'CEO'};
+  check('verified values survive; economic duplicates never add a second amount',
+    insiderBuyFacts(chartInsiderGroup([good,{...good,econ_dup:true}])).totalValue === 100);
+  for (const flag of ['irreconcilable','econ_uncertain']) {
+    const group = chartInsiderGroup([good,{...good,executive:'B',[flag]:true}]);
+    const f = insiderBuyFacts(group);
+    check('a '+flag+' value never turns a partial group sum into a labelled total',
+      group.length === 2 && f.totalValue === null && f.totalValueLabel === null && f.shares === 20);
+  }
 
   // ⚠️ THE REGRESSION THIS GUARD PREVENTS. makeEvidence QUARANTINES an object whose eventTime
   // sits after its publicTime \u2014 so handing over a bad transaction date would DELETE a legitimate
