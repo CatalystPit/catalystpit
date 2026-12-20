@@ -107,6 +107,20 @@ export function chartInsiderGroup(rows) {
   return withheld ? list.map(x => ({ ...x, total_value: null, price_per_share: null })) : list;
 }
 
+/**
+ * Only actual non-derivative sale entries may become historical chart arrows.
+ * The chart includes scheduled and singleton sales for disclosure transparency;
+ * the digest's separate discretionary signal floor is unchanged.
+ */
+export function chartSaleGroups(rows) {
+  const groups = { discretionary: [], planned: [], unknown: [] };
+  for (const x of rows || []) {
+    if (x.action !== 'SELL' || x.transaction_code !== 'S' || x.derivative || x.econ_dup === true) continue;
+    groups[x.planned === true ? 'planned' : x.planned === false ? 'discretionary' : 'unknown'].push(x);
+  }
+  return Object.fromEntries(Object.entries(groups).map(([plan, items]) => [plan, chartInsiderGroup(items)]));
+}
+
 /** A multi-transaction group may carry one role only on affirmative owner evidence. */
 export function singleReportingRole(rows) {
   const list = Array.isArray(rows) ? rows : [];

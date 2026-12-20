@@ -86,7 +86,7 @@ export function useTickerEvidence(symbol) {
     // ONE REQUEST PER SYMBOL, NOT ONE PER PAN. The visible range changes on every scroll and every
     // timeframe click; refetching on those would be a request storm for data already in memory.
     fetch(`/api/evidence?ticker=${encodeURIComponent(sym)}`
-      + `&from=${from.toISOString()}&to=${to.toISOString()}`, { signal: ctrl.signal })
+      + `&from=${from.toISOString()}&to=${to.toISOString()}&chart=1`, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         // Rule 2.

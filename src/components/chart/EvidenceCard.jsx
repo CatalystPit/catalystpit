@@ -112,7 +112,7 @@ function Row({ ev, pal }) {
           <span style={{
             fontFamily: "'DM Sans',sans-serif", fontSize: 8, letterSpacing: '0.7px', fontWeight: 700,
             color: '#fff', background: color, borderRadius: 3, padding: '1px 4px',
-          }}>{ev.direction === 'positive' ? 'BUY' : 'SELL'}</span>
+          }}>{ev.direction === 'positive' ? 'BUY' : ev.facts?.salePlan === 'planned' ? 'PLANNED SELL' : ev.facts?.salePlan === 'unknown' ? 'SELL (PLAN UNKNOWN)' : 'SELL'}</span>
         )}
         {ev.facts?.totalValueLabel && (
           <span className="cp-num" style={{ fontSize: 11, fontWeight: 600, color: C.ink }}>
@@ -261,3 +261,4 @@ export default function EvidenceCard({ detail, theme, onClose, hostWidth = 0, ho
     </div>
   );
 }
+

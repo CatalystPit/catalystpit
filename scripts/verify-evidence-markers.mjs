@@ -18,7 +18,8 @@ import {
   TIER_SIZE, tierFor, markerLabelFor, insiderEntryDetail,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
-import { chartInsiderGroup, insiderBuyFacts, singleReportingRole } from '../src/lib/evidence/insider-facts.mjs';
+import { chartInsiderGroup, chartSaleGroups, insiderBuyFacts, insiderSellFacts, singleReportingRole } from '../src/lib/evidence/insider-facts.mjs';
+import { congressDisclosureSide } from '../src/lib/evidence/congress-facts.mjs';
 import { makeEvidence, FAMILY, DIRECTION } from '../src/lib/evidence/model.mjs';
 import { timeframe, DEFAULT_TIMEFRAME } from '../src/lib/chart/chart-source.mjs';
 
@@ -157,6 +158,58 @@ check('the dark palette differs from the light one',
   markerPalette('dark').catalyst !== markerPalette('light').catalyst);
 
 // ── 4. density and grouping ──────────────────────────────────────────────────
+sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
+{
+  // Dec 1 AMZN SEC Form 4: one 1,000-share sale at $254.52 under a 10b5-1 plan.
+  const amzn = { action:'SELL', transaction_code:'S', derivative:false, planned:true,
+    executive:'Douglas J Herrington', title:'CEO Worldwide Amazon Stores', owner_cik:'1936006',
+    shares:1000, price_per_share:254.52, total_value:254520, transaction_date:'2026-12-01' };
+  const sale = { ...amzn, planned:false, executive:'Independent Seller', title:'SVP' };
+  const groups = chartSaleGroups([amzn, sale, {...sale,planned:null},
+    {...sale,action:'GRANT',transaction_code:'A'}, {...sale,transaction_code:'F'},
+    {...sale,derivative:true}, {...amzn,econ_dup:true}]);
+  check('AMZN chart includes a singleton planned sale', groups.planned.length === 1);
+  check('singleton discretionary sales do not disappear', groups.discretionary.length === 1);
+  check('unknown plan status stays separate', groups.unknown.length === 1);
+  check('tax withholding, awards, derivatives and duplicates are not sale arrows',
+    Object.values(groups).flat().length === 3);
+  const planned = ev({family:FAMILY.INSIDER, type:'insider_planned_sell', source:'sec_form4',
+    sourceId:'AMZN-20261203', direction:DIRECTION.NEGATIVE, publicTime:'2026-09-15',
+    materiality:0.5, facts:{...insiderSellFacts(groups.planned),salePlan:'planned'}});
+  const disc = ev({family:FAMILY.INSIDER, type:'insider_discretionary_sell', source:'sec_form4',
+    sourceId:'unplanned', direction:DIRECTION.NEGATIVE, publicTime:'2026-09-15',
+    materiality:0.55, facts:{...insiderSellFacts(groups.discretionary),salePlan:'discretionary'}});
+  const unknown = {...disc, type:'insider_unknown_sell', facts:{...disc.facts,salePlan:'unknown'}};
+  const b = buildEvidenceMarkers([planned,disc,unknown], DAILY);
+  check('planned, discretionary, and unknown sales retain separate red arrows',
+    b.markers.length === 3 && b.markers.every(m=>m.shape==='arrowDown' && m.color===markerPalette('light').insiderSell));
+  check('planned sale marker explicitly says PLANNED SELL with verified amount',
+    b.markers.some(m=>m.text.includes('PLANNED SELL $255K')));
+  check('unknown plan is disclosed, not called discretionary', b.markers.some(m=>m.text.includes('PLAN UNKNOWN')));
+  check('the same candle retains all evidence behind the separate arrows', evidenceAtBar(b.byKey,'2026-09-15').length === 3);
+  check('an unresolved value is withheld even on planned sales',
+    insiderSellFacts(chartSaleGroups([{...amzn,irreconcilable:true}]).planned).totalValueLabel === null);
+
+  const pelosi = {...congress,facts:{...congress.facts,members:1, labelRepresentative:'Nancy Pelosi',
+    disclosedSide:congressDisclosureSide([{action:'BUY'}])}};
+  const pm = buildEvidenceMarkers([pelosi],DAILY).markers[0];
+  check('Nancy Pelosi purchase is a named purple dot', pm.text==='Nancy Pelosi BUY' && pm.shape==='circle' && pm.color===markerPalette('light').congress);
+  check('named Congressional sale remains purple and says SELL',
+    markerLabelFor([{...pelosi,facts:{...pelosi.facts,disclosedSide:congressDisclosureSide([{action:'SELL_PARTIAL'}])}}])==='Nancy Pelosi SELL');
+  check('mixed disclosure is not called a buy only',
+    markerLabelFor([{...pelosi,facts:{...pelosi.facts,disclosedSide:congressDisclosureSide([{action:'BUY'},{action:'SELL'}])}}])==='Nancy Pelosi BUY/SELL');
+  check('exchange or unknown is never called a sale',
+    markerLabelFor([{...pelosi,facts:{...pelosi.facts,disclosedSide:congressDisclosureSide([{action:'EXCHANGE'}])}}])==='Nancy Pelosi TRADE');
+  check('multi-person disclosure is not attributed to its first person',
+    markerLabelFor([{...pelosi,facts:{...pelosi.facts,members:2}}])==='2 MEMBERS BUY');
+  check('same-candle different Congressional names do not get assigned to one person',
+    markerLabelFor([pelosi,{...pelosi,facts:{...pelosi.facts,labelRepresentative:'Another Member'}}])==='CONGRESS BUY (2 EVENTS)');
+  const dense = buildEvidenceMarkers([planned,disc,pelosi,...DAILY.map((d,i)=>ev({
+    sourceId:'dense-'+i,publicTime:d.time,materiality:0.99}))],DAILY,{maxMarkers:4});
+  check('dense histories keep buy/sell disclosure categories represented within the cap',
+    dense.markers.length===4 && dense.markers.some(m=>m.text.includes('PLANNED SELL'))
+      && dense.markers.some(m=>m.text==='Nancy Pelosi BUY') && dense.markers.some(m=>m.text.startsWith('INSIDER SELL')));
+}
 sec('DENSITY AND GROUPING');
 
 const sameDay = [
@@ -631,6 +684,14 @@ sec('\u26a0\ufe0f A FORM 4 CARRIES ITS OWN SECOND CLOCK AND ITS OWN FIGURES');
   check('⚠️ …and neither keeps a private copy of the block',
     !/leadRoleValue:/.test(resolve) && !/leadRoleValue:/.test(timeline)
     && /leadRoleValue:/.test(facts));
+  const route = fs.readFileSync(new URL('../src/app/api/evidence/route.js', import.meta.url), 'utf8');
+  const hook = fs.readFileSync(new URL('../src/lib/chart/use-ticker-evidence.js', import.meta.url), 'utf8');
+  check('the shared chart requests the expanded disclosure history; digest does not',
+    hook.includes('&chart=1') && route.includes("chart: searchParams.get('chart') === '1'") &&
+    timeline.includes('chart ? Object.entries(chartSaleGroups(items))') &&
+    timeline.includes('(!chart && daySells.length < 2)'));
+  check('historical Congress facts include actual disclosed side and proven representative',
+    timeline.includes('congressDisclosureSide(items)') && timeline.includes('disclosedSide, labelRepresentative'));
   check('⚠️ the timeline query selects the columns its facts need',
     /transaction_date, price_per_share, shares,/.test(timeline));
   check('⚠️ …and both resolvers stamp the second clock through the same guard',
@@ -701,3 +762,4 @@ sec('\u26a0\ufe0f A FORM 4 CARRIES ITS OWN SECOND CLOCK AND ITS OWN FIGURES');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+

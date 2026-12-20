@@ -23,10 +23,11 @@
 // on its transaction date.
 
 import { sql } from 'drizzle-orm';
-import { insiderBuyFacts, insiderSellFacts, sharedEventDay, eventClock, chartInsiderGroup } from './insider-facts.mjs';
+import { insiderBuyFacts, insiderSellFacts, sharedEventDay, eventClock, chartInsiderGroup, chartSaleGroups } from './insider-facts.mjs';
 import { db } from '../db';
 import { gatedTradesSql } from '../insider-price-sanity.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
+import { congressDisclosureSide } from './congress-facts.mjs';
 import { FAMILY, DIRECTION, collectEvidence } from './model.mjs';
 import { firstInContext, burstContext, implausibleBreadth, breadthChangeContext } from './history.mjs';
 import { rankEvidence } from './rank.mjs';
@@ -46,7 +47,7 @@ export const MAX_RANGE_DAYS = HISTORY_WINDOW_DAYS;
 
 // ── insiders, one item per filing date ───────────────────────────────────────
 
-async function insiderTimeline(ticker, { from, to, coverage }) {
+async function insiderTimeline(ticker, { from, to, coverage, chart = false }) {
   // Use the existing market-wide price and economic-identity gates with the
   // original bounded filing-date/ticker predicate. Bind the ticker through
   // Drizzle, never concatenate a symbol into raw SQL.
@@ -55,7 +56,7 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
     where: `and t.ticker = __CP_TICKER_BIND__ and t.filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS})) and t.total_value > 0`,
     columns: `, t.transaction_code, t.title, t.filing_date, t.accession, t.filing_url, t.owner_cik,
        t.price_per_share, t.shares,
-       coalesce(t.rule_10b5_1, false) as planned,
+       t.rule_10b5_1 as planned,
        coalesce(t.is_derivative, false) as derivative,
        coalesce(t.is_officer, false) as officer,
        coalesce(t.is_director, false) as director`,
@@ -91,9 +92,10 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
     if (t == null || t < from || t > to) continue;
 
     const dayBuys = chartInsiderGroup(items.filter(isBuy));
-    // Discretionary sells only. A 10b5-1 sale was decided months earlier and is the noise the
-    // engine filters out everywhere else; it must not become a chart marker either.
-    const daySells = chartInsiderGroup(items.filter((x) => x.action === 'SELL' && !x.planned));
+    // The chart is a disclosure history, not the digest's discretionary signal filter.
+    // Keep plan statuses separate, including unknown; do not call routine grants sales.
+    const saleGroups = chart ? Object.entries(chartSaleGroups(items))
+      : [['discretionary', chartInsiderGroup(items.filter((x) => x.action === 'SELL' && !x.planned))]];
 
     if (dayBuys.length) {
       const officer = dayBuys.find((x) => x.officer);
@@ -149,21 +151,23 @@ async function insiderTimeline(ticker, { from, to, coverage }) {
       });
     }
 
-    // Selling is reported only when it is broad enough to be a signal rather than one executive's
-    // household finances — the same floor the digest uses.
-    if (daySells.length >= 2) {
+    for (const [salePlan, daySells] of saleGroups) {
+      if (!daySells.length || (!chart && daySells.length < 2)) continue;
       const sellers = [...new Set(daySells.map((x) => x.executive).filter(Boolean))];
-      const value = daySells.reduce((s, x) => s + Number(x.total_value || 0), 0);
+      const facts = insiderSellFacts(daySells);
+      const planText = salePlan === 'planned' ? ' under a 10b5-1 plan'
+        : salePlan === 'unknown' ? ' (trading-plan status unknown)' : ' outside a 10b5-1 plan';
+      const who = sellers.length ? `${sellers.length} insider${sellers.length > 1 ? 's' : ''}` : 'Insider activity';
       out.push({
-        ticker, family: FAMILY.INSIDER, type: 'insider_discretionary_sell',
-        direction: DIRECTION.NEGATIVE, materiality: 0.55, quality: 0.90,
+        ticker, family: FAMILY.INSIDER, type: `insider_${salePlan}_sell`,
+        direction: DIRECTION.NEGATIVE, materiality: salePlan === 'discretionary' ? 0.55 : 0.50, quality: 0.90,
         publicTime: day,
-        // The same rule as the buy branch: one shared transaction date or none at all.
         eventTime: eventClock(sharedEventDay(daySells), day),
         source: 'sec_form4', sourceId: daySells[0].accession,
         url: daySells[0].filing_url || null,
-        summary: `${sellers.length} insider${sellers.length > 1 ? 's' : ''} sold ${usdLabel(value) || 'shares'} outside a 10b5-1 plan`,
-        facts: insiderSellFacts(daySells),
+        summary: sellers.length ? `${who} sold ${facts.totalValueLabel || 'shares'}${planText}`
+          : `Insider sale of ${facts.totalValueLabel || 'shares'}${planText}`,
+        facts: { ...facts, salePlan },
         context: null,
       });
     }
@@ -245,16 +249,17 @@ async function congressTimeline(ticker, { from, to, coverage }) {
     if (t == null || t < from || t > to) continue;
 
     const members = [...new Set(items.map((x) => x.member_slug || x.representative).filter(Boolean))];
-    const buys = items.filter((x) => String(x.action || '').toUpperCase().startsWith('BUY'));
     const newest = items[0];
+    const disclosedSide = congressDisclosureSide(items);
+    const labelRepresentative = members.length === 1 && items.every(x => x.representative && x.representative === newest.representative) ? newest.representative : null;
     const prior = all.filter((x) => (ms(x.disclosure_date) ?? 0) < t);
 
     out.push({
       ticker, family: FAMILY.CONGRESS,
       type: members.length > 1 ? 'congress_multi' : 'congress_disclosure',
       subtype: newest.chamber || null,
-      direction: buys.length === items.length ? DIRECTION.POSITIVE
-        : buys.length === 0 ? DIRECTION.NEGATIVE : DIRECTION.MIXED,
+      direction: disclosedSide === 'buy' ? DIRECTION.POSITIVE : disclosedSide === 'sell' ? DIRECTION.NEGATIVE
+        : disclosedSide === 'mixed' ? DIRECTION.MIXED : DIRECTION.UNKNOWN,
       materiality: members.length > 1 ? 0.65 : 0.55,
       quality: 0.60,
       // ⚠️ THE DISCLOSURE DATE IS THE PUBLIC CLOCK. transaction_date is carried as eventTime for the
@@ -264,11 +269,9 @@ async function congressTimeline(ticker, { from, to, coverage }) {
       source: 'congress',
       sourceId: `${newest.member_slug || newest.representative}|${day}|${ticker}`,
       url: newest.link || null,
-      summary: members.length > 1
-        ? `${members.length} members of Congress disclosed ${buys.length === items.length ? 'purchases' : 'trades'}`
-        : `${newest.representative || 'A member of Congress'} disclosed a ${String(newest.action || 'trade').toLowerCase()}`,
+      summary: `${members.length > 1 ? members.length + ' members of Congress' : labelRepresentative || 'A member of Congress'} disclosed ${disclosedSide === 'buy' ? (items.length === 1 ? 'a buy' : 'buys') : disclosedSide === 'sell' ? (items.length === 1 ? 'a sale' : 'sales') : disclosedSide === 'mixed' ? 'buys and sales' : 'trades'}`,
       facts: {
-        members: members.length, transactions: items.length,
+        members: members.length, transactions: items.length, disclosedSide, labelRepresentative,
         representative: newest.representative || null, chamber: newest.chamber || null,
         party: newest.party || null, state: newest.state || null,
         amountRange: newest.amount_range || null,
@@ -365,7 +368,7 @@ async function institutionTimeline(ticker, { from, to, now }) {
  * through collectEvidence — so quarantined, future-dated, NONE-ticker and PIT-violating rows can no
  * more reach the chart than they can reach the list.
  */
-export async function tickerEvidenceRange(ticker, { from, to, now = Date.now() } = {}) {
+export async function tickerEvidenceRange(ticker, { from, to, now = Date.now(), chart = false } = {}) {
   const symbol = String(ticker || '').toUpperCase();
   const toMs = to == null ? now : new Date(to).getTime();
   const fromMs = from == null ? toMs - 365 * DAY : new Date(from).getTime();
@@ -384,7 +387,7 @@ export async function tickerEvidenceRange(ticker, { from, to, now = Date.now() }
     ['institution', institutionTimeline],
   ];
   const settled = await Promise.allSettled(
-    families.map(([, fn]) => fn(symbol, { from: lo, to: toMs, coverage, now })),
+    families.map(([, fn]) => fn(symbol, { from: lo, to: toMs, coverage, now, chart })),
   );
 
   const raw = [];

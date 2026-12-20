@@ -215,32 +215,59 @@ export function insiderEntryDetail(ev) {
  * records' value to one named role, and an absent/withheld amount stays absent.
  * The engine's own totalValueLabel is never recomputed here.
  */
-export function markerLabelFor(items) {
-  const list = (Array.isArray(items) ? items : [items]).filter(e => e?.family === 'insider');
+// Distinguish prearranged sales on the chart without implying a discretionary decision.
+function salePlan(ev) {
+  if (ev?.type === 'insider_planned_sell' || ev?.facts?.salePlan === 'planned') return 'planned';
+  if (ev?.type === 'insider_unknown_sell' || ev?.facts?.salePlan === 'unknown') return 'unknown';
+  return 'discretionary';
+}
+
+function congressMarkerLabel(list) {
   if (!list.length) return '';
+  const sides = new Set(list.map(e => e.facts?.disclosedSide));
+  const side = sides.has('unknown') || sides.has(undefined) ? 'TRADE'
+    : sides.has('mixed') || (sides.has('buy') && sides.has('sell')) ? 'BUY/SELL'
+    : sides.has('buy') ? 'BUY' : sides.has('sell') ? 'SELL' : 'TRADE';
+  // A name must be proven for every disclosure in this marker, never just the first.
+  const names = new Set(list.map(e => e.facts?.members === 1 ? e.facts?.labelRepresentative : null));
+  if (names.size === 1 && !names.has(null) && !names.has(undefined) && !names.has('')) {
+    return `${[...names][0]} ${side}`;
+  }
+  if (list.length === 1 && positiveCount(list[0].facts?.members) > 1) {
+    return `${list[0].facts.members} MEMBERS ${side}`;
+  }
+  return `CONGRESS ${side}${list.length > 1 ? ` (${list.length} EVENTS)` : ''}`;
+}
+
+export function markerLabelFor(items) {
+  const events = Array.isArray(items) ? items : [items];
+  const list = events.filter(e => e?.family === 'insider');
+  if (!list.length) return congressMarkerLabel(events.filter(e => e?.family === 'congress'));
   const sides = new Set(list.map(insiderSide));
   if (sides.size !== 1 || sides.has(null)) return 'INSIDER ACTIVITY';
   const side = [...sides][0].toUpperCase();
+  const plan = side === 'SELL' ? salePlan(list[0]) : null;
+  const verb = plan === 'planned' ? 'PLANNED SELL' : plan === 'unknown' ? 'SELL (PLAN UNKNOWN)' : side;
   // Several distinct evidence records sharing one candle do not prove a unique
   // people count. State the number of records, not an ambiguous multiplier.
-  if (list.length > 1) return `INSIDER ${side}S (${list.length} EVENTS)`;
+  if (list.length > 1) return `INSIDER ${verb}${plan === 'unknown' ? '' : 'S'} (${list.length} EVENTS)`;
   const f = list[0].facts || {};
   const value = f.totalValueLabel ? ' ' + f.totalValueLabel : '';
   const transactions = positiveCount(f.transactions);
   const people = positiveCount(side === 'BUY' ? f.buyers : f.sellers);
   // Use the same count of reporting people the evidence popup reads. A person
   // can report several trade rows; never turn those rows into extra insiders.
-  if (people > 1) return `${people} INSIDERS ${side}${value}`;
+  if (people > 1) return `${people} INSIDERS ${verb}${value}`;
   if (transactions > 1) {
     if (people === 1) {
       const role = ['CEO', 'CFO', 'President'].includes(f.singleReportingRole)
         ? f.singleReportingRole.toUpperCase() : 'INSIDER';
-      return `${role} ${side}${value}`;
+      return `${role} ${verb}${value}`;
     }
-    return `INSIDER ${side}S (${transactions} ENTRIES)${value}`;
+    return `INSIDER ${verb}${plan === 'unknown' ? '' : 'S'} (${transactions} ENTRIES)${value}`;
   }
   const role = roleWord(f.leadRoleTitle || f.title);
-  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${side}${value}`;
+  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${verb}${value}`;
 }
 
 /**
@@ -261,7 +288,7 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
     // ⚠️ publicTime ONLY. Never eventTime, referencePeriod, or facts.transactionDate.
     const time = snapToBar(ev?.publicTime, bars);
     if (time == null) { unplaced++; continue; }
-    const key = groupKey(time, ev.family === 'insider' ? `insider-${insiderSide(ev) || 'other'}` : ev.family);
+    const key = groupKey(time, ev.family === 'insider' ? `insider-${insiderSide(ev) || 'other'}${insiderSide(ev) === 'sell' && salePlan(ev) !== 'discretionary' ? '-' + salePlan(ev) : ''}` : ev.family);
     const g = groups.get(key);
     if (g) {
       g.items.push(ev);
@@ -284,7 +311,18 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
       || (barEpoch(b.time) - barEpoch(a.time))
       || a.key.localeCompare(b.key));
     dropped = kept.length - maxMarkers;
-    kept = kept.slice(0, maxMarkers);
+    // A crowded Congress history must not suppress every genuine insider arrow,
+    // and vice versa. Preserve the most recent group of each disclosed trade kind.
+    const reserved = new Map();
+    for (const g of kept) {
+      const kind = g.family === 'insider' ? g.key.slice(g.key.lastIndexOf('|') + 1)
+        : g.family === 'congress' ? 'congress' : null;
+      if (!kind) continue;
+      if (!reserved.has(kind) || barEpoch(g.time) > barEpoch(reserved.get(kind).time)) reserved.set(kind, g);
+    }
+    const mandatory = [...reserved.values()].sort((a, b) => barEpoch(b.time) - barEpoch(a.time) || a.key.localeCompare(b.key)).slice(0, maxMarkers);
+    const selected = new Set(mandatory.map(g => g.key));
+    kept = [...mandatory, ...kept.filter(g => !selected.has(g.key)).slice(0, maxMarkers - mandatory.length)];
   }
 
   kept.sort((a, b) => (barEpoch(a.time) - barEpoch(b.time)) || a.key.localeCompare(b.key));
@@ -336,3 +374,4 @@ export function evidenceAtBar(byKey, time) {
   }
   return out;
 }
+
