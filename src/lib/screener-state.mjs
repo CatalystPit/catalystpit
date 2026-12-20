@@ -1,3 +1,4 @@
+import { customColumns } from './screener-layout.mjs';
 // Input may be a legacy double-encoded link, a new link, or an older saved scan.
 function decodeFilters(value) {
   if (!value) return {};
@@ -52,12 +53,14 @@ export function readScreen(search, sorts, views) {
       sort2: null,
       dir2: null,
       ticker: (p.get('ticker') || '').trim().toUpperCase(),
+      ...(view === 'Custom' && views.includes(view) ? { columns: customColumns(p.get('cols')) } : {}),
       settingsRefused: true,
     };
   }
   return { filters: decodeFilters(p.get('f')), sort, dir, view, page,
     sort2: sort2 || null, dir2: sort2 ? dir2 : null,
-    ticker: (p.get('ticker') || '').trim().toUpperCase() };
+    ticker: (p.get('ticker') || '').trim().toUpperCase(),
+    ...(view === 'Custom' ? { columns: customColumns(p.get('cols')) } : {}) };
 }
 
 /**
@@ -72,9 +75,9 @@ export function readScreen(search, sorts, views) {
  *
  * Exported from here so the list cannot disagree with the function that writes those parameters.
  */
-export const SCREEN_PARAMS = Object.freeze(['f', 'sort', 'dir', 'sort2', 'dir2', 'view', 'page', 'ticker']);
+export const SCREEN_PARAMS = Object.freeze(['f', 'sort', 'dir', 'sort2', 'dir2', 'view', 'page', 'ticker', 'cols']);
 
-export function screenQuery({ filters, sort, dir, sort2, dir2, page, ticker, view }, api = false) {
+export function screenQuery({ filters, sort, dir, sort2, dir2, page, ticker, view, columns }, api = false) {
   const p = new URLSearchParams();
   if (api || Object.keys(filters).length) p.set(api ? 'filters' : 'f', JSON.stringify(filters));
   if (api || sort !== 'insiderNet90d') p.set('sort', sort);
@@ -84,8 +87,9 @@ export function screenQuery({ filters, sort, dir, sort2, dir2, page, ticker, vie
   // which looks like a data bug rather than a lost parameter.
   if (sort2) { p.set('sort2', sort2); p.set('dir2', dir2 || 'desc'); }
   if (api || page) p.set('page', String(page));
-  if (ticker) p.set('ticker', ticker);
+  if (ticker?.trim()) p.set('ticker', ticker.trim());
   if (!api && view !== 'Overview') p.set('view', view);
+  if (!api && view === 'Custom') p.set('cols', customColumns(columns).join(','));
   return p.toString();
 }
 

@@ -1,5 +1,6 @@
 'use client';
 import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
+import { SCREEN_COLUMNS, SCREEN_SORT_KEYS, SCREEN_VIEWS, MAX_CUSTOM_COLUMNS, DEFAULT_CUSTOM_COLUMNS, customColumns, resultColumns, parseTickerSearch } from '../../lib/screener-layout.mjs';
 import ChartGrid from './ChartGrid';
 import ScreenEvidence, { EvidenceButton } from './ScreenEvidence';
 import { evidenceCriteria } from '../../lib/screener-evidence.mjs';
@@ -24,69 +25,30 @@ import { PRESETS, PRESET_VIEW, PUBLIC_SCREENS, screenHref } from '../../lib/scre
 const REAL_CATS = ['Descriptive', 'Fundamental', 'Technical', 'Performance', 'Ownership', 'News', 'ETF'];
 const CATS = [...REAL_CATS, 'All'];   // Descriptive first (default), All last
 
-const num0 = (n) => (n == null || isNaN(n)) ? '—' : Math.round(n).toLocaleString();
-const num2 = (n) => (n == null || isNaN(n)) ? '—' : Number(n).toFixed(2);
-const pct = (n) => (n == null || isNaN(n)) ? '—' : `${n > 0 ? '+' : ''}${Number(n).toFixed(2)}%`;
-const price = (n) => (n == null || isNaN(n)) ? '—' : `$${Number(n).toFixed(2)}`;
-const cap = (n) => { if (n == null || isNaN(n)) return '—'; if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`; if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`; if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`; return `$${Math.round(n).toLocaleString()}`; };
-const vol = (n) => { if (n == null || isNaN(n)) return '—'; if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`; if (n >= 1e3) return `${(n / 1e3).toFixed(0)}K`; return String(Math.round(n)); };
-const money = (n) => { if (n == null || isNaN(n)) return '—'; const a = Math.abs(n); const s = n < 0 ? '-' : ''; if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(1)}B`; if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`; if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(0)}K`; return `${s}$${Math.round(a)}`; };
+const num0 = (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : Math.round(n).toLocaleString();
+const num2 = (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : Number(n).toFixed(2);
+const pct = (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : `${n > 0 ? '+' : ''}${Number(n).toFixed(2)}%`;
+const price = (n) => (n == null || !Number.isFinite(Number(n))) ? '—' : `$${Number(n).toFixed(2)}`;
+const cap = (n) => { if (n == null || !Number.isFinite(Number(n))) return '—'; if (n >= 1e12) return `$${(n / 1e12).toFixed(2)}T`; if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`; if (n >= 1e6) return `$${(n / 1e6).toFixed(1)}M`; return `$${Math.round(n).toLocaleString()}`; };
+const vol = (n) => { if (n == null || !Number.isFinite(Number(n))) return '—'; if (n >= 1e6) return `${(n / 1e6).toFixed(1)}M`; if (n >= 1e3) return `${(n / 1e3).toFixed(0)}K`; return String(Math.round(n)); };
+const money = (n) => { if (n == null || !Number.isFinite(Number(n))) return '—'; const a = Math.abs(n); const s = n < 0 ? '-' : ''; if (a >= 1e9) return `${s}$${(a / 1e9).toFixed(1)}B`; if (a >= 1e6) return `${s}$${(a / 1e6).toFixed(1)}M`; if (a >= 1e3) return `${s}$${(a / 1e3).toFixed(0)}K`; return `${s}$${Math.round(a)}`; };
 const yesNo = (b) => b
   ? <span style={{ fontSize: 10, fontWeight: 700, color: C.green, background: C.greenLight, borderRadius: 3, padding: '2px 6px' }}>YES</span>
   : <span style={{ color: C.dim }}>—</span>;
 
-// column key → { label, fmt, sort?, align?, color? }
-const COL = {
-  company:  { label: 'Company', fmt: (v) => v || '—' },
-  price:    { label: 'Price', fmt: price, sort: 'price', align: 'right' },
-  changePct:{ label: 'Chg %', fmt: pct, sort: 'changePct', align: 'right', color: true },
-  volume:   { label: 'Volume', fmt: vol, sort: 'volume', align: 'right' },
-  avgVol:   { label: 'Avg Vol', fmt: vol, align: 'right' },
-  relVol:   { label: 'Rel Vol', fmt: num2, sort: 'relVol', align: 'right' },
-  marketCap:{ label: 'Mkt Cap', fmt: cap, sort: 'marketCap', align: 'right' },
-  floatShares: { label: 'Float', fmt: vol, align: 'right' },
-  shortFloat:  { label: 'Short %', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
-  rsi14:    { label: 'RSI', fmt: num0, sort: 'rsi14', align: 'right' },
-  sma20:    { label: '20 SMA', fmt: price, align: 'right' },
-  sma50:    { label: '50 SMA', fmt: price, align: 'right' },
-  sma200:   { label: '200 SMA', fmt: price, align: 'right' },
-  hi52:     { label: '52W High', fmt: price, align: 'right' },
-  lo52:     { label: '52W Low', fmt: price, align: 'right' },
-  perf1w:   { label: '1W', fmt: pct, align: 'right', color: true },
-  perf1m:   { label: '1M', fmt: pct, sort: 'perf1m', align: 'right', color: true },
-  perf3m:   { label: '3M', fmt: pct, sort: 'perf3m', align: 'right', color: true },
-  perf6m:   { label: '6M', fmt: pct, align: 'right', color: true },
-  perf1y:   { label: '1Y', fmt: pct, align: 'right', color: true },
-  insiderBuy90d:   { label: 'Insider Buy', fmt: yesNo, align: 'center', pit: true },
-  insiderBuyers90d:{ label: 'Buyers', fmt: (v) => v || '—', sort: 'insiderBuyers90d', align: 'right', pit: true },
-  insiderNet90d:   { label: 'Insider $', fmt: money, sort: 'insiderNet90d', align: 'right', pit: true },
-  congressBuy90d:  { label: 'Congress', fmt: yesNo, align: 'center', pit: true },
-  fundNetQoq:      { label: '13F Net', fmt: (v) => v == null ? '—' : (v > 0 ? `+${v}` : String(v)), sort: 'fundNetQoq', align: 'right', pit: true },
-  hasMaterial8k:   { label: '8-K', fmt: yesNo, align: 'center', pit: true },
-  pe: { label: 'P/E', fmt: num2, sort: 'pe', align: 'right' }, ps: { label: 'P/S', fmt: num2, align: 'right' }, pb: { label: 'P/B', fmt: num2, align: 'right' },
-  roe: { label: 'ROE', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
-  debtEquity: { label: 'Debt / Equity', fmt: num2, align: 'right' },
-  currentRatio: { label: 'Current ratio', fmt: num2, align: 'right' },
-  revGrowthTtm: { label: 'Sales growth', fmt: pct, align: 'right' },
-  grossMargin: { label: 'Gross M', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
-  netMargin: { label: 'Net M', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
-  sector: { label: 'Sector', fmt: (v) => v || '—', sort: 'sector' },
-  industry: { label: 'Industry', fmt: (v) => v || '—' },
-  country: { label: 'Country', fmt: (v) => v || '—' },
-};
-
-const SORTS = ['ticker', ...Object.values(COL).map(c => c.sort).filter(Boolean)];
+// Shared whitelist: display and sort cannot diverge. All values in the table are the
+// exact values used by the completed-session filter and order.
+const plainPct = n => n == null || !Number.isFinite(Number(n)) ? '—' : `${Number(n).toFixed(2)}%`;
+const fmt = { text: v => v == null || v === '' ? '—' : String(v), price, cap, vol, number: num2,
+  integer: num0, signedPct: pct, pct: plainPct, ratio: v => v == null ? '—' : `${num2(v)}×`,
+  bool: v => v == null ? '—' : v ? 'Yes' : 'No', money };
+const COL = Object.fromEntries(Object.entries(SCREEN_COLUMNS).map(([key, [label, format, pit]]) => [
+  key, { label, fmt: fmt[format], sort: key, pit, align: format === 'text' ? 'left' : format === 'bool' ? 'center' : 'right',
+    color: format === 'signedPct' || format === 'money' },
+]));
+const SORTS = SCREEN_SORT_KEYS;
 const DEFAULT_QUERY = screenQuery({ filters: {}, sort: 'insiderNet90d', dir: 'desc', page: 0 }, true);
-const VIEWS = {
-  Overview:    ['company', 'sector', 'industry', 'country', 'marketCap', 'pe', 'price', 'changePct', 'volume'],
-  Ownership:   ['insiderBuy90d', 'insiderBuyers90d', 'insiderNet90d', 'congressBuy90d', 'fundNetQoq'],
-  Technical:   ['price', 'rsi14', 'sma20', 'sma50', 'sma200', 'hi52', 'lo52', 'relVol'],
-  Performance: ['price', 'changePct', 'perf1w', 'perf1m', 'perf3m', 'perf6m', 'perf1y'],
-  Valuation:   ['price', 'marketCap', 'pe', 'ps', 'pb'],
-  Financial:   ['roe', 'grossMargin', 'netMargin', 'sector'],
-  News:        ['hasMaterial8k', 'insiderBuy90d', 'changePct'],
-  Charts:      [],
-};
+const VIEWS = SCREEN_VIEWS;
 
 // ⚠️ DERIVED FROM THE COLUMNS, NOT A SECOND LIST TO KEEP IN STEP. A view is Pro-only exactly when it
 // renders a Pro aggregate column, so adding such a column to a view gates that view automatically —
@@ -364,6 +326,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   const [page, setPage] = useState(0);
   const setSort = (value) => { setPage(0); setSort2(null); setDir2(null); setSortValue(value); };
   const [view, setView] = useState('Overview');
+  const [columns, setColumns] = useState([...DEFAULT_CUSTOM_COLUMNS]);
+  const [editColumns, setEditColumns] = useState(false);
+  const [columnSearch, setColumnSearch] = useState('');
   // null = entitlement not yet resolved. Deliberately a third state: it is never rendered as either.
   // ⚠️ THE ENTITLEMENT STATE IS GONE, AND ITS LAST EFFECT WAS A VISIBLE ONE. It survived the server
   // opening because visibleCols(view, pro) still read it, so until the fetch resolved the table
@@ -437,6 +402,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
     setSort2(next.sort2 ?? null); setDir2(next.dir2 ?? null);
     setView(next.view); setTicker(next.ticker); setPage(next.page);
+    if (next.view === 'Custom') setColumns(customColumns(next.columns));
     // ⚠️ SAY SO, BUT KEEP THE FILTERS. readScreen now clamps unusable settings instead of throwing,
     // so the reader keeps the screen they asked for and loses only the arrangement. The old path
     // caught the throw and restored the DEFAULT screen — which silently dropped every filter and
@@ -461,7 +427,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     return () => { alive = false; window.removeEventListener('popstate', sync); };
   }, [restore]);
 
-  const state = { filters, sort, dir, sort2, dir2, page, ticker, view };
+  const state = { filters, sort, dir, sort2, dir2, page, ticker, view, columns };
   const qs = screenQuery(state, true);
   const query = screenQuery(state);
   const href = '/screener' + (query ? '?' + query : '');
@@ -551,7 +517,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         // ⚠️ A SAVED SCREEN MUST CARRY THE RANKING IT WAS SAVED WITH. Omitting these stored an
         // Insider Clusters screen that reloaded ranked by distinct buyers alone — the same rows in a
         // different order, with nothing to tell the user their saved screen had been reordered.
-        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, sort2, dir2, view, ticker }) });
+        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, sort2, dir2, view, ticker, ...(view === 'Custom' ? { customColumns: columns } : {}) }) });
       if (r.status === 401) { setNeedsLogin(true); setNotice('Sign in, then select Save again.'); return; }
       const j = r.ok ? await r.json() : null;
       if (!Array.isArray(j?.saved)) throw Error('Save failed');
@@ -565,7 +531,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // never invented for a screen that never had one.
   const loadSaved = (s) => restore(screenQuery({ filters: s.filters || {}, sort: s.sortBy || 'insiderNet90d',
     dir: s.sortDir || 'desc', sort2: s.sort2 || null, dir2: s.dir2 || null,
-    view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
+    view: s.view || 'Overview', ticker: s.ticker || '', page: 0, columns: s.columns?.screenerLayout }));
   const copyLink = async () => {
     const link = new URL(href, window.location.origin).href;
     try { await navigator.clipboard.writeText(link); setNotice('Screen link copied.'); }
@@ -579,11 +545,12 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // Freshen the VISIBLE page's price/change/volume via the entitlement-aware quotes API (Pro=real-time,
   // Free=delayed). Provider-agnostic (Polygon now, Twelve Data later). Runs once per page/filter change.
   useEffect(() => {
+    setPrices({});
     const need = (data?.rows || []).map((r) => r.ticker).slice(0, 80);
     if (!need.length) return;
     let alive = true;
     fetch(`/api/quotes?symbols=${encodeURIComponent(need.join(','))}`, { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive && j) setPrices((p) => ({ ...p, ...j })); }).catch(() => {});
+      .then((r) => (r.ok ? r.json() : null)).then((j) => { if (alive && j) setPrices(j); }).catch(() => {});
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
@@ -592,13 +559,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // `pro` is null this yields the non-Pro set, which is the fail-closed direction: a gated column must
   // never appear before entitlement is known.
   // Every column is public: passed as a literal so there is no state to resolve and nothing to flash.
-  const cols = visibleCols(view, true);
   const rank = data?.sortRefused ? 'marketCap' : sort;
-  if (COL[rank] && !cols.includes(rank)) cols.unshift(rank);
-  for (const key of Object.keys(filters)) {
-    const field = ({ priceVsSma200: 'sma200', near52wHigh: 'hi52', near52wLow: 'lo52' })[key] || key;
-    if (Object.hasOwn(COL, field) && !cols.includes(field)) cols.push(field);
-  }
+  const cols = resultColumns(view, columns, rank, filters);
+  let tickerError = '';
+  try { parseTickerSearch(ticker); } catch (e) { tickerError = e.message; }
   const ignored = [...new Set([...(data?.droppedFilters || []), ...Object.keys(filters).filter(k => meta && !meta[k]?.available)])];
   const criteria = evidenceCriteria(filters, ignored);
   // A query change can render before its fetch effect starts. Never explain the previous
@@ -614,6 +578,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     const d = meta?.[key]; if (!d) return key;
     const opt = (d.opts || []).find((o) => JSON.stringify(o.cond) === JSON.stringify(cond));
     if (opt) return `${d.label}: ${opt.label}`;
+    if (cond.contains != null) return d.label + ' · contains ' + String(cond.contains);
     if (cond.eq != null) return d.label + ' · ' + String(cond.eq);
     if (cond.pct != null) return d.label + ' · ' + cond.pct + '%';
     if (cond.op) return d.label + ' · ' + cond.op;
@@ -638,10 +603,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               volume over the average — computed from end-of-day bars by the nightly screener job.
               The column was unlabelled, which let "Rel Vol" read as the live intraday measure the
               product deliberately does not have. The label is the whole fix; the number is sound. */}
-          <span title="Columns are computed from the last completed session's end-of-day bars."
+          <span title="Screening, sort and export use completed-session values. The smaller Latest quote follows your price access tier."
             style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 9, fontWeight: 700, letterSpacing: '0.6px',
               color: C.dim, border: `1px solid ${C.border2}`, borderRadius: 3, padding: '1px 6px', marginRight: 4 }}>
-            END OF DAY
+            COMPLETED SESSION
           </span>
           <select onChange={(e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ''; }} style={selStyle} defaultValue="">
             <option value="">Presets…</option>
@@ -679,11 +644,11 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               ordered by Mkt Cap
             </span>
           )}
-          <input value={ticker} aria-label="Ticker prefix" onChange={(e) => { setPage(0); setTicker(e.target.value.trim().toUpperCase()); }} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
+          <input value={ticker} aria-label="Ticker prefix or comma-separated ticker list" onChange={(e) => { setPage(0); setTicker(e.target.value.toUpperCase()); }} placeholder="AAPL, MSFT…" title="One ticker: prefix search. Multiple tickers: exact matches." style={{ ...inputStyle, width: 155, maxWidth: '100%' }} />
           <button onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
           <button onClick={clearAll} style={{ background: 'transparent', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>Reset</button>
           <button type="button" style={{ ...selStyle, cursor: 'pointer' }} onClick={copyLink}>Copy link</button>
-          <button disabled={saving} onClick={saveScreener} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 5, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
+          <button disabled={saving || !!tickerError} onClick={saveScreener} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 5, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>
         </div>
       </div>
 
@@ -746,7 +711,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                 </div>
               );
             })}
-            <div style={{ marginTop: 4, fontSize: 9.5, color: C.dim }}>◆ = Catalyst Pit signal (live) · soon = awaiting market-data feed · * = subset of tickers</div>
+            <div style={{ marginTop: 4, fontSize: 9.5, color: C.dim }}>◆ = Catalyst Pit filing research · Missing metrics are not treated as zero</div>
           </div>
         </div>
       )}
@@ -754,7 +719,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
       {/* ACTIVE CHIPS + COUNTS */}
       <div style={{ maxWidth: 1760, margin: '0 auto', padding: '7px 20px 0', display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
         <span style={{ fontSize: 12, color: C.muted, fontWeight: 600 }}>Active: {activeChips.length}</span>
-        <span style={{ fontSize: 12, color: C.ink, fontWeight: 700 }} className="cp-num">{loading ? '…' : `${total.toLocaleString()} stocks`}</span>
+        <span style={{ fontSize: 12, color: C.ink, fontWeight: 700 }} className="cp-num">{loading ? '…' : `${total.toLocaleString()} results`}</span>
         {activeChips.map(([key, cond]) => (
           <span key={key} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: C.greenLight, border: `1px solid ${C.greenBorder}`, borderRadius: 14, padding: '4px 10px', fontSize: 11, color: C.green, fontWeight: 600 }}>
             {chipLabel(key, cond)}
@@ -778,7 +743,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
           // null-handling existed only to avoid showing and then withdrawing a "· Pro" mark.
           return (
             <button key={v} type="button"
-              onClick={() => setView(v)}
+              onClick={() => { setView(v); setEditColumns(v === 'Custom'); }}
               style={{ fontSize: 10.5, fontWeight: 600, padding: '3px 10px', borderRadius: 5,
                 cursor: 'pointer', border: 'none',
                 background: view === v ? C.green : 'transparent',
@@ -790,9 +755,31 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         })}
       </div>
 
+      {view === 'Custom' && (
+        <div style={{ maxWidth: 1760, margin: '8px auto', padding: '0 20px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+            <button style={{ ...selStyle, cursor: 'pointer' }} onClick={() => setEditColumns(v => !v)} aria-expanded={editColumns}>Choose columns {editColumns ? '▾' : '▸'}</button>
+            <span style={{ fontSize: 11, color: C.muted }}>{columns.length}/{MAX_CUSTOM_COLUMNS} selected · Ticker, sort and active filter columns stay visible.</span>
+            <button style={{ ...selStyle, cursor: 'pointer' }} onClick={() => setColumns([...DEFAULT_CUSTOM_COLUMNS])}>Reset columns</button>
+          </div>
+          {editColumns && <div {...NO_ADS} style={{ marginTop: 8, padding: 12, background: C.white, border: `1px solid ${C.border}`, borderRadius: 6 }}>
+            <input aria-label="Find columns" value={columnSearch} onChange={e => setColumnSearch(e.target.value)} placeholder="Find columns…" style={{ ...inputStyle, maxWidth: '100%', marginBottom: 8 }} />
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(180px, 100%), 1fr))', gap: 5 }}>
+              {Object.entries(COL).filter(([, c]) => c.label.toLowerCase().includes(columnSearch.toLowerCase())).map(([key,c]) =>
+                <label key={key} style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 12, color: C.text }}>
+                  <input type="checkbox" checked={columns.includes(key)} disabled={columns.includes(key) ? columns.length === 1 : columns.length >= MAX_CUSTOM_COLUMNS}
+                    onChange={e => setColumns(prev => customColumns(e.target.checked ? [...prev,key] : prev.filter(k => k !== key)))} />{c.label}
+                </label>)}
+            </div>
+            <button onClick={() => setEditColumns(false)} style={{ ...selStyle, marginTop: 10, cursor: 'pointer' }}>Done</button>
+          </div>}
+        </div>
+      )}
+      {tickerError && <div role="alert" style={{ padding: '8px 20px', color: C.red }}>{tickerError}</div>}
+
       {/* RESULTS — absent entirely while a link's filters are unreadable, because a ranked list is
           a claim and we have no screen to make one about. */}
-      {!linkError && (
+      {!linkError && !tickerError && (
       <div style={{ maxWidth: 1760, margin: '8px auto', padding: '0 20px 40px' }}>
         {/* ⚠️ data-cp-noads — a sortable table of securities is a single continuous claim, and an
             advertisement between two rows is a row that is not a security. See lib/adsense.mjs. */}
@@ -806,7 +793,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: C.surface, borderBottom: `1px solid ${C.border}` }}>
-                  <th onClick={() => toggleSort('ticker')} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 9, color: sort === 'ticker' ? C.green : C.dim, letterSpacing: '0.6px', cursor: 'pointer', whiteSpace: 'nowrap' }}>TICKER{sort === 'ticker' ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</th>
+                  <th onClick={() => toggleSort('ticker')} style={{ position: 'sticky', left: 0, zIndex: 2, background: C.surface, padding: '9px 14px', textAlign: 'left', fontSize: 9, color: sort === 'ticker' ? C.green : C.dim, letterSpacing: '0.6px', cursor: 'pointer', whiteSpace: 'nowrap' }}>TICKER{sort === 'ticker' ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</th>
                   {cols.map((ck) => { const c = COL[ck]; return (
                     <th key={ck} title={ck === 'marketCap' ? 'Estimated issuer common-equity value from reported shares and licensed closing prices; documented class and ADS conversion ratios may be used. A dash means unavailable.' : undefined} onClick={() => toggleSort(c.sort)} style={{ padding: '9px 14px', textAlign: c.align || 'left', fontSize: 9, color: sort === c.sort && c.sort ? C.green : C.dim, letterSpacing: '0.6px', cursor: c.sort ? 'pointer' : 'default', whiteSpace: 'nowrap' }}>
                       {c.pit && <span style={{ color: C.green }}>◆</span>}{c.label.toUpperCase()}{c.sort && sort === c.sort ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}
@@ -820,10 +807,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                   : rows.length === 0 ? <tr><td colSpan={cols.length + 1} style={{ padding: '40px 14px', textAlign: 'center', color: C.muted, fontSize: 13 }}>No stocks match these filters. Widen them or clear a chip.</td></tr>
                   : rows.map((r0) => {
                     const pr = prices[r0.ticker];
-                    const r = pr ? { ...r0, price: pr.price ?? r0.price, changePct: pr.changePct ?? r0.changePct, volume: pr.volume ?? r0.volume } : r0;
+                    const r = r0;
                     return (
                     <tr key={r.ticker} className="row-hov" onClick={() => router.push(`/ticker/${encodeURIComponent(r.ticker)}`)} style={{ borderBottom: `1px solid ${C.surface}`, cursor: 'pointer' }}>
-                      <td className="cp-tkr" style={{ padding: '10px 14px', fontSize: 13, fontWeight: 700, color: C.green, whiteSpace: 'nowrap' }}
+                      <td className="cp-tkr" style={{ position: 'sticky', left: 0, zIndex: 1, background: C.white, padding: '10px 14px', fontSize: 13, fontWeight: 700, color: C.green, whiteSpace: 'nowrap' }}
                         {...bindHover(r.ticker)}>
                         {/* ⚠️ A REAL ANCHOR, INSIDE THE STILL-CLICKABLE ROW. The row's onClick is what
                             a reader uses and it is unchanged; what it is not is a link, so the
@@ -840,7 +827,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                       </td>
                       {cols.map((ck) => { const c = COL[ck]; const v = r[ck];
                         const color = c.color && typeof v === 'number' ? (v > 0 ? C.green : v < 0 ? C.red : C.text) : C.text;
-                        return <td key={ck} className={typeof v === 'number' ? 'cp-num' : undefined} style={{ padding: '10px 14px', textAlign: c.align || 'left', fontSize: 12.5, color, maxWidth: ck === 'company' ? 220 : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.fmt(v)}</td>;
+                        return <td key={ck} className={typeof v === 'number' ? 'cp-num' : undefined} style={{ padding: '10px 14px', textAlign: c.align || 'left', fontSize: 12.5, color, maxWidth: ck === 'company' ? 220 : undefined, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.fmt(v)}{ck === 'price' && pr?.price != null && Number.isFinite(Number(pr.price)) && Number(pr.price) !== Number(v) && <div title="Latest eligible quote; not used for screening or ranking" style={{ fontSize: 10, color: C.muted, marginTop: 3 }}>Latest {price(pr.price)}</div>}</td>;
                       })}
                     </tr>
                     );
@@ -878,7 +865,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               — which is a statement about what has been publicly disclosed, not a claim that
               informed money is positioned or that the ticker will outperform. The filter and its
               calculation are unchanged; only the label is. */}
-          Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Available filters are enabled; metrics without coverage are marked unavailable. Not investment advice.
+          Screening, sorting and CSV use completed-session values. Latest quotes, when shown below Close, follow your price access tier. A dash means unavailable, not zero. ◆ indicates Catalyst Pit filing research.
         </div>
 
         {/* ⚠️ BELOW THE TOOL, NOT ABOVE IT. Somebody arriving on /screener to screen stocks must
