@@ -808,7 +808,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                 <tr style={{ background: C.surface, borderBottom: `1px solid ${C.border}` }}>
                   <th onClick={() => toggleSort('ticker')} style={{ padding: '9px 14px', textAlign: 'left', fontSize: 9, color: sort === 'ticker' ? C.green : C.dim, letterSpacing: '0.6px', cursor: 'pointer', whiteSpace: 'nowrap' }}>TICKER{sort === 'ticker' ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}</th>
                   {cols.map((ck) => { const c = COL[ck]; return (
-                    <th key={ck} onClick={() => toggleSort(c.sort)} style={{ padding: '9px 14px', textAlign: c.align || 'left', fontSize: 9, color: sort === c.sort && c.sort ? C.green : C.dim, letterSpacing: '0.6px', cursor: c.sort ? 'pointer' : 'default', whiteSpace: 'nowrap' }}>
+                    <th key={ck} title={ck === 'marketCap' ? 'Estimated issuer common-equity value from reported shares and licensed closing prices; documented class and ADS conversion ratios may be used. A dash means unavailable.' : undefined} onClick={() => toggleSort(c.sort)} style={{ padding: '9px 14px', textAlign: c.align || 'left', fontSize: 9, color: sort === c.sort && c.sort ? C.green : C.dim, letterSpacing: '0.6px', cursor: c.sort ? 'pointer' : 'default', whiteSpace: 'nowrap' }}>
                       {c.pit && <span style={{ color: C.green }}>◆</span>}{c.label.toUpperCase()}{c.sort && sort === c.sort ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}
                     </th>
                   ); })}

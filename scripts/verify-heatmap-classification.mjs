@@ -117,12 +117,12 @@ if (process.argv.includes('--live')) {
   try {
     const [r] = await sql.unsafe(`
       with pop as (
-        select coalesce(s.market_cap, m.market_cap)::float8 mcap,
+        select s.market_cap::float8 mcap,
                (coalesce(s.sector, m.sector) is null or trim(coalesce(s.sector, m.sector)) = '') unc
           from screener_stocks s
           left join screener_meta m on m.ticker = s.ticker
           ${RESOLVED_ASSET_TYPE_JOIN}
-         where coalesce(s.market_cap, m.market_cap) > 0
+         where s.market_cap > 0
            and ${HEATMAP_ELIGIBLE_SQL}
       )
       select count(*)::int securities, count(*) filter (where unc)::int unc,
@@ -145,7 +145,7 @@ if (process.argv.includes('--live')) {
       select count(*)::int n from screener_stocks s
         left join screener_meta m on m.ticker = s.ticker
         ${RESOLVED_ASSET_TYPE_JOIN}
-       where coalesce(s.market_cap, m.market_cap) > 0
+       where s.market_cap > 0
          and ${HEATMAP_ELIGIBLE_SQL}
          and coalesce(s.asset_type, a.asset_type) in ('NOTE','CEF','PFD','WARRANT','UNIT','RIGHT','ETN','ETF')`);
     ok('no note, preferred, warrant, unit, right or fund is eligible for the board', notes[0].n === 0, String(notes[0].n));

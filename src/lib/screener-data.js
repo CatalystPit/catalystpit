@@ -3,6 +3,8 @@ import { db } from './db';
 import { insiderTrades, congressTrades, fundHoldings, fundFilings, eightkFilings, shortInterest, tickerDailyCandles, screenerStocks, screenerMeta, screenerFundamentals, tickerInstitutionalOwnership } from './schema';
 import { LICENSED_CANDLE_SOURCES_SQL, servableMetaSource } from './licensing/providers.mjs';
 import { loadSecurityTypes } from './market/security-type-ingest.mjs';
+import { singleSecurityCap, singleCommonListings, commonCapEligible, CAP_REFERENCE_TICKERS, referencePriceRequests, splitEvidenceOk, reviewedCaps, publishedCap } from './market/market-cap-authority.mjs';
+import { lastCompletedSession } from './market/market-session.mjs';
 // ⚠️ ONE RSI FOR THE SCREENER AND THE CHART. This file had a second, different formula; see below.
 import { rsiLatest } from './chart/chart-indicators.mjs';
 
@@ -396,7 +398,7 @@ const SEC_META_UA = { 'User-Agent': 'CatalystPit Research contact@catalystpit.co
  */
 export const SCREENER_META_SOURCE = 'sec+tiingo';
 
-async function fetchDetail(t, { index = null } = {}) {
+async function fetchDetail(t, { index = null, types, singles } = {}) {
   try {
     const idx = index || await secTickerIndex();
     const cik = idx?.get(String(t).toUpperCase());
@@ -415,46 +417,36 @@ async function fetchDetail(t, { index = null } = {}) {
     const sicCode = Number.isFinite(sic) && sic > 0 ? sic : null;
 
     // Shares outstanding: the most recently reported cover-page figure.
-    let sharesOut = null;
+    let sharesOut = null, sharesAsOf = null;
     try {
       if (shR.ok) {
         const units = (await shR.json())?.units || {};
-        const arr = units.shares || Object.values(units)[0] || [];
+        const arr = units.shares || [];
         const newest = arr.filter((x) => Number.isFinite(x?.val) && x.val > 0)
           .sort((a, b) => String(a.end || '').localeCompare(String(b.end || '')))
           .pop();
         sharesOut = newest ? newest.val : null;
+        sharesAsOf = newest?.end ?? null;
       }
     } catch { /* an absent cover-page fact is an absent field, not a failure */ }
 
-    // ⚠️ A SHARE COUNT AND A PRICE MUST DESCRIBE THE SAME INSTRUMENT, AND FOR AN ADR THEY DO NOT.
-    //
-    // This produced a market capitalisation of $11.8 TRILLION for TSM — roughly twice the largest company
-    // that has ever existed, and comfortably the most confident-looking wrong number in this whole change.
-    // The cause is structural rather than arithmetic: SEC's dei:EntityCommonStockSharesOutstanding reports
-    // the registrant's ORDINARY shares, while the US-listed line is an American Depositary Share
-    // representing some multiple of them (five, for TSM). Multiplying ordinary shares by the ADS price
-    // overstates the result by exactly the depositary ratio, and that ratio appears nowhere in SEC data.
-    //
-    // A foreign private issuer files 20-F or 40-F rather than 10-K/10-Q, and the form list is already in
-    // the submissions payload fetched above — so the guard costs no extra request. Their market cap is
-    // left NULL, which the Screener and the ticker page already render as an em dash.
-    //
-    // ⚠️ AND IT IS A WHITELIST ON THE DOMESTIC FORMS, not a blacklist on the foreign ones. A registrant
-    // that files neither is an unknown shape, and an unknown shape should not get a number.
+    // Undimensioned SEC counts are only usable for a single positively identified domestic
+    // common listing. Reviewed multi-class and ADS issuers are calculated at the nightly
+    // licensed session by market-cap-authority.mjs; this metadata pass cannot overwrite them.
     const recentForms = new Set(j?.filings?.recent?.form || []);
     const filesDomestic = recentForms.has('10-K') || recentForms.has('10-Q');
     const filesForeign = recentForms.has('20-F') || recentForms.has('40-F');
 
     // Market cap from the last LICENSED close. A Polygon row still on disk must not sneak in here.
     let marketCap = null;
-    if (sharesOut > 0 && filesDomestic && !filesForeign) {
+    if (sharesOut > 0 && filesDomestic && !filesForeign && singles?.has(t) && !CAP_REFERENCE_TICKERS.has(t)) {
       const px = await db.execute(sql`
-        select close from ticker_daily_candles
-         where ticker = ${t} and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+        select close, date::text as date from ticker_daily_candles
+         where ticker = ${t} and date <= ${lastCompletedSession()}::date and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
          order by date desc limit 1`);
-      const close = Number((px.rows ?? px)[0]?.close);
-      if (Number.isFinite(close) && close > 0) marketCap = sharesOut * close;
+      const bar = (px.rows ?? px)[0];
+      marketCap = singleSecurityCap({price:bar?.close,priceDate:bar?.date,shares:sharesOut,sharesAsOf,
+        filesDomestic,filesForeign,assetType:types?.get(t),singleCommon:singles?.has(t)});
     }
 
     // Trailing annual dividend from the licensed provider's corporate actions.
@@ -524,12 +516,14 @@ export async function backfillMeta({ cap = 6000, concurrency = 4, staleDays = 14
   const secIndex = await secTickerIndex();
   if (!secIndex) return { error: 'SEC ticker index unavailable — nothing written' };
 
+  const types = await loadSecurityTypes();
+  const singles = singleCommonListings(secIndex,types);
   const rows = [];
   for (let i = 0; i < need.length; i += concurrency) {
     // ⚠️ THE SEC TICKER INDEX IS RESOLVED ONCE AND PASSED IN. .map(fetchDetail) handed the array
     // INDEX to the second parameter, which was harmless only because the helper memoises the index
     // internally. Being explicit costs nothing and removes the trap.
-    const got = await Promise.all(need.slice(i, i + concurrency).map((t) => fetchDetail(t, { index: secIndex })));
+    const got = await Promise.all(need.slice(i, i + concurrency).map((t) => fetchDetail(t, { index: secIndex, types, singles })));
     // Every row written here is SEC-sourced plus a licensed close, so it earns a provenance.
     got.forEach((d) => { if (d) rows.push({ ...d, source: SCREENER_META_SOURCE, updatedAt: new Date() }); });
   }
@@ -558,7 +552,8 @@ export async function backfillMeta({ cap = 6000, concurrency = 4, staleDays = 14
       // The lesson did not generalise to its three neighbours in the same statement; it does now.
       // Restoring the lost labels needs a classification source and is a separate piece of work —
       // this stops the loss.
-      set: { marketCap: sql`excluded.market_cap`, sector: sql`excluded.sector`, industry: sql`excluded.industry`, sicCode: sql`excluded.sic_code`, exchange: sql`excluded.exchange`, assetType: sql`coalesce(excluded.asset_type, screener_meta.asset_type)`, country: sql`coalesce(excluded.country, screener_meta.country)`, sharesOut: sql`excluded.shares_out`, annualDividend: sql`excluded.annual_dividend`, ipoDate: sql`coalesce(excluded.ipo_date, screener_meta.ipo_date)`, name: sql`coalesce(excluded.name, screener_meta.name)`, source: sql`excluded.source`, updatedAt: sql`now()` },
+      set: { marketCap: sql`case when excluded.ticker = any(${sql.raw(textArrayLiteral([...CAP_REFERENCE_TICKERS]))})
+        and screener_meta.source = ${SCREENER_META_SOURCE} then screener_meta.market_cap else excluded.market_cap end`, sector: sql`excluded.sector`, industry: sql`excluded.industry`, sicCode: sql`excluded.sic_code`, exchange: sql`excluded.exchange`, assetType: sql`coalesce(excluded.asset_type, screener_meta.asset_type)`, country: sql`coalesce(excluded.country, screener_meta.country)`, sharesOut: sql`excluded.shares_out`, annualDividend: sql`excluded.annual_dividend`, ipoDate: sql`coalesce(excluded.ipo_date, screener_meta.ipo_date)`, name: sql`coalesce(excluded.name, screener_meta.name)`, source: sql`excluded.source`, updatedAt: sql`now()` },
     });
     saved += batch.length;
   }
@@ -935,7 +930,7 @@ async function licensedEod() {
   // Counts per recent date, so a date can be judged against its neighbours rather than in isolation.
   const ds = await db.execute(sql`
     select date::text as date, count(*)::int as n from ticker_daily_candles
-     where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+     where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date <= ${lastCompletedSession()}::date
      group by date order by date desc limit 30`);
   const counted = (ds.rows ?? ds).map((r) => ({ date: r.date, n: Number(r.n) }));
   if (!counted.length) return null;
@@ -1586,6 +1581,26 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   mark('enrich');
   // Market-wide licensed closes and daily volume statistics.
   const poly = await licensedEod();
+  const splitChecks = new Map();
+  if (poly) {
+    await optional('market-cap-split-evidence', PHASE_WALLS.technicals - 25_000, async () => {
+      const { getDailyBars } = await import('./market/tiingo.mjs');
+      const requests = referencePriceRequests(poly.date).filter(r => poly.map.get(r.ticker)?.price > 0);
+      const deadline = Date.now() + 12_000;
+      for (let i=0;i<requests.length && Date.now()<deadline;i+=8) {
+        await Promise.all(requests.slice(i,i+8).map(async r=>{
+          try {
+            const result=await getDailyBars(r.ticker,{from:r.from,to:r.to});
+            splitChecks.set(r.ticker,splitEvidenceOk(result,r.from,r.to));
+          } catch { splitChecks.set(r.ticker,false); }
+        }));
+      }
+    }, null);
+  }
+  const capReview = reviewedCaps({session:poly?.date,prices:poly?.map??new Map(),types:typeByT,splitChecks});
+  console.log('[screener] reviewed market-cap coverage',JSON.stringify({
+    usable:[...capReview.caps.values()].filter(v=>v!=null).length,total:capReview.caps.size,reasons:capReview.reasons,
+  }));
 
   // Every ticker that has ever had a candle, from any source. This read is not new — it has always
   // been here to widen the universe — and it is now ALSO what bounds the staleness lookup below.
@@ -1829,7 +1844,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
         eligible: liquid && typeByT.get(t) === 'Stock' && (stale.lastClose ?? 0) >= 1,
       });
     }
-    const mcap = m?.marketCap ?? null;
+    const mcap = publishedCap(t,typeByT.get(t),m?.marketCap,capReview.caps);
     const ev = (mcap != null) ? mcap + (fd?.totalDebt || 0) - (fd?.cash || 0) : null;   // enterprise value
     return {
       // NEVER m?.industry. An industry description is not a company name, and null is the honest
@@ -2061,6 +2076,16 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // NOT wrapped in optional(): it is small, it is three statements per entry, and a rebuild that
   // silently skipped it would republish the stale name under a green heartbeat, which is the exact
   // failure being fixed. It throws, and the cron records the failure.
+  // Publish the reviewed issuer caps to approved metadata too, for consumers that still read it.
+  // A failed or expired reference is explicitly null. Other fields are not touched.
+  const capsToWrite = new Map(capReview.caps);
+  for (const r of metaRows) {
+    if (!CAP_REFERENCE_TICKERS.has(r.ticker) && r.marketCap > 0 && !commonCapEligible(typeByT.get(r.ticker))) capsToWrite.set(r.ticker,null);
+  }
+  const capValues = [...capsToWrite].map(([ticker,cap])=>sql`(${ticker},${cap}::double precision)`);
+  for (let i=0;i<capValues.length;i+=300) await db.execute(sql`
+    update screener_meta m set market_cap=v.cap from (values ${sql.join(capValues.slice(i,i+300),sql`, `)}) v(ticker,cap)
+    where m.ticker=v.ticker and m.source=${SCREENER_META_SOURCE}`);
   const corpActions = await applyCorporateActions(db, sql);
   if (corpActions.length) console.log(`[screener] corporate actions applied: ${JSON.stringify(corpActions)}`);
 
@@ -2097,6 +2122,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
     universe: tickers.length, upserts, pruned, technicals: tech.size, metaWithheld, fundWithheld,
     relativeVolumeRows: poly ? rowsOut.filter(r => r.relVol != null).length : null,
     licensedEod: poly ? poly.map.size : 0, eodSession: poly?.date || null, quoted, tableCount: n, snapshot,
+    marketCapReview: {available:[...capReview.caps.values()].filter(v=>v!=null).length,
+      total:capReview.caps.size,reasons:capReview.reasons,expiring:capReview.expiring},
     staleness, phase, skipped, ms: elapsed(),
   };
 }

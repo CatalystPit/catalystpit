@@ -510,7 +510,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
               securities: a wide gap between the two means the move is concentrated in the sector&rsquo;s largest
               names. Securities with no market capitalization or no return for this window are excluded from
               the weighted figure, which is why a sector&rsquo;s security count can exceed its advancing and
-              declining counts. Market capitalization is reference data from the screener tables, not a price.
+              declining counts. Market caps use reported shares and licensed closing prices; unlisted share classes and depositary shares may be valued using documented conversion ratios. Figures are estimates of issuer equity value, not live prices.
             </caption>
             <thead>
               <tr>

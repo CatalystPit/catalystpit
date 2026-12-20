@@ -121,20 +121,20 @@ export async function heatmapUniverse(limit = 500, index = null) {
     select s.ticker,
            coalesce(s.company, i.name, m.name) as company,
            coalesce(s.sector, m.sector) as sector,
-           coalesce(s.market_cap, m.market_cap) as market_cap,
+           s.market_cap as market_cap,
            s.avg_vol
       from screener_stocks s
       left join screener_meta     m on m.ticker = s.ticker
       left join security_identity i on i.ticker = s.ticker
       ${sql.raw(RESOLVED_ASSET_TYPE_JOIN)}
-     where ${index ? sql`true` : sql`coalesce(s.market_cap, m.market_cap) > 0`}
+     where ${index ? sql`true` : sql`s.market_cap > 0`}
        -- ⚠️ THE RESOLVED TYPE, NOT screener_meta's STALE COPY. See heatmap-universe.mjs: that
        -- column disagrees with the venue's own symbol directory on 6,000+ securities and cannot be
        -- corrected, so filtering on it put 7.75% notes, SPAC units, warrants and closed-end funds
        -- on a board of operating companies — and they carried almost all of the missing sector
        -- weight, because an instrument that is not a company has no sector to find.
        and ${membership}
-     order by coalesce(s.market_cap, m.market_cap) desc
+     order by s.market_cap desc nulls last
      limit ${fetchLim}`);
 
   const rows = (res.rows ?? res).map((r) => ({
