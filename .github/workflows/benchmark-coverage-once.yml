@@ -1,0 +1,26 @@
+name: Benchmark coverage diagnostics
+on:
+  push:
+    branches: ['verify/heatmap-benchmark-coverage']
+permissions:
+  contents: read
+jobs:
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      PREVIEW_URL: https://catalystpit-git-product-heatma-f7d465-bcoghill88-7673s-projects.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Show exact coverage and verify API
+        run: |
+          for id in sp500 nasdaq100 dow; do
+            curl -fsS --max-time 45 "$PREVIEW_URL/api/heatmap/performance?universe=$id&timeframe=1D" | node -e 'let s="";process.stdin.on("data",c=>s+=c);process.stdin.on("end",()=>{const d=JSON.parse(s);console.log(JSON.stringify({membership:d.membership,counts:d.counts,first:d.rows?.slice(0,4),error:d.error}))})'
+          done
+          node scripts/verify-heatmap-index-api.mjs
+      - name: Desktop and mobile interaction
+        if: always()
+        run: node scripts/verify-heatmap-interaction-browser.mjs
