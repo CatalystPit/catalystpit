@@ -7,6 +7,7 @@ import { getDailyBars, getSecurity } from './tiingo.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from './candles.mjs';
 import { lastCompletedSession, isTradingDay } from './market-session.mjs';
 import { APPEND_SOURCE, SEED_LOOKBACK_DAYS } from './eod-append.mjs';
+import { analyzeSeries } from '../price-continuity.mjs';
 import { matchingSeedIdentity, sameVendorSymbol, planHistoryRepair } from './history-repair-plan.mjs';
 import targets from './history-repair-targets.json' with {type:'json'};
 
@@ -76,7 +77,41 @@ export async function applyVerifiedHistoryRepair({ticker,snapshot,plan,seed=fals
   const check=await readStoredHistory(ticker);
   const byDate=new Map(check.bars.map(b=>[b.date,b]));
   const verified=plan.rows.every(r=>{const b=byDate.get(r.date);return b&&b.source===APPEND_SOURCE&&['open','high','low','close','volume'].every(k=>Math.abs(Number(b[k])-r[k])<=Math.max(1e-6,Math.abs(r[k])*1e-8));});
-  return {ticker,result:verified?(seed?'seed_verified':'repair_verified'):'readback_mismatch',written:Number(result.written)};
+  if (!verified) return {ticker,result:'readback_mismatch',written:Number(result.written)};
+  // The chart inspects its current series, but evidence-reaction calculations also consult the
+  // persisted continuity verdict. Refresh that derived verdict on just this verified ticker;
+  // a vendor-confirmed genuine break is retained, not automatically cleared.
+  try {
+    const a=analyzeSeries(check.bars);
+    const breaks=a.breaks.map(b=>({date:b.date,kind:b.kind,ratio:b.ratio,anomaly:b.anomaly,before_level:b.before,after_level:b.after,gap_days:b.gap}));
+    const [quality]=await queryRows(sql`
+      with incoming as (
+        select * from jsonb_to_recordset(${JSON.stringify(breaks)}::jsonb)
+          as x(date date,kind text,ratio float8,anomaly float8,before_level float8,after_level float8,gap_days integer)
+      ), proof as (
+        select ${fingerprint} as hash from ticker_daily_candles where ticker=${ticker}
+      ), removed as (
+        delete from ticker_price_breaks where ticker=${ticker} and break_date not in(select date from incoming)
+        and (select hash from proof)=${check.hash}
+      ), upserted as (
+        insert into ticker_price_breaks(ticker,break_date,kind,ratio,anomaly,before_level,after_level,gap_days)
+        select ${ticker},date,kind,ratio,anomaly,before_level,after_level,gap_days from incoming
+        where (select hash from proof)=${check.hash}
+        on conflict(ticker,break_date) do update set kind=excluded.kind,ratio=excluded.ratio,
+         anomaly=excluded.anomaly,before_level=excluded.before_level,after_level=excluded.after_level,gap_days=excluded.gap_days
+      ), verdict as (
+        insert into ticker_price_quality(ticker,usable,reason,last_break,break_count,bars,level,scanned_at)
+        select ${ticker},${a.usable},${a.reason},${a.lastBreak}::date,${a.breaks.length},${a.bars},${a.level},now()
+          where (select hash from proof)=${check.hash}
+        on conflict(ticker) do update set usable=excluded.usable,reason=excluded.reason,last_break=excluded.last_break,
+          break_count=excluded.break_count,bars=excluded.bars,level=excluded.level,scanned_at=excluded.scanned_at
+        returning ticker
+      ) select count(*)::int as written from verdict`);
+    if (quality.written!==1) return {ticker,result:'price_verified_quality_pending',written:Number(result.written)};
+    return {ticker,result:seed?'seed_verified':'repair_verified',written:Number(result.written),remainingBreaks:a.breaks.length};
+  } catch {
+    return {ticker,result:'price_verified_quality_pending',written:Number(result.written)};
+  }
 }
 export async function runApprovedHistoryRepair({budgetMs=160000,limit=70}={}) {
   const through=lastCompletedSession();

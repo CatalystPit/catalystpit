@@ -261,6 +261,7 @@ const plan2=planHistoryRepair({ticker:'AAA',stored:nowSnap.bars,vendor:repairedB
 const done=await applyVerifiedHistoryRepair({ticker:'AAA',snapshot:nowSnap,plan:plan2});
 ok('actual update is atomic and read back',done.result==='repair_verified' && done.written===1);
 const finalSnap=await readStoredHistory('AAA');
+ok('continuity result is refreshed with the corrected candles', (await rows("select bars from ticker_price_quality where ticker='AAA'"))[0]?.bars===snap.bars.length);
 ok('corrected row matches vendor and every other date remains',finalSnap.bars.length===snap.bars.length &&
   Math.abs(finalSnap.bars[40].open-repairedBars[40].open)<1e-9);
 const seedBars=repairedBars.slice(-25).map(b=>({...b,ticker:'EEE'}));
