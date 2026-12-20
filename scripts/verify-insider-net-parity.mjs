@@ -114,10 +114,14 @@ ok('⚠️ and nothing in the rule reads market_cap', !/market_cap|marketCap/.te
 // Bounded, read-only: one aggregate over the 90-day window, which is the query the rebuild runs.
 section('6. the figures, against production');
 const s = neon(process.env.DATABASE_URL);
-const AGG = `
-  select w.ticker, ${netSql('w')}::numeric as net, ${valueWithheldSql('w')}::int as withheld
-    from (${gatedTradesSql({ since: 'current_date - 90', sources: SRC, where: 'and t.total_value > 0' })}) w
+// Compute the legacy counterfactual from the SAME eligible raw rows, not from
+// screener_stocks (which is now correctly rebuilt and must not stay broken for CI).
+const aggregate = (since, where) => `
+  select w.ticker, ${netSql('w')}::numeric as net, ${valueWithheldSql('w')}::int as withheld,
+         sum(case when upper(w.action) = 'BUY' then w.total_value else -w.total_value end)::numeric as legacy_net
+    from (${gatedTradesSql({ since, sources: SRC, where })}) w
    group by w.ticker`;
+const AGG = aggregate('current_date - 90', 'and t.total_value > 0');
 const t0 = performance.now();
 const rows = await s.query(AGG);
 const ms = Math.round(performance.now() - t0);
@@ -125,9 +129,11 @@ const byT = new Map(rows.map((r) => [r.ticker, r]));
 ok('the corrected aggregate runs as one statement over the whole window',
   rows.length > 1000, `${rows.length} tickers in ${ms} ms`);
 
-const live = new Map((await s.query(
-  `select ticker, insider_net_90d from screener_stocks where insider_net_90d is not null`))
-  .map((r) => [r.ticker, Number(r.insider_net_90d)]));
+// Known filing regressions are historical evidence, not a moving 90-day sample.
+// Limit this fixed-window probe to the named four tickers; the live market aggregate above remains.
+const historical = new Map((await s.query(aggregate("'2026-09-20'::date",
+  "and t.total_value > 0 and t.transaction_date <= '2026-12-19'::date and t.ticker in ('LONA','LOOP','UUU','PAM')")))
+  .map(r => [r.ticker,r]));
 // ⚠️ EACH CASE ASSERTS WHAT IS TRUE OF IT, NOT A SHARED MAGNITUDE HEURISTIC. The first version
 // demanded every one of the four drop by 99%, and PAM correctly failed it: PAM has MANY real
 // purchases and one unreconcilable ADR-unit row, so its net falls from $69.07m to $64.67m — a narrow,
@@ -141,11 +147,11 @@ const CASES = [
   ['PAM', 'ordinary shares against a 1:25 ADR, among many real purchases', 'narrows'],
 ];
 for (const [t, why, shape] of CASES) {
-  const before = live.get(t);
-  const row = byT.get(t);
+  const row = historical.get(t);
+  const before = row?.legacy_net == null ? null : Number(row.legacy_net);
   const after = row?.net == null ? null : Number(row.net);
   const withheld = Number(row?.withheld) || 0;
-  const pass = withheld >= 1 && (
+  const pass = before != null && withheld >= 1 && (
     shape === 'withheld' ? after == null
       : shape === 'collapses' ? after != null && Math.abs(after) < Math.abs(before) / 100
         : after != null && after < before && after > before * 0.5);
@@ -156,7 +162,7 @@ for (const [t, why, shape] of CASES) {
 // ⚠️ AND THE CORRECTION MUST NOT BE A BLANKET REDUCTION. A ticker whose net was dragged DOWN by
 // grants counted as sales has to go UP — that is the second defect, and if nothing rose the sign rule
 // is not being applied.
-const rose = [...byT].filter(([t, r]) => live.has(t) && r.net != null && Number(r.net) > live.get(t) + 1000);
+const rose = [...byT].filter(([, r]) => r.legacy_net != null && r.net != null && Number(r.net) > Number(r.legacy_net) + 1000);
 ok('⚠️ some nets RISE, because grants were being subtracted as sales', rose.length > 0,
   `${rose.length} tickers, e.g. ${rose.slice(0, 3).map(([t]) => t).join(' ')}`);
 const withheldTotal = rows.reduce((n, r) => n + Number(r.withheld), 0);
