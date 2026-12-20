@@ -14,7 +14,12 @@ let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; L(`  ok   ${n}`); } else { fail++; L(`  FAIL ${n}${d ? ' — ' + d : ''}`); } };
 
 const D = await import('../src/lib/market/delayed-store.mjs');
-const { isRealtime, marketDataAccess } = await import('../src/lib/entitlements.js');
+// ⚠️ THE PURE MODULE, NOT entitlements.js, SO THIS SUITE CAN ACTUALLY RUN. entitlements.js imports
+// Clerk, which cannot load outside the Next runtime, so every assertion below died at
+// ERR_MODULE_NOT_FOUND 'next/server' before reaching an `ok()` — the suite was unrunnable and was not
+// registered in the gate, which is why it kept asserting "pro is realtime" while the rule said elite.
+// entitlement-rules.mjs is where those two functions are defined; entitlements.js only re-exports them.
+const { isRealtime, marketDataAccess } = await import('../src/lib/entitlement-rules.mjs');
 const S = await import('../src/lib/market/market-session.mjs');
 const { readFile } = await import('node:fs/promises');
 
@@ -204,6 +209,11 @@ L('\n=== 16. NOTHING BULK, NOTHING SECRET, REACHES THE BROWSER ===');
 
 L('\n=== ⚠️ INTRADAY CHARTS: THE FREE CUTOFF IS SERVER-SIDE AND CUTS ON BAR END ===');
 {
+  // ⚠️ THIS IS WHY THE SUITE IS STILL NOT IN THE GATE. Importing a Next route pulls `next/server`,
+  // which does not load under plain Node, so the run dies here however healthy the assertions above
+  // are. Extracting truncateForDelay into a pure module would fix it and is a separate change; the
+  // Pro-entitlement assertions this file used to be the only home for now also live in
+  // verify-ad-free-delivery, which IS gated, so the coverage is not waiting on that refactor.
   const { truncateForDelay } = await import('../src/app/api/chart-intraday/route.js');
   const T = (hhmm) => Math.floor(Date.parse(`2026-09-22T${hhmm}:00Z`) / 1000);
   const NOWC = Date.parse('2026-09-22T18:30:00Z');          // 14:30 ET

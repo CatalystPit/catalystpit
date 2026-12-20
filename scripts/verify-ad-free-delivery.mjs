@@ -14,10 +14,30 @@ assert.deepEqual(proBenefits().map(b => b.id), ['ad-free']);
 assert.equal(PRO_PRICE_USD, 9.99);
 for (const tier of ['free', 'pro']) {
   assert.equal(portfolioLimitFor(tier), 10);
-  assert.equal(marketDataAccess(tier), 'delayed');
   assert.equal(chartIntervalAllowed(tier, '5m'), true);
   assert.equal(WATCHLIST_LIMIT[tier], 250);
 }
+
+// ⚠️ THIS SUITE AND verify-delayed-market-data ASSERTED OPPOSITE THINGS ABOUT PRO. Line 39 there says
+// "pro is realtime"; this said pro is delayed. They cannot both be right, and the approved entitlement
+// is ad-free PLUS the fastest available licensed prices — so the rule was wrong (it read
+// `tier === 'elite'`, a tier the product no longer sells) and this assertion was pinning it.
+assert.equal(marketDataAccess('free'), 'delayed');
+assert.equal(marketDataAccess('pro'), 'realtime');
+
+// ⚠️ AND "realtime" HERE MEANS ELIGIBLE, NOT DELIVERED, which is the whole reason widening it is safe.
+// What a caller receives is decided by callerRealtimeAccess() in entitlements.js, which applies the
+// beta flag, the market:tiingo:realtime_stop licensing order and the provider's own fail-closed
+// refusal — none of which consults the tier. The licence can withdraw live prices from every tier at
+// once and this function would still answer 'realtime'.
+assert.equal(marketDataAccess('elite'), 'realtime');
+assert.equal(marketDataAccess('member'), 'delayed');
+
+// ⚠️ proBenefits() STILL LISTS ONLY ad-free, DELIBERATELY AND WORTH A DECISION. The customer-facing
+// benefit list does not promise live prices, because the licensing stop order can withdraw them from
+// everyone without notice and a promise we cannot always keep is worse than a benefit we quietly
+// exceed. Changing that copy is the owner's call, not a correctness fix.
+assert.deepEqual(proBenefits().map((b) => b.id), ['ad-free']);
 assert.equal(eodCutoffIso('member'), null);
 assert.ok(eodCutoffIso('guest'));
 

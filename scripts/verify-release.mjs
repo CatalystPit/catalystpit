@@ -211,6 +211,14 @@ for (const c of CHECKS.filter(want)) {
     console.log(`  SKIP  ${c.label}  (no ${c.needsEnvFile})`);
     continue;
   }
+  // ⚠️ A CHECK THAT NEEDS A URL NOBODY SUPPLIED HAS NOT FAILED. preview-viewports needs a deployment
+  // to point at; without PREVIEW_URL it reported FAILING next to real defects, which is the same
+  // mistake as the build calling itself credential-free — a configuration gap wearing a defect's coat.
+  if (c.needsEnv && !process.env[c.needsEnv] && !parseEnvFile('.env.local')[c.needsEnv]) {
+    skipped.push([c.name, `${c.needsEnv} is not set — this check needs a deployment to point at`]);
+    console.log(`  SKIP  ${c.label}  (no ${c.needsEnv})`);
+    continue;
+  }
   if (c.vendor && !process.env.TIINGO_API_KEY && !parseEnvFile('.env.local').TIINGO_API_KEY) {
     skipped.push([c.name, 'TIINGO_API_KEY is not set — this check calls the real feed']);
     console.log(`  SKIP  ${c.label}  (no vendor key)`);
