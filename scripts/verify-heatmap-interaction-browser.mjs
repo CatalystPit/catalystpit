@@ -18,6 +18,21 @@ try{
    await b.goto(BASE+'/heatmap',{settleMs:3000});
    await b.waitFor('document.querySelectorAll(".cp-hm-board [data-heatmap-ticker]").length > 10',{timeoutMs:30000});
    assert.ok(await fit(),`initial board fits ${width}`);
+   // First paint: at least half the viewport shows colored map, not controls or supporting tables.
+   // Measure the actual board rectangle at scrollY=0, not its CSS or the total document height.
+   const initialMap=await b.eval(`(() => {
+     const map=document.querySelector('.cp-hm-board'), r=map.getBoundingClientRect();
+     const list=document.querySelector('#heatmap-constituents').getBoundingClientRect();
+     const summary=document.querySelector('#cp-sector-perf').getBoundingClientRect();
+     return {y:scrollY,top:r.top,height:r.height,viewport:innerHeight,
+       visible:Math.max(0,Math.min(r.bottom,innerHeight)-Math.max(0,r.top)),
+       listTop:list.top,summaryTop:summary.top,bottom:r.bottom};
+   })()`);
+   assert.equal(initialMap.y,0,'fresh navigation should begin at the top');
+   assert.ok(initialMap.top<=initialMap.viewport*0.38,'map starts in the upper 38%: '+JSON.stringify(initialMap));
+   assert.ok(initialMap.visible>=initialMap.viewport*0.48,'map occupies nearly half or more of initial viewport: '+JSON.stringify(initialMap));
+   assert.ok(initialMap.listTop>=initialMap.bottom && initialMap.summaryTop>=initialMap.bottom,'tables below the map');
+   console.log('PASS map first at '+width+'px: '+JSON.stringify(initialMap));
    // A sector with multiple stocks is obtained from the actual served choices.
    const sector=await b.eval(`[...document.querySelectorAll('select[aria-label="Sector"] option')].find(o=>o.innerText.includes('Technology'))?.value`);
    assert.ok(sector,'Technology sector exists');
@@ -33,6 +48,7 @@ try{
    assert.ok(await fit(),'equal-weight map fits viewport');
    assert.equal((await b.click('[data-heatmap-list-toggle]')).covered,false);
    await listOpen();
+   assert.ok(await b.eval('document.querySelector(".cp-hm-board").getBoundingClientRect().bottom <= document.querySelector("#heatmap-constituents").getBoundingClientRect().top'),"expanded list never pushes map down");
    const initial=await listRows();
    assert.ok(initial.length>0 && initial.length<=25);
    assert.ok(await b.eval(`[...document.querySelectorAll('#hm-constituents-list tbody tr a')].every(a=>a.getAttribute('href').startsWith('/ticker/'))`));
