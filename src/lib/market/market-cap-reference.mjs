@@ -3,6 +3,35 @@
 // Reviewed 2026-12-20. See docs/market-cap-authority.md.
 export const CAP_REFERENCE = [
   {
+    "cik": 1769628,
+    "tickers": [
+      "CRWV"
+    ],
+    "accession": "0001769628-26-000465",
+    "filingDate": "2026-11-12",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1769628/000176962826000465/crwv-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "CRWV",
+        "shares": 465847732,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "CRWV",
+        "shares": 90277992,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1769628/000176962826000366/crwv-20260630.htm"
+  },
+  {
     "cik": 1564708,
     "tickers": [
       "NWS",
@@ -61,6 +90,35 @@ export const CAP_REFERENCE = [
     "maxAgeDays": 150
   },
   {
+    "cik": 1805284,
+    "tickers": [
+      "RKT"
+    ],
+    "accession": "0001628280-26-068434",
+    "filingDate": "2026-10-30",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1805284/000162828026068434/rkt-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "RKT",
+        "shares": 1913456820,
+        "asOf": "2026-10-23",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "RKT",
+        "shares": 924439745,
+        "asOf": "2026-10-23",
+        "member": "rkt:CommonClassLMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1805284/000162828026068434/rkt-20260930.htm"
+  },
+  {
     "cik": 1650107,
     "tickers": [
       "CCEP"
@@ -80,6 +138,34 @@ export const CAP_REFERENCE = [
       }
     ],
     "maxAgeDays": 400
+  },
+  {
+    "cik": 1792789,
+    "tickers": [
+      "DASH"
+    ],
+    "accession": "0001792789-26-000070",
+    "filingDate": "2026-10-30",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1792789/000179278926000070/dash-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "DASH",
+        "shares": 411998576,
+        "asOf": "2026-10-26",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "DASH",
+        "shares": 23977755,
+        "asOf": "2026-10-26",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150
   },
   {
     "cik": 1468522,
@@ -103,6 +189,35 @@ export const CAP_REFERENCE = [
     "maxAgeDays": 400
   },
   {
+    "cik": 1037038,
+    "tickers": [
+      "RL"
+    ],
+    "accession": "0001628280-26-070697",
+    "filingDate": "2026-11-05",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1037038/000162828026070697/rl-20260926_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "RL",
+        "shares": 37220433,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "RL",
+        "shares": 21881276,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1037038/000162828026037074/rl-20260328.htm"
+  },
+  {
     "cik": 1181412,
     "tickers": [
       "SPCX"
@@ -124,6 +239,34 @@ export const CAP_REFERENCE = [
         "ticker": "SPCX",
         "shares": 5334522491,
         "asOf": "2026-10-15",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150
+  },
+  {
+    "cik": 1679788,
+    "tickers": [
+      "COIN"
+    ],
+    "accession": "0001679788-26-000122",
+    "filingDate": "2026-10-29",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1679788/000167978826000122/coin-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "COIN",
+        "shares": 223729527,
+        "asOf": "2026-10-22",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "COIN",
+        "shares": 41033891,
+        "asOf": "2026-10-22",
         "member": "us-gaap:CommonClassBMember",
         "sharesPerQuote": 1
       }
@@ -199,6 +342,64 @@ export const CAP_REFERENCE = [
       }
     ],
     "maxAgeDays": 400
+  },
+  {
+    "cik": 1512673,
+    "tickers": [
+      "XYZ"
+    ],
+    "accession": "0001628280-26-069524",
+    "filingDate": "2026-11-03",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1512673/000162828026069524/xyz-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "XYZ",
+        "shares": 544546000,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "XYZ",
+        "shares": 59976000,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150
+  },
+  {
+    "cik": 1594805,
+    "tickers": [
+      "SHOP"
+    ],
+    "accession": "0001594805-26-000068",
+    "filingDate": "2026-11-03",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1594805/000159480526000068/shop-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "SHOP",
+        "shares": 1208456928,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "SHOP",
+        "shares": 78065084,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "excluded": "Founder Share conveys voting control without economic rights.",
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1594805/000159480525000012/shop-20241231.htm"
   },
   {
     "cik": 1713445,
@@ -277,6 +478,35 @@ export const CAP_REFERENCE = [
       }
     ],
     "maxAgeDays": 150
+  },
+  {
+    "cik": 1660134,
+    "tickers": [
+      "OKTA"
+    ],
+    "accession": "0001660134-26-000087",
+    "filingDate": "2026-12-02",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1660134/000166013426000087/okta-20261031_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "OKTA",
+        "shares": 167333173,
+        "asOf": "2026-11-27",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "OKTA",
+        "shares": 7631561,
+        "asOf": "2026-11-27",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1521016/000089924317028657/doc4.xml"
   },
   {
     "cik": 48465,
@@ -398,6 +628,49 @@ export const CAP_REFERENCE = [
     "maxAgeDays": 150
   },
   {
+    "cik": 352915,
+    "tickers": [
+      "UHS"
+    ],
+    "accession": "0001193125-26-451866",
+    "filingDate": "2026-11-06",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/352915/000119312526451866/uhs-20260930_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "UHS",
+        "shares": 6574600,
+        "asOf": "2026-10-31",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "UHS",
+        "shares": 50403612,
+        "asOf": "2026-10-31",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "UHS",
+        "shares": 661688,
+        "asOf": "2026-10-31",
+        "member": "us-gaap:CommonClassCMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "UHS",
+        "shares": 12217,
+        "asOf": "2026-10-31",
+        "member": "uhs:CommonClassDMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/352915/000119312526148816/uhs_123125_ars.pdf#page=29"
+  },
+  {
     "cik": 1001250,
     "tickers": [
       "EL"
@@ -460,6 +733,36 @@ export const CAP_REFERENCE = [
       }
     ],
     "maxAgeDays": 150
+  },
+  {
+    "cik": 1973266,
+    "tickers": [
+      "TKO"
+    ],
+    "accession": "0001193125-26-447266",
+    "filingDate": "2026-11-04",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1973266/000119312526447266/tko-20260930_htm.xml",
+    "basis": "paired-opco-unit-as-exchanged",
+    "legs": [
+      {
+        "ticker": "TKO",
+        "shares": 72440231,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "TKO",
+        "shares": 116158615,
+        "asOf": "2026-10-30",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1973266/000119312526447266/R20.htm",
+    "note": "Non-economic Class B shares are paired with corresponding external OpCo Common Units exchangeable one-for-one. Value includes paired economic units, not Class B voting rights."
   },
   {
     "cik": 1324424,
@@ -694,6 +997,35 @@ export const CAP_REFERENCE = [
     "maxAgeDays": 150
   },
   {
+    "cik": 1415404,
+    "tickers": [
+      "ECHO"
+    ],
+    "accession": "0001104659-26-121675",
+    "filingDate": "2026-11-03",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/1415404/000110465926121675/sats-20260930x10q_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "ECHO",
+        "shares": 159629687,
+        "asOf": "2026-10-26",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "ECHO",
+        "shares": 131348468,
+        "asOf": "2026-10-26",
+        "member": "us-gaap:CommonClassBMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1415404/000110465924036719/tm248520d2_ars.pdf#page=192"
+  },
+  {
     "cik": 937966,
     "tickers": [
       "ASML"
@@ -813,6 +1145,35 @@ export const CAP_REFERENCE = [
       }
     ],
     "maxAgeDays": 150
+  },
+  {
+    "cik": 16918,
+    "tickers": [
+      "STZ"
+    ],
+    "accession": "0000016918-26-000040",
+    "filingDate": "2026-10-07",
+    "form": "10-Q",
+    "source": "https://www.sec.gov/Archives/edgar/data/16918/000001691826000040/stz-20260831_htm.xml",
+    "basis": "class-equivalent-estimate",
+    "legs": [
+      {
+        "ticker": "STZ",
+        "shares": 169198487,
+        "asOf": "2026-09-30",
+        "member": "us-gaap:CommonClassAMember",
+        "sharesPerQuote": 1
+      },
+      {
+        "ticker": "STZ",
+        "shares": 25733,
+        "asOf": "2026-09-30",
+        "member": "us-gaap:ConvertibleCommonStockMember",
+        "sharesPerQuote": 1
+      }
+    ],
+    "maxAgeDays": 150,
+    "rightsSource": "https://www.sec.gov/Archives/edgar/data/1245564/000089924322026328/doc4.xml"
   },
   {
     "cik": 1326801,
