@@ -132,7 +132,7 @@ const CHECKS = [
   // deferring them to the expensive tier.
   { group: 7, kind: 'fixture', fast: true, name: 'ad-free-delivery',
     label: 'ad parity, webhook replay, checkout, queue caps', script: 'verify-ad-free-delivery.mjs', pure: true },
-  { group: 7, kind: 'integration', fast: true, name: 'ad-free-postgres',
+  { group: 7, kind: 'fixture', fast: true, name: 'ad-free-postgres',
     label: 'alert recovery and pagination, in-process Postgres', script: 'verify-ad-free-postgres.mjs', pure: true },
 ];
 

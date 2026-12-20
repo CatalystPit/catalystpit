@@ -55,7 +55,20 @@ jobs:
       # ⚠️ THE BUILD IS A CHECK IN ITS OWN RIGHT. A backtick inside a SQL comment terminates the
       # template literal holding it; `node --check` still reports the file as valid JavaScript, and
       # only the build catches it. It has broken this repository eight times.
-      - name: Build and fast checks
+      # ⚠️ THE DETERMINISTIC CHECKS RUN WHETHER OR NOT ANY SECRET IS CONFIGURED, and they are the ones a
+      # pull request is really about: the insider valuation rule, the staleness policy, YTD, beta, quote
+      # fields, vendor-refusal classification, ad-free parity and alert delivery all run on fixtures with
+      # no database, no vendor and no credential. The first run of this workflow failed outright because
+      # the repository has no secrets yet — which told the reviewer nothing about the code and would, if
+      # made a required check in that state, have blocked every merge for a configuration reason.
+      - name: Fixtures (no database, no vendor, no credentials)
+        run: npm run verify:fixtures
+
+      # ⚠️ AND THE CHECKS THAT NEED PRODUCTION READS ARE SKIPPED, NOT FAILED, WHEN THERE IS NO KEY. A
+      # check that could not run must stay distinguishable from one that passed; the step name says so
+      # in the job summary, and verify-release prints each one as SKIP rather than counting it.
+      - name: Build and live read-only checks
+        if: ${{ secrets.DATABASE_URL_READONLY != '' || secrets.DATABASE_URL != '' }}
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY || secrets.DATABASE_URL }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
@@ -71,6 +84,12 @@ jobs:
             "CLERK_SECRET_KEY=$CLERK_SECRET_KEY" > .env.local
           cp .env.local .env.build.local
           npm run verify:fast
+
+      - name: Say what was not checked
+        if: ${{ secrets.DATABASE_URL_READONLY == '' && secrets.DATABASE_URL == '' }}
+        run: |
+          echo "::notice title=Live checks skipped::No DATABASE_URL secret is configured, so the"\
+               "production read-only group did not run. The deterministic group above did."
 
   # ── TIER 2: the write paths, against a disposable database ────────────────────────────────────
   comprehensive:
