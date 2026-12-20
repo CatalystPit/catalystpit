@@ -162,7 +162,7 @@ export async function GET(request) {
     const isPro = tier === 'pro' || tier === 'elite';
     // ⚠️ RESOLVED ONCE, BEFORE ANY VIEW RUNS, including autocomplete — a member who only appears
     // because of a disclosure we ingested this morning must not surface in Free's search either.
-    const cutoff = eodCutoffIso(tier);
+    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');
 
     const ac = searchParams.get('ac');
     if (ac != null) {

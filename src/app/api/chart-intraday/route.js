@@ -1,4 +1,5 @@
-import { isProTier, callerRealtimeAccess, FREE_CHART_INTERVALS } from '../../../lib/entitlements';
+import { auth } from '@clerk/nextjs/server';
+import { callerRealtimeAccess, FREE_CHART_INTERVALS } from '../../../lib/entitlements';
 import { getIntradayBars } from '../../../lib/market/tiingo.mjs';
 import { DELAY_MS } from '../../../lib/market/delayed-store.mjs';
 import { TIMEFRAMES, timeframe, isServable } from '../../../lib/chart/chart-source.mjs';
@@ -139,52 +140,13 @@ export async function GET(request) {
 
     // ⚠️ RESOLVED FROM THE SESSION, NEVER FROM THE QUERY. A caller adding ?rt=1 or ?realtime=true
     // changes nothing here; the only parameters this route reads are ticker, range and session.
-    // ⚠️ THE SEVENTH SITE, AND THE ONE THE CONSOLIDATION MISSED.
-    //
-    // Six routes had `isRealtime(tier) && !beta` replaced by callerHasRealtime() so that the Tiingo
-    // licensing stop order reaches every surface that can emit a live price. This one was not in that
-    // list, and it is the surface where the omission mattered most: `entitled` decides whether the
-    // caller receives the UNTRUNCATED tail of today's bars (line ~188) and whether the response calls
-    // itself `freshness: 'realtime'`. With the stop order thrown, a Pro caller still received live
-    // intraday prints here, labelled real-time, from a licence that had been withdrawn — including
-    // from a hand-written request, which is exactly the bypass the brief forbids.
-    //
-    // callerRealtimeAccess() is the single answer: tier, the beta exclusion AND the stop order, failing
-    // closed on any error, in ONE Clerk round trip because this route needs both halves. The Pro gate
-    // below is untouched — intraday ACCESS is a tier question and stays a tier question; this is only
-    // the live-vs-delayed decision.
-    let entitled = false, tier = 'free';
-    try {
-      const a = await callerRealtimeAccess();
-      tier = a.tier; entitled = a.realtime;
-    } catch { /* signed out, or anything unresolvable → delayed */ }
-
-    // ⚠️ INTRADAY IS PRO. THE WHOLE ROUTE IS INTRADAY, so this is the gate for every interval it
-    // serves — hiding the buttons in React protects nothing against a hand-written request.
-    //
-    // ⚠️ AND IT REFUSES RATHER THAN SUBSTITUTING. Quietly answering a 5m request with daily candles
-    // would put bars on a chart labelled "5m" that are nothing of the kind, which is worse than a
-    // clear refusal: the caller cannot tell they were downgraded.
-    //
-    // A beta tester keeps intraday — `tier` is 'pro' for them — and the delayed/real-time decision
-    // above still applies, so they get Pro's intervals on the data their licence allows.
-    // ⚠️ THE GATE IS THE TIER, NOT THE RANGE LABEL — and that distinction is the whole bug.
-    //
-    // EVERY response from this route is intraday bars; that is what the route is. But the ticker
-    // page asks for range '1D' and '5D' here (its own isIntraday() treats those two as intraday
-    // views), and neither is an intraday INTERVAL id — '1D' is the daily timeframe. Gating on the
-    // id therefore let '1D' through and served 5-minute bars to a Free user, which is precisely the
-    // access being sold. Anything that reaches this handler is intraday regardless of its label.
-    //
-    // ⚠️ AND IT REFUSES RATHER THAN SUBSTITUTING. Quietly answering with daily candles would put
-    // bars on a chart labelled 5m that are nothing of the kind; the caller could not tell they had
-    // been downgraded. A beta tester passes (tier is 'pro') and still gets delayed bars above.
-    if (!isProTier(tier)) {
-      return Response.json({
-        ticker, range: requestedRange, error: 'pro_required', reason: 'intraday_chart',
-        allowedIntervals: FREE_CHART_INTERVALS,
-      }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
-    }
+    // Signed-in accounts share intervals. The provider gate separately controls freshness.
+    const { userId } = await auth();
+    if (!userId) return Response.json({
+      ticker, range: requestedRange, error: 'sign_in_required', reason: 'intraday_chart',
+      allowedIntervals: FREE_CHART_INTERVALS,
+    }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+    const { realtime: entitled } = await callerRealtimeAccess();
 
     const { barMinutes: mult, sessions: keepN, lookbackDays } = INTRADAY.get(range);
 

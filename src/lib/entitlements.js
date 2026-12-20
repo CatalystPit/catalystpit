@@ -61,9 +61,11 @@ export async function resolveUserAccess() {
   // Plan lives in Clerk publicMetadata.plan, stamped by the Stripe webhook (C5).
   try {
     const client = await clerkClient();
-    return accessFromClerkUser(await client.users.getUser(userId));
+    const user = await client.users.getUser(userId);
+    if (!user?.id) throw new Error('account unavailable');
+    return accessFromClerkUser(user);
   } catch {
-    return { tier: 'free', beta: false };   // Clerk hiccup → fail safe to Free
+    return { tier: 'free', beta: false, unresolved: true };
   }
 }
 

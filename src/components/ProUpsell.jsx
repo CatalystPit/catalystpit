@@ -75,7 +75,7 @@ export default function ProUpsell({ surface, compact = false, reason = null }) {
   useEffect(() => {
     let alive = true;
     fetch('/api/me/plan').then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (alive) setTier(j?.tier ?? 'free'); })
+      .then((j) => { if (alive) setTier(j?.tier ?? null); })
       .catch(() => { if (alive) setTier(null); });     // null = unknown → render nothing
     fetch('/api/billing/status').then((r) => (r.ok ? r.json() : null))
       .then((j) => { if (alive) setAvailable(j?.adFreeAvailable === true); })
@@ -130,7 +130,7 @@ export default function ProUpsell({ surface, compact = false, reason = null }) {
         padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap',
       }}>
         <div style={{ fontSize: 12, color: C.ink, flex: '1 1 220px', minWidth: 0 }}>
-          {reason || `${benefits[0]?.label ?? 'Ad-free'} and ${Math.max(0, benefits.length - 1)} more with Pro.`}
+          {reason || 'Remove advertising across Catalyst Pit.'}
           {' '}<span style={{ color: C.muted }}>Research stays free.</span>
         </div>
         <button type="button" onClick={go} disabled={busy}

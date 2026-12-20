@@ -160,11 +160,8 @@ export default function TickerInsidersView({ view }) {
                 ? ` (${fmtInt(view.withheld.transactions)} transactions)` : ''}.</strong>{' '}
             Catalyst Pit publishes Form 4s to everyone once the trading session they arrived in has
             closed{view.withheld.newestFiling ? `; the newest was filed ${view.withheld.newestFiling}` : ''}.
-            They appear on this page after the next close.{' '}
-            <a href="/account" style={{ color: C.green, fontWeight: 600, textDecoration: 'none' }}>
-              Catalyst Pit Pro
-            </a>{' '}
-            reads them as they are filed.
+            They appear here after the next close.{' '}
+            <a href="/insiders" style={{ color: C.green, fontWeight: 600 }}>Open the insider feed</a> with a free account for newer filings.
           </p>
         )}
 

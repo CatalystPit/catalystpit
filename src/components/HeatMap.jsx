@@ -50,7 +50,7 @@ export default function HeatMap({ onPick, limit = 150, shared = false }) {
     let alive = true;
     fetch('/api/me/plan', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (alive) setEntitled(j?.tier === 'pro' || j?.tier === 'elite'); })
+      .then((j) => { if (alive) setEntitled(j?.tier === 'elite'); })
       .catch(() => {});
     return () => { alive = false; };
   }, [shared]);
