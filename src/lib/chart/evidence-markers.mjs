@@ -322,6 +322,16 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
     }
     const mandatory = [...reserved.values()].sort((a, b) => barEpoch(b.time) - barEpoch(a.time) || a.key.localeCompare(b.key)).slice(0, maxMarkers);
     const selected = new Set(mandatory.map(g => g.key));
+    // Give actual insider trades a useful share of a crowded chart, not one token
+    // arrow surrounded by dozens of disclosures. Unused slots go back to the
+    // normal materiality ordering, and no extra marks exceed the same cap.
+    const insiderFloor = Math.floor(maxMarkers / 2);
+    let insiderCount = mandatory.filter(g => g.family === 'insider').length;
+    for (const g of kept) {
+      if (mandatory.length >= maxMarkers || insiderCount >= insiderFloor) break;
+      if (g.family !== 'insider' || selected.has(g.key)) continue;
+      mandatory.push(g); selected.add(g.key); insiderCount++;
+    }
     kept = [...mandatory, ...kept.filter(g => !selected.has(g.key)).slice(0, maxMarkers - mandatory.length)];
   }
 
@@ -357,6 +367,35 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
   });
 
   return { markers, byKey, placed: kept.length, unplaced, dropped };
+}
+
+/**
+ * Labels are viewport-dependent, not another evidence filter. Preserve every
+ * marker and lookup ID; on a compressed chart select readable text by screen
+ * coordinates, and reveal more automatically when the user zooms in.
+ * The conservative horizontal boxes keep words from overlapping on either side.
+ */
+export function layoutMarkerLabels(markers, coordinateForTime, width) {
+  if (!Array.isArray(markers) || !Number.isFinite(width) || width <= 0) return markers || [];
+  const candidates = markers.map((m, index) => {
+    if (!m.text) return null;
+    const x = coordinateForTime(m.time);
+    if (!Number.isFinite(x) || x < 0 || x > width) return null;
+    const extent = Math.min(width, m.text.length * 7 + 14) / 2;
+    return { index, m, x, l: x - extent, r: x + extent };
+  }).filter(Boolean);
+  // Large/insider arrows before routine dots; recent disclosures break ties.
+  candidates.sort((a, b) => Number(b.m.shape === 'arrowUp' || b.m.shape === 'arrowDown')
+    - Number(a.m.shape === 'arrowUp' || a.m.shape === 'arrowDown')
+    || Number(b.m.size || 0) - Number(a.m.size || 0) || b.x - a.x || a.index - b.index);
+  const intervals = { aboveBar: [], belowBar: [] };
+  const shown = new Set();
+  for (const c of candidates) {
+    const lane = intervals[c.m.position] || intervals.aboveBar;
+    if (c.l < 0 || c.r > width || lane.some(v => c.l < v.r && c.r > v.l)) continue;
+    lane.push(c); shown.add(c.index);
+  }
+  return markers.map((m, i) => m.text && !shown.has(i) ? { ...m, text: '' } : m);
 }
 
 /**

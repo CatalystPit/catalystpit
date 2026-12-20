@@ -74,7 +74,7 @@ export default function TickerPriceChart({ symbol, company = null }) {
         <Dot /><span style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>Price chart</span>
         {evidence?.length > 0 && (
           <span style={{ fontSize: 10, color: C.muted, marginLeft: 'auto' }}>
-            {evidence.length} evidence event{evidence.length === 1 ? '' : 's'} · click markers to inspect
+            {evidence.length} evidence event{evidence.length === 1 ? '' : 's'} · zoom for labels
           </span>
         )}
       </div>

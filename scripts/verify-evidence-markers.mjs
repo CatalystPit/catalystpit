@@ -15,7 +15,7 @@
 import {
   buildEvidenceMarkers, snapToBar, barEpoch, evidenceAtBar, groupKey,
   markerStyleFor, markerPalette, MAX_MARKERS,
-  TIER_SIZE, tierFor, markerLabelFor, insiderEntryDetail,
+  TIER_SIZE, tierFor, markerLabelFor, insiderEntryDetail, layoutMarkerLabels,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
 import { chartInsiderGroup, chartSaleGroups, insiderBuyFacts, insiderSellFacts, singleReportingRole } from '../src/lib/evidence/insider-facts.mjs';
@@ -210,6 +210,25 @@ sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
     dense.markers.length===4 && dense.markers.some(m=>m.text.includes('PLANNED SELL'))
       && dense.markers.some(m=>m.text==='Nancy Pelosi BUY') && dense.markers.some(m=>m.text.startsWith('INSIDER SELL')));
 }
+sec('ZOOM-AWARE LABELS');
+{
+  const m = [
+    {id:'a',time:'a',position:'aboveBar',shape:'arrowDown',size:1,text:'INSIDER PLANNED SELL $255K'},
+    {id:'b',time:'b',position:'aboveBar',shape:'circle',size:1,text:'Nancy Pelosi BUY',color:'#5A2A98'},
+    {id:'c',time:'c',position:'belowBar',shape:'arrowUp',size:2.6,text:'CEO BUY $1M'},
+  ];
+  const compressed = layoutMarkerLabels(m, t=>({a:180,b:200,c:200}[t]), 400);
+  check('compressed labels do not overlap on the same side, arrows retain priority',
+    compressed[0].text===m[0].text && !compressed[1].text && compressed[2].text===m[2].text);
+  check('decluttering preserves every clickable marker and its identity/color',
+    compressed.length===m.length && compressed.every((x,i)=>x.id===m[i].id&&x.shape===m[i].shape&&x.color===m[i].color));
+  const expanded = layoutMarkerLabels(m,t=>({a:180,b:460,c:200}[t]),700);
+  check('zooming in restores the named purple label without another request',
+    expanded.every((x,i)=>x.text===m[i].text));
+  check('off-screen text never covers the visible chart',
+    layoutMarkerLabels(m,t=>({a:-30,b:460,c:200}[t]),700)[0].text==='');
+}
+
 sec('DENSITY AND GROUPING');
 
 const sameDay = [
