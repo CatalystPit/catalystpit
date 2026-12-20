@@ -88,13 +88,24 @@ ok('⚠️ every original MDLN disclosure is still present and readable',
 section('3. real transactions that merely match are left alone');
 // ⚠️ THESE ARE THE FIXTURES THAT MATTER MOST. If the rule ever starts merging on numbers alone, these
 // go red before any total does.
-for (const [ticker, date, why] of [
-  ['ANT', '2026-11-20', 'Daniela and Dario Amodei, 3,378,378 shares each'],
-  ['SFRX', '2026-08-24', 'four officers, 20,000,000 shares each'],
-  ['WGRX', '2026-03-31', 'two officers, 5,000,000 shares each'],
+// ⚠️ THE FOUR BELOW WERE ALL MERGED BY THE FIRST VERSION OF THIS RULE, which had only the numbers and
+// the balance to go on. They are annual board grants and director purchase plans — everyone gets or
+// buys the same amount on the same day and many end at the same holding — and they are the reason a
+// shared balance alone cannot establish common beneficial ownership. 532 such groups, 889 rows.
+for (const [ticker, date, why, shares] of [
+  ['ANT', '2026-11-20', 'Daniela and Dario Amodei, 3,378,378 shares each', 3378378],
+  ['SFRX', '2026-08-24', 'four officers, 20,000,000 shares each', 20000000],
+  ['WGRX', '2026-03-31', 'two officers, 5,000,000 shares each', 5000000],
+  ['UTZ', '2026-11-20', 'eleven directors, 16,927 shares each, EVERY BALANCE ZERO', 16927],
+  ['CRM', '2026-11-22', 'nine directors, 441 shares each, every balance zero', 441],
+  ['NWFL', '2026-12-15', 'twelve directors, 865 shares each, every balance 865', 865],
+  ['STZ', '2026-07-22', 'eleven directors, 1,400 shares each, every balance 1,400', 1400],
 ]) {
+  // ⚠️ THE GROUP IS NAMED, NOT INFERRED FROM max(shares). Selecting the largest row on the date found a
+  // single unrelated transaction for NWFL and reported the fixture as failing — that assertion was
+  // measuring my selector, not the rule. Each case states the share count it is about.
   const rows = await probe(ticker, date);
-  const big = rows.filter((r) => Number(r.shares) === Math.max(...rows.map((x) => Number(x.shares))));
+  const big = rows.filter((r) => Number(r.shares) === shares);
   const merged = big.filter((r) => r.econ_dup === true).length;
   ok(`${ticker} ${date}: ${why}`, big.length > 1 && merged === 0,
     `${big.length} rows, ${merged} merged, ${[...new Set(big.map((r) => String(r.shares_owned_after)))].length} distinct balances`);

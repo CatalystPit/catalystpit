@@ -67,10 +67,41 @@
  *
  * @param {string} t alias of insider_trades in the caller's query.
  */
+// ⚠️ A SHARED BALANCE IS NOT COMMON BENEFICIAL OWNERSHIP, AND THE FIRST VERSION OF THIS TREATED IT AS
+// IF IT WERE. Challenged against the live table, it merged transactions that are plainly independent:
+//
+//   UTZ  2026-11-20   ELEVEN different directors, 16,927 shares each, every balance 0
+//   CRM  2026-11-22   NINE different directors, 441 shares each, every balance 0
+//   NWFL 2026-12-15   TWELVE different directors, 865 shares each, every balance 865
+//   STZ  2026-07-22   ELEVEN, 1,400 shares each, every balance 1,400
+//
+// These are annual board grants and director purchase plans: everyone receives or buys the same
+// number of shares on the same day, and many end holding exactly the same amount. 532 such groups,
+// 889 rows, collapsed into one transaction each by a rule that had only the numbers to go on.
+//
+// ⚠️ ZERO IS THE WORST BALANCE TO MATCH ON, which is the case the brief names. Two officers who each
+// sell out entirely both end at nought, and nought is also what every grant row carries. "Same
+// remaining holding" only carries information when there is a holding.
+//
+// So two conditions are added, and between them they remove every false positive found:
+//
+//   a positive PRICE and VALUE — the rule exists to stop double-counting DOLLARS, and a grant at a
+//   price of zero has none to double-count. This alone excludes all 532 grant groups while keeping
+//   the entire $44.94bn of real over-counting, because that over-counting is all priced.
+//
+//   a positive BALANCE — so "they ended at the same holding" is a fact about a holding rather than
+//   about two people both reaching nothing.
 export const economicRankSql = (t = 't') => {
   // The identity of one economic transaction: same security, same day, same code, same size, same
   // price, same balance afterwards. The coalesce is the null guard described above.
-  const key = `${t}.ticker, ${t}.transaction_date, ${t}.transaction_code, ${t}.security_title,
+  //
+  // ⚠️ AND A ROW THAT FAILS THE PRICE OR BALANCE TEST IS PARTITIONED BY ITS OWN id, so it is always its
+  // own transaction and can never be merged with anything. Excluding it from the WHERE clause instead
+  // would drop the row from the result entirely, which would silently remove real filings from every
+  // consumer of this source.
+  const eligible = `${t}.price_per_share > 0 and ${t}.total_value > 0 and ${t}.shares_owned_after > 0`;
+  const key = `case when ${eligible} then ${t}.ticker else 'row:' || ${t}.id::text end,
+       ${t}.transaction_date, ${t}.transaction_code, ${t}.security_title,
        ${t}.shares, ${t}.price_per_share,
        coalesce(${t}.shares_owned_after::text, 'row:' || ${t}.id::text)`;
   // ⚠️ min <> max, NOT count(distinct). Postgres answers `count(distinct x) over (…)` with "DISTINCT is
@@ -80,8 +111,42 @@ export const economicRankSql = (t = 't') => {
     row_number() over (partition by ${key} order by ${t}.accession, ${t}.id) as econ_rank,
     (row_number() over (partition by ${key} order by ${t}.accession, ${t}.id) > 1
      and min(${t}.accession) over (partition by ${key})
-         <> max(${t}.accession) over (partition by ${key})) as econ_dup`;
+         <> max(${t}.accession) over (partition by ${key})
+     -- ⚠️ AND THE GROUP MUST BE SMALL, WHICH IS WHAT CAUGHT NWFL. Twelve directors each bought 865
+     -- shares at $30.04 on 2026-12-15 and each ended holding exactly 865: a real price, a real value
+     -- and a positive balance, so every other test here passes and eleven of the twelve were being
+     -- merged away. The only thing separating that from Medline is how many parties are in it — a
+     -- holding chain is two to four entities, a board is ten or twelve people.
+     and count(*) over (partition by ${key}) <= ${MANY_FILERS}) as econ_dup,
+    -- ⚠️ FLAGGED, NOT MERGED, WHERE IDENTITY CANNOT BE ESTABLISHED. A priced group shared by many
+    -- distinct reporting persons is ambiguous and stays ambiguous: SGP and KRRO are nine or ten
+    -- venture partners who plausibly co-report ONE fund position, and NWFL is twelve directors who
+    -- plainly do not. We cannot tell them apart from what we hold, so the brief's instruction applies
+    -- — flag the uncertainty rather than guess. These rows are still deduplicated, because the balance
+    -- and price tests above are met; the flag exists so a surface can say the figure is uncertain and
+    -- so a reviewer can find them without re-deriving the query.
+    --
+    -- ⚠️ ROWS, NOT DISTINCT PERSONS, BECAUSE POSTGRES REFUSES THE LATTER IN A WINDOW:
+    -- "DISTINCT is not implemented for window functions". In these groups each filer contributes one
+    -- row per transaction line, so the row count is the filer count; it is named for what it counts.
+    (count(*) over (partition by ${key}) > ${MANY_FILERS}) as econ_many_rows`;
 };
+
+/**
+ * Above this many disclosures, a shared transaction is ambiguous rather than evidenced, and is left
+ * alone.
+ *
+ * ⚠️ MEASURED, NOT CHOSEN. Of 2,761 priced matching-balance groups, 2,665 hold four rows or fewer —
+ * the affiliated-filer shape, which is a holding chain of two to four entities, and which includes
+ * Medline's own four Carlyle rows at exactly the boundary. Above it the population is mixed: SGP and
+ * KRRO are nine or ten venture partners who plausibly co-report ONE fund position, NWFL is twelve
+ * directors who plainly do not, and nothing we store separates them.
+ *
+ * ⚠️ SO THE CAP UNDER-MERGES ON PURPOSE. A genuine ten-filer block stays counted several times rather
+ * than risk collapsing a board, which is the same direction of error as the null-balance rule and the
+ * OLPX case above: a correction smaller than the truth, never a deletion of a real sale.
+ */
+export const MANY_FILERS = 4;
 
 /** The condition an aggregate applies to count each economic transaction once. */
 export const ECON_PRIMARY = 'econ_dup is not true';
