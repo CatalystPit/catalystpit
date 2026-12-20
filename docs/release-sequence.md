@@ -19,7 +19,35 @@ change ships before the data it corrects.** Each stage leaves the product correc
 
 ---
 
-## Stage 1 — `drizzle/0035_insider_net_coverage.sql` (approved, not executed)
+## Restore point — recorded 2026-12-20 before any DDL
+
+| | |
+|---|---|
+| database | `neondb` · role `neondb_owner` |
+| WAL LSN | `19/9A1049A8` |
+| UTC | `2026-12-20T16:54:46Z` |
+
+Neon point-in-time restore covers this within its history retention window. No branch was taken, so
+no storage cost was added.
+
+⚠️ **One trap from applying these.** On the Neon serverless driver `sql.unsafe(text)` returns an
+`UnsafeRawSql` **fragment**, not a query — it is not thenable, so `await` yields the object and
+nothing executes. The first apply printed `ok` for all four statements and ran none of them; it was
+caught only because the verification step immediately after said the table did not exist. Use
+`sql.query(text)`. (`scripts/lib/disposable-db-client.mjs` is postgres.js, where `sql.unsafe` *is* a
+query — the two drivers disagree about the same method name.)
+
+## Stage 1 — `drizzle/0035_insider_net_coverage.sql` (**executed 2026-12-20**)
+
+⚠️ **AND IT WAS ALREADY APPLIED BEFORE THE MIGRATION RAN.** Both columns existed on production before
+any statement here was executed. `/api/screener` calls `ensureScreenerTables()`, which runs
+`ADD COLUMN IF NOT EXISTS` for every column this branch declares — so the first request to any
+**preview** deployment of this branch applied stage 1 to the production database, because a preview
+shares production's `DATABASE_URL`. Harmless in this case: additive, nullable, exactly what 0035
+declares. But it means **a preview of this codebase can change production's schema**, and "a merge is
+not a deploy" does not hold for DDL.
+
+Verified after: `integer`, nullable, no default, on `screener_stocks`.
 
 Two additive nullable columns on `screener_stocks`: `insider_value_withheld`, `insider_econ_duplicates`.
 
@@ -30,7 +58,16 @@ Two additive nullable columns on `screener_stocks`: `insider_value_withheld`, `i
   is rewritten wholesale by the 08:30 UTC rebuild.
 - **Safe to stop here.** The current code ignores both columns.
 
-## Stage 2 — `drizzle/0036_form4_reporting_owners.sql` (not executed)
+## Stage 2 — `drizzle/0036_form4_reporting_owners.sql` (**executed 2026-12-20**)
+
+Verified after: five columns with the declared types and nullability, `recorded_at` defaulting to
+`now()`, PK `(accession, owner_cik)`, index `form4_reporting_owners_owner_idx (owner_cik, accession)`,
+0 rows. `insider_trades` unchanged at 60 columns and 335,846 rows. Public tables 88 → 89. Both files
+re-applied a second time with no error and no change.
+
+**No grant is needed yet.** Nothing in the gate reads this table from production until the stage 5c
+evidence tier lands; `verify-reporting-owners` runs against a disposable Postgres. When 5c ships the
+CI role needs `GRANT SELECT ON form4_reporting_owners`, which is a separate approval.
 
 One new table plus one index. Touches no existing column and no existing row.
 
@@ -75,6 +112,26 @@ What changes on deploy, in the order a reader would notice it:
 | Pro gets the fastest licensed prices | immediately, bounded by `market:tiingo:realtime_stop` |
 | `writeReportingOwners` begins recording | next reconciler run |
 | `$9.99` on the terminal Pro button (was `$20`) | immediately |
+| `/api/insiders` pulse, heatmap and notable answer 200 on a cold cache | immediately — they answered **500** on every window production does not keep warm until `1f5fe0b`; see below |
+
+⚠️ **THE ONE DEFECT THE GATE COULD NOT SEE, AND WHY.** `sinceWindow()` returned a drizzle `sql.raw()`
+object that three views interpolated into raw SQL text, so Postgres received
+`t.transaction_date >= '[object Object]' and [object Object]` and every uncached view 500'd. Both
+preview sweeps caught it and both looked like flakiness, because **these views are KV-cached and
+production writes the same keys a preview reads** — `insider:pulse:30d` and friends were being served
+from a healthy deployment's cache, so only the view whose key had lapsed showed the fault, a different
+one each time.
+
+Proven by comparing the two deployments on the same windows at the same moment:
+
+```
+  90d  pulse/heatmap/notable   pre-fix 500 ([object Object] in the body)   fixed 200
+  7d   pulse/heatmap/notable   pre-fix 500 ([object Object] in the body)   fixed 200
+  30d  pulse/heatmap/notable   pre-fix 200   fixed 200   ← production's warm key masks it
+```
+
+`gatedTradesSql` now throws a `TypeError` naming the offending argument when any piece is not a
+string, so the next caller fails loudly at the call site instead of three layers away.
 
 - **Rollback:** `git revert` the merge and redeploy. KV caches expire within 300s; `screener_stocks`
   and `insider_net_90d` are rewritten nightly; `insider_trades` is unmodified by this release.
