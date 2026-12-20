@@ -1,0 +1,27 @@
+name: Diagnose benchmark source metadata
+on:
+  push:
+    branches: ['verify/index-source-coverage']
+permissions:
+  contents: read
+jobs:
+  metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Bounded read-only lookup for missing index members
+        run: |
+          node --input-type=module <<'JS'
+          import { neon } from '@neondatabase/serverless';
+          const sql=neon(process.env.DATABASE_URL_READONLY);
+          const symbols=['ABNB','APP','COIN','CRH','CVNA','DASH','DDOG','DELL','ECHO','EL','ERIE','EXPE','GOOG','GOOGL','HOOD','HRL','LEN','META','MKC','NWS','NWSA','NXPI','OKTA','PLTR','RDDT','RKT','RL','SN','STZ','TKO','TSN','UHS','VYLR','XYZ','ARM','ASML','CCEP','CRWV','FER','MSTR','NBIS','PDD','SHOP','SPCX','TRI','BF.B','BRK.B'];
+          const results=await sql`select x.ticker, s.ticker as available, s.asset_type as stock_type, a.asset_type as venue_type, m.asset_type as meta_type, s.market_cap as stock_cap, m.market_cap as meta_cap, s.company, m.name from unnest(${symbols}::text[]) x(ticker) left join screener_stocks s on x.ticker=s.ticker left join security_asset_type a on x.ticker=a.ticker left join screener_meta m on x.ticker=m.ticker order by x.ticker`;
+          console.log(JSON.stringify(results));
+          JS
