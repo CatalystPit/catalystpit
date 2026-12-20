@@ -72,6 +72,10 @@ const CHECKS = [
     label: 'irreconcilable figures withheld, exercises never judged', script: 'verify-insider-price-sanity.mjs' },
   { group: 2, kind: 'live', fast: true, name: 'economic-identity',
     label: 'one economic transaction counted once, none merged wrongly', script: 'verify-economic-identity.mjs' },
+  // ⚠️ THE DAY, NOT THE FILING. TSM files thirty Form 4s on one date; this proves all thirty are
+  // ingested whole, attributed to one issuer, kept apart by the duplicate rule and served to a reader.
+  { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
+    label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
   { group: 2, kind: 'fixture', fast: true, name: 'performance-metrics',
     label: 'YTD, beta, extremes and quote fields from known inputs', script: 'verify-performance-metrics.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'volume-staleness',
