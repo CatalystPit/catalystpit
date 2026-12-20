@@ -19,7 +19,10 @@ const ok = (name, cond, detail = '') => {
 };
 const section = (s) => console.log('\n' + s);
 const n = (x) => Number(x).toLocaleString('en-US');
-const snake = (s) => s.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()).replace(/(\d+)/g, '$1');
+// The fiscal growth SQL columns have an explicit underscore before the interval;
+// generic camelCase conversion alone would silently skip those two offered filters.
+const columnAliases = { salesGrowth3y: 'sales_growth_3y', salesGrowth5y: 'sales_growth_5y' };
+const snake = (s) => columnAliases[s] ?? s.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()).replace(/(\d+)/g, '$1');
 
 // Filters offered in the UI that are KNOWN to have no source wired yet. Each is a real gap, tracked
 // rather than silently tolerated: anything that appears here must be a deliberate, recorded decision,
@@ -76,10 +79,6 @@ const KNOWN_UNSOURCED = new Set([
 //     passes on the data itself, and this entry then describes nothing and comes out.
 const PENDING_REBUILD = new Map([
   ['rel_vol', { proof: 'verify-rebuild-write-path.mjs' }],
-  // Remove after the guarded archive repair and production rebuild are verified.
-  ['p_fcf', { proof: 'verify-rebuild-write-path.mjs' }],
-  ['sales_growth_3y', { proof: 'verify-rebuild-write-path.mjs' }],
-  ['sales_growth_5y', { proof: 'verify-rebuild-write-path.mjs' }],
 ]);
 
 // Legitimately sparse because the underlying EVENT is rare, not because the wiring is broken.
@@ -128,8 +127,16 @@ else {
 
   section('2. no filter is backed by an entirely empty column');
   const backed = keys.map(snake).filter((c) => cols.has(c));
-  const sel = backed.map((c) => `count(*) filter (where "${c}" is not null)::int "${c}"`).join(', ');
+  const annualCols=['p_fcf','fcf_fiscal_year_end','sales_growth_3y','sales_growth_5y','revenue_fiscal_year_end'];
+  ok('all five released fiscal-metric storage columns exist',annualCols.every(c=>cols.has(c)));
+  ok('all three released fiscal filters are actually checked', ['p_fcf','sales_growth_3y','sales_growth_5y'].every(c=>backed.includes(c)));
+  const fiscalIntegrity = annualCols.every(c=>cols.has(c)) ? [
+    "count(*) filter (where p_fcf is not null and (p_fcf<=0 or p_fcf>='Infinity'::double precision or fcf_fiscal_year_end is null or fcf_fiscal_year_end>current_date))::int bad_pfcf",
+    "count(*) filter (where (sales_growth_3y is not null or sales_growth_5y is not null) and (revenue_fiscal_year_end is null or revenue_fiscal_year_end>current_date or sales_growth_3y < -100 or sales_growth_5y < -100 or sales_growth_3y >= 'Infinity'::double precision or sales_growth_5y >= 'Infinity'::double precision))::int bad_fiscal_growth"
+  ] : [];
+  const sel = [...backed.map((c) => `count(*) filter (where "${c}" is not null)::int "${c}"`), ...fiscalIntegrity].join(', ');
   const [r] = await sql.query(`select ${sel} from screener_stocks`);
+  if (fiscalIntegrity.length) ok('released annual metrics have valid values and fiscal dates',r.bad_pfcf===0&&r.bad_fiscal_growth===0,JSON.stringify({pfcf:r.bad_pfcf,growth:r.bad_fiscal_growth}));
   const dead = [];
   for (const c of backed) {
     if (KNOWN_UNSOURCED.has(c)) continue;
