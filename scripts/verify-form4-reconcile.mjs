@@ -95,5 +95,45 @@ for (const c of ['day', 'edgar_submissions', 'held', 'recovered', 'rows_written'
   ok(have.includes(c), `form4_reconcile_state.${c} exists`);
 }
 
+// ── THE RESOLVER, WIRED THE WAY THE RECONCILER WIRES IT ─────────────────────────────────────────
+//
+// ⚠️ THIS SUITE ALREADY BUILT `inUniverse` EXACTLY AS PRODUCTION DOES AND NEVER ASKED THE RESOLVER A
+// QUESTION WITH IT. `makeUniverseLookup` returns an ASYNC function; resolveIssuerSymbol used it as a
+// value. A promise is truthy, so the resolver reported success, the reconciler pushed the row with
+// `ticker: <Promise>`, and the driver serialised it as the string '{}' — 41 rows written between
+// 2026-12-16 and 2026-12-19, each one a filing the recovery path existed to repair, attributed to no
+// company at all. Two of the resolver's four callers pass a pre-warmed synchronous map and were
+// unaffected, which is why nothing else showed it.
+//
+// So the assertion is the whole wiring, not the resolver alone: the lookup this suite already has,
+// handed to the resolver, must come back as a SYMBOL.
+console.log('\n── the resolver answers with a symbol, not a promise ──');
+{
+  const { resolveIssuerSymbol } = await import('../src/lib/issuer-symbol-resolve.mjs');
+  const { cikTickerClasses } = await import('../src/lib/sec-daily-index.mjs');
+  const cikClasses = await cikTickerClasses();
+  // SiriusXM: one listed class, in our universe — the single-class branch, which is where the
+  // reconciler's lookup was used and where '{}' came from.
+  const got = await resolveIssuerSymbol({
+    rawSymbol: '{}', issuerCik: '908937', securityTitle: 'Common Stock', cikClasses, inUniverse,
+  });
+  const t = got?.ticker;
+  ok(typeof t === 'string' || t === undefined, 'the resolved ticker is a string, never a thenable',
+    `got ${typeof t}${t && typeof t.then === 'function' ? ' (a Promise — it would be stored as the string {})' : ''}`);
+  ok(t !== '{}' && JSON.stringify(t ?? null) !== '{}', '…and never the empty object',
+    `JSON ${JSON.stringify(t ?? null)}`);
+  if (typeof t === 'string') ok(/^[A-Z][A-Z0-9.-]{0,9}$/.test(t), `…and is an ingestable symbol (${t})`);
+
+  // ⚠️ AND A LOOKUP THAT ANSWERS WITH THE WRONG KIND OF THING MUST RAISE, NOT RESOLVE. The guard is
+  // what makes the class impossible rather than this one instance unlikely.
+  let threw = null;
+  try {
+    await resolveIssuerSymbol({ rawSymbol: '{}', issuerCik: '908937', securityTitle: 'Common Stock',
+      cikClasses, inUniverse: () => ({ not: 'a ticker' }) });
+  } catch (e) { threw = e; }
+  ok(threw instanceof TypeError, 'a lookup answering with an object raises instead of resolving',
+    threw ? `threw ${threw.constructor.name}` : 'it returned a result');
+}
+
 console.log(fail ? `\n✗ ${fail} FAILED\n` : '\n✓ all reconciler checks passed\n');
 process.exit(fail ? 1 : 0);

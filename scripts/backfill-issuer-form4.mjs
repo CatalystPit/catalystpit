@@ -179,7 +179,7 @@ async function backfillIssuer({ cik, label, inUniverse, cikClasses }) {
       }
       let ticker = r.ticker;
       if (!isIngestableTicker(ticker)) {
-        const got = resolveIssuerSymbol({ rawSymbol: ticker ?? rawSymbol, issuerCik: r.issuerCik || cik,
+        const got = await resolveIssuerSymbol({ rawSymbol: ticker ?? rawSymbol, issuerCik: r.issuerCik || cik,
           securityTitle: r.securityTitle, cikClasses, inUniverse: (t) => inUniverse.sync(t) });
         if (!got.ticker) {
           stat.unresolved++;

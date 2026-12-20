@@ -77,7 +77,7 @@ for (const raw of malformed) {
   const byTarget = new Map();
   const refusals = [];
   for (const r of rows) {
-    const got = resolveIssuerSymbol({
+    const got = await resolveIssuerSymbol({
       rawSymbol: raw, issuerCik: r.issuer_cik, securityTitle: r.security_title, cikClasses, inUniverse,
     });
     if (got.ticker) {
