@@ -219,3 +219,59 @@ export async function applyAmendments(query, amendments) {
 }
 
 export const __internals = { COLS, keyOf };
+
+/**
+ * Every reporting owner named on a filing — the evidence the duplicate rule needs.
+ *
+ * ⚠️ WHY THIS IS A SEPARATE TABLE AND NOT A COLUMN. insider_trades.owner_cik is deliberately NULL on a
+ * joint filing: parseForm4 stores a CIK only when a submission names exactly one reporting owner,
+ * because taking the first would staple owner A's identity to owner B's transactions with nothing
+ * downstream able to detect it. That null is honest and stays.
+ *
+ * The cost of it was Medline. Its 2026-11-23 secondary was filed across separate accessions because
+ * EDGAR caps a submission at ten reporting persons; every filer is an entity and every accession is a
+ * joint filing, so the economic-duplicate rule can only answer "cannot tell" and about $1.98bn of
+ * double-counting stays in the published figure, flagged rather than corrected.
+ *
+ * ⚠️ AND THE PARSER ALREADY COMPUTES THIS AND THROWS IT AWAY. form4.mjs returns every <rptOwnerCik> as
+ * `meta.ownerCiks`; nothing persisted it. A set is also BETTER evidence than one CIK would be: two
+ * accessions that name a reporting person in common share an owner, which is exactly the question the
+ * rule asks, while twelve directors with disjoint sets provably do not.
+ *
+ * ⚠️ FAILURE HERE MUST NOT FAIL THE INGEST. A filing whose owners we could not record is still a filing
+ * we hold; the evidence is an enrichment and its absence degrades to "cannot tell", which is where the
+ * rule already is today. Writing trades and then throwing over bookkeeping would be strictly worse.
+ *
+ * @param {Function} query
+ * @param {Array<{accession: string, ownerCiks: string[], ownerNames?: string[]}>} filings
+ * @param {{ source?: string }} opts
+ * @returns {Promise<number>} owner rows written
+ */
+export async function writeReportingOwners(query, filings, { source } = {}) {
+  if (!filings?.length) return 0;
+  let written = 0;
+  for (const f of filings) {
+    const ciks = [...new Set((f?.ownerCiks ?? []).map((c) => String(c ?? '').trim()).filter(Boolean))];
+    if (!f?.accession || !ciks.length) continue;
+    const names = Array.isArray(f.ownerNames) ? f.ownerNames : [];
+    try {
+      const params = [];
+      const values = ciks.map((cik, i) => {
+        params.push(f.accession, cik, names[i] ?? null, source ?? null);
+        const b = i * 4;
+        return `($${b + 1},$${b + 2},$${b + 3},$${b + 4})`;
+      }).join(',');
+      const res = await query(
+        `INSERT INTO form4_reporting_owners (accession, owner_cik, owner_name, source)
+         VALUES ${values}
+         ON CONFLICT (accession, owner_cik) DO UPDATE SET
+           owner_name = COALESCE(form4_reporting_owners.owner_name, EXCLUDED.owner_name)
+         RETURNING 1`, params);
+      written += res.length;
+    } catch (e) {
+      // See above: bookkeeping, never the ingest. Reported so a missing table is visible in the log.
+      console.log(`[form4_reporting_owners] ${f.accession}: ${String(e?.message ?? e).slice(0, 160)}`);
+    }
+  }
+  return written;
+}

@@ -80,6 +80,11 @@ const CHECKS = [
     label: 'the screener column is the number the chart draws', script: 'verify-indicator-authority.mjs' },
   // ⚠️ THE SQL AND THE JS ARE ONE RULE. The duplicate rule had two implementations and only one was
   // corrected; the JS went on merging twelve independent directors while every fixture tested the SQL.
+  // ⚠️ THE EVIDENCE THE DUPLICATE RULE NEEDS, AND THAT ITS ABSENCE COSTS NO FILING — which matters
+  // because this release deploys the code BEFORE the migration.
+  { group: 2, kind: 'integration', fast: false, name: 'reporting-owners',
+    label: 'the reporting-owner set is recorded and never fails an ingest',
+    script: 'verify-reporting-owners.mjs' },
   { group: 2, kind: 'integration', fast: false, name: 'econ-parity',
     label: 'the SQL and the JS duplicate rule answer identically', script: 'verify-econ-parity.mjs',
   },
