@@ -25,6 +25,11 @@ name: Verify
 on:
   pull_request:
     branches: [main]
+    # ⚠️ `labeled` IS HERE BECAUSE APPLYING full-verify DID NOTHING. The comprehensive job is gated on
+    # that label, but a pull_request run only starts on open/synchronize/reopen by default — so the
+    # label went on, no run was triggered, and the newest run still showed `comprehensive: skipped`.
+    # The gate looked satisfied from the workflow file and was not satisfied in fact.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
   workflow_dispatch:
