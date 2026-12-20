@@ -337,12 +337,14 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 
   kept.sort((a, b) => (barEpoch(a.time) - barEpoch(b.time)) || a.key.localeCompare(b.key));
 
-  // Keep the size hierarchy, but label every displayed insider marker. Users can
-  // hide the Evidence layer when they prefer a clean price chart. The existing
-  // group and marker-count limits still bound density on every timeframe.
+  // Keep the size hierarchy and all clickable markers. Only purchases and
+  // discretionary sales get inline labels. Routine and unknown-plan sales
+  // remain red arrows with their existing detailed evidence on hover/click.
   for (const g of kept) {
     g.tier = tierFor(g.items);
     g.label = markerLabelFor(g.items);
+    g.popupOnly = g.family === 'insider' && insiderSide(g.items[0]) === 'sell'
+      && salePlan(g.items[0]) !== 'discretionary';
   }
 
   const byKey = new Map();
@@ -359,8 +361,9 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
       shape: style.shape,
       color: style.color,
       size: TIER_SIZE[g.tier],
-      // Directional insider markers always carry a label; other evidence keeps its compact count.
-      text: g.label || (g.items.length > 1 ? String(g.items.length) : ''),
+      // No inline words or count for routine/unknown-plan sales. The underlying
+      // evidence group remains available, including every same-bar disclosure.
+      text: g.popupOnly ? '' : g.label || (g.items.length > 1 ? String(g.items.length) : ''),
       // Carried through so a click can find the group without re-deriving the key.
       id: g.key,
     };
@@ -373,18 +376,18 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 // color, side, date, ID and evidence mapping must never depend on label layout.
 const isInsiderArrow = m => m.shape === 'arrowUp' || m.shape === 'arrowDown';
 
-// Retain the original canonical value, plan status and role/count information.
+// Retain the original canonical value and role/count information.
 // The arrow already establishes that it is insider activity, so the generic
 // "INSIDER" word is redundant when there is insufficient horizontal room.
 function compactArrowText(text) {
   return text.replace(/^INSIDER /, '')
-    .replace(/^(\d+) INSIDERS PLANNED SELL/, '$1 PLANNED SELLERS')
-    .replace(/^(\d+) INSIDERS SELL(?! \(PLAN UNKNOWN\))/, '$1 SELLERS')
+    .replace(/^(\d+) INSIDERS SELL/, '$1 SELLERS')
     .replace(/^(\d+) INSIDERS BUY/, '$1 BUYERS');
 }
 
 /**
- * The viewport may shorten a visible arrow's label, but never erase it.
+ * The viewport may shorten a visible purchase/discretionary-sale label, but never erase it.
+ * Planned and unknown-plan arrows arrive with empty text and stay popup-only.
  * Reserve all insider labels first, then expand them where space permits.
  * Other family labels remain collision-aware; every marker and all of its
  * click/hover evidence remain attached to exactly the same candle.

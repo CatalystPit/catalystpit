@@ -183,9 +183,18 @@ sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
   const b = buildEvidenceMarkers([planned,disc,unknown], DAILY);
   check('planned, discretionary, and unknown sales retain separate red arrows',
     b.markers.length === 3 && b.markers.every(m=>m.shape==='arrowDown' && m.color===markerPalette('light').insiderSell));
-  check('planned sale marker explicitly says PLANNED SELL with verified amount',
-    b.markers.some(m=>m.text.includes('PLANNED SELL $255K')));
-  check('unknown plan is disclosed, not called discretionary', b.markers.some(m=>m.text.includes('PLAN UNKNOWN')));
+  check('planned sale keeps its red arrow but has no inline text',
+    b.markers.some(m=>m.id.endsWith('insider-sell-planned') && m.text===''));
+  check('unknown plan also remains popup-only instead of implying discretion',
+    b.markers.some(m=>m.id.endsWith('insider-sell-unknown') && m.text===''));
+  check('confirmed discretionary sale still has a label',
+    b.markers.some(m=>m.id.endsWith('insider-sell') && m.text.includes('SELL')));
+  check('planned and unknown facts remain available to the existing popup',
+    evidenceAtBar(b.byKey,'2026-09-15').some(e=>e.facts.salePlan==='planned' && e.facts.totalValueLabel==='$255K') &&
+    evidenceAtBar(b.byKey,'2026-09-15').some(e=>e.facts.salePlan==='unknown'));
+  const repeated = buildEvidenceMarkers([planned,{...planned,sourceId:'second-plan'}],DAILY);
+  check('multiple planned sales on one candle do not leak a numeric label',
+    repeated.markers.length===1 && repeated.markers[0].text==='' && evidenceAtBar(repeated.byKey,'2026-09-15').length===2);
   check('the same candle retains all evidence behind the separate arrows', evidenceAtBar(b.byKey,'2026-09-15').length === 3);
   check('an unresolved value is withheld even on planned sales',
     insiderSellFacts(chartSaleGroups([{...amzn,irreconcilable:true}]).planned).totalValueLabel === null);
@@ -207,13 +216,13 @@ sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');
   const dense = buildEvidenceMarkers([planned,disc,pelosi,...DAILY.map((d,i)=>ev({
     sourceId:'dense-'+i,publicTime:d.time,materiality:0.99}))],DAILY,{maxMarkers:4});
   check('dense histories keep buy/sell disclosure categories represented within the cap',
-    dense.markers.length===4 && dense.markers.some(m=>m.text.includes('PLANNED SELL'))
+    dense.markers.length===4 && dense.markers.some(m=>m.id.endsWith('insider-sell-planned') && m.text==='')
       && dense.markers.some(m=>m.text==='Nancy Pelosi BUY') && dense.markers.some(m=>m.text.startsWith('INSIDER SELL')));
 }
 sec('ZOOM-AWARE LABELS');
 {
   const m = [
-    {id:'a',time:'a',position:'aboveBar',shape:'arrowDown',size:1,text:'INSIDER PLANNED SELL $255K'},
+    {id:'a',time:'a',position:'aboveBar',shape:'arrowDown',size:1,text:'INSIDER SELL $255K'},
     {id:'b',time:'b',position:'aboveBar',shape:'circle',size:1,text:'Nancy Pelosi BUY',color:'#5A2A98'},
     {id:'c',time:'c',position:'belowBar',shape:'arrowUp',size:2.6,text:'CEO BUY $1M'},
   ];
@@ -227,21 +236,19 @@ sec('ZOOM-AWARE LABELS');
     expanded.every((x,i)=>x.text===m[i].text));
   check('off-screen text never covers the visible chart',
     layoutMarkerLabels(m,t=>({a:-30,b:460,c:200}[t]),700)[0].text==='');
-  // BE 18 Sep: planned and discretionary sales share the same candle. All
-  // displayed arrows must have text, including when there is no long-label room.
+  // BE 18 Sep: planned and discretionary sales share the same candle.
+  // Keep the discretionary label without bringing back noise from routine sales.
   const be = [
     {id:'be-discretionary',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'INSIDER SELL $616K'},
-    {id:'be-planned',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'3 INSIDERS PLANNED SELL $2.5M'},
+    {id:'be-planned',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:''},
     {id:'be-next',time:'sep21',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'INSIDER SELL $919K'},
     {id:'be-buy',time:'sep18',position:'belowBar',shape:'arrowUp',size:1,color:'#1E5C38',text:'INSIDER BUY $100K'},
   ];
   for (const width of [320, 768, 1440]) {
     const dense = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width);
-    check('dense insider arrows never lose their label at '+width+'px', dense.every(x=>x.text.length>0));
-    check('same-day planned/discretionary facts remain distinct at '+width+'px',
-      dense[0].text.includes('SELL $616K') &&
-      dense[1].text.includes('PLANNED SELL') && dense[1].text.includes('$2.5M') &&
-      dense[2].text.includes('SELL $919K') && dense[3].text.includes('BUY $100K'));
+    check('discretionary buys and sells retain text at '+width+'px',
+      dense[0].text.includes('SELL $616K') && dense[2].text.includes('SELL $919K') && dense[3].text.includes('BUY $100K'));
+    check('planned arrow stays visible but unlabeled at '+width+'px', dense[1].text==='');
     check('popup identity and arrow styling stay unchanged at '+width+'px',
       dense.every((x,i)=>x.id===be[i].id&&x.time===be[i].time&&x.shape===be[i].shape&&x.color===be[i].color&&x.position===be[i].position));
   }
