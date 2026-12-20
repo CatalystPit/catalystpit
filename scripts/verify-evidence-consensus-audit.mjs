@@ -29,17 +29,24 @@ L('⚠️ publicTime is when the market could know — for every source');
     ['wire / company events', 'publicTime: e.published_at'],
     ['13D', 'publicTime: f.filed_at'],
     ['Congress', 'publicTime: newest.disclosure_date'],
-    ['13F breadth', 'publicTime: latest.filed'],
+    ['13F breadth', 'publicTime: comparisonDay'],
   ];
   for (const [label, needle] of CLOCKS) ok(`${label} publishes on its filing/disclosure clock`, src.includes(needle), needle);
   // The event clocks that must NOT be publicTime.
   ok('⚠️ Congress keeps the transaction date as the event only', /eventTime: newest\.transaction_date \|\| null, \/\/ retained, never measured from/.test(src));
   ok('⚠️ 13F keeps the quarter END as the event, not the disclosure', /eventTime: latest\.quarter/.test(src));
-  ok('…and refuses to build a breadth event with no disclosure date', /if \(!latest\?\.filed\) return \[\];/.test(src));
-  // ⚠️ THE 13F DISCLOSURE DATE IS THE MEDIAN FILING, not the quarter end — a defensible answer to
-  // "when was an aggregate across filers knowable".
-  ok('⚠️ the 13F disclosure date is derived from filed_date, never from the quarter',
-    /percentile_disc\(0\.5\) within group \(order by filed_date\)/.test(src));
+  ok('…and refuses a breadth event without a valid observed comparison date or with a future reference', /if \(!comparisonDay \|\| Date\.parse\(comparisonDay\) > now\) return \[\];/.test(src));
+  // A completed aggregate cannot be dated to the median filing while later holdings are included.
+  const { comparableInstitutionDay } = await import('../src/lib/evidence/institution-clock.mjs');
+  const prior = { quarter: '2025-12-31', filed: '2026-06-01', filers: 8000 };
+  const current = { quarter: '2026-03-31', filed: '2026-05-15', filers: 8200 };
+  ok('13F comparison uses the latest observed filed_date across both quarters, never the median or quarter end',
+    /max\(filed_date\) as latest_filed/.test(src) && !/percentile_disc\(0\.5\) within group \(order by filed_date\)/.test(src)
+    && /const comparisonDay = comparableInstitutionDay\(prev, latest\)/.test(src)
+    && comparableInstitutionDay(prior, current) === '2026-06-01');
+  ok('13F comparison refuses missing dates on either side',
+    comparableInstitutionDay({...prior, filed:null}, current) === null
+    && comparableInstitutionDay(prior, {...current, filed:null}) === null);
 
   // The engine's own invariant, independently enforced.
   const model = read('src/lib/evidence/model.mjs');
@@ -62,7 +69,7 @@ L('⚠️ no non-public clock is used as a freshness or ranking bound');
   // legitimate precisely because the breadth event's publicTime comes from filed_date instead.
   ok('the quarter bound exists only alongside a filed-date publicTime',
     /quarter >= \(current_date - make_interval/.test(read('src/lib/evidence/resolve.js'))
-    && /publicTime: latest\.filed/.test(read('src/lib/evidence/resolve.js')));
+    && /publicTime: comparisonDay/.test(read('src/lib/evidence/resolve.js')) && /comparableInstitutionDay\(prev, latest\)/.test(read('src/lib/evidence/resolve.js')));
 }
 
 L('⚠️ a retracted or superseded record cannot become evidence');
