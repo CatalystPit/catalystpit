@@ -41,6 +41,9 @@ const sells=chartSaleGroups([sale,{...sale,action:'OTHER',transaction_code:'F'}]
 check('zero-value Form 4 sale survives; withholding is not a sale',sells.planned.length===1&&insiderSellFacts(sells.planned).shares===100&&insiderSellFacts(sells.planned).totalValue===null);
 check('a valid independent amount still publishes',insiderBuyFacts(chartInsiderGroup([buy])).totalValue===1000);
 check('superseded economic duplicate never inflates totals',insiderBuyFacts(chartInsiderGroup([buy,{...buy,econ_dup:true}])).totalValue===1000);
+const validSpan=insiderBuyFacts([buy,{...buy,transaction_date:'2026-12-02'}]);
+check('two valid filed transaction dates produce the actual date span, not a representative day',
+  validSpan.transactionDate===null&&validSpan.transactionSpan.from==='2026-12-01'&&validSpan.transactionSpan.to==='2026-12-02');
 const reversed={...buy,transaction_date:'2026-12-05'};
 check('impossible source transaction date is withheld, public filing survives',eventClock(sharedEventDay([reversed]),reversed.filing_date)===null&&insiderBuyFacts([reversed]).transactionDate===null&&insiderBuyFacts([reversed]).transactionSpan===null);
 const timeline=read('src/lib/evidence/timeline.js');

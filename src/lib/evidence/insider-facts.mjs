@@ -61,7 +61,7 @@ export function eventDayRange(list) {
   const days = [];
   for (const x of list || []) {
     const d = isoDayOf(x?.transaction_date);
-    if (!d) return null;
+    if (!d || (x.filing_date && !eventClock(d, x.filing_date))) return null;
     days.push(d);
   }
   if (!days.length) return null;
@@ -213,7 +213,7 @@ function transactionFacts(list) {
     shares: shares || null,
     pricePerShare: list.length === 1 ? (num(list[0].price_per_share) || null) : null,
     transactionDate: invalidClock ? null : sharedEventDay(list),
-    transactionSpan: invalidClock ? null : eventDayRange(list),
+    transactionSpan: eventDayRange(list),
   };
 }
 
