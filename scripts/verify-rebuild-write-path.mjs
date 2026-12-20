@@ -18,7 +18,9 @@
 // TEST_DATABASE_URL, refuses to load without it, and refuses a URL that looks like Neon.
 import { sql } from 'drizzle-orm';
 import { db, client } from './lib/disposable-db-client.mjs';
-import { rebuildScreener } from '../src/lib/screener-data.js';
+import { rebuildScreener, backfillTechnicals } from '../src/lib/screener-data.js';
+import { completed52WeekSessions } from '../src/lib/market/performance.mjs';
+import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
 
 let failures = 0;
 const ok = (label, pass, detail = '') => {
@@ -37,15 +39,7 @@ const section = (t) => console.log(`\n── ${t} ──`);
 //   CCC  bars stop AND a Form 25 lands beside the last bar         a confirmed removal
 //   DDD  bars stop AND its CIK starts filing under EEE             a replaced symbol
 //   FFF  bars stopped long ago, issuer still filing                suspended
-const SESSIONS = (() => {
-  const out = [];
-  const d = new Date(Date.UTC(2026, 11, 18));
-  while (out.length < 40) {
-    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6) out.unshift(d.toISOString().slice(0, 10));
-    d.setUTCDate(d.getUTCDate() - 1);
-  }
-  return out;
-})();
+const SESSIONS = completed52WeekSessions(lastCompletedSession()).sessions;
 const LAST = SESSIONS[SESSIONS.length - 1];
 const TICKERS = ['AAA', 'BBB', 'CCC', 'DDD', 'FFF'];
 const CIK = { AAA: '1000001', BBB: '1000002', CCC: '1000003', DDD: '1000004', FFF: '1000006' };
@@ -95,7 +89,7 @@ const restoreTail = async (t, n) => {
 };
 
 const read = async () => {
-  const r = await rows(`select ticker, price, change_pct, volume, avg_vol, rel_vol, rsi14, hi52, updated_at
+  const r = await rows(`select ticker, price, change_pct, volume, avg_vol, rel_vol, rsi14, hi52, lo52, beta, updated_at
                           from screener_stocks order by ticker`);
   return new Map(r.map((x) => [x.ticker, x]));
 };
@@ -115,10 +109,27 @@ ok('the rebuild wrote every fixture security', t1.size === TICKERS.length, `${t1
 ok('the control carries price, change, volume, average and ratio',
   ['price', 'change_pct', 'volume', 'avg_vol', 'rel_vol'].every((k) => t1.get('AAA')[k] != null),
   JSON.stringify({ px: t1.get('AAA').price, vol: t1.get('AAA').volume, avg: Math.round(t1.get('AAA').avg_vol), rel: Number(t1.get('AAA').rel_vol).toFixed(2) }));
-ok('…and its technicals were computed from the candles', t1.get('AAA').rsi14 != null && t1.get('AAA').hi52 != null);
+ok('…and its technicals were computed from the candles', t1.get('AAA').rsi14 != null && Math.abs(t1.get('AAA').hi52-(10+(SESSIONS.length-1)*0.1+0.2))<1e-6 && Math.abs(t1.get('AAA').lo52-9.8)<1e-6);
 ok('the staleness check reports that it ran and found nothing',
   res.staleness.ran === true && res.staleness.ok === true, res.staleness.note);
 const avgBefore = Number(t1.get('BBB').avg_vol);
+// Delete an interior historical session. A previously populated range must be cleared by both
+// writers, not revived by coalesce. A recent close and enough RSI inputs still exist.
+const hole=SESSIONS[40];
+await q(`delete from ticker_daily_candles where ticker='AAA' and date=${lit(hole)}`);
+await rebuild();
+ok('a missing historical session clears the previously established range',
+  (await read()).get('AAA').hi52===null && (await read()).get('AAA').lo52===null);
+await q(`update screener_stocks set hi52=999,lo52=1,beta=999 where ticker='AAA'`);
+await backfillTechnicals();
+const afterBackfill=(await read()).get('AAA');
+ok('the technicals writer also clears an incomplete range and unavailable beta',
+  afterBackfill.hi52===null && afterBackfill.lo52===null && afterBackfill.beta===null);
+const hc=10+40*0.1;
+await q(`insert into ticker_daily_candles(ticker,date,open,high,low,close,volume,source)
+values ('AAA',${lit(hole)},${hc-0.05},${hc+0.2},${hc-0.2},${hc},500000,'tiingo_split_adj')`);
+await rebuild();
+ok('restoring the missing session establishes the range again',(await read()).get('AAA').hi52!=null);
 
 // ── 2. A MISSING BAR ─────────────────────────────────────────────────────────────────────────────
 section('2. one missing session: the average survives, nothing else does');

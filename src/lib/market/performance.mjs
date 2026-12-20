@@ -30,6 +30,8 @@
 //    years, not the security's life. The figure is useful and the word is not. It is now returned with
 //    the coverage that produced it so a caller can say "since 2024-11-18" instead of "all time".
 
+import { isTradingDay, previousTradingDay } from './market-session.mjs';
+
 /** Absence-safe numeric read. `Number(null)` is 0 and 0 is finite, so absence is tested first. */
 const num = (v) => {
   if (v === null || v === undefined || v === '') return null;
@@ -71,11 +73,11 @@ export function ytdReturn(bars, asOfYear) {
 }
 
 /**
- * Beta against a benchmark, with returns paired by DATE.
+ * Beta against a benchmark, with returns paired by the SAME completed daily interval.
  *
  * @param {Array<{date: string, close: number}>} bars the security, chronological.
  * @param {Map<string, number>|Array<{date: string, close: number}>} benchmark benchmark bars or a
- *   prepared date→return map from `returnsByDate`.
+ *   prepared start/end→return map from `returnsByDate`.
  * @param {object} [o]
  * @param {number} [o.minPairs=20] fewest aligned observations worth a figure.
  * @returns {{beta: number|null, pairs: number, reason: string|null}}
@@ -83,11 +85,11 @@ export function ytdReturn(bars, asOfYear) {
 export function alignedBeta(bars, benchmark, { minPairs = 20 } = {}) {
   const mkt = benchmark instanceof Map ? benchmark : returnsByDate(benchmark);
   const own = returnsByDate(bars);
-  // ⚠️ THE INTERSECTION OF THE DATES, which is the whole correction. Both series contribute a return
-  // for a day or neither does.
+  // A missing session invalidates both adjacent returns. Matching only their end dates would pair
+  // a two-session stock move with a one-session benchmark move.
   const pairs = [];
-  for (const [date, r] of own) {
-    const m = mkt.get(date);
+  for (const [interval, r] of own) {
+    const m = mkt.get(interval);
     if (m !== undefined) pairs.push([r, m]);
   }
   if (pairs.length < minPairs) {
@@ -105,16 +107,70 @@ export function alignedBeta(bars, benchmark, { minPairs = 20 } = {}) {
   return { beta: cov / varM, pairs: n, reason: null };
 }
 
-/** Day-over-day simple returns, keyed by the date they belong to. */
+// Session-boundary computations are shared across thousands of securities in one run.
+const priorSessions = new Map();
+const isoDay = v => v instanceof Date ? v.toISOString().slice(0,10) : String(v ?? '').slice(0,10);
+const priorSession = d => {
+  if (!priorSessions.has(d)) {
+    if (priorSessions.size > 2000) priorSessions.clear();
+    priorSessions.set(d, isTradingDay(d) ? previousTradingDay(d) : null);
+  }
+  return priorSessions.get(d);
+};
+
+/** One-session simple returns, keyed by BOTH endpoints. Never bridge a missing session. */
 export function returnsByDate(bars) {
   const list = Array.isArray(bars) ? bars : [];
   const out = new Map();
   for (let i = 1; i < list.length; i++) {
-    const prev = num(list[i - 1]?.close);
-    const cur = num(list[i]?.close);
-    if (prev !== null && cur !== null && prev > 0) out.set(String(list[i].date), cur / prev - 1);
+    const start = isoDay(list[i - 1]?.date), end = isoDay(list[i]?.date);
+    const prev = num(list[i - 1]?.close), cur = num(list[i]?.close);
+    if (prev !== null && cur !== null && prev > 0 && cur > 0 && start === priorSession(end)) {
+      out.set(start + '/' + end, cur / prev - 1);
+    }
   }
   return out;
+}
+
+export const RANGE_52W_DAYS = 364;
+let cachedWindow = null;
+
+/** 52 calendar weeks ending on the specified completed US equity session, inclusive. */
+export function completed52WeekSessions(through) {
+  const end = isoDay(through);
+  if (cachedWindow?.end === end) return cachedWindow;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(end) || !isTradingDay(end)) return null;
+  const start = new Date(Date.parse(end+'T12:00:00Z') - RANGE_52W_DAYS*86400000).toISOString().slice(0,10);
+  const sessions = [];
+  for (let t=Date.parse(start+'T12:00:00Z'); t<=Date.parse(end+'T12:00:00Z'); t+=86400000) {
+    const d=new Date(t).toISOString().slice(0,10);
+    if (isTradingDay(d)) sessions.push(d);
+  }
+  cachedWindow = { end, start, sessions: Object.freeze(sessions) };
+  return cachedWindow;
+}
+
+/** A true high/low uses session wicks, not closing prices. Missing/invalid sessions mean unknown.
+ *  A recent listing, suspended security, or incomplete provider history cannot establish this range.
+ */
+export function completed52WeekRange(bars, through) {
+  const window=completed52WeekSessions(through);
+  const missing={high:null,low:null,reason:'incomplete_history'};
+  if (!window || !Array.isArray(bars)) return missing;
+  const byDate=new Map();
+  for (const b of bars) {
+    const d=isoDay(b?.date);
+    if (d<window.start || d>window.end) continue;
+    if (byDate.has(d)) return missing;
+    byDate.set(d,b);
+  }
+  let high=-Infinity,low=Infinity;
+  for (const d of window.sessions) {
+    const b=byDate.get(d), h=num(b?.high), l=num(b?.low);
+    if (h===null || l===null || l<=0 || h<l) return missing;
+    high=Math.max(high,h);low=Math.min(low,l);
+  }
+  return Number.isFinite(high)&&Number.isFinite(low) ? {high,low,reason:null} : missing;
 }
 
 /**

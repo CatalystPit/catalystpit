@@ -7,7 +7,9 @@
 import assert from 'node:assert/strict';
 import {
   ytdReturn, alignedBeta, returnsByDate, extremeOverHistory, hasEstablishedWindow,
+  completed52WeekSessions, completed52WeekRange,
 } from '../src/lib/market/performance.mjs';
+import { isTradingDay } from '../src/lib/market/market-session.mjs';
 import { shapeQuote, finiteOrNull } from '../src/lib/market/quote-shape.mjs';
 
 let failures = 0;
@@ -61,7 +63,11 @@ section('2. beta pairs returns by date, not by position');
 // on any day — the signs alternate and the compounding diverges — so 2.49 was the arithmetically
 // correct answer to the wrong question, and the assertion was testing my algebra rather than the code.
 // Here the market's daily returns are fixed and varied, and the security's are exactly twice each one.
-const days = Array.from({ length: 40 }, (_, i) => `2026-0${1 + Math.floor(i / 20)}-${String((i % 20) + 1).padStart(2, '0')}`);
+const days = [];
+for (let t=Date.parse('2026-01-02T12:00:00Z'); days.length<40; t+=86400000) {
+  const d=new Date(t).toISOString().slice(0,10);
+  if (isTradingDay(d)) days.push(d);
+}
 // Deterministic, varied, and not alternating — a one-day shift must change the answer.
 const mktRets = days.slice(1).map((_, i) => (((i * 37) % 23) - 11) / 1000);
 const fromRets = (rets, mult) => {
@@ -81,13 +87,14 @@ ok('the benchmark against itself is exactly 1', near(b1.beta, 1, 1e-9), `beta ${
 // pairing simply drops the missing day.
 const gapped = doubled.filter((b) => b.date !== days[10]);
 const bg = alignedBeta(gapped, bench);
-ok('⚠️ a missing day drops ONE pair and leaves the rest aligned',
-  bg.beta != null && Math.abs(bg.beta - 2) < 0.05 && bg.pairs < b2.pairs,
+ok('⚠️ a missing day drops TWO adjacent pairs and leaves the rest aligned',
+  near(bg.beta, 2) && bg.pairs === b2.pairs - 2,
   `beta ${bg.beta?.toFixed(3)} over ${bg.pairs} pairs (was ${b2.pairs})`);
 // The superseded behaviour, computed here so the regression has a number attached.
 {
-  const own = [...returnsByDate(gapped).values()];
-  const mkt = [...returnsByDate(bench).values()];
+  const unaligned = bars => bars.slice(1).map((b,i)=>b.close/bars[i].close-1);
+  const own = unaligned(gapped);
+  const mkt = unaligned(bench);
   const n = Math.min(own.length, mkt.length);
   const r = own.slice(-n); const m = mkt.slice(-n);
   const rm = r.reduce((s, x) => s + x, 0) / n; const mm = m.reduce((s, x) => s + x, 0) / n;
@@ -96,6 +103,16 @@ ok('⚠️ a missing day drops ONE pair and leaves the rest aligned',
   const positional = (cov / n) / (vm / n);
   ok('…where position pairing gave a materially different answer',
     Math.abs(positional - 2) > 0.5, `positional beta ${positional.toFixed(3)} vs aligned ${bg.beta?.toFixed(3)}`);
+}
+const gapBench = bench.filter(b=>b.date!==days[10]);
+ok('a missing benchmark session also removes both adjacent intervals',
+  near(alignedBeta(doubled,gapBench).beta,2) && alignedBeta(doubled,gapBench).pairs===37);
+ok('a gap in BOTH histories is still not a daily return',
+  near(alignedBeta(gapped,gapBench).beta,2) && alignedBeta(gapped,gapBench).pairs===37);
+for (const bad of [null,0,-1,NaN]) {
+  const invalid=doubled.map((b,i)=>i===10?{...b,close:bad}:b);
+  ok('invalid close is not a real return: '+String(bad),
+    alignedBeta(invalid,bench).pairs===37 && near(alignedBeta(invalid,bench).beta,2));
 }
 ok('too little overlap reports null with a reason',
   alignedBeta(doubled.slice(0, 5), bench).reason === 'insufficient_overlap');
@@ -117,6 +134,20 @@ ok('the distance from the high is negative below it', near(ext.pctFromHigh, (20 
 ok('no history reports null rather than 0', extremeOverHistory([]).high === null);
 
 section('4. a window shorter than its name is not established');
+const through='2026-12-18';
+const sessions=completed52WeekSessions(through);
+const full=sessions.sessions.map((date,i)=>({date,close:100,high:i===100?180:110,low:i===70?45:90}));
+const bounds=completed52WeekRange(full,through);
+ok('52 calendar weeks uses session H/L, not closes',bounds.high===180 && bounds.low===45);
+ok('new listing / 150 sessions is not a 52-week range',
+  completed52WeekRange(full.slice(-150),through).high===null);
+ok('one missing interior session invalidates the range',
+  completed52WeekRange(full.filter((_,i)=>i!==100),through).high===null);
+ok('a stale final session invalidates the range',completed52WeekRange(full.slice(0,-1),through).low===null);
+ok('invalid wick is not a zero-price low',completed52WeekRange(full.map((b,i)=>i===70?{...b,low:null}:b),through).low===null);
+ok('date outside the range and unfinished future bar never affect it',
+  completed52WeekRange([{date:'2025-12-18',high:999,low:1},...full,{date:'2026-12-21',high:999,low:1}],through).high===180);
+ok('duplicate session is not counted as valid coverage',completed52WeekRange([...full,full[0]],through).high===null);
 ok('52 weeks needs most of 252 sessions',
   hasEstablishedWindow(new Array(252), 252) && !hasEstablishedWindow(new Array(45), 252));
 ok('…and the tolerance admits a normal holiday year', hasEstablishedWindow(new Array(240), 252));

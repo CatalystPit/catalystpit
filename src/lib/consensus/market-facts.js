@@ -32,6 +32,9 @@
 // The database is imported LAZILY, inside loadBars. levelFacts() and marketNarrative() are pure and
 // must stay importable — and therefore testable — without a database connection.
 
+import { completed52WeekRange } from '../market/performance.mjs';
+import { lastCompletedSession, isTradingDay } from '../market/market-session.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { structureFacts, structureLines as linesForStructure } from './structure-levels.mjs';
 
 export const MARKET_FACTS_VERSION = 'consensus_v3_market_facts';
@@ -39,7 +42,6 @@ export const MARKET_FACTS_VERSION = 'consensus_v3_market_facts';
 /** Roughly 52 weeks of sessions plus padding, which is all any level below needs. */
 export const BAR_DAYS = 400;
 const SESSIONS_20D = 20;
-const SESSIONS_52W = 252;
 
 // A move smaller than this is not a story. Daily closes round, companies drift, and calling a 0.2%
 // change "confirmation" would make the word meaningless. Used ONLY for the narrative line — the
@@ -53,10 +55,11 @@ const pct = (from, to) => (Number.isFinite(from) && Number.isFinite(to) && from 
 async function loadBars(ticker, ctx = null) {
   // ⚠️ SERVED FROM THE SAME PRELOADED CANDLES AS STRUCTURE. BAR_DAYS is 400 and the context holds
   // 4,380, so the in-memory filter reproduces this query's rows exactly — one load, three readers.
+  const through = lastCompletedSession();
   const pre = ctx?.rows('price.candles', ticker);
   if (pre) {
     const cutoff = new Date(Date.now() - BAR_DAYS * 86400000).toISOString().slice(0, 10);
-    return pre.filter((r) => String(r.date) >= cutoff && Number.isFinite(Number(r.close)))
+    return pre.filter((r) => String(r.date) >= cutoff && String(r.date) <= through && isTradingDay(String(r.date)) && r.close != null && Number.isFinite(Number(r.close)))
       .map((r) => ({ date: String(r.date), close: Number(r.close), high: Number(r.high),
         low: Number(r.low), open: Number(r.open) }));
   }
@@ -66,10 +69,12 @@ async function loadBars(ticker, ctx = null) {
            open::float8 as open
       from ticker_daily_candles
      where ticker = ${String(ticker).toUpperCase()}
-       and date >= current_date - make_interval(days => ${BAR_DAYS})
+       and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
+       and date >= current_date - make_interval(days => ${BAR_DAYS}) and date <= ${through}::date
+       and extract(isodow from date) between 1 and 5
      order by date asc`);
   const rows = Array.isArray(res) ? res : (res?.rows || []);
-  return rows.filter((r) => Number.isFinite(r.close));
+  return rows.filter((r) => isTradingDay(r.date) && Number.isFinite(r.close));
 }
 
 /**
@@ -85,15 +90,13 @@ export function levelFacts(bars) {
 
   const changePct = pct(prev.close, last.close);
   const w20 = bars.slice(-SESSIONS_20D);
-  const w52 = bars.slice(-SESSIONS_52W);
 
   const hi = (w) => w.reduce((a, b) => (Number.isFinite(b.high) && b.high > a ? b.high : a), -Infinity);
   const lo = (w) => w.reduce((a, b) => (Number.isFinite(b.low) && b.low < a ? b.low : a), Infinity);
 
   const high20 = w20.length >= SESSIONS_20D ? hi(w20) : null;
   const low20 = w20.length >= SESSIONS_20D ? lo(w20) : null;
-  const high52 = w52.length >= SESSIONS_52W ? hi(w52) : null;
-  const low52 = w52.length >= SESSIONS_52W ? lo(w52) : null;
+  const { high: high52, low: low52 } = completed52WeekRange(bars, last.date);
 
   return {
     asOf: last.date,
