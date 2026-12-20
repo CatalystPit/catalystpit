@@ -358,12 +358,12 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
        order by ticker, published_at desc, seq desc`),
     db.execute(sql`
       select * from (
-        // fund_holdings_breadth — the precomputed summary, see scripts/migrate-fund-breadth.mjs.
-        // Identical result, validated across all 123,692 (ticker,quarter) pairs with zero mismatches.
-        // An empty put_call is BAKED INTO the summary, which is why that filter is gone here.
-        // ⚠️ breadth::bigint IS LOAD-BEARING. count(distinct cik) is bigint and the driver returns it as a
-        // STRING (6198 quoted); the summary column is integer and returns a NUMBER. Without the cast the
-        // row shape changes and a strict comparison downstream silently changes behaviour. Measured.
+        -- fund_holdings_breadth — the precomputed summary, see scripts/migrate-fund-breadth.mjs.
+        -- Identical result, validated across all 123,692 (ticker,quarter) pairs with zero mismatches.
+        -- An empty put_call is BAKED INTO the summary, which is why that filter is gone here.
+        -- ⚠️ breadth::bigint IS LOAD-BEARING. count(distinct cik) is bigint and the driver returns it as a
+        -- STRING (6198 quoted); the summary column is integer and returns a NUMBER. Without the cast the
+        -- row shape changes and a strict comparison downstream silently changes behaviour. Measured.
         select ticker, quarter, breadth::bigint as breadth,
                row_number() over (partition by ticker order by quarter desc) rn
           from fund_holdings_breadth

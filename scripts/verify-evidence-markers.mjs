@@ -711,6 +711,13 @@ sec('\u26a0\ufe0f A FORM 4 CARRIES ITS OWN SECOND CLOCK AND ITS OWN FIGURES');
     timeline.includes('(!chart && daySells.length < 2)'));
   check('historical Congress facts include actual disclosed side and proven representative',
     timeline.includes('congressDisclosureSide(items)') && timeline.includes('disclosedSide, labelRepresentative'));
+  // Postgres accepts -- comments, not JS //. All three breadth consumers must
+  // execute real SQL rather than silently degrading to an empty family.
+  for (const [name, source] of [['timeline',timeline],['digest',resolve],['batch',ctxSrc]]) {
+    const breadthQuery = source.split('sql`').find(q=>q.includes('from fund_holdings_breadth'));
+    check(name+' institutional query has no JavaScript comments inside SQL',
+      Boolean(breadthQuery) && !/^\s*\/\//m.test(breadthQuery.split('`')[0]));
+  }
   check('⚠️ the timeline query selects the columns its facts need',
     /transaction_date, price_per_share, shares,/.test(timeline));
   check('⚠️ …and both resolvers stamp the second clock through the same guard',
