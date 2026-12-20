@@ -252,26 +252,129 @@ export async function extendTicker({ ticker, lastBar, through, write = true }) {
 export const SEED_FRESHNESS_DAYS = 10;
 /** How much history to seed. 253 sessions is the longest technical reader; two years covers it. */
 export const SEED_LOOKBACK_DAYS = 760;
+/** Candidates examined per pass. Each costs at most two vendor requests. */
+export const SEED_BATCH = 25;
+
+// ⚠️ THE QUEUE USED TO BE `order by ticker limit 25`, WHICH IS A QUEUE THAT NEVER MOVES.
+//
+// Nothing recorded that a candidate had been tried, so every pass re-read the same alphabetically
+// first twenty-five rows. Simulated over three consecutive runs with twenty-five unsuccessful
+// candidates ahead of them: 75 attempts, 25 distinct symbols, SLTE and TSGB never attempted once —
+// and the two symbols the whole feature exists for are exactly the ones that never get a turn,
+// because a successor ticker is a random draw from the alphabet. Worse, the same twenty-five dead
+// symbols were re-requested from the vendor on every single pass, for ever.
+//
+// So an attempt is now RECORDED, and a recorded attempt moves the candidate to the back. That single
+// property is what makes progression fair: the queue is ordered by when each candidate was last
+// tried, never-tried first, so attempting a symbol is the act that yields its place. There is no
+// ordering by which a candidate can be permanently overtaken.
+//
+// ⚠️ IN feed_state, NOT A NEW TABLE. It already stores exactly these columns — last_polled_at,
+// last_success_at, last_status, consecutive_failures, note — for every feed and every job, under a
+// namespaced key. `seed:<TICKER>` joins `job:<name>` there. A second table would be a second
+// half-answer to one question, which is the argument job-heartbeat.js already makes.
+
+/** feed_state key for one symbol's seeding attempts. */
+export const seedKey = (ticker) => `seed:${String(ticker || '').trim().toUpperCase()}`;
 
 /**
- * Symbols we have a reason to track that have never had a licensed bar.
+ * How long before a candidate with this outcome is worth asking about again.
+ *
+ * ⚠️ A REFUSAL IS NOT A FAILURE, AND THE TWO MUST NOT WAIT THE SAME. A symbol the vendor has never
+ * heard of is settled for a month; a request that timed out is settled for a day. Conflating them
+ * either hammers dead symbols or abandons live ones after one bad afternoon.
+ *
+ * ⚠️ AND NOTHING IS PERMANENT. An unknown symbol may be an S-1 filer that lists next week, and a
+ * retired one may be relisted. Thirty days is long enough that 300 dead symbols cost ten vendor
+ * requests a day between them, and short enough that nothing is written off for ever.
+ */
+export const SEED_BACKOFF_DAYS = Object.freeze({
+  seeded: 365,          // it has candles now; it leaves the queue on its own
+  unknown: 30,          // the vendor has no such symbol
+  retired: 30,          // the vendor's coverage ended long before the current session
+  nobars: 7,            // known and current, but the window returned nothing
+  failed: 1,            // a transport error, which says nothing about the symbol
+});
+const backoffFor = (outcome) => SEED_BACKOFF_DAYS[outcome] ?? 1;
+
+/** Record one attempt so the candidate yields its place in the queue. */
+export async function recordSeedAttempt(ticker, { outcome, reason = null, rows = 0 }) {
+  const ok = outcome === 'seeded';
+  const days = backoffFor(outcome);
+  try {
+    await db.execute(sql`
+      insert into feed_state (feed_key, last_polled_at, last_success_at, last_status,
+        consecutive_failures, events_seen, note, quota_used)
+      values (${seedKey(ticker)}, now(), ${ok ? sql`now()` : sql`null`}, ${ok ? 200 : 503},
+        ${ok ? 0 : 1}, ${Number(rows) || 0},
+        ${String(`${outcome}${reason ? `: ${reason}` : ''}`).slice(0, 200)},
+        ${days})
+      on conflict (feed_key) do update set
+        last_polled_at = now(),
+        last_success_at = case when ${ok} then now() else feed_state.last_success_at end,
+        last_status = excluded.last_status,
+        consecutive_failures = case when ${ok} then 0 else feed_state.consecutive_failures + 1 end,
+        events_seen = feed_state.events_seen + ${Number(rows) || 0},
+        note = excluded.note,
+        -- ⚠️ quota_used CARRIES THE BACKOFF IN DAYS, and the queue derives the eligible time from it
+        -- as last_polled_at + that many days. The column is an integer, holds an integer, and means
+        -- nothing for a seed key — where an API quota counter has no sense. The first attempt at this
+        -- put a timestamp in last_modified, which is TEXT because it holds HTTP Last-Modified headers,
+        -- and the comparison died on "operator does not exist: text <= timestamp with time zone".
+        -- A free column is not the same as a correctly typed one.
+        quota_used = excluded.quota_used`);
+  } catch (e) {
+    // ⚠️ A LOST ATTEMPT RECORD RE-STARVES THE QUEUE, so this is logged loudly rather than swallowed
+    // in silence like a heartbeat. It does not throw: the seed itself succeeded or failed on its own
+    // terms and that outcome is still the honest one to report.
+    console.log(`[eod-append] seed attempt for ${ticker} NOT recorded: ${e.message}`);
+  }
+}
+
+/**
+ * Symbols we have a reason to track that have never had a licensed bar, least-recently-tried first.
  *
  * ⚠️ IT IS NOT "EVERY TICKER THE VENDOR KNOWS". The candidate must already appear in our own tables —
  * an issuer filing 8-Ks, or a row the screener universe built from one of its signal sources — so this
  * can only ever fill a hole we already have, never discover new securities to pay for.
+ *
+ * ⚠️ THE ORDER IS THE FAIRNESS GUARANTEE, so it is worth stating exactly:
+ *
+ *   1. candidates still inside their backoff window are EXCLUDED, not merely sorted down. A dead
+ *      symbol must not occupy a slot at all.
+ *   2. never-attempted candidates come first, and among them the ones whose issuer filed most
+ *      recently — a symbol whose 8-K landed yesterday is far more likely to be a live new listing
+ *      than one that has sat unfiled for months. This is the only place priority applies, and it
+ *      applies to a set that shrinks with every pass.
+ *   3. then by least-recently-attempted.
+ *
+ * Because every attempt writes last_polled_at, a candidate that is served moves behind every
+ * candidate that was not. No candidate can be overtaken twice without being served once.
  */
-export async function seedQueue({ limit = 25 } = {}) {
+export async function seedQueue({ limit = SEED_BATCH, now = null } = {}) {
+  const clock = now ? sql`${now}::timestamptz` : sql`now()`;
   const r = await db.execute(sql`
     with known as (
-      select distinct e.ticker from eightk_filings e where e.filed_at > now() - interval '120 days'
-      union
-      select distinct s.ticker from screener_stocks s
+      select e.ticker, max(e.filed_at) as filed
+        from eightk_filings e where e.filed_at > now() - interval '120 days' group by e.ticker
+      union all
+      select s.ticker, null::timestamptz from screener_stocks s
     ),
-    have as (select distinct ticker from ticker_daily_candles)
-    select k.ticker from known k
-     where k.ticker ~ '^[A-Z]{1,5}(\\.[A-Z])?$'
-       and not exists (select 1 from have h where h.ticker = k.ticker)
-     order by k.ticker
+    candidate as (
+      select k.ticker, max(k.filed) as filed from known k
+       where k.ticker ~ '^[A-Z]{1,5}(\.[A-Z])?$'
+         and not exists (select 1 from ticker_daily_candles c where c.ticker = k.ticker)
+       group by k.ticker
+    )
+    select c.ticker, f.last_polled_at,
+           f.last_polled_at + make_interval(days => coalesce(f.quota_used, 1)) as next_eligible_at,
+           coalesce(f.consecutive_failures, 0)::int as misses, f.note
+      from candidate c
+      left join feed_state f on f.feed_key = 'seed:' || c.ticker
+     where f.feed_key is null
+        or f.last_polled_at is null
+        or f.last_polled_at + make_interval(days => coalesce(f.quota_used, 1)) <= ${clock}
+     order by f.last_polled_at asc nulls first, c.filed desc nulls last, c.ticker
      limit ${limit}`);
   return (r.rows ?? r).map((x) => x.ticker);
 }
@@ -318,11 +421,34 @@ export async function seedTicker({ ticker, through, write = true, lookbackDays =
   assertCanonicalCandles(rows, { ticker });
 
   if (write) {
-    for (let i = 0; i < rows.length; i += 500) {
-      await db.insert(tickerDailyCandles).values(rows.slice(i, i + 500).map((r) => ({
-        ticker, date: r.date, open: r.open, high: r.high, low: r.low,
-        close: r.close, volume: r.volume, source: r.source,
-      }))).onConflictDoNothing();
+    // ⚠️ ONE STATEMENT, BECAUSE A HALF-SEEDED TICKER CANNOT BE DETECTED AND CANNOT BE REPAIRED.
+    //
+    // This wrote in batches of 500. An invocation killed between two batches leaves the symbol with
+    // part of its history — and the moment it has ANY candles it stops being a seed candidate and
+    // starts being an append candidate, so appendQueue extends it forward from the truncated series
+    // and nothing ever fills the hole behind. The 52-week extremes, the moving averages and every
+    // performance figure would then be computed over a window with a silent gap in it, for ever.
+    //
+    // A single INSERT is atomic under autocommit: it commits whole or not at all, so a kill mid-write
+    // leaves the symbol with NO candles and therefore still in the queue, which is recoverable. Two
+    // years is ~505 rows and the hard cap below is 4,000; a statement that size is unremarkable for
+    // Postgres, and refusing beyond it is better than quietly going back to batches.
+    if (rows.length > 4000) {
+      return { outcome: 'failed', reason: `${rows.length} rows exceeds the single-statement cap`, rows: 0 };
+    }
+    await db.insert(tickerDailyCandles).values(rows.map((r) => ({
+      ticker, date: r.date, open: r.open, high: r.high, low: r.low,
+      close: r.close, volume: r.volume, source: r.source,
+    }))).onConflictDoNothing();
+
+    // ⚠️ AND THE WRITE IS READ BACK. The statement is atomic, but "atomic" is a claim about the
+    // driver and the server, and this is the one place where being wrong about it is unrecoverable.
+    const got = await db.execute(sql`
+      select count(*)::int as n from ticker_daily_candles
+       where ticker = ${ticker} and source = ${APPEND_SOURCE}`);
+    const [chk] = got.rows ?? got;
+    if (Number(chk?.n) !== rows.length) {
+      return { outcome: 'failed', reason: `wrote ${chk?.n} of ${rows.length} rows — partial history`, rows: Number(chk?.n) || 0 };
     }
   }
   return { outcome: 'seeded', rows: rows.length, first: rows[0].date, last: rows[rows.length - 1].date };
@@ -331,34 +457,68 @@ export async function seedTicker({ ticker, through, write = true, lookbackDays =
 /**
  * One bounded seeding pass. Shares the append cron's invocation and its budget.
  *
- * @returns {{ok:boolean, examined:number, seeded:number, rowsWritten:number, unknown:number,
- *   retired:number, failed:number, problems:string[], ms:number}}
+ * ⚠️ FIVE OUTCOMES, NOT TWO, because "it did not work" covers cases that need opposite responses:
+ *
+ *   idle         nothing was eligible. Most days. Healthy.
+ *   seeded       at least one symbol gained its history. Healthy.
+ *   refused      every attempt was the vendor correctly saying no — unknown or retired symbols.
+ *                Healthy, and the backoff means those symbols now cost nothing for a month.
+ *   partial      some refusals and some transport failures. Healthy; the failures retry tomorrow.
+ *   vendor_down  EVERY attempt was a transport failure and none was a refusal. NOT healthy: that is
+ *                the feed being unreachable, and the previous version reported ok: true for it.
  */
 export async function seedNewTickers({
-  now = Date.now(), budgetMs = 60_000, paceMs = DEFAULT_PACE_MS, limit = 25, write = true,
+  now = Date.now(), budgetMs = 60_000, paceMs = DEFAULT_PACE_MS, limit = SEED_BATCH, write = true,
 } = {}) {
   const t0 = Date.now();
   const elapsed = () => Date.now() - t0;
   const through = lastCompletedSession(now);
   const todo = await seedQueue({ limit });
-  const out = { through, examined: 0, seeded: 0, rowsWritten: 0, unknown: 0, retired: 0, failed: 0, nobars: 0, problems: [] };
+  const out = {
+    through, queued: todo.length, examined: 0, seeded: 0, rowsWritten: 0,
+    unknown: 0, retired: 0, nobars: 0, failed: 0, requests: 0, attempted: [], problems: [],
+  };
   for (const ticker of todo) {
     if (elapsed() > budgetMs) break;
     out.examined += 1;
+    out.attempted.push(ticker);
+    let r;
     try {
-      const r = await seedTicker({ ticker, through, write });
-      if (r.outcome === 'seeded') { out.seeded += 1; out.rowsWritten += r.rows; }
-      else { out[r.outcome] = (out[r.outcome] || 0) + 1; out.problems.push(`${ticker}: ${r.outcome} (${r.reason})`); }
+      r = await seedTicker({ ticker, through, write });
     } catch (e) {
-      out.failed += 1; out.problems.push(`${ticker}: ${String(e?.message || e).slice(0, 90)}`);
+      r = { outcome: 'failed', reason: String(e?.message || e).slice(0, 90), rows: 0 };
     }
+    // One request for the vendor record, a second only if the record passed both gates.
+    out.requests += 1 + (r.outcome === 'unknown' || r.outcome === 'retired' ? 0 : 1);
+    if (r.outcome === 'seeded') { out.seeded += 1; out.rowsWritten += r.rows; }
+    else { out[r.outcome] = (out[r.outcome] || 0) + 1; out.problems.push(`${ticker}: ${r.outcome} (${r.reason})`); }
+    // ⚠️ RECORDED WHATEVER HAPPENED, INCLUDING AFTER A THROW. An attempt that is not recorded is an
+    // attempt that will be made again tomorrow, ahead of everything behind it — which is the bug.
+    if (write) await recordSeedAttempt(ticker, r);
     await sleep(paceMs);
   }
-  // ⚠️ AN EMPTY QUEUE IS A SUCCESS. Most days there is no new symbol, and a pass that found nothing to
-  // seed has done its job — the same distinction the append pass draws between "nothing to do" and
-  // "nothing was done".
-  return { ...out, ok: true, ms: elapsed() };
+
+  const refusals = out.unknown + out.retired + out.nobars;
+  const outcome = !out.examined ? 'idle'
+    : out.seeded ? 'seeded'
+      : out.failed && !refusals ? 'vendor_down'
+        : out.failed ? 'partial'
+          : 'refused';
+  return { ...out, outcome, ok: outcome !== 'vendor_down', ms: elapsed() };
 }
+
+/** One line for a log or a heartbeat note: what the pass did, in the words of its outcome. */
+export function seedNote(r) {
+  if (!r) return 'not run';
+  if (r.outcome === 'idle') return 'no symbol is waiting for a first bar';
+  const parts = [`${r.seeded}/${r.examined} seeded`, `${r.rowsWritten} rows`, `${r.requests} vendor requests`];
+  if (r.unknown) parts.push(`${r.unknown} unknown`);
+  if (r.retired) parts.push(`${r.retired} retired`);
+  if (r.nobars) parts.push(`${r.nobars} no bars`);
+  if (r.failed) parts.push(`${r.failed} failed`);
+  return `${r.outcome}: ${parts.join(' · ')}`;
+}
+
 
 /**
  * Run one bounded pass.

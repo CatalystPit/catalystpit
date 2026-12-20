@@ -1,6 +1,6 @@
 import { auth, clerkClient } from '@clerk/nextjs/server';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
-import { appendLicensedEod, appendNote, seedNewTickers } from '../../../../lib/market/eod-append.mjs';
+import { appendLicensedEod, appendNote, seedNewTickers, seedNote } from '../../../../lib/market/eod-append.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 300;
@@ -76,9 +76,14 @@ export async function GET(request) {
       try {
         seed = await seedNewTickers({ budgetMs: Math.min(left - 10_000, 90_000) });
         if (seed.examined) {
-          console.log(`[eod-append] seeded ${seed.seeded}/${seed.examined} new symbols · ${seed.rowsWritten} rows`);
+          console.log(`[eod-append] seed ${seedNote(seed)}`);
           for (const p of seed.problems.slice(0, 5)) console.log(`[eod-append] seed ${p}`);
         }
+        // ⚠️ `vendor_down` IS THE ONE SEEDING OUTCOME THAT IS NOT HEALTHY, and it is reported on the
+        // append's own heartbeat rather than swallowed. Every attempt failing in TRANSPORT — as
+        // opposed to the vendor correctly refusing unknown symbols — means the feed is unreachable,
+        // and the previous version of this returned ok: true for exactly that case.
+        if (seed.outcome === 'vendor_down') console.log(`[eod-append] ⚠️ seeding reached no symbol: ${seed.failed} transport failures`);
       } catch (e) {
         console.log(`[eod-append] seeding threw: ${String(e?.message || e).slice(0, 120)}`);
       }

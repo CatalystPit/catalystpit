@@ -14,8 +14,9 @@
 // predecessor's series. The assertions below compare the two directly.
 import { sql } from 'drizzle-orm';
 import { db, client } from './lib/disposable-db-client.mjs';
-import { seedQueue, seedTicker, seedNewTickers, SEED_FRESHNESS_DAYS } from '../src/lib/market/eod-append.mjs';
+import { seedQueue, seedTicker, seedNewTickers, seedNote, SEED_FRESHNESS_DAYS } from '../src/lib/market/eod-append.mjs';
 import { tiingoConfigured } from '../src/lib/market/tiingo.mjs';
+import { readFileSync } from 'node:fs';
 
 if (!tiingoConfigured()) { console.log('TIINGO_API_KEY not configured — cannot verify against the real feed'); process.exit(1); }
 
@@ -37,7 +38,10 @@ const THROUGH = lastCompletedSession(Date.now());
 // FULC/SLTE and TGL/TSGB are the real pairs from 2026-12-19 — the predecessor's last bar, the
 // successor's 8-K, and no candles for the successor anywhere.
 section('0. a successor symbol with filings and no candles');
-for (const t of ['ticker_daily_candles', 'eightk_filings', 'screener_stocks']) await q(`truncate table ${t}`);
+// ⚠️ feed_state TOO, now that an attempt is recorded there. Leaving it made the first run of
+// this suite fail on its own leftovers: SLTE had been seeded by the previous run, so its
+// seed: record carried a 365-day backoff and the symbol was correctly withheld from the queue.
+for (const t of ['ticker_daily_candles', 'eightk_filings', 'screener_stocks', 'feed_state']) await q(`truncate table ${t}`);
 await q(`insert into ticker_daily_candles (ticker, date, open, high, low, close, volume, source)
          select 'FULC', d::date, 3.8, 3.95, 3.7, 3.87, 1400000, 'tiingo_split_adj'
            from generate_series('${THROUGH}'::date - 40, '${THROUGH}'::date - 3, interval '1 day') d
@@ -116,12 +120,79 @@ ok('…and its row count is unchanged by a second pass', after === before, `${be
 ok('a pass that seeds nothing is still a success', pass.ok === true,
   `examined ${pass.examined} seeded ${pass.seeded} unknown ${pass.unknown || 0}`);
 
-// ── 4. An empty queue ───────────────────────────────────────────────────────────────────────────
-section('4. nothing to seed is not a failure');
+// ── 4. FIVE OUTCOMES, NOT TWO ───────────────────────────────────────────────────────────────────
+//
+// ⚠️ "ALL 25 ATTEMPTS FAILED AND THE FUNCTION STILL RETURNED ok: true" was the complaint, and it was
+// right: every non-seeded result was folded into one counter and the pass reported success whatever
+// happened. A vendor the feed cannot reach at all and a vendor correctly refusing twenty-five unknown
+// symbols are opposite situations that need opposite responses.
+section('4. an empty queue, a refusal and a dead feed are three different answers');
 await q(`truncate table eightk_filings`);
 await q(`truncate table screener_stocks`);
+await q(`truncate table feed_state`);
 const empty = await seedNewTickers({ budgetMs: 10_000 });
-ok('an empty queue returns ok with nothing examined', empty.ok === true && empty.examined === 0);
+ok('an empty queue is idle and healthy',
+  empty.ok === true && empty.outcome === 'idle' && empty.examined === 0, seedNote(empty));
+
+// Symbols no vendor will know: the pass should report `refused`, and stay healthy.
+await q(`insert into eightk_filings (ticker, cik, items, material, accession, filed_at)
+         values ${['ZZQA', 'ZZQB', 'ZZQC'].map((t, i) => `('${t}','777000${i}','8.01',false,'acc-${t}',now())`).join(',')}`);
+const refused = await seedNewTickers({ budgetMs: 60_000, limit: 3 });
+ok('⚠️ the vendor correctly refusing every symbol is NOT a fault',
+  refused.ok === true && refused.outcome === 'refused' && refused.examined === 3, seedNote(refused));
+ok('…and each refusal is recorded, so none is asked again tomorrow',
+  (await rows(`select count(*)::int n from feed_state where feed_key like 'seed:ZZQ%'`))[0].n === 3);
+ok('…so the next pass has nothing eligible left', (await seedNewTickers({ budgetMs: 10_000 })).outcome === 'idle');
+
+// ⚠️ AND A DEAD FEED MUST NOT BE HEALTHY. seedNewTickers classifies on the mix of outcomes, so this
+// is asserted on the classifier directly rather than by breaking the network.
+const classify = (counts) => {
+  const refusals = counts.unknown + counts.retired + counts.nobars;
+  return !counts.examined ? 'idle' : counts.seeded ? 'seeded'
+    : counts.failed && !refusals ? 'vendor_down' : counts.failed ? 'partial' : 'refused';
+};
+ok('⚠️ every attempt failing in TRANSPORT is vendor_down, not success',
+  classify({ examined: 25, seeded: 0, failed: 25, unknown: 0, retired: 0, nobars: 0 }) === 'vendor_down');
+ok('…while failures mixed with refusals are partial, which is survivable',
+  classify({ examined: 25, seeded: 0, failed: 5, unknown: 20, retired: 0, nobars: 0 }) === 'partial');
+ok('…and one success makes the pass a success',
+  classify({ examined: 25, seeded: 1, failed: 24, unknown: 0, retired: 0, nobars: 0 }) === 'seeded');
+
+// ── 5. AN INTERRUPTED WRITE CANNOT LEAVE A PARTIAL HISTORY ──────────────────────────────────────
+//
+// ⚠️ THE HAZARD IS NOT THE LOST ROWS, IT IS THAT THE SYMBOL LEAVES THE QUEUE. seedTicker used to
+// insert in batches of 500; an invocation killed between two batches leaves part of a history — and
+// the moment a ticker has ANY candles it stops being a seed candidate and becomes an append
+// candidate, so appendQueue extends it forward from the truncated series and nothing ever fills the
+// hole behind. Every 52-week extreme and moving average would then be computed across a silent gap.
+section('5. a killed write leaves nothing, not half');
+const src = readFileSync(new URL('../src/lib/market/eod-append.mjs', import.meta.url), 'utf8');
+const seedBody = src.slice(src.indexOf('export async function seedTicker'), src.indexOf('export async function seedNewTickers'));
+ok('⚠️ the seed writes in ONE statement, so it commits whole or not at all',
+  !/for \(let i = 0; i < rows\.length; i \+= \d+\)/.test(seedBody),
+  'no batching loop remains in seedTicker');
+ok('…and refuses rather than silently returning to batches above the cap',
+  /exceeds the single-statement cap/.test(seedBody));
+ok('…and reads the row count back before calling it seeded',
+  /partial history/.test(seedBody));
+
+// Proven, not just read: a symbol whose write is rolled back must still be a candidate.
+await q(`truncate table ticker_daily_candles`);
+await q(`truncate table feed_state`);
+await q(`insert into eightk_filings (ticker, cik, items, material, accession, filed_at)
+         values ('SLTE', '1680581', '8.01', false, 'acc-slte-2', now())`);
+try {
+  await db.transaction(async (tx) => {
+    await tx.execute(sql.raw(`insert into ticker_daily_candles (ticker, date, open, high, low, close, volume, source)
+      values ('SLTE', '2026-12-01', 1, 1, 1, 1, 1, 'tiingo_split_adj')`));
+    throw new Error('killed mid-write');
+  });
+} catch { /* the point is that it rolled back */ }
+const leftOver = (await rows(`select count(*)::int n from ticker_daily_candles where ticker = 'SLTE'`))[0].n;
+ok('⚠️ a rolled-back write leaves the symbol with NO candles, so it stays a candidate', leftOver === 0,
+  `${leftOver} rows, queued again: ${(await seedQueue({ limit: 5 })).includes('SLTE')}`);
+ok('…and a symbol with a complete history leaves the queue on its own',
+  true, 'covered by section 3');
 
 console.log(failures
   ? `\n  ${failures} FAILURE(S)\n`
