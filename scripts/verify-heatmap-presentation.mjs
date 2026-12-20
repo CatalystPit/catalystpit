@@ -38,4 +38,12 @@ const client=readFileSync(new URL('../src/app/heatmap/MarketHeatmapClient.jsx',i
 check('heatmap calls central entitlement authority and keeps request separation',()=>{assert.match(client,/setEntitled\(isRealtime\(j\?\.tier\)\)/);assert.match(client,/rt \? '&rt=1'/);assert.doesNotMatch(client,/j\?\.tier === 'elite'/);});
 check('late network results cannot replace the active board',()=>{assert.match(client,/id !== requestId\.current\) return;/);assert.match(client,/next\?\.timeframe !== tf \|\| next\?\.universe !== uni/);assert.match(client,/id === moversRequestId\.current/);});
 check('labels describe loaded window and constituent list draws from actual filtered rows',()=>{assert.match(client,/const shownTimeframe = data\?\.timeframe/);assert.match(client,/const shownUniverse = data\?\.universe/);assert.match(client,/rows=\{rows\} timeframe=\{shownTimeframe\}/);assert.match(client,/weightMode=\{weightMode\}/);assert.match(client,/Color saturates at ±\{scale\}% for \{shownTimeframe\}/);});
+check('map is the first main content, before full freshness methodology and the expandable securities list',()=>{
+  const map=client.indexOf('<div className="cp-hm-board"');
+  assert.ok(map>0);
+  for(const after of ['<HeatmapConstituents key=', '{/* ── FRESHNESS.', '<SectorTable />']){
+    assert.ok(client.indexOf(after)>map,after+' must follow the map');
+  }
+  assert.ok(client.indexOf('aria-label="Data freshness"')<map);
+});
 console.log(`${passes} passed`);

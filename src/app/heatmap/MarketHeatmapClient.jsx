@@ -538,15 +538,19 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
       <BrandStyles />
       <TopNav active="Heatmap" />
 
-      <div style={{ maxWidth: 1480, margin: '0 auto', padding: '18px 20px 40px' }}>
-        <h1 style={{ fontSize: 22, fontWeight: 700, color: C.ink, margin: '0 0 2px' }}>Market Heatmap</h1>
-        <div style={{ fontSize: 13, color: C.muted, margin: '0 0 12px' }}>
-          Tiles sized by {weightMode === EQUAL_WEIGHT ? 'equal security weights' : 'market capitalization'}, colored by return over the displayed window.
-        </div>
+      <div className="cp-hm-page">
+        {/* Keep only the title, actual freshness, controls and color legend above the map.
+            Full session dates and methodology remain visible directly below the map. */}
+        <header className="cp-hm-heading" {...NO_ADS}>
+          <h1 style={{ fontSize: 20, fontWeight: 700, color: C.ink, margin: 0 }}>Market Heatmap</h1>
+          {fresh && <div className="cp-hm-fresh" aria-label="Data freshness" style={{color: fresh.tone === 'green' ? C.green : C.muted}}>
+            <strong>{fresh.label}</strong>{updatedAt ? <> · {updatedAt}</> : data?.asOf ? <> · <time dateTime={data.asOf}>{longDay(data.asOf)}</time></> : null}
+          </div>}
+        </header>
 
         {/* ── CONTROLS ── */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }} {...NO_ADS}>
-          <div style={{ display: 'flex', gap: 5 }}>
+        <div className="cp-hm-controls" {...NO_ADS}>
+          <div className="cp-hm-periods">
             {TIMEFRAMES.map((t) => (
               <button key={t} onClick={() => setTimeframe(t)} style={chip(timeframe === t)}
                 aria-pressed={timeframe === t} title={`Return over ${TIMEFRAME_LABEL[t]}`}>{t}</button>
@@ -567,10 +571,63 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
             <option value={CAP_WEIGHT}>Market cap size</option>
             <option value={EQUAL_WEIGHT}>Equal-weight size</option>
           </select>
-          {status === 'loading' && <span style={{ fontSize: 11.5, color: C.dim }}>Loading… showing {boardName}, {shownTimeframe}</span>}
-          {status === 'error' && <span style={{ fontSize: 11.5, color: C.red }}>Couldn’t refresh — showing {boardName}, {shownTimeframe}. <button type="button" onClick={()=>load(timeframe, universe, entitled)} style={field}>Retry</button></span>}
+          {status === 'loading' && <span className="cp-hm-status" role="status" style={{ fontSize: 11.5, color: C.dim }}>Loading… showing {boardName}, {shownTimeframe}</span>}
+          {status === 'error' && <span className="cp-hm-status" role="status" style={{ fontSize: 11.5, color: C.red }}>Couldn’t refresh — showing {boardName}, {shownTimeframe}. <button type="button" onClick={()=>load(timeframe, universe, entitled)} style={field}>Retry</button></span>}
         </div>
 
+        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',margin:'5px 0 6px',fontSize:12,color:C.muted}} {...NO_ADS}>
+          <strong style={{color:C.ink}}>{boardName} · {shownTimeframe}{sector !== ALL_SECTORS ? ` · ${sector}` : ''}</strong>
+          <div aria-label={`Return color scale from minus ${scale} to plus ${scale} percent`} style={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}>
+            {[-scale,-scale/2,0,scale/2,scale].map(v=><span key={v} style={{background:heatColor(v,scale),color:'#fff',fontSize:10,fontWeight:700,padding:'4px 6px',borderRadius:3}}>{v>0?'+':''}{v}%</span>)}
+            <span style={{fontSize:10,marginLeft:5}}>Gray = unavailable</span>
+          </div>
+        </div>
+        {/* ── THE BOARD. Full width and the dominant element on the page: this is what the page is
+               for, and the leadership cards read as its summary rather than as its equal. The height
+               is a viewport-relative band with a floor and a ceiling, so a wide desktop gets a strong
+               landscape treemap without the page becoming a single tall screen of colour. ── */}
+        <div className="cp-hm-board" {...NO_ADS} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
+          <HeatmapCanvas rows={data ? rows : null} onPick={go} scale={scale} renderTooltip={renderTooltip}
+            onCoverage={setCoverage} weightMode={weightMode} emptyLabel="No securities match this filter."
+            // THE MAP SIZES ITSELF. A fixed clamp knew nothing about how many sectors were on the
+            // board, so Top 500 crushed its thinnest sector into 7.7px and clipped the header off the
+            // bottom. It now takes the height its own geometry needs and the page scrolls.
+            autoHeight minHeight={480} maxHeight={2200} />
+        </div>
+
+        {/* What did not fit. A board that quietly drops the bottom of its universe is lying by
+            omission; one that says how many and what to do about it is not. */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'baseline',
+          fontSize: 11, color: C.dim, margin: '7px 2px 12px', lineHeight: 1.6 }}>
+          {/* ⚠️ "Showing 0 of 0 securities" WAS IN THE PUBLIC SERVER HTML ON EVERY CRAWL. `coverage`
+              is reported by the canvas through onCoverage, and there is no canvas during a server
+              render — so the first paint, which is the only paint a crawler ever sees, published a
+              false statement about a board that had 500 rows sitting in `data` beside it.
+              A count of what was DRAWN is a fact only the canvas has. Until it reports, the honest
+              statement is the one the payload supports: how many securities this filter holds. */}
+          {coverage.total > 0 ? (
+            <span>
+              Showing <strong style={{ color: C.muted, fontWeight: 600 }}>{coverage.drawn.toLocaleString()}</strong> of{' '}
+              {coverage.total.toLocaleString()} securities
+              {sector !== ALL_SECTORS ? ` in ${sector}` : ''}.
+            </span>
+          ) : rows.length > 0 ? (
+            <span>
+              <strong style={{ color: C.muted, fontWeight: 600 }}>{rows.length.toLocaleString()}</strong> securities
+              {sector !== ALL_SECTORS ? ` in ${sector}` : ''} on this board.
+            </span>
+          ) : null}
+          {coverage.hidden > 0 && (
+            <span>
+              {coverage.hidden.toLocaleString()} are too small to draw at this size — choose a sector or open the securities list to see them.
+            </span>
+          )}
+          <span>Color saturates at ±{scale}% for {shownTimeframe}.</span>
+        </div>
+
+        <p style={{fontSize:12,color:C.muted,margin:'0 0 8px',lineHeight:1.5}}>
+          Tiles sized by {weightMode === EQUAL_WEIGHT ? 'equal security weights' : 'market capitalization'}, colored by return over the displayed window.
+        </p>
         {/* ── FRESHNESS. Exactly what data this is, and the two sessions it is measured between. ── */}
         {fresh && (
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: 11.5,
@@ -625,59 +682,10 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           </div>
         )}
 
-        <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',margin:'8px 0',fontSize:12,color:C.muted}} {...NO_ADS}>
-          <strong style={{color:C.ink}}>{boardName} · {shownTimeframe}{sector !== ALL_SECTORS ? ` · ${sector}` : ''}</strong>
-          <div aria-label={`Return color scale from minus ${scale} to plus ${scale} percent`} style={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}>
-            {[-scale,-scale/2,0,scale/2,scale].map(v=><span key={v} style={{background:heatColor(v,scale),color:'#fff',fontSize:10,fontWeight:700,padding:'4px 6px',borderRadius:3}}>{v>0?'+':''}{v}%</span>)}
-            <span style={{fontSize:10,marginLeft:5}}>Gray = unavailable</span>
-          </div>
-        </div>
         <HeatmapConstituents key={shownUniverse+'|'+shownTimeframe+'|'+sector} rows={rows} timeframe={shownTimeframe}
           title={sector === ALL_SECTORS ? 'Selected' : sector} boardName={boardName}
           open={showConstituents} onToggle={()=>setShowConstituents(v=>!v)} />
 
-        {/* ── THE BOARD. Full width and the dominant element on the page: this is what the page is
-               for, and the leadership cards read as its summary rather than as its equal. The height
-               is a viewport-relative band with a floor and a ceiling, so a wide desktop gets a strong
-               landscape treemap without the page becoming a single tall screen of colour. ── */}
-        <div className="cp-hm-board" style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
-          <HeatmapCanvas rows={data ? rows : null} onPick={go} scale={scale} renderTooltip={renderTooltip}
-            onCoverage={setCoverage} weightMode={weightMode} emptyLabel="No securities match this filter."
-            // THE MAP SIZES ITSELF. A fixed clamp knew nothing about how many sectors were on the
-            // board, so Top 500 crushed its thinnest sector into 7.7px and clipped the header off the
-            // bottom. It now takes the height its own geometry needs and the page scrolls.
-            autoHeight minHeight={480} maxHeight={2200} />
-        </div>
-
-        {/* What did not fit. A board that quietly drops the bottom of its universe is lying by
-            omission; one that says how many and what to do about it is not. */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'baseline',
-          fontSize: 11, color: C.dim, margin: '7px 2px 12px', lineHeight: 1.6 }}>
-          {/* ⚠️ "Showing 0 of 0 securities" WAS IN THE PUBLIC SERVER HTML ON EVERY CRAWL. `coverage`
-              is reported by the canvas through onCoverage, and there is no canvas during a server
-              render — so the first paint, which is the only paint a crawler ever sees, published a
-              false statement about a board that had 500 rows sitting in `data` beside it.
-              A count of what was DRAWN is a fact only the canvas has. Until it reports, the honest
-              statement is the one the payload supports: how many securities this filter holds. */}
-          {coverage.total > 0 ? (
-            <span>
-              Showing <strong style={{ color: C.muted, fontWeight: 600 }}>{coverage.drawn.toLocaleString()}</strong> of{' '}
-              {coverage.total.toLocaleString()} securities
-              {sector !== ALL_SECTORS ? ` in ${sector}` : ''}.
-            </span>
-          ) : rows.length > 0 ? (
-            <span>
-              <strong style={{ color: C.muted, fontWeight: 600 }}>{rows.length.toLocaleString()}</strong> securities
-              {sector !== ALL_SECTORS ? ` in ${sector}` : ''} on this board.
-            </span>
-          ) : null}
-          {coverage.hidden > 0 && (
-            <span>
-              {coverage.hidden.toLocaleString()} are too small to draw at this size — choose a sector or open the securities list to see them.
-            </span>
-          )}
-          <span>Color saturates at ±{scale}% for {shownTimeframe}.</span>
-        </div>
 
         {/* ── SECTOR PERFORMANCE. Reads as the treemap's own summary, directly beneath it: the
                picture, then the numbers the picture cannot state. See the component for why. ── */}
@@ -724,6 +732,20 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
            got 7.7px, its 13px header painted 5.3px past the bottom edge, and the container's
            overflow:hidden cut it off. The canvas now measures its width, derives the height its own
            treemap needs, and sets it; the page scrolls, which is far better than crushing a sector. */
+        .cp-hm-page { max-width: 1480px; margin: 0 auto; padding: 10px 16px 40px; }
+        .cp-hm-heading { display:flex; align-items:baseline; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; margin-bottom:7px; }
+        .cp-hm-fresh { font-size:11px; line-height:1.45; }
+        .cp-hm-controls { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:5px; }
+        .cp-hm-periods { display:flex; gap:4px; }
+        @media (max-width: 600px) {
+          .cp-hm-page { padding: 8px 9px 32px; }
+          .cp-hm-heading h1 { font-size:18px !important; }
+          .cp-hm-controls { display:grid; grid-template-columns:minmax(0, 1.3fr) minmax(0, 1fr); }
+          .cp-hm-periods { min-width:0; }
+          .cp-hm-periods button { flex:1; min-width:0; padding:7px 5px !important; }
+          .cp-hm-controls select { width:100%; min-width:0; height:32px; }
+          .cp-hm-status { grid-column:1 / -1; }
+        }
         .cp-hm-board { min-height: 0; }
         /* ⚠️ THE WIDE COLUMNS ARE HIDDEN ON A PHONE, NOT DROPPED FROM THE HTML. display:none keeps
            the leaders and the best and worst performers — and their ticker links — in the served
