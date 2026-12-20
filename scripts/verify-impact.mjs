@@ -12,6 +12,7 @@
 // Run: node scripts/verify-impact.mjs [--mutate=<mode>]
 
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { impactOf, matchesKeyword, IMPACT_RANK, rankByImpact, isHeroWorthy, deskSelection, DESK_SLOTS,
   composeRiver, filingTier, isFilingStory, isNewsDesk, hasDeskSubstance,
   EXCEPTIONAL_FILING_LABELS, ROUTINE_FILING_LABELS, rankCurrentFirst,
@@ -552,7 +553,7 @@ L('\n=== EVERY CONSUMER IMPORTS WHAT IT CALLS ===');
   const EXPORTS = [...impactSrc.matchAll(/^export (?:function|const) (\w+)/gm)].map((m) => m[1]);
   ok('the impact module exports were discovered', EXPORTS.length >= 6, EXPORTS.join(', '));
 
-  const files = walk(path.join(path.dirname(new URL(import.meta.url).pathname.slice(1)), '..', 'src'));
+  const files = walk(fileURLToPath(ROOT));
   let checked = 0, offenders = [];
   for (const f of files) {
     const raw = fs.readFileSync(f, 'utf8');

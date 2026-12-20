@@ -42,16 +42,20 @@ One new table plus one index. Touches no existing column and no existing row.
   is nothing to restore, and the duplicate rule falls back to the single-owner evidence it uses today.
 - **Safe to stop here.** An empty table changes nothing.
 
-## Stage 3 — `drizzle/ci-readonly-grant.sql` (approved, **blocked**)
+## Stage 3 — `drizzle/ci-readonly-grant.sql` (approved, **executed 2026-12-20**)
 
-SELECT on 30 research tables for `catalystpit_ci_readonly`. Not a migration; run once as an owner role.
+SELECT for `catalystpit_ci_readonly`, bringing it to **42 tables, SELECT only**. Not a migration; it
+was run once as an owner role, and the file in the repo now records the statement **as executed** —
+which is not the one first proposed. Three differences, all deliberate:
 
-⚠️ **This is the only remaining blocker on `comprehensive`.** I could not execute it: the sandbox
-refused the production privilege change, and I did not work around it. Until it runs, `rooms-ssr` and
-`impact` fail in CI because the production **build** cannot prerender the research rooms.
+| | |
+|---|---|
+| `evidence_alerts`, `evidence_alerts_sent`, `evidence_alert_subs` | withheld — alert delivery carries subscriber identity and send history, and the gate exercises that path against a disposable database |
+| `cik_now` | **does not exist**; granting on a missing relation aborts the whole statement |
+| `ticker_price_quality`, `ticker_price_breaks` | added — the price-continuity tables the build reads when it prerenders the rooms |
 
-- 28 tables stay unreadable by design — billing, signup, portfolios, watchlists, all `pit_*` user
-  content, operational tables. Listed in the file.
+- Nothing else stays unreadable by accident — billing, signup, portfolios, watchlists, all `pit_*`
+  user content and the operational tables are listed in the file.
 - No default privileges: a table added later is **not** covered, deliberately.
 - **Rollback:** `REVOKE SELECT ON <the same list>`. The role returns to 14 tables. Granting or revoking
   a read privilege alters no data, and the role has never held a write privilege — verified before and
@@ -66,6 +70,7 @@ What changes on deploy, in the order a reader would notice it:
 | change | first visible |
 |---|---|
 | RSI consolidated onto the chart's Wilder implementation | the screener column still shows the OLD value until the 08:50 UTC `backfillTechnicals` run; the chart is correct immediately. **They disagree for one cycle.** |
+| `rel_vol` computed for every security with a current bar, not just the slice the time-walled technicals pass reached | next 08:30 UTC rebuild. Measured before: **0 of 18,354 rows on 2026-12-20, 2,438 the day before** — Market Discovery's Unusual Volume panel reads that column and empties with it |
 | Insider dollars: `econ_dup` / `econ_independent` / `econ_uncertain` | next 08:30 UTC rebuild |
 | Pro gets the fastest licensed prices | immediately, bounded by `market:tiingo:realtime_stop` |
 | `writeReportingOwners` begins recording | next reconciler run |
@@ -115,7 +120,10 @@ deliberate rather than a surprise.
 - **499 malformed issuer symbols remain**, ratcheted so a new one fails the gate. No new filing can
   acquire one — `resolveIssuerSymbol` has run at ingest since before this release.
 - **Branch protection is not enabled.** Required checks would be `fast` and `comprehensive`; enable only
-  once both are green, which needs stage 3.
+  once both are green, and only with the owner's approval.
+- **`rel_vol` is still 0 in production** until the first rebuild after stage 4. The writer ships here and
+  is proven by `verify-rebuild-write-path` against a disposable Postgres; `verify-screener-coverage`
+  records it as pending rather than dead, and that entry comes out once the column fills.
 - **No new infrastructure cost.** No cron entries, no subscriptions, no provisioned services. The
   disposable Postgres is a GitHub Actions service container and the ad-free suite's database is
   in-process.
