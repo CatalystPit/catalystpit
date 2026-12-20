@@ -12,7 +12,7 @@ const BASE = process.argv[2] || process.env.PREVIEW_URL;
 if (!BASE) { console.error('usage: verify-preview-viewports.mjs <preview-url>'); process.exit(2); }
 
 const WIDTHS = [1920, 1440, 1366, 768, 390];
-const PAGES = ['/', '/market-discovery', '/screener', '/ticker/AAPL', '/insiders', '/politicians', '/charts'];
+const PAGES = ['/', '/market-discovery', '/screener', '/ticker/AAPL', '/insiders', '/politicians', '/charts', '/news'];
 
 let failures = 0;
 const ok = (label, pass, detail = '') => {
@@ -28,7 +28,7 @@ for (const width of WIDTHS) {
     width, height: width <= 430 ? 844 : 900, deviceScaleFactor: 1, mobile: width <= 430,
   });
   for (const path of PAGES) {
-    s.console.length = 0; s.failures.length = 0;
+    s.console.length = 0; s.failures.length = 0; s.imageFailures.clear();
     try {
       await s.send('Page.navigate', { url: `${BASE}${path}` });
       await new Promise((r) => setTimeout(r, 2600));
@@ -81,6 +81,18 @@ for (const width of WIDTHS) {
         const serverH1 = (served.match(/<h1[\s>]/g) || []).length;
         ok(`${path} serves exactly one h1 in its HTML`, serverH1 === 1, `${serverH1} in the served bytes`);
         ok(`${path} shows no placeholder figure`, !m.placeholder);
+        if (path === '/news') {
+          const { result: check } = await s.send('Runtime.evaluate', { expression: `(() => {
+            const cards = [...document.querySelectorAll('.cp-news-story')];
+            return cards.length > 0 && cards.every(c => {
+              const headline = c.querySelector('.cp-news-headline');
+              return headline && headline.innerText.trim().length > 0
+                && !/&#(?:x[0-9a-f]+|[0-9]+);/i.test(headline.innerText)
+                && (!c.classList.contains('cp-news-filing') || !c.querySelector('.cp-news-photo'));
+            });
+          })()`, returnByValue: true });
+          ok('/news displays readable headlines and text-only SEC filing rows', check.value === true);
+        }
         // ⚠️ RESEARCH IS FREE FOR EVERYONE. A signup gate on any of these pages is the obsolete policy.
         ok(`${path} gates no research behind signup`, !m.gate);
         // ⚠️ TWO KINDS OF FAILURE HERE, AND ONLY ONE IS OURS.
@@ -97,7 +109,15 @@ for (const width of WIDTHS) {
         // to each view return 200 on both production and preview. A cold start is not a defect; one
         // that survives a retry is, so the retry is what separates them.
         const thirdParty = /favicon|analytics|doubleclick|googletag|clerk|x-tape/i;
-        let bad = s.failures.filter((f) => !thirdParty.test(f));
+        let bad = s.failures.filter((f) => {
+          if (thirdParty.test(f)) return false;
+          // Publisher photos on /news are optional and can reject hotlinking. First-party
+          // failures remain release failures; the separate layout assertion checks fallback.
+          if (path === '/news' && s.imageFailures.has(f)) {
+            try { if (new URL(f.slice(f.indexOf('http'))).origin !== new URL(BASE).origin) return false; } catch {}
+          }
+          return true;
+        });
         // ⚠️ AND THE RETRY HAS TO OUTLAST THE COLD WINDOW, which the first version did not. Retrying
         // instantly re-entered the same cold lambda and reported a repeatable failure that was nothing
         // of the kind: called directly a second later, every one of these views answers 200 on the
@@ -134,3 +154,4 @@ try { s.child?.kill(); } catch { /* the browser is disposable */ }
 
 console.log(failures ? `\n  ${failures} FAILURE(S)\n` : '\n  every page fits every width, renders its content and gates no research\n');
 process.exit(failures ? 1 : 0);
+

@@ -70,7 +70,7 @@ export class Session {
   constructor({ child, profile, port, wsUrl }) {
     this.child = child; this.profile = profile; this.port = port; this.wsUrl = wsUrl;
     this.ws = null; this.pending = new Map(); this.sessionId = null;
-    this.console = []; this.failures = [];
+    this.console = []; this.failures = []; this.imageFailures = new Set();
   }
 
   async connect() {
@@ -97,7 +97,9 @@ export class Session {
         this.console.push(`log: ${String(msg.params.entry.text).slice(0, 300)}`);
       }
       if (msg.method === 'Network.responseReceived' && msg.params?.response?.status >= 400) {
-        this.failures.push(`${msg.params.response.status} ${String(msg.params.response.url).slice(0, 140)}`);
+        const failure = `${msg.params.response.status} ${String(msg.params.response.url).slice(0, 140)}`;
+        this.failures.push(failure);
+        if (msg.params.type === 'Image') this.imageFailures.add(failure);
       }
     });
 
@@ -142,7 +144,7 @@ export class Session {
 
   /** Navigate and wait for the load event plus a settling delay for client rendering. */
   async goto(url, { settleMs = 2500 } = {}) {
-    this.console = []; this.failures = [];
+    this.console = []; this.failures = []; this.imageFailures = new Set();
     await this.send('Page.navigate', { url });
     await this.waitFor('document.readyState === "complete"', { timeoutMs: 30_000 });
     await sleep(settleMs);
@@ -256,3 +258,4 @@ export async function browser(opts = {}) {
   const s = await launch(opts);
   return s.connect();
 }
+
