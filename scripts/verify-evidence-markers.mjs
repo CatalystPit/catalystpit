@@ -15,7 +15,7 @@
 import {
   buildEvidenceMarkers, snapToBar, barEpoch, evidenceAtBar, groupKey,
   markerStyleFor, markerPalette, MAX_MARKERS,
-  TIER_SIZE, tierFor, markerLabelFor,
+  TIER_SIZE, tierFor, markerLabelFor, insiderEntryDetail,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
 import { chartInsiderGroup, insiderBuyFacts, singleReportingRole } from '../src/lib/evidence/insider-facts.mjs';
@@ -167,7 +167,7 @@ const sameDay = [
 {
   const { markers, byKey } = buildEvidenceMarkers(sameDay, DAILY, { theme: 'light' });
   check('three same-day same-family items make ONE marker', markers.length === 1);
-  check('the grouped marker shows its count', markers[0].text === 'INSIDER BUYS ×3');
+  check('the grouped marker shows its count', markers[0].text === 'INSIDER BUYS (3 EVENTS)');
   check('the underlying evidence stays reachable', byKey.get(markers[0].id)?.length === 3);
   check('a single item shows direction without an invented amount',
     buildEvidenceMarkers([sameDay[0]], DAILY, { theme: 'light' }).markers[0].text === 'INSIDER BUY');
@@ -528,7 +528,7 @@ sec('\u26a0\ufe0f ALL DISPLAYED INSIDER TRANSACTIONS HAVE DIRECTION LABELS');
     summary: '2 insiders sold $40.0M outside a 10b5-1 plan',
     facts: { sellers: 2, transactions: 2, totalValue: 40_000_000, totalValueLabel: '$40.0M' } });
   check('\u26a0\ufe0f no insider SALE is promoted, because no canonical rule grades one',
-    tierFor([bigSell]) === 'routine' && markerLabelFor([bigSell]) === 'INSIDER SELLS ×2 $40.0M');
+    tierFor([bigSell]) === 'routine' && markerLabelFor([bigSell]) === '2 INSIDERS SELL $40.0M');
 
   // The owner explicitly wants every displayed arrow labelled, including nearby events.
   {
@@ -565,12 +565,29 @@ sec('\u26a0\ufe0f ALL DISPLAYED INSIDER TRANSACTIONS HAVE DIRECTION LABELS');
       return `${st.shape}|${st.position}|${st.color}`;
     })).size === 4);
   check('ordinary sales show their amount and direction; non-insider markers remain compact',
-    at('2026-09-11').text === 'INSIDER SELLS ×2 $40.0M' && at('2026-09-09').text === '');
+    at('2026-09-11').text === '2 INSIDERS SELL $40.0M' && at('2026-09-09').text === '');
   check('promoted buys still show the verified role and amount', at('2026-09-10').text === 'CEO BUY $10.0M');
   check('a smaller purchase also carries its direction label', buildEvidenceMarkers([{...smallBuy,publicTime:'2026-09-14'}], DAILY).markers[0]?.text === 'CEO BUY $20K');
   check('single CFO sale can be named', markerLabelFor([{family:'insider', type:'insider_discretionary_sell', direction:'negative', facts:{title:'CFO', sellers:1, transactions:1, totalValueLabel:'$250K'}}]) === 'CFO SELL $250K');
   check('a group of transactions inside one evidence item never credits their dollars to its lead role',
-    markerLabelFor([{...bigBuy, facts:facts({buyers:3,transactions:4})}]) === 'INSIDER BUYS ×4 $10.0M');
+    markerLabelFor([{...bigBuy, facts:facts({buyers:3,transactions:4})}]) === '3 INSIDERS BUY $10.0M');
+  // The reported production TSLA example: one reporting person, two sale rows
+  // in the same Form 4 (19,970 direct + 13,000 indirect shares).
+  const tslaSale = {...bigSell, facts:{sellers:1,transactions:2,title:'SVP',shares:32970,totalValueLabel:'$12.0M'}};
+  check('one Tesla insider with two reported sale entries is never two insiders',
+    markerLabelFor([tslaSale]) === 'INSIDER SELL $12.0M');
+  check('popup explains that the same person reported two sale entries',
+    insiderEntryDetail(tslaSale) === '2 reported sale entries');
+  check('one ordinary buyer with multiple reported entries remains singular',
+    markerLabelFor([{...bigBuy,facts:{buyers:1,transactions:3,title:'Director',totalValueLabel:'$1.0M'}}]) === 'INSIDER BUY $1.0M');
+  check('three sellers with five entries show the number of sellers, not rows',
+    markerLabelFor([{...bigSell,facts:{sellers:3,transactions:5,totalValueLabel:'$8.0M'}}]) === '3 INSIDERS SELL $8.0M');
+  check('an unknown people count labels the entries explicitly',
+    markerLabelFor([{...bigSell,facts:{transactions:2,totalValueLabel:null}}]) === 'INSIDER SELLS (2 ENTRIES)');
+  check('a known single-entry disclosure has no redundant entry count',
+    insiderEntryDetail({...tslaSale,facts:{sellers:1,transactions:1}}) === null);
+  check('the actual tooltip renders the shared entry detail',
+    fs.readFileSync(new URL('../src/components/chart/EvidenceCard.jsx',import.meta.url),'utf8').includes('const entries = insiderEntryDetail(ev);'));
   const sameOwner = [{owner_cik:'123',title:'CEO',executive:'A',total_value:100},{owner_cik:'123',title:'Chief Executive Officer',executive:'A',total_value:200}];
   const allOne = insiderBuyFacts(sameOwner);
   check('one positively identified CEO with several transactions keeps its role and whole canonical amount',
