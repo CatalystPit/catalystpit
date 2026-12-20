@@ -88,7 +88,8 @@ import DrawingToolbar from './DrawingToolbar';
 import { barsKey, getBars, putBars } from '../../lib/chart/chart-bar-cache.mjs';
 import TickerNewsBody from '../terminal/TickerNews';
 import EvidenceCard from './EvidenceCard';
-import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch, layoutMarkerLabels } from '../../lib/chart/evidence-markers.mjs';
+import EvidenceMarkerLegend from './EvidenceMarkerLegend';
+import { buildEvidenceMarkers, evidenceAtBar, TIER_SIZE, barEpoch, layoutMarkerLabels, evidenceLegendInline } from '../../lib/chart/evidence-markers.mjs';
 // ⚠️ THE EXPORT'S LABELS ONLY. The live marker policy — shapes, sides, colours, sizes, the promoted
 // text — is evidence-markers.mjs's and is untouched; this adds words to the IMAGE, where there is
 // no hover to explain an arrow. See share-marker-labels.mjs.
@@ -374,6 +375,8 @@ export default function CPChart({
   const hasEvidence = Array.isArray(evidence) && evidence.length > 0;
   const labelledCost = TOOLBAR_FIXED_W + ACTION_W.indicators + ACTION_W.news + ACTION_W.share
     + (hasEvidence ? ACTION_W.evidence : 0);
+  const showEvidenceLegend = Array.isArray(evidence);
+  const inlineEvidenceLegend = showEvidenceLegend && evidenceLegendInline(toolbarWidth, labelledCost);
   const narrow = toolbarWidth < labelledCost;
   const overflowed = toolbarWidth < 330;
   const [browserOpen, setBrowserOpen] = useState(false);
@@ -2396,8 +2399,11 @@ export default function CPChart({
             </ToolButton>
           )}
 
+          {/* The actual marker legend belongs in the unused desktop toolbar space.
+              On a narrower chart it wraps below the controls, never over candles. */}
+          {inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline />}
           {/* Everything from here is pushed to the right-hand end of the same toolbar. */}
-          <span style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
+          <span style={{ marginLeft: inlineEvidenceLegend ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: 2, flexShrink: 0 }}>
             {overflowed
               // THE OVERFLOW MENU, not a second row. Indicators leads it because it is the first
               // thing dropped and the first thing wanted back. The view rows are the SAME rows the
@@ -2454,6 +2460,8 @@ export default function CPChart({
           </span>
         </div>
       )}
+
+      {showToolbar && showEvidenceLegend && !inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline={false} />}
 
       {/* THE RAIL IS A SIBLING OF THE CHART, NOT AN OVERLAY. Sitting beside it means it can never
           cover a candle, a price label or the time axis — which is exactly what a floating palette

@@ -14,7 +14,7 @@
 
 import {
   buildEvidenceMarkers, snapToBar, barEpoch, evidenceAtBar, groupKey,
-  markerStyleFor, markerPalette, MAX_MARKERS,
+  markerStyleFor, markerPalette, MAX_MARKERS, evidenceMarkerLegend, evidenceLegendInline,
   TIER_SIZE, tierFor, markerLabelFor, insiderEntryDetail, layoutMarkerLabels,
 } from '../src/lib/chart/evidence-markers.mjs';
 import fs from 'node:fs';
@@ -156,6 +156,41 @@ check('marker colours are concrete hex, never CSS variables',
     .every((c) => /^#[0-9A-Fa-f]{6}$/.test(c)));
 check('the dark palette differs from the light one',
   markerPalette('dark').catalyst !== markerPalette('light').catalyst);
+
+// The legend must describe exactly the shapes and theme colours used by the
+// data markers. It cannot silently drift when the chart's palette changes.
+for (const theme of ['light', 'dark']) {
+  const legend = evidenceMarkerLegend(theme);
+  const expected = [
+    ['Insider sells', {family:'insider', type:'insider_discretionary_sell', direction:'negative'}],
+    ['Congress trades', {family:'congress'}],
+    ['Insider buys', {family:'insider', type:'insider_buy', direction:'positive'}],
+    ['Institutions', {family:'institution'}],
+    ['Filings / catalysts', {family:'catalyst'}],
+  ];
+  check('legend names all five evidence marker categories in '+theme, legend.map(x=>x.label).join('|')===expected.map(x=>x[0]).join('|'));
+  check('legend icons and colours match actual '+theme+' markers',
+    legend.every((item,i)=> {
+      const style = markerStyleFor(expected[i][1], markerPalette(theme));
+      return item.shape===style.shape && item.color===style.color;
+    }));
+}
+check('desktop toolbar has room for an inline legend', evidenceLegendInline(1320,562));
+check('tablet and phone use the wrapping legend rather than overflowing controls',
+  [1024,768,390,320].every(width=> !evidenceLegendInline(width,562)));
+check('legend placement accounts for the existing controls, not just the viewport',
+  !evidenceLegendInline(1180,600) && evidenceLegendInline(1180,562));
+{
+  const chart = fs.readFileSync(new URL('../src/components/chart/CPChart.jsx', import.meta.url), 'utf8');
+  const legend = fs.readFileSync(new URL('../src/components/chart/EvidenceMarkerLegend.jsx', import.meta.url), 'utf8');
+  check('shared chart renders the same legend in either responsive slot',
+    chart.includes('inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline />') &&
+    chart.includes('showToolbar && showEvidenceLegend && !inlineEvidenceLegend && <EvidenceMarkerLegend theme={theme} inline={false} />'));
+  check('legend uses the marker authority and wraps without a new visibility control',
+    legend.includes('evidenceMarkerLegend(theme).map') && legend.includes("flexWrap: inline ? 'nowrap' : 'wrap'") &&
+    legend.includes('role="listitem"') && !legend.includes('onClick='));
+}
+
 
 // ── 4. density and grouping ──────────────────────────────────────────────────
 sec('REAL DISCLOSURE LABELS — AMAZON, CONGRESS, AND DENSE HISTORIES');

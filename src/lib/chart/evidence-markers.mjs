@@ -102,6 +102,27 @@ export function markerStyleFor(ev, pal) {
   }
 }
 
+// One legend authority shared with the chart's real marker styling. The legend
+// describes evidence categories, not a claim that institutions traded on the
+// filing date. Planned sales still use the same red arrow as other sales.
+export function evidenceMarkerLegend(theme) {
+  const pal = markerPalette(theme);
+  return [
+    { key: 'insider-sell', label: 'Insider sells', detail: 'Reported insider sales, including planned sales', event: { family: 'insider', type: 'insider_discretionary_sell', direction: 'negative' } },
+    { key: 'congress', label: 'Congress trades', detail: 'Congressional trade disclosures', event: { family: 'congress' } },
+    { key: 'insider-buy', label: 'Insider buys', detail: 'Reported insider purchases', event: { family: 'insider', type: 'insider_buy', direction: 'positive' } },
+    { key: 'institution', label: 'Institutions', detail: 'Institutional holdings disclosures (13F)', event: { family: 'institution' } },
+    { key: 'catalyst', label: 'Filings / catalysts', detail: 'Material filings and catalyst evidence', event: { family: 'catalyst' } },
+  ].map(({ event, ...item }) => ({ ...item, ...markerStyleFor(event, pal) }));
+}
+
+// Reserve space for the existing labelled toolbar (including Compare) before
+// committing the legend to its row. Narrower charts get a separate wrapping
+// legend, not clipped controls or overlapping price candles.
+export function evidenceLegendInline(width, labelledCost) {
+  return Number.isFinite(width) && Number.isFinite(labelledCost) && width >= labelledCost + 88 + 520;
+}
+
 // ── snapping ─────────────────────────────────────────────────────────────────
 
 const epoch = (v) => {
