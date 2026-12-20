@@ -60,36 +60,36 @@ export async function loadDiscovery({ limit = DISCOVERY_LIMIT } = {}) {
     ),
     -- Each branch is a ranked slice of base, tagged so one result set carries every table.
     ranked as (
-      select 'gainers' as cat, * from (select *, row_number() over (order by change_pct desc) rn from base where change_pct is not null) t where rn <= ${limit}
+      select 'gainers' as cat, * from (select *, row_number() over (order by change_pct desc nulls last, ticker) rn from base where change_pct is not null) t where rn <= ${limit}
       union all
-      select 'losers', * from (select *, row_number() over (order by change_pct asc) rn from base where change_pct is not null) t where rn <= ${limit}
+      select 'losers', * from (select *, row_number() over (order by change_pct asc nulls last, ticker) rn from base where change_pct is not null) t where rn <= ${limit}
       union all
-      select 'mostActive', * from (select *, row_number() over (order by volume desc) rn from base where volume is not null) t where rn <= ${limit}
+      select 'mostActive', * from (select *, row_number() over (order by volume desc nulls last, ticker) rn from base where volume is not null) t where rn <= ${limit}
       union all
-      select 'unusualVolume', * from (select *, row_number() over (order by rel_vol desc) rn from base where rel_vol is not null and rel_vol >= 2) t where rn <= ${limit}
+      select 'unusualVolume', * from (select *, row_number() over (order by rel_vol desc nulls last, ticker) rn from base where rel_vol is not null and rel_vol >= 2) t where rn <= ${limit}
       -- ⚠️ "NEW" 52-WEEK HIGH MEANS THE LAST CLOSE IS AT OR THROUGH THE STORED HIGH, not merely
       -- near it. hi52 is itself a stored close-based extreme, so price >= hi52 is the honest test
       -- and needs no tolerance invented for it.
       union all
-      select 'high52', * from (select *, row_number() over (order by change_pct desc nulls last) rn from base where hi52 is not null and price is not null and price >= hi52) t where rn <= ${limit}
+      select 'high52', * from (select *, row_number() over (order by change_pct desc nulls last, ticker) rn from base where hi52 is not null and price is not null and price >= hi52) t where rn <= ${limit}
       union all
-      select 'low52', * from (select *, row_number() over (order by change_pct asc nulls last) rn from base where lo52 is not null and price is not null and price <= lo52) t where rn <= ${limit}
+      select 'low52', * from (select *, row_number() over (order by change_pct asc nulls last, ticker) rn from base where lo52 is not null and price is not null and price <= lo52) t where rn <= ${limit}
       union all
-      select 'overbought', * from (select *, row_number() over (order by rsi14 desc) rn from base where rsi14 is not null and rsi14 >= 70) t where rn <= ${limit}
+      select 'overbought', * from (select *, row_number() over (order by rsi14 desc nulls last, ticker) rn from base where rsi14 is not null and rsi14 >= 70) t where rn <= ${limit}
       -- rsi14 > 0 mirrors the published Oversold screen: a reading of exactly 0 needs fourteen
       -- sessions without one up-close, which describes a security that barely trades.
       union all
-      select 'oversold', * from (select *, row_number() over (order by rsi14 asc) rn from base where rsi14 is not null and rsi14 > 0 and rsi14 <= 30) t where rn <= ${limit}
+      select 'oversold', * from (select *, row_number() over (order by rsi14 asc nulls last, ticker) rn from base where rsi14 is not null and rsi14 > 0 and rsi14 <= 30) t where rn <= ${limit}
       union all
-      select 'insiderBuying', * from (select *, row_number() over (order by insider_net_90d desc) rn from base where insider_buy_90d is true and insider_net_90d is not null) t where rn <= ${limit}
+      select 'insiderBuying', * from (select *, row_number() over (order by insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and insider_net_90d is not null) t where rn <= ${limit}
       union all
-      select 'insiderClusters', * from (select *, row_number() over (order by insider_buyers_90d desc, insider_net_90d desc) rn from base where insider_buy_90d is true and insider_buyers_90d >= 2) t where rn <= ${limit}
+      select 'insiderClusters', * from (select *, row_number() over (order by insider_buyers_90d desc nulls last, insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and insider_buyers_90d >= 2) t where rn <= ${limit}
       union all
-      select 'congressBuying', * from (select *, row_number() over (order by market_cap desc) rn from base where congress_buy_90d is true) t where rn <= ${limit}
+      select 'congressBuying', * from (select *, row_number() over (order by market_cap desc nulls last, ticker) rn from base where congress_buy_90d is true) t where rn <= ${limit}
       union all
-      select 'institutionalAccumulation', * from (select *, row_number() over (order by fund_net_qoq desc, market_cap desc) rn from base where fund_net_qoq >= 2) t where rn <= ${limit}
+      select 'institutionalAccumulation', * from (select *, row_number() over (order by fund_net_qoq desc nulls last, market_cap desc nulls last, ticker) rn from base where fund_net_qoq >= 2) t where rn <= ${limit}
       union all
-      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
+      select 'multipleCatalysts', * from (select *, row_number() over (order by insider_net_90d desc nulls last, ticker) rn from base where insider_buy_90d is true and fund_net_qoq >= 1 and has_material_8k is true) t where rn <= ${limit}
     )
     -- ⚠️ THE ELIGIBLE UNIVERSE IS COUNTED, NOT ASSERTED. The surface states how many securities these
     -- rankings are drawn from, and that number changes every night as the snapshot rebuilds — so it

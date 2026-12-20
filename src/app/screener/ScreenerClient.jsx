@@ -1,5 +1,5 @@
 'use client';
-import { screenQuery, readScreen, lastValidPage } from '../../lib/screener-state.mjs';
+import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
 import ChartGrid from './ChartGrid';
 import ErrorState from '../../components/ErrorState';
 import { useState, useEffect, useCallback, useRef } from 'react';
@@ -56,10 +56,10 @@ const COL = {
   perf6m:   { label: '6M', fmt: pct, align: 'right', color: true },
   perf1y:   { label: '1Y', fmt: pct, align: 'right', color: true },
   insiderBuy90d:   { label: 'Insider Buy', fmt: yesNo, align: 'center', pit: true },
-  insiderBuyers90d:{ label: 'Buyers', fmt: (v) => v || '—', align: 'right' },
+  insiderBuyers90d:{ label: 'Buyers', fmt: (v) => v || '—', sort: 'insiderBuyers90d', align: 'right', pit: true },
   insiderNet90d:   { label: 'Insider $', fmt: money, sort: 'insiderNet90d', align: 'right', pit: true },
   congressBuy90d:  { label: 'Congress', fmt: yesNo, align: 'center', pit: true },
-  fundNetQoq:      { label: '13F Net', fmt: (v) => v == null ? '—' : (v > 0 ? `+${v}` : String(v)), align: 'right', pit: true },
+  fundNetQoq:      { label: '13F Net', fmt: (v) => v == null ? '—' : (v > 0 ? `+${v}` : String(v)), sort: 'fundNetQoq', align: 'right', pit: true },
   hasMaterial8k:   { label: '8-K', fmt: yesNo, align: 'center', pit: true },
   pe: { label: 'P/E', fmt: num2, sort: 'pe', align: 'right' }, ps: { label: 'P/S', fmt: num2, align: 'right' }, pb: { label: 'P/B', fmt: num2, align: 'right' },
   roe: { label: 'ROE', fmt: (v) => v == null ? '—' : `${v.toFixed(1)}%`, align: 'right' },
@@ -356,9 +356,14 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // first thing every user saw was ordered by a number nobody could explain.
   const [sort, setSortValue] = useState('insiderNet90d');
   const [dir, setDir] = useState('desc');
+  // ⚠️ A SECONDARY SORT KEY, PRESENT ONLY WHEN A LINK ASKS FOR ONE. Two discovery rankings have a
+  // genuine second key (Insider Clusters is buyers then net dollars); everything else leaves these
+  // null and behaves exactly as before.
+  const [sort2, setSort2] = useState(null);
+  const [dir2, setDir2] = useState(null);
   const [ticker, setTicker] = useState('');
   const [page, setPage] = useState(0);
-  const setSort = (value) => { setPage(0); setSortValue(value); };
+  const setSort = (value) => { setPage(0); setSort2(null); setDir2(null); setSortValue(value); };
   const [view, setView] = useState('Overview');
   // null = entitlement not yet resolved. Deliberately a third state: it is never rendered as either.
   // ⚠️ THE ENTITLEMENT STATE IS GONE, AND ITS LAST EFFECT WAS A VISIBLE ONE. It survived the server
@@ -401,6 +406,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   const { hover, bind: bindHover } = useTickerHover();
   const [ready, setReady] = useState(false);
   const [notice, setNotice] = useState('');
+  // ⚠️ A LINK WHOSE FILTERS CANNOT BE PARSED RENDERS NO LIST AT ALL — see restore() below.
+  const [linkError, setLinkError] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [saving, setSaving] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -410,13 +417,30 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     let next;
     try {
       next = readScreen(search, SORTS, Object.keys(VIEWS));
-      setNotice('');
+      setNotice(''); setLinkError(false);
     } catch {
-      next = readScreen('', SORTS, Object.keys(VIEWS));
-      setNotice('Invalid screen link. Showing the default list.');
+      // ⚠️ UNPARSEABLE FILTERS MUST NOT BECOME "HERE IS THE WHOLE MARKET". This restored the DEFAULT
+      // screen and rendered all 18,354 rows under a one-line notice — rows that look exactly like a
+      // result, ranked and sorted, answering a question the reader never asked. It is the same
+      // unfiltered surface that put a bankrupt shell at +999,900% in front of the owner, reached
+      // through a different door. Clamping cannot help here the way it helps a bad sort: a filter
+      // that will not parse has no safe interpretation at all.
+      //
+      // So nothing is loaded and nothing is ranked. The reader is told the link is broken and given
+      // an explicit control to open the default screener, which makes showing the whole market their
+      // decision rather than ours.
+      setLinkError(true);
+      setNotice('');
+      return;
     }
     setFilters(next.filters); setSortValue(next.sort); setDir(next.dir);
+    setSort2(next.sort2 ?? null); setDir2(next.dir2 ?? null);
     setView(next.view); setTicker(next.ticker); setPage(next.page);
+    // ⚠️ SAY SO, BUT KEEP THE FILTERS. readScreen now clamps unusable settings instead of throwing,
+    // so the reader keeps the screen they asked for and loses only the arrangement. The old path
+    // caught the throw and restored the DEFAULT screen — which silently dropped every filter and
+    // showed all 18,354 rows.
+    if (next.settingsRefused) setNotice('Part of that link was not recognised. Showing your filters with the default sort.');
   }, []);
 
   useEffect(() => {
@@ -436,7 +460,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     return () => { alive = false; window.removeEventListener('popstate', sync); };
   }, [restore]);
 
-  const state = { filters, sort, dir, page, ticker, view };
+  const state = { filters, sort, dir, sort2, dir2, page, ticker, view };
   const qs = screenQuery(state, true);
   const query = screenQuery(state);
   const href = '/screener' + (query ? '?' + query : '');
@@ -444,7 +468,11 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   useEffect(() => {
     if (!ready) return;
     const url = new URL(window.location.href);
-    for (const k of ['f','sort','dir','view','page','ticker']) url.searchParams.delete(k);
+    // ⚠️ SCREEN_PARAMS, NOT A LITERAL. This list was written out here and went stale the day sort2
+    // shipped: clearing the secondary sort dropped it from the state and LEFT IT IN THE URL, so the
+    // next refresh or Back read it straight back in and the ranking the reader had just replaced by
+    // hand came back. Any parameter screenQuery can write, this must be able to clear.
+    for (const k of SCREEN_PARAMS) url.searchParams.delete(k);
     for (const [k, value] of new URLSearchParams(query)) url.searchParams.set(k, value);
     const replace = replaceNext.current;
     replaceNext.current = false;
@@ -511,7 +539,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     if (v?.view) setView(v.view);
     setPage(0);
   };
-  const toggleSort = (col) => { if (!col) return; setPage(0); if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
+  const toggleSort = (col) => { if (!col) return; setPage(0); setSort2(null); setDir2(null); if (sort === col) setDir((d) => (d === 'asc' ? 'desc' : 'asc')); else { setSort(col); setDir('desc'); } };
 
   const saveScreener = async () => {
     const name = window.prompt('Name this screener')?.trim();
@@ -519,7 +547,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     setSaving(true); setNeedsLogin(false);
     try {
       const r = await fetch('/api/screener/saved', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, view, ticker }) });
+        // ⚠️ A SAVED SCREEN MUST CARRY THE RANKING IT WAS SAVED WITH. Omitting these stored an
+        // Insider Clusters screen that reloaded ranked by distinct buyers alone — the same rows in a
+        // different order, with nothing to tell the user their saved screen had been reordered.
+        body: JSON.stringify({ name, filters, sortBy: sort, sortDir: dir, sort2, dir2, view, ticker }) });
       if (r.status === 401) { setNeedsLogin(true); setNotice('Sign in, then select Save again.'); return; }
       const j = r.ok ? await r.json() : null;
       if (!Array.isArray(j?.saved)) throw Error('Save failed');
@@ -527,8 +558,13 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     } catch { setNotice('Could not confirm the save. Check Saved before retrying.'); }
     finally { setSaving(false); }
   };
+  // ⚠️ sort2/dir2 ARRIVE AS null FOR EVERY SCREEN SAVED BEFORE THEY EXISTED, and that is the whole
+  // backward-compatibility contract: screenQuery omits the parameters entirely when they are null,
+  // so an older saved screen produces byte for byte the link it always produced. A secondary sort is
+  // never invented for a screen that never had one.
   const loadSaved = (s) => restore(screenQuery({ filters: s.filters || {}, sort: s.sortBy || 'insiderNet90d',
-    dir: s.sortDir || 'desc', view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
+    dir: s.sortDir || 'desc', sort2: s.sort2 || null, dir2: s.dir2 || null,
+    view: s.view || 'Overview', ticker: s.ticker || '', page: 0 }));
   const copyLink = async () => {
     const link = new URL(href, window.location.origin).href;
     try { await navigator.clipboard.writeText(link); setNotice('Screen link copied.'); }
@@ -642,7 +678,34 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         </div>
       </div>
 
-      {(notice || needsLogin || ignored.length > 0) && (
+      {/* ⚠️ THE RECOVERY PANEL, AND IT REPLACES THE TABLE RATHER THAN SITTING ABOVE IT. A broken
+          link used to show this message over a full market-wide list, so the message read as a
+          footnote to results the reader then acted on. Opening the whole screener is offered as a
+          button because it is a choice, not a fallback. */}
+      {linkError && (
+        <div role="alert" style={{ padding: '20px', background: C.white, borderBottom: `1px solid ${C.border}` }}>
+          <div style={{ fontSize: 15, fontWeight: 700, color: C.ink, marginBottom: 6 }}>
+            This screen link could not be read
+          </div>
+          <div style={{ fontSize: 13, color: C.dim, maxWidth: 620, lineHeight: 1.5, marginBottom: 12 }}>
+            Its filters are malformed, so we cannot show the screen it was meant to describe. No
+            results are shown rather than a list that would answer a different question. The link may
+            have been truncated when it was copied.
+          </div>
+          <button
+            type="button"
+            onClick={() => { setLinkError(false); restore(''); replaceNext.current = true; }}
+            style={{
+              padding: '7px 14px', fontSize: 13, fontWeight: 700, color: C.white,
+              background: C.green, border: 'none', borderRadius: 5, cursor: 'pointer',
+            }}
+          >
+            Open the default screener
+          </button>
+        </div>
+      )}
+
+      {!linkError && (notice || needsLogin || ignored.length > 0) && (
         <div role="status" style={{ padding: '8px 20px', background: C.white, fontSize: 13 }}>
           {notice} {needsLogin && <a style={{color:C.green}} href={'/sign-in?redirect_url=' + encodeURIComponent(href)}>Sign in to save this screen</a>}
           {ignored.length > 0 && <span> Filters unavailable or skipped · {ignored.join(', ')}. Reset to remove.</span>}
@@ -718,7 +781,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         })}
       </div>
 
-      {/* RESULTS */}
+      {/* RESULTS — absent entirely while a link's filters are unreadable, because a ranked list is
+          a claim and we have no screen to make one about. */}
+      {!linkError && (
       <div style={{ maxWidth: 1760, margin: '8px auto', padding: '0 20px 40px' }}>
         {/* ⚠️ data-cp-noads — a sortable table of securities is a single continuous claim, and an
             advertisement between two rows is a row that is not a security. See lib/adsense.mjs. */}
@@ -814,6 +879,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         <PublishedScreens data={initialScreens} bindHover={bindHover} />
 
       </div>
+      )}
 
       {/* Hovering a ticker pops a little daily chart. Non-interactive (pointer-events none) so the
           row click still navigates to the stock page. Shared with the Dividend Calendar. */}

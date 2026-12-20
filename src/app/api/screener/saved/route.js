@@ -7,7 +7,15 @@ import { ensureScreenerTables } from '../../../../lib/screener-data';
 export const runtime = 'nodejs';
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
-const shape = (r) => ({ id: r.id, name: r.name, filters: safe(r.filters), sortBy: r.sortBy, sortDir: r.sortDir, view: r.view, columns: safe(r.columns), ticker: safe(r.columns)?.screenerTicker || '' });
+// ⚠️ sort2/dir2 ARE READ BACK OUT OF `columns`, AND ARE null ON EVERY ROW SAVED BEFORE THIS. That is
+// the backward-compatibility contract: an older saved screen has no sort2 key, reads as null, and
+// loads exactly as it always did — a secondary sort is never invented for a screen that never had
+// one, because that would silently re-rank somebody's saved work.
+const shape = (r) => ({
+  id: r.id, name: r.name, filters: safe(r.filters), sortBy: r.sortBy, sortDir: r.sortDir, view: r.view,
+  columns: safe(r.columns), ticker: safe(r.columns)?.screenerTicker || '',
+  sort2: safe(r.columns)?.sort2 || null, dir2: safe(r.columns)?.dir2 || null,
+});
 const safe = (s) => { try { return s ? JSON.parse(s) : null; } catch { return null; } };
 const normScope = (s) => (s === 'terminal' ? 'terminal' : 'screener');
 
@@ -42,9 +50,29 @@ export async function POST(request) {
       userId, name, scope,
       filters: JSON.stringify(b?.filters || {}), sortBy: b?.sortBy || null, sortDir: b?.sortDir || null,
       view: b?.view || null, // The full screener has no custom columns yet. Leave Terminal column arrays untouched.
-      columns: scope === 'screener' && b?.ticker && !b.columns
-        ? JSON.stringify({ screenerTicker: String(b.ticker).slice(0, 64) })
-        : b?.columns ? JSON.stringify(b.columns) : null,
+      // ⚠️ THE SECONDARY SORT TRAVELS IN `columns`, AND THAT NEEDS NO SCHEMA CHANGE. This column is
+      // already a JSON blob the screener scope uses to carry screenerTicker, so sort2/dir2 ride
+      // beside it. A dedicated column would need a migration to store two fields that only two
+      // rankings use.
+      //
+      // ⚠️ AND THE OLD CONDITION DROPPED THEM. It built the blob only when `b.ticker` was set, so a
+      // saved Insider Clusters screen — which has no ticker — stored `columns: null` and lost its
+      // second sort key. Saving it back would have silently re-ranked the screen the user saved.
+      // The blob is now built when ANY screener-scope field needs it.
+      //
+      // Terminal's own `columns` arrays are still passed through untouched: an explicit b.columns
+      // always wins, because that scope stores a column layout here and must not be overwritten.
+      columns: (() => {
+        if (b?.columns) return JSON.stringify(b.columns);
+        if (scope !== 'screener') return null;
+        const blob = {};
+        if (b?.ticker) blob.screenerTicker = String(b.ticker).slice(0, 64);
+        if (b?.sort2) {
+          blob.sort2 = String(b.sort2).slice(0, 40);
+          blob.dir2 = b?.dir2 === 'asc' ? 'asc' : 'desc';
+        }
+        return Object.keys(blob).length ? JSON.stringify(blob) : null;
+      })(),
     });
     return Response.json({ saved: await list(userId, scope) }, { headers: NO_STORE });
   } catch (e) { return Response.json({ error: e.message }, { status: 500 }); }
