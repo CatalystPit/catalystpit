@@ -1,6 +1,8 @@
 'use client';
 import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
 import ChartGrid from './ChartGrid';
+import ScreenEvidence, { EvidenceButton } from './ScreenEvidence';
+import { evidenceCriteria } from '../../lib/screener-evidence.mjs';
 import ErrorState from '../../components/ErrorState';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -394,6 +396,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // paints over these values per viewer after hydration, so an entitled reader sees exactly what
   // they are entitled to and a shared cache holds only the closing basis.
   const [data, setData] = useState(initialData);
+  const [dataQuery, setDataQuery] = useState(initialData ? DEFAULT_QUERY : null);
+  const [evidenceTicker, setEvidenceTicker] = useState(null);
   // ⚠️ NOT `useState(true)` WHEN THE SERVER ALREADY ANSWERED — fifty rows replaced by skeletons for
   // the length of one fetch is a visible regression paid for an invisible gain.
   const [loading, setLoading] = useState(!initialData);
@@ -502,7 +506,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         if (j?.error || !Array.isArray(j?.rows)) throw Error('screener unavailable');
         const corrected = lastValidPage(page, j.total, j.pageSize || 50);
         if (page !== corrected) { replaceNext.current = true; setPage(corrected); return; }
-        setData(j); setLoadError(false);
+        setData(j); setDataQuery(qs); setLoadError(false);
       } catch {
         if (signal.aborted) return;
         setData({ rows: [], total: 0 }); setLoadError(true);
@@ -599,6 +603,14 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     if (Object.hasOwn(COL, field) && !cols.includes(field)) cols.push(field);
   }
   const ignored = [...new Set([...(data?.droppedFilters || []), ...Object.keys(filters).filter(k => meta && !meta[k]?.available)])];
+  const criteria = evidenceCriteria(filters, ignored);
+  // A query change can render before its fetch effect starts. Never explain the previous
+  // result using new cutoffs, and always read the original row (not the quote overlay).
+  const canExplain = dataQuery === qs && !loading && !loadError && !linkError &&
+    criteria.some(c => c.key !== 'assetType');
+  const evidenceIndex = canExplain ? rows.findIndex(r => r.ticker === evidenceTicker) : -1;
+  useEffect(() => { setEvidenceTicker(null); }, [qs, data, loading, linkError]);
+
   const groupsToShow = activeCat === 'All' ? REAL_CATS : [activeCat];
 
   const chipLabel = (key, cond) => {
@@ -790,7 +802,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         <div {...NO_ADS} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
           {view === 'Charts' && !loading && !loadError && rows.length > 0
             ? <ChartGrid key={qs} rows={rows} offset={page * (data?.pageSize || 50)} rank={rank}
-                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String} />
+                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String}
+                onExplain={canExplain ? setEvidenceTicker : undefined} />
             : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -826,6 +839,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                           style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'inherit', textDecoration: 'none' }}>
                           <TickerLogo symbol={r.ticker} size={18} />{r.ticker}
                         </a>
+                        {canExplain && <div style={{marginTop:5}}><EvidenceButton ticker={r0.ticker} onClick={setEvidenceTicker} /></div>}
                       </td>
                       {cols.map((ck) => { const c = COL[ck]; const v = r[ck];
                         const color = c.color && typeof v === 'number' ? (v > 0 ? C.green : v < 0 ? C.red : C.text) : C.text;
@@ -880,6 +894,12 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
 
       </div>
       )}
+
+      {evidenceIndex >= 0 && <ScreenEvidence row={rows[evidenceIndex]} criteria={criteria}
+        remaining={Object.keys(filters).length - criteria.length}
+        previous={evidenceIndex > 0 ? () => setEvidenceTicker(rows[evidenceIndex - 1].ticker) : null}
+        next={evidenceIndex + 1 < rows.length ? () => setEvidenceTicker(rows[evidenceIndex + 1].ticker) : null}
+        onClose={() => setEvidenceTicker(null)} />}
 
       {/* Hovering a ticker pops a little daily chart. Non-interactive (pointer-events none) so the
           row click still navigates to the stock page. Shared with the Dividend Calendar. */}
