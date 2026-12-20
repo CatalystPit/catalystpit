@@ -111,6 +111,8 @@ const CHECKS = [
   // ── 3. PRODUCT CONSISTENCY ────────────────────────────────────────────────────────────────────
   { group: 3, kind: 'fixture', fast: true, name: 'home-market-etfs',
     label: 'market tiles display the exact listed ETF used for quotes and charts', script: 'verify-home-market-etfs.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'screener-layout',
+    label: 'data-backed columns, sort parity, custom layout and exact ticker list', script: 'verify-screener-layout.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'screener-evidence',
     label: 'screener evidence uses stored values and active cutoffs', script: 'verify-screener-evidence.mjs', pure: true },
   { group: 3, kind: 'live', fast: true, name: 'discovery-links',

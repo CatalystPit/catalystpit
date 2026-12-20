@@ -3,6 +3,7 @@ import { and, eq, desc } from 'drizzle-orm';
 import { db } from '../../../../lib/db';
 import { screenerSaved } from '../../../../lib/schema';
 import { ensureScreenerTables } from '../../../../lib/screener-data';
+import { customColumns, parseTickerSearch } from '../../../../lib/screener-layout.mjs';
 
 export const runtime = 'nodejs';
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
@@ -49,7 +50,7 @@ export async function POST(request) {
     await db.insert(screenerSaved).values({
       userId, name, scope,
       filters: JSON.stringify(b?.filters || {}), sortBy: b?.sortBy || null, sortDir: b?.sortDir || null,
-      view: b?.view || null, // The full screener has no custom columns yet. Leave Terminal column arrays untouched.
+      view: b?.view || null, // Terminal column arrays remain untouched.
       // ⚠️ THE SECONDARY SORT TRAVELS IN `columns`, AND THAT NEEDS NO SCHEMA CHANGE. This column is
       // already a JSON blob the screener scope uses to carry screenerTicker, so sort2/dir2 ride
       // beside it. A dedicated column would need a migration to store two fields that only two
@@ -66,7 +67,11 @@ export async function POST(request) {
         if (b?.columns) return JSON.stringify(b.columns);
         if (scope !== 'screener') return null;
         const blob = {};
-        if (b?.ticker) blob.screenerTicker = String(b.ticker).slice(0, 64);
+        if (b?.ticker) {
+          parseTickerSearch(b.ticker);
+          blob.screenerTicker = String(b.ticker).trim();
+        }
+        if (b?.view === 'Custom') blob.screenerLayout = customColumns(b.customColumns);
         if (b?.sort2) {
           blob.sort2 = String(b.sort2).slice(0, 40);
           blob.dir2 = b?.dir2 === 'asc' ? 'asc' : 'desc';

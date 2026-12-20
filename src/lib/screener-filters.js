@@ -1,5 +1,6 @@
 import { gte, lte, eq, ilike, inArray, sql } from 'drizzle-orm';
 import { screenerStocks } from './schema';
+import { SCREEN_SORT_KEYS } from './screener-layout.mjs';
 import { INDEX_MEMBERS } from './index-constituents';
 import { THEMES, SUBTHEMES, THEME_MAP } from './themes';
 
@@ -24,10 +25,7 @@ const e = (label, category, col, options, extra = {}) => ({ label, category, typ
 //
 //   forwardPe / peg  no forward-estimate source exists in V1; earnings-estimate.js predicts the next
 //                    earnings DATE from filing cadence, not EPS. peg depends on forwardPe.
-//   pCash            screener_fundamentals.cash is present in the schema and 0 non-null across all
-//                    4,069 rows — the ingestion never populates it.
-//   perf5y           Polygon returns 403 for dates 5 years back on this plan (grouped endpoint),
-//                    and only 4 of 17,643 tickers have 5y of our own stored candles. 0 rows populated.
+//   P/Cash and 5Y performance now have real writers and are surfaced with sparse coverage.
 //   insiderOwnPct    derivable in shape from insider_trades.shares_owned_after, but not reliably:
 //                    validated against known values it gives NVDA 0.30% (real ~4%), TSLA 0.07%
 //                    (real ~13%) and META 0.00% (real ~13%), because Form 4 only shows owners who
@@ -74,6 +72,7 @@ export const FILTERS = {
   // ══ FUNDAMENTAL — Valuation ══
   pe:           r('P/E', 'Fundamental', 'pe'),
   ps:           r('P/S', 'Fundamental', 'ps'),
+  pCash:        r('P/Cash', 'Fundamental', 'pCash', { available: true, sparse: true }),
   pb:           r('P/B', 'Fundamental', 'pb'),
   pFcf:         r('P/FCF', 'Fundamental', 'pFcf'),
   evEbitda:     r('EV/EBITDA', 'Fundamental', 'evEbitda'),
@@ -132,6 +131,7 @@ export const FILTERS = {
   perfYtd:   r('Perf YTD', 'Performance', 'perfYtd', { unit: '%' }),
   perf1y:    r('Perf 1Y', 'Performance', 'perf1y', { unit: '%', available: true }),
   perf3y:    r('Perf 3Y', 'Performance', 'perf3y', { unit: '%' }),
+  perf5y:    r('Perf 5Y', 'Performance', 'perf5y', { unit: '%', available: true, sparse: true }),
 
   // ══ OWNERSHIP / SMART MONEY (◆ Catalyst Pit proprietary) ══
   consensusScore:  r('Convergence ≥', 'Ownership', 'consensusScore', { pit: true, available: true }),
@@ -199,8 +199,8 @@ const OPTS = {
   marketCap: MCAP, price: PRICE, volume: VOLP, avgVol: VOLP, relVol: RELVOL, relVolT: RELVOL,
   floatShares: FLOATO, sharesOut: FLOATO, shortFloat: SHORTF, daysToCover: DTC, dividendYield: DIVY, beta: BETAO,
   rsi14: RSIO, near52wHigh: NEARO, near52wLow: NEARO,
-  changePct: PERF, perf1w: PERF, perf1m: PERF, perf3m: PERF, perf6m: PERF, perfYtd: PERF, perf1y: PERF, perf3y: PERF,
-  pe: RATIO_LOW, ps: RATIO_LOW, pb: RATIO_LOW, pFcf: RATIO_LOW, evEbitda: RATIO_LOW, evSales: RATIO_LOW,
+  changePct: PERF, perf1w: PERF, perf1m: PERF, perf3m: PERF, perf6m: PERF, perfYtd: PERF, perf1y: PERF, perf3y: PERF, perf5y: PERF,
+  pe: RATIO_LOW, ps: RATIO_LOW, pb: RATIO_LOW, pCash: RATIO_LOW, pFcf: RATIO_LOW, evEbitda: RATIO_LOW, evSales: RATIO_LOW,
   epsGrowthTtm: PCT_POS, revGrowthTtm: PCT_POS, epsGrowthThisYr: PCT_POS, epsGrowthNextYr: PCT_POS, epsGrowth3y: PCT_POS, epsGrowth5y: PCT_POS, epsGrowthNext5y: PCT_POS, epsGrowthQoq: PCT_POS, salesGrowthQoq: PCT_POS, salesGrowth3y: PCT_POS, salesGrowth5y: PCT_POS,
   roe: PCT_POS, roa: PCT_POS, roic: PCT_POS, grossMargin: PCT_POS, operMargin: PCT_POS, netMargin: PCT_POS, payoutRatio: PCT_POS,
   debtEquity: RATIO_DE, ltDebtEquity: RATIO_DE, currentRatio: RATIO_DE, quickRatio: RATIO_DE,
@@ -302,7 +302,8 @@ export function buildConds(active) {
       const list = (THEME_MAP[f.membersKey] || {})[cond.eq];
       if (list && list.length) conds.push(inArray(screenerStocks.ticker, list));
     } else if (f.type === 'text') {
-      if (cond.contains) conds.push(ilike(c, `%${cond.contains}%`));
+      if (typeof cond.eq === 'string' && cond.eq) conds.push(eq(c, cond.eq));
+      else if (cond.contains) conds.push(ilike(c, `%${cond.contains}%`));
     } else if (f.type === 'ipodate') {
       const col = screenerStocks.ipoDate; const b = cond.eq;
       if (b === 'Today') conds.push(sql`${col} = current_date`);
@@ -336,20 +337,6 @@ export function buildConds(active) {
 }
 
 // Whitelisted sort columns → drizzle column.
-export const SORT_MAP = {
-  ticker: screenerStocks.ticker, price: screenerStocks.price, changePct: screenerStocks.changePct,
-  volume: screenerStocks.volume, relVol: screenerStocks.relVol, marketCap: screenerStocks.marketCap,
-  rsi14: screenerStocks.rsi14, consensusScore: screenerStocks.consensusScore, insiderNet90d: screenerStocks.insiderNet90d,
-  // ⚠️ THE TWO RANKINGS THE DISCOVERY BOARD COULD NOT HAND OVER. Insider Clusters ranks by distinct
-  // buyers and Institutional Accumulation by net accumulating funds, and neither was sortable here —
-  // so their "All →" could reproduce the panel's ROWS but not its ORDER, and both had to be marked
-  // orderExact:false. With these two present the destinations match the panels exactly.
-  //
-  // ⚠️ ACCESS IS UNCHANGED, AND NOT BY A NEW CHECK. Both keys are already in PRO_AGGREGATE_FIELDS,
-  // so sanitizeSort() refuses them for a non-Pro caller and re-points the request at market cap with
-  // refused:true, exactly as it already does for insiderNet90d. Adding a sort key cannot widen
-  // access to a gated column; the gate is the list, not this map.
-  insiderBuyers90d: screenerStocks.insiderBuyers90d, fundNetQoq: screenerStocks.fundNetQoq,
-  perf1m: screenerStocks.perf1m, perf3m: screenerStocks.perf3m, shortFloat: screenerStocks.shortFloat,
-  pe: screenerStocks.pe, sector: screenerStocks.sector,
-};
+export const SORT_MAP = Object.freeze(Object.assign(Object.create(null), Object.fromEntries(
+  SCREEN_SORT_KEYS.map(key => [key, screenerStocks[key]])
+)));

@@ -1,4 +1,4 @@
-import { and, asc, ilike, sql } from 'drizzle-orm';
+import { and, asc, ilike, inArray, sql } from 'drizzle-orm';
 import { db } from '../../../lib/db';
 import { screenerStocks } from '../../../lib/schema';
 import { buildConds, SORT_MAP, FILTERS } from '../../../lib/screener-filters';
@@ -19,6 +19,7 @@ import { PRO_AGGREGATE_FIELDS, isProAggregateField, sanitizeFilters, sanitizeSor
 const RESEARCH_IS_PUBLIC = true;
 import { activeCapabilities } from '../../../lib/scan/runtime';
 import { toOptions } from '../../../lib/screener-taxonomy.mjs';
+import { parseTickerSearch } from '../../../lib/screener-layout.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 20;
@@ -48,18 +49,17 @@ const TAXONOMY_TTL_MS = 30 * 60 * 1000;
 async function classificationOptions() {
   if (_taxonomy && Date.now() - _taxonomyAt < TAXONOMY_TTL_MS) return _taxonomy;
   try {
-    // market_cap > 0 is the visible universe — the same gate the rows themselves pass, so the
-    // dropdown cannot offer a classification no result can have.
+    // Match the actual screen universe, including securities with no verified market cap.
     const res = await db.execute(sql`
       select 'sector' as kind, sector as v from screener_stocks
-        where market_cap > 0 and sector is not null and trim(sector) <> '' group by sector
+        where sector is not null and trim(sector) <> '' group by sector
       union all
       select 'industry', industry from screener_stocks
-        where market_cap > 0 and industry is not null and trim(industry) <> '' group by industry`);
+        where industry is not null and trim(industry) <> '' group by industry`);
     const rows = res.rows ?? res;
     _taxonomy = {
       sectors: toOptions(rows.filter((r) => r.kind === 'sector').map((r) => r.v), { contains: false }),
-      industries: toOptions(rows.filter((r) => r.kind === 'industry').map((r) => r.v)),
+      industries: toOptions(rows.filter((r) => r.kind === 'industry').map((r) => r.v), { contains: false }).map(o => ({ label: o.label, cond: { eq: o.value } })),
     };
     _taxonomyAt = Date.now();
   } catch {
@@ -119,7 +119,7 @@ export async function GET(request) {
       // could never fire, and a dead branch that mentions a retired product is how stale vocabulary
       // survives a pricing change. The fields now ship available, which is what they are.
       if (taxonomy.industries.length) filters.industry = { ...filters.industry, opts: taxonomy.industries };
-      if (taxonomy.sectors.length) filters.sector = { ...filters.sector, options: taxonomy.sectors.map((o) => o.value) };
+      if (taxonomy.sectors.length) filters.sector = { ...filters.sector, options: taxonomy.sectors.map((o) => o.value), opts: taxonomy.sectors.map(o => ({ label: o.label, cond: { eq: o.value } })) };
       return Response.json({
         filters,
         // The client needs this to render the right control without a second request or a tier guess.
@@ -155,7 +155,10 @@ export async function GET(request) {
     }
 
     let active = {};
-    try { active = JSON.parse(sp.get('filters') || '{}') || {}; } catch { active = {}; }
+    try {
+      active = JSON.parse(sp.get('filters') || '{}');
+      if (!active || typeof active !== 'object' || Array.isArray(active)) throw new Error('Invalid filters');
+    } catch { return Response.json({ error: 'Invalid screen filters' }, { status: 400, headers: PRIVATE_NO_STORE }); }
     // ⚠️ ENTITLEMENT IS RESOLVED BEFORE THE QUERY IS BUILT, not after the rows come back. Filtering and
     // ordering by a gated column leak it just as surely as returning it: a filter answers "which of the
     // 18,036 have insider buying", and a sort publishes that ranking in order. So the gate reaches the
@@ -165,8 +168,11 @@ export async function GET(request) {
     const { filters: allowed, dropped } = sanitizeFilters(active, { pro });
     active = allowed;
     const conds = buildConds(active);
-    const ticker = (sp.get('ticker') || '').toUpperCase().trim();
-    if (ticker) conds.push(ilike(screenerStocks.ticker, `${ticker}%`));
+    let ticker;
+    try { ticker = parseTickerSearch(sp.get('ticker')); }
+    catch (error) { return Response.json({ error: error.message }, { status: 400, headers: PRIVATE_NO_STORE }); }
+    if (ticker?.prefix) conds.push(ilike(screenerStocks.ticker, `${ticker.prefix}%`));
+    if (ticker?.symbols) conds.push(inArray(screenerStocks.ticker, ticker.symbols));
 
     const where = conds.length ? and(...conds) : null;
     // Default ordering is a measured quantity. It used to fall back to consensus_score, a 0-100
