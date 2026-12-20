@@ -22,7 +22,7 @@
 // No threshold, no score, no materiality. It sums what the filings state and reports what they
 // state, and refuses to report anything it would have to estimate.
 
-import { isLeadRole } from '../consensus/high-significance.mjs';
+import { isLeadRole, roleWord } from '../consensus/high-significance.mjs';
 
 const num = (v) => (v == null ? null : Number(v));
 const msOf = (d) => (d == null ? null : new Date(d).getTime());
@@ -95,6 +95,30 @@ export function usdLabel(n) {
 }
 
 /**
+ * Chart groups must not label a partial sum as the whole event. The same price
+ * and economic-identity authority that drives the screener supplies these flags.
+ * Keep every independent disclosure and its non-dollar facts. If any amount is
+ * withheld/uncertain, remove the whole group's dollars rather than implying zero
+ * or publishing an unresolved overcount.
+ */
+export function chartInsiderGroup(rows) {
+  const list = (Array.isArray(rows) ? rows : []).filter(x => x && x.econ_dup !== true);
+  const withheld = list.some(x => x.irreconcilable === true || x.econ_uncertain === true);
+  return withheld ? list.map(x => ({ ...x, total_value: null, price_per_share: null })) : list;
+}
+
+/** A multi-transaction group may carry one role only on affirmative owner evidence. */
+export function singleReportingRole(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!list.length) return null;
+  const owners = list.map(x => String(x?.owner_cik ?? '').trim());
+  const roles = list.map(x => roleWord(x?.title));
+  if (owners.some(cik => !/^\d+$/.test(cik) || Number(cik) <= 0) || new Set(owners).size !== 1 ||
+      roles.includes('An officer') || new Set(roles).size !== 1) return null;
+  return roles[0];
+}
+
+/**
  * The facts block for a group of Form 4 purchase rows.
  *
  * ⚠️ topBuyer IS A PERSON'S TOTAL, NOT THEIR LARGEST TICKET. Three $400K purchases by one officer
@@ -125,6 +149,7 @@ export function insiderBuyFacts(buyRows) {
   return {
     buyers: buyers.length,
     transactions: list.length,
+    singleReportingRole: singleReportingRole(list),
     totalValue: totalValue || null,
     totalValueLabel: usdLabel(totalValue),
     officer: !!officerRow,
@@ -147,6 +172,7 @@ export function insiderSellFacts(sellRows) {
   return {
     sellers: sellers.length,
     transactions: list.length,
+    singleReportingRole: singleReportingRole(list),
     totalValue: totalValue || null,
     totalValueLabel: usdLabel(totalValue),
     executive: list[0]?.executive || null,

@@ -46,7 +46,7 @@ const ev = (family, over = {}) => {
   return r.evidence;
 };
 const ALL = [
-  ev(FAMILY.CATALYST), ev(FAMILY.INSIDER, { direction: DIRECTION.POSITIVE }),
+  ev(FAMILY.CATALYST), ev(FAMILY.INSIDER, { type:'insider_buy', direction: DIRECTION.POSITIVE }),
   ev(FAMILY.INSTITUTION), ev(FAMILY.CONGRESS),
 ];
 
@@ -219,15 +219,24 @@ sec('TIMELINE GUARANTEES PRESERVED');
 {
   // Same-bar same-family grouping is unaffected by which OTHER families are hidden.
   const many = [
-    ev(FAMILY.INSIDER, { sourceId: 'a', direction: DIRECTION.POSITIVE }),
-    ev(FAMILY.INSIDER, { sourceId: 'b', direction: DIRECTION.POSITIVE }),
+    ev(FAMILY.INSIDER, { sourceId: 'a', type:'insider_buy', direction: DIRECTION.POSITIVE }),
+    ev(FAMILY.INSIDER, { sourceId: 'b', type:'insider_buy', direction: DIRECTION.POSITIVE }),
     ev(FAMILY.CONGRESS, { sourceId: 'c' }),
   ];
   const all = buildEvidenceMarkers(many, DAILY, {});
   const hid = buildEvidenceMarkers(filterEvidence(many, toggleFamily(defaultVisibility(), 'congress')), DAILY, {});
   check('grouping still collapses same-bar same-family', hid.markers.length === 1);
-  check('the group still carries its count', hid.markers[0].text === '2');
-  check('hiding another family did not change the group', all.markers.find((m) => m.id === hid.markers[0].id).text === '2');
+  check('the group still carries its count', hid.markers[0].text === 'INSIDER BUYS ×2');
+  check('hiding another family did not change the group', all.markers.find((m) => m.id === hid.markers[0].id).text === 'INSIDER BUYS ×2');
+}
+{
+  const bothSides = [
+    ev(FAMILY.INSIDER,{type:'insider_buy',direction:DIRECTION.POSITIVE,sourceId:'purchase'}),
+    ev(FAMILY.INSIDER,{type:'insider_discretionary_sell',direction:DIRECTION.NEGATIVE,sourceId:'sale'}),
+  ];
+  check('buy and sell arrows start visible and labelled',buildEvidenceMarkers(filterEvidence(bothSides,defaultVisibility()),DAILY).markers.every(m=>/INSIDER (BUY|SELL)/.test(m.text)));
+  check('the existing Form 4 filter hides both kinds of insider arrow',
+    buildEvidenceMarkers(filterEvidence(bothSides,toggleFamily(defaultVisibility(),'insider')),DAILY).markers.length===0);
 }
 {
   // The reaction rides on the evidence object and is neither computed nor stripped here.

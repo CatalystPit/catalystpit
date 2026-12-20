@@ -60,6 +60,18 @@ const DARK = {
 
 export const markerPalette = (theme) => (theme === 'dark' ? DARK : LIGHT);
 
+// Type identifies the transaction; a contradictory direction is not a buy or a sell.
+// Direction-only fallback supports family-style previews, not labelled transactions.
+function insiderSide(ev) {
+  if (ev?.family !== 'insider') return null;
+  const type = String(ev.type || '').toLowerCase();
+  const side = /(?:^|_)buy$/.test(type) ? 'buy' : /(?:^|_)sell$/.test(type) ? 'sell' : null;
+  if (!type) return ev.direction === 'positive' ? 'buy' : ev.direction === 'negative' ? 'sell' : null;
+  if (!side || (side === 'buy' && ev.direction === 'negative') ||
+      (side === 'sell' && ev.direction === 'positive')) return null;
+  return side;
+}
+
 /**
  * Shape and side per family.
  *
@@ -70,7 +82,9 @@ export const markerPalette = (theme) => (theme === 'dark' ? DARK : LIGHT);
 export function markerStyleFor(ev, pal) {
   switch (ev.family) {
     case 'insider': {
-      const sell = ev.direction === 'negative';
+      const side = insiderSide(ev);
+      if (!side) return { position: 'aboveBar', shape: 'circle', color: pal.market };
+      const sell = side === 'sell';
       return {
         position: sell ? 'aboveBar' : 'belowBar',
         shape: sell ? 'arrowDown' : 'arrowUp',
@@ -142,7 +156,7 @@ export function snapToBar(publicTime, bars) {
 
 // ── grouping ─────────────────────────────────────────────────────────────────
 
-/** Same bar + same family collapses to one marker. The key is stable and sortable. */
+/** Same bar + same family/insider side collapses to one marker. The key is stable and sortable. */
 export const groupKey = (time, family) => `${typeof time === 'number' ? time : String(time)}|${family}`;
 
 /**
@@ -169,22 +183,11 @@ export const MAX_MARKERS = 60;
 // institutional change its own history calls unusual). This file asks that function a yes/no
 // question and draws the answer. It sets no threshold of its own.
 //
-// ⚠️ WHAT THAT MEANS FOR SELLS, STATED PLAINLY: highSignificance covers open-market PURCHASES only
-// — deliberately, per its own comments — so no insider sale is promoted, whatever its size. The
-// alternative was to invent a sell threshold here, which is precisely what must not happen. A sale
-// keeps its red down-arrow and explains itself on hover.
+// Size still comes from canonical highSignificance, not a newly invented sell threshold.
+// Every visible insider arrow now carries its transaction label, independently of prominence.
 
-/** Marker sizes, in Lightweight Charts' own units. Screen pixels — zoom does not shrink them. */
+/** Marker sizes, in Lightweight Charts' own units. */
 export const TIER_SIZE = Object.freeze({ routine: 1, prominent: 2.6 });
-
-/**
- * How far apart two labelled markers must sit before both may keep their text.
- *
- * ⚠️ A CLUTTER RULE, NOT A RANKING. When two labels would collide the lower-significance one loses
- * its TEXT and keeps its prominent marker, so nothing is demoted or hidden — the words simply move
- * to the hover, which is where the brief says they should go when space runs out.
- */
-export const MIN_LABEL_GAP_BARS = 15;
 
 /** 'prominent' when the canonical attention tag fires for this group, else 'routine'. */
 export function tierFor(items) {
@@ -193,50 +196,34 @@ export function tierFor(items) {
 }
 
 /**
- * The compact label for a promoted marker, or '' when none can be written honestly.
- *
- * ⚠️ EVERY TOKEN IS CANONICAL. The role word is the same one high-significance.mjs prints, taken
- * from the FILED title; the value is the engine's own totalValueLabel; the verb is the engine's own
- * direction. Nothing is estimated and no title is inferred — when the filed title names no lead
- * role, the label says INSIDER rather than guessing at one.
- *
- * ⚠️ AND ONLY INSIDER BUYS CARRY ONE. A label is the loudest thing on a price chart, so it is spent
- * on the case the brief names: a major open-market purchase whose facts are already sufficient.
+ * Every insider arrow says what it represents. A group never attributes several
+ * records' value to one named role, and an absent/withheld amount stays absent.
+ * The engine's own totalValueLabel is never recomputed here.
  */
 export function markerLabelFor(items) {
-  const list = Array.isArray(items) ? items : [items];
-  const buys = list.filter((e) => e?.family === 'insider' && /buy/i.test(String(e?.type || '')));
-  if (!buys.length) return '';
-
-  // ⚠️ NEVER NAME ONE PERSON FOR SEVERAL PEOPLE'S PURCHASES.
-  //
-  // This did `list.find(...)` — the FIRST insider buy on the bar — and printed that record's role
-  // beside that record's value, while the marker itself stands for EVERY insider record on the bar.
-  // A reader attributes the whole arrow to the named role, so a bar holding several executives'
-  // purchases announced one of them as the buyer.
-  //
-  // Measured on MTDR, filing date 2026-08-12: three purchase rows from TWO different people —
-  // Elsener (EVP, Reservoir Engineering) $43,299 and Foran (Chairman and CEO) $36,641 + $159,755 —
-  // collapse into one marker. Whichever role won the `find`, the label made a claim about an
-  // identifiable individual that the filings do not support.
-  //
-  // ⚠️ share-marker-labels.mjs ALREADY HAD THIS RULE AND STATED WHY: "Two records on one bar do not
-  // get their values added together — that would be this file inventing a total — they get a count
-  // instead." The exported image was already correct; only the live chart was not. Same rule, same
-  // reason: a count is a fact about the bar, a name is a claim about a person.
-  //
-  // ⚠️ ONE RECORD MAY BE NAMED; MORE THAN ONE MAY NOT — and the test is the record count, not the
-  // number of distinct people. Even where every record belongs to the SAME executive, the canonical
-  // per-record value describes only part of what the arrow covers, so naming a role and a figure
-  // beside it still misdescribes the marker. A count is the only thing true of the whole bar.
-  // (MTDR's accession 0001540655-26-000018 is the one-buyer case: Foran bought on 08-12 AND 08-13.)
-  if (buys.length > 1) return `INSIDER BUYS ×${buys.length}`;
-
-  const f = buys[0].facts || {};
-  const value = f.totalValueLabel;
-  if (!value) return '';                    // no canonical value, no label — never a computed one
+  const list = (Array.isArray(items) ? items : [items]).filter(e => e?.family === 'insider');
+  if (!list.length) return '';
+  const sides = new Set(list.map(insiderSide));
+  if (sides.size !== 1 || sides.has(null)) return 'INSIDER ACTIVITY';
+  const side = [...sides][0].toUpperCase();
+  // More than one evidence item represents a group; no single record's dollars describe it.
+  if (list.length > 1) return `INSIDER ${side}S ×${list.length}`;
+  const f = list[0].facts || {};
+  const value = f.totalValueLabel || '';
+  // A single evidence object can still represent many transactions/people.
+  const transactions = Number(f.transactions) || 0;
+  const people = Number(side === 'BUY' ? f.buyers : f.sellers) || 0;
+  if (transactions > 1 || people > 1) {
+    // A grouped filing can still describe one identified reporting person. Only
+    // an explicit full-group CIK/role attestation from the facts builder permits it.
+    if (people === 1 && ['CEO','CFO','President'].includes(f.singleReportingRole)) {
+      return `${f.singleReportingRole.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
+    }
+    const count = Math.max(transactions, people);
+    return `INSIDER ${side}S ×${count}${value ? ' ' + value : ''}`;
+  }
   const role = roleWord(f.leadRoleTitle || f.title);
-  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} BUY ${value}`;
+  return `${role === 'An officer' ? 'INSIDER' : role.toUpperCase()} ${side}${value ? ' ' + value : ''}`;
 }
 
 /**
@@ -257,7 +244,7 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
     // ⚠️ publicTime ONLY. Never eventTime, referencePeriod, or facts.transactionDate.
     const time = snapToBar(ev?.publicTime, bars);
     if (time == null) { unplaced++; continue; }
-    const key = groupKey(time, ev.family);
+    const key = groupKey(time, ev.family === 'insider' ? `insider-${insiderSide(ev) || 'other'}` : ev.family);
     const g = groups.get(key);
     if (g) {
       g.items.push(ev);
@@ -285,29 +272,12 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
 
   kept.sort((a, b) => (barEpoch(a.time) - barEpoch(b.time)) || a.key.localeCompare(b.key));
 
-  // ── tier, then labels, then collision ───────────────────────────────────────
-  //
-  // Tier first because it decides size and size is never dropped. Labels are assigned after, and
-  // are the only thing a collision can take away.
-  // `bars` may legitimately be null or empty — snapToBar already tolerates it, and every group
-  // would have been dropped above, so the index is simply empty rather than a crash.
-  const barIndex = new Map();
-  for (const [i, b] of (Array.isArray(bars) ? bars : []).entries()) {
-    barIndex.set(typeof b.time === 'number' ? b.time : String(b.time), i);
-  }
+  // Keep the size hierarchy, but label every displayed insider marker. Users can
+  // hide the Evidence layer when they prefer a clean price chart. The existing
+  // group and marker-count limits still bound density on every timeframe.
   for (const g of kept) {
     g.tier = tierFor(g.items);
-    g.label = g.tier === 'prominent' ? markerLabelFor(g.items) : '';
-  }
-  // ⚠️ THE LOSER KEEPS ITS MARKER AND LOSES ONLY ITS WORDS. Walking left to right, a label within
-  // MIN_LABEL_GAP_BARS of the last one printed is dropped — the marker stays prominent and the
-  // text moves to the hover, which is what the brief asks for when labels would collide.
-  let lastLabelAt = null;
-  for (const g of kept) {
-    if (!g.label) continue;
-    const i = barIndex.get(typeof g.time === 'number' ? g.time : String(g.time));
-    if (lastLabelAt != null && Number.isFinite(i) && i - lastLabelAt < MIN_LABEL_GAP_BARS) { g.label = ''; continue; }
-    if (Number.isFinite(i)) lastLabelAt = i;
+    g.label = markerLabelFor(g.items);
   }
 
   const byKey = new Map();
@@ -315,7 +285,7 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
     byKey.set(g.key, g.items);
     const style = markerStyleFor(
       // A grouped marker with mixed directions gets the neutral treatment of its family.
-      g.items.length > 1 && g.direction === 'mixed' ? { family: g.family, direction: 'mixed' } : g.items[0],
+      g.family !== 'insider' && g.items.length > 1 && g.direction === 'mixed' ? { family: g.family, direction: 'mixed' } : g.items[0],
       pal,
     );
     return {
@@ -324,10 +294,7 @@ export function buildEvidenceMarkers(evidence, bars, { theme = 'light', maxMarke
       shape: style.shape,
       color: style.color,
       size: TIER_SIZE[g.tier],
-      // ⚠️ THE COUNT WHEN THERE IS A COUNT, THE LABEL ONLY WHERE IT WAS EARNED AND FITS. A routine
-      // marker never carries text: a chart that annotates every dot is a chart nobody can read a
-      // price on. Shape and side say buy or sell, colour says which family, size says whether the
-      // canonical attention tag fired, and the hover says everything else.
+      // Directional insider markers always carry a label; other evidence keeps its compact count.
       text: g.label || (g.items.length > 1 ? String(g.items.length) : ''),
       // Carried through so a click can find the group without re-deriving the key.
       id: g.key,

@@ -69,7 +69,18 @@ L('⚠️ a retracted or superseded record cannot become evidence');
 {
   const src = read('src/lib/evidence/resolve.js');
   ok('⚠️ superseded Form 4 rows are dropped before they are evidence', /filter\(\(x\) => !x\.superseded\)/.test(src));
-  ok('…and the timeline does the same', /filter\(\(x\) => !x\.superseded\)/.test(read('src/lib/evidence/timeline.js')));
+  // The historical timeline now reads through the canonical gated SQL row source.
+  // Verify both the actual generated predicate and its consumption (not comments).
+  const timeline = stripComments(read('src/lib/evidence/timeline.js'));
+  const { gatedTradesSql } = await import('../src/lib/insider-price-sanity.mjs');
+  const gated = gatedTradesSql({ since: "'-infinity'::date", sources: "ARRAY['tiingo']" });
+  ok('the shared SQL authority excludes superseded Form 4 rows before evidence',
+    /where\s+t\.superseded_by\s+is\s+null\b/i.test(gated));
+  ok('…and the timeline consumes that gated row source through its bound query',
+    /import\s*\{\s*gatedTradesSql\s*\}\s*from\s*'\.\.\/insider-price-sanity\.mjs'/.test(timeline)
+    && /const\s+gated\s*=\s*gatedTradesSql\(\{/.test(timeline)
+    && /const\s+pieces\s*=\s*gated\.split\('__CP_TICKER_BIND__'\)/.test(timeline)
+    && /from\s*\(\$\{sql\.raw\(pieces\[0\]\)\}\$\{ticker\}\$\{sql\.raw\(pieces\[1\]\)\}\)\s+g/.test(timeline));
   ok('an implausible breadth change is refused as a resolution artifact, not published',
     /implausibleBreadth\(prev\.breadth, latest\.breadth\)/.test(src));
 }
