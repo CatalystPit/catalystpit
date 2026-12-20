@@ -93,6 +93,8 @@ const CHECKS = [
   },
   { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
+  { group: 2, kind: 'fixture', fast: true, name: 'fundamental-supplement',
+    label: 'SEC fiscal-period, issuer and missing-data repair', script: 'verify-fundamental-supplement.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'market-cap-authority',
     label: 'issuer classes, ADR ratios, completed closes, split checks and screener/heatmap parity', script: 'verify-market-cap-authority.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'history-repair-guards',

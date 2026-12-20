@@ -17,6 +17,7 @@ import { sql } from 'drizzle-orm';
 import {
   fetchAllFrames, selectFacts, storeFacts, deriveFundamentals, ensureFactTables, FUNDAMENTALS_SOURCE,
 } from './fundamentals-ingest.mjs';
+import { COMPANYFACTS_SOURCE, COMPANYFACTS_Q4_SOURCE, selectCompanyFacts, mergeSupplementalFacts, supplementalQueue, fetchCompanyFacts } from './xbrl-companyfacts.mjs';
 import { secTickerIndex } from '../market/sec-classification.mjs';
 import { loadFilerTypes, resolveFilerType, ensureFilerTypeTable } from './sec-filer-type.mjs';
 import { ensureScreenerTables } from '../screener-data.js';
@@ -31,8 +32,10 @@ import { lastCompletedSession } from '../market/market-session.mjs';
  * @param {{limit?:number, filers?:number, dry?:boolean, log?:(s:string)=>void}} opts
  * @returns a summary of what was fetched, derived and written
  */
-export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = false, log = () => {} } = {}) {
+export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = false, companyFactsArchive = null, log = () => {} } = {}) {
+  const startedAt=Date.now();
   const LIMIT = limit, FILERS = filers, DRY = dry;
+  if (!DRY) {
   await ensureFactTables();
   await ensureFilerTypeTable();
   await ensureScreenerTables();
@@ -65,9 +68,14 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     END IF;
   END $$`);
 
+  }
+
   // ── 1. Our universe, and SEC's own ticker→CIK index ─────────────────────────
-  const uni = await db.execute(sql`select ticker from screener_stocks order by ticker`);
-  const tickers = (uni.rows ?? uni).map((r) => r.ticker);
+  const uni = await db.execute(sql`select ticker,asset_type,market_cap from screener_stocks order by ticker`);
+  const universe = uni.rows ?? uni;
+  const tickers = universe.map(r => r.ticker);
+  const stockCaps = new Map(universe.filter(r=>r.asset_type==='Stock').map(r=>[r.ticker,Number(r.market_cap)||0]));
+  const supplementEligible = new Set(universe.filter(r=>r.asset_type==='Stock'||r.asset_type==='ADRC').map(r=>r.ticker));
   const index = await secTickerIndex();
   if (!index) { log('SEC ticker index unavailable — nothing written'); return { ok: false, reason: 'no-sec-ticker-index' }; }
 
@@ -85,31 +93,83 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   }
   log(`universe ${tickers.length} · resolved to a CIK ${matched} · distinct CIKs ${cikToTickers.size}`);
 
+  const supplementalMapping = new Map([...cikToTickers].map(([c,t])=>[c,t.filter(x=>supplementEligible.has(x))]).filter(([,t])=>t.length));
+  const perShareTickers = new Set(stockCaps.keys());
+
   // ── 2. The frames ──────────────────────────────────────────────────────────
   log('fetching frames…');
   const frames = await fetchAllFrames({});
   log(`frames: quarterly ${frames.quarterly.length} · instant ${frames.instant.length} · annual ${frames.annual.length} · annual-for-quarterly ${(frames.annualForQuarterly || []).length}${frames.throttled ? ' · THROTTLED' : ''}`);
 
   // ── 3. Selection ───────────────────────────────────────────────────────────
-  const facts = selectFacts({ frames, cikToTickers });
+  if (frames.incomplete) {
+    log('SEC frames incomplete; preserving all previously published fundamentals');
+    return { ok: false, reason: 'incomplete-sec-frames', misses: frames.misses.slice(0, 10) };
+  }
+  const frameFacts = selectFacts({ frames, cikToTickers });
+  if (!frameFacts.length) return { ok: false, reason: 'empty-sec-frames' };
+  // Bulk supplement is read once, then stored as selected-period facts. The nightly
+  // frames path reads only recent supplemental rows and cannot erase them.
+  const stored = await db.execute(sql`select ticker,cik,concept,taxonomy,tag,unit,kind,
+    period_start::text as "periodStart",period_end::text as "periodEnd",
+    fiscal_label as "fiscalLabel",val,accn,frame,source
+    from sec_xbrl_facts where source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
+    and period_end >= current_date - interval '1140 days'
+    and (kind <> 'instant' or period_end >= current_date - interval '200 days')
+    and (concept not in ('operatingCashFlow','capex') or period_end >= current_date - interval '550 days')`);
+  let supplements = stored.rows ?? stored;
+  const fresh = [];
+  if (companyFactsArchive) {
+    let documents = 0;
+    const seenCiks = new Set();
+    for await (const doc of companyFactsArchive(new Set(supplementalMapping.keys()))) {
+      documents++;
+      seenCiks.add(Number(doc.cik));
+      for (const fact of selectCompanyFacts(doc, supplementalMapping, new Date(), perShareTickers)) fresh.push(fact);
+    }
+    const frameCiks = new Set(frameFacts.filter(f=>supplementalMapping.has(Number(f.cik))).map(f=>f.cik));
+    const represented=[...frameCiks].filter(c=>seenCiks.has(Number(c))).length;
+    if (!documents || !fresh.length || represented < frameCiks.size * 0.8)
+      return {ok:false,reason:'incomplete-companyfacts-archive',documents,represented,frameCiks:frameCiks.size};
+    log('archive coverage of frame issuers '+represented+'/'+frameCiks.size);
+    log('companyfacts mapped documents '+documents+' · selected facts '+fresh.length);
+  } else if (!DRY && !LIMIT) {
+    const preliminary = mergeSupplementalFacts(frameFacts,supplements,supplementalMapping);
+    const queue = supplementalQueue(preliminary,supplementalMapping,stockCaps);
+    let fetched=0;
+    for (const cik of queue) {
+      // Reserve at least 100 seconds for the existing database and filer-type writes.
+      if (Date.now()-startedAt >= 195000) break;
+      const r=await fetchCompanyFacts(cik);
+      if (r.ok) {
+        fetched++;
+        fresh.push(...selectCompanyFacts(r.doc,supplementalMapping,new Date(),perShareTickers));
+      } else if (r.stop) { log('companyfacts refresh stopped: '+r.reason); break; }
+      await new Promise(resolve=>setTimeout(resolve,350));
+    }
+    log('bounded companyfacts refresh '+fetched+'/'+queue.length);
+  }
+  // Fresh issuer facts win over an older supplemental fact on the same key.
+  let freshKeys = new Set();
+  if (fresh.length) {
+    freshKeys = new Set(fresh.map(f => [f.ticker,f.concept,f.periodEnd].join('|')));
+    supplements = [...fresh, ...supplements.filter(f => !freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|')))];
+  }
+  const facts = mergeSupplementalFacts(frameFacts,supplements,supplementalMapping);
+  log('frame facts '+frameFacts.length+' · supplemented facts '+facts.filter(f=>f.source.startsWith(COMPANYFACTS_SOURCE)).length);
+
   const factTickers = [...new Set(facts.map((f) => f.ticker))];
   log(`facts selected ${facts.length} across ${factTickers.length} tickers`);
 
   const chosen = LIMIT ? factTickers.slice(0, LIMIT) : factTickers;
-  const factsToStore = LIMIT ? facts.filter((f) => chosen.includes(f.ticker)) : facts;
+  const chosenSet = new Set(chosen);
+  const factsToStore = LIMIT ? facts.filter((f) => chosenSet.has(f.ticker)) : facts;
   if (LIMIT) log(`LIMITED to the first ${chosen.length} tickers`);
 
-  if (!DRY) {
-    const n = await storeFacts(factsToStore);
-    log(`facts stored ${n}`);
-  } else {
-    log('[DRY] facts not stored');
-  }
-
   // ── 4. Filer types, for the market-cap guard ────────────────────────────────
-  const known = await loadFilerTypes();
+  const known = await loadFilerTypes({ensure:!DRY});
   const needType = [...new Set(factsToStore.map((f) => f.cik))].filter((c) => !known.has(c));
-  const typeBudget = FILERS || needType.length;
+  const typeBudget = DRY || companyFactsArchive ? 0 : (FILERS || needType.length);
   log(`filer types known ${known.size} · needed ${needType.length} · resolving up to ${typeBudget}`);
   let resolved = 0, throttledOut = false;
   for (const cik of needType.slice(0, typeBudget)) {
@@ -139,7 +199,9 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // 0 tickers", which made the dry run useless for exactly the inspection it exists to support. The facts
   // are already in hand; reading them back only added a way for the two to differ.
   const byTicker = new Map();
+  const cikByTicker = new Map();
   for (const f of factsToStore) {
+    cikByTicker.set(f.ticker,f.cik);
     if (!byTicker.has(f.ticker)) byTicker.set(f.ticker, []);
     byTicker.get(f.ticker).push({
       ticker: f.ticker, concept: f.concept, kind: f.kind, tag: f.tag, taxonomy: f.taxonomy, unit: f.unit,
@@ -155,7 +217,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   const reasonTally = new Map();
   const writes = [];
   for (const [ticker, rows] of byTicker) {
-    const cik = Number(rows.length ? (factsToStore.find((f) => f.ticker === ticker)?.cik ?? 0) : 0);
+    const cik = Number(cikByTicker.get(ticker) ?? 0);
     const p = priceBy.get(ticker) || {};
     const d = deriveFundamentals(rows, {
       price: p.price ?? null, priceDate: p.priceDate ?? null,
@@ -187,7 +249,45 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   log('\ntop reasons a field is unavailable:');
   for (const [k, v] of [...reasonTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14)) log(`  ${String(v).padStart(6)}  ${k}`);
 
-  if (DRY) { log('\n[DRY] nothing written to screener_fundamentals or screener_meta'); process.exit(0); }
+  // Whole-universe before/after counts distinguish recovered and lost values.
+  // Read this only for the one-off archive/dry report, not every scheduled run.
+  if (DRY || companyFactsArchive) {
+    const old = await db.execute(sql`select f.ticker, f.revenue_ttm, f.net_income_ttm, f.eps_ttm,
+      f.free_cash_flow, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
+      join screener_stocks s on s.ticker=f.ticker where f.source='sec'`);
+    const before=new Map((old.rows??old).map(r=>[r.ticker,r]));
+    const projected=new Map(writes.map(w=>[w.ticker,w.d]));
+    const coverage={};
+    const kindByTicker=new Map(universe.map(r=>[r.ticker,r.asset_type]));
+    for (const ticker of tickers) {
+      const kind=kindByTicker.get(ticker)||'unclassified';
+      if (!coverage[kind]) coverage[kind]={universe:0,fields:{}};
+      const c=coverage[kind]; c.universe++;
+      const a=before.get(ticker)||{}, b=projected.get(ticker)||{};
+      for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow']]) {
+        if (!c.fields[newKey]) c.fields[newKey]={before:0,after:0,recovered:0,lost:0};
+        const f=c.fields[newKey], was=a[oldKey]!=null, will=b[newKey]!=null;
+        if(was)f.before++; if(will)f.after++; if(!was&&will)f.recovered++; if(was&&!will)f.lost++;
+      }
+    }
+    log('COVERAGE '+JSON.stringify(coverage));
+    for (const ticker of ['MSFT','AAPL','AVGO','AMZN','NVDA','JPM','WMT']) {
+      const a=before.get(ticker), b=projected.get(ticker);
+      log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow}:null}));
+    }
+    if (DRY) { log('\n[DRY] nothing written'); return {ok:true, written:0, derived:counts.rows, ...counts, derivedCounts,coverage}; }
+    // Production apply must recompute the coverage projection from this exact
+    // archive and current production snapshot BEFORE the first fact/metric write.
+    const stockCoverage = coverage.Stock?.fields || coverage.common?.fields;
+    // This report uses the same actual asset_type that governs the repair.
+    if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm'].some(key =>
+      !stockCoverage[key] || stockCoverage[key].after < stockCoverage[key].before)) {
+      return {ok:false,reason:'stock-core-coverage-regression',coverage};
+    }
+  }
+
+  const n = await storeFacts(factsToStore.filter(f => f.source !== COMPANYFACTS_SOURCE || freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|'))));
+  log('facts stored '+n);
 
   // ⚠️ CAPTURED BEFORE THE FIRST WRITE, NOT AFTER THE LAST. The sweep below deletes the values on every
   // 'sec' row older than this mark, and the write loop takes minutes — so a mark taken at the END would
@@ -264,7 +364,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // exact defect this change exists to end, surviving in the rows nobody wrote.
   //
   // `updated_at < RUN_START` is what distinguishes them, because every row written above set now().
-  const swept = await db.execute(sql`
+  const swept = LIMIT ? {rowCount:0} : await db.execute(sql`
     update screener_fundamentals set
       revenue_ttm = NULL, revenue_ttm_sec = NULL, net_income_ttm = NULL,
       eps_ttm = NULL, eps_diluted_ttm = NULL, eps_basic_ttm = NULL,
@@ -287,7 +387,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // read them from, and only for rows whose provenance is already approved — a market cap written onto an
   // unknown-provenance row would be served by nothing and confuse the next audit.
   let metaWrote = 0;
-  const withCap = writes.filter((w) => w.d.sharesOutstanding != null && !CAP_REFERENCE_TICKERS.has(w.ticker));
+  const withCap = companyFactsArchive ? [] : writes.filter((w) => w.d.sharesOutstanding != null && !CAP_REFERENCE_TICKERS.has(w.ticker));
   for (let i = 0; i < withCap.length; i += 300) {
     const batch = withCap.slice(i, i + 300);
     const values = batch.map(({ ticker, d }) => sql`(${ticker}, ${d.sharesOutstanding}, ${d.marketCap}, 'sec+tiingo', now())`);

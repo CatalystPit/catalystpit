@@ -81,8 +81,8 @@ export function classifyForms(forms) {
 }
 
 /** Already-known filer types, as Map(cik → { filerType, forms }). */
-export async function loadFilerTypes() {
-  await ensureFilerTypeTable();
+export async function loadFilerTypes({ensure = true} = {}) {
+  if (ensure) await ensureFilerTypeTable();
   const res = await db.execute(sql`select cik, filer_type, forms from sec_filer_type`);
   const out = new Map();
   for (const r of (res.rows ?? res)) out.set(Number(r.cik), { filerType: r.filer_type, forms: r.forms });
@@ -121,3 +121,4 @@ export async function resolveFilerType(cik, { fetchImpl = fetch } = {}) {
     return { ok: false, reason: `network: ${e.message}` };
   }
 }
+
