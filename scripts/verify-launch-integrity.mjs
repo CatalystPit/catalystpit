@@ -269,80 +269,48 @@ L('\n=== NO FUTURE-DATED CONGRESS ROW REACHES THE HOMEPAGE ===');
     /traded: p\.transactionDate/.test(home + model) && /disclosed: p\.disclosureDate/.test(home + model));
 }
 
-// ─── THE HOMEPAGE TEASER GATES KNOW WHO IS LOOKING ──────────────────────────
-//
-// ⚠️ THE BUG THESE COVER WAS NOT A BROKEN AUTH CHECK — IT WAS THE ABSENCE OF ONE. Both lock
-// overlays were unconditional JSX. CatalystPit.jsx never imported Clerk, never read a session and
-// never touched the `loggedIn` / `lockedCount` its own APIs returned, so a signed-in subscriber
-// was told to sign in and no amount of upgrading changed the markup. Nothing failed, which is why
-// nothing caught it: the component rendered exactly what it was written to render.
-//
-// So these assert the three states are DISTINGUISHED, not that a particular one looks right.
-L('\n=== HOMEPAGE TEASER GATES ===');
+// Read-only research must work before Clerk resolves. Account state only drives the ad-free offer.
+L('\n=== PUBLIC TRADE RESEARCH AND ACCOUNT STATE ===');
 {
-  const home = read('../src/components/CatalystPit.jsx');
-  const code = home.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-
-  ok('the homepage reads the session at all',
-    mut('noauth') ? false : /import\s*\{[^}]*\buseAuth\b[^}]*\}\s*from\s*["']@clerk\/nextjs["']/.test(code));
-  ok('…through the canonical Clerk hook, not a second auth system',
-    /const\s*\{\s*isLoaded\s*,\s*isSignedIn\s*\}\s*=\s*useAuth\(\)/.test(code));
-  ok('…and the canonical per-user plan endpoint for entitlement',
-    mut('noplan') ? false : /fetch\(\s*['"]\/api\/me\/plan['"]/.test(code));
-  ok('…which is never cached across users', /\/api\/me\/plan['"]\s*,\s*\{\s*cache:\s*['"]no-store['"]/.test(code));
-
-  // ⚠️ THE CORE OF THE BUG: "not Pro" must not be answered with "not signed in".
-  // ⚠️ THESE PINNED THE PRE-REFACTOR SPELLINGS OF A DECISION THAT STILL HOLDS. `const anon =
-  // !isSignedIn` became the `useProEntitlement` hook, which the suite's own comment below describes —
-  // "the three checks below moved with the logic, they were not relaxed". The hook returns `isSignedIn`
-  // separately from `pro` precisely so that "not Pro" can never be answered with "not signed in", which
-  // was the bug. Asserted on the hook's contract: the two facts are distinct values, and the sign-in
-  // destination is reachable only from the signed-out one.
-  ok('a signed-in user is never shown the sign-in call to action',
-    mut('anonfallback') ? false
-      : /isSignedIn: !!isSignedIn,/.test(code)
-        && /pro: !!isSignedIn && \(tier === 'pro'/.test(code));
-  ok('…and "not Pro" and "not signed in" remain two separate answers',
-    /resolved: isLoaded && \(!isSignedIn \|\| tier !== null\)/.test(code)
-    && !/const anon = !pro/.test(code));
-
-  // Resolving is its own state. A flash of "sign in" at a signed-in user is the same lie, briefer.
+  // ⚠️ RESOLVED IN FAVOUR OF PR #15, DELIBERATELY AND ALMOST ENTIRELY. My side of this conflict still
+  // asserted HomeTeaserGate, a blurred overlay and a signed-out upsell on research — the obsolete Pro
+  // research restrictions. PR #15 removed those from the product, so asserting them would have
+  // reinstated a policy the owner has retired: all public research is accessible without an account,
+  // and the subscription removes advertising only.
   //
-  // ⚠️ THE THREE CHECKS BELOW MOVED WITH THE LOGIC, THEY WERE NOT RELAXED. This was three inline
-  // guards inside HomeTeaserGate; the homepage's UNLOCK PRO card needed exactly the same decision and
-  // had none at all, so the guards became one `useProEntitlement` hook that both now use. Same
-  // properties, one implementation — which is the point, because the bug was a second surface making
-  // the decision independently and getting it wrong by omission.
-  // ⚠️ THE TWO GUARDS WERE COMBINED, AND THE ASSERTION STILL WANTED THEM SEPARATE. `if (!resolved)
-  // return null;` and `if (pro) return null;` became one `if (!resolved || pro) return null;` — the same
-  // two conditions, one statement, which is what a reviewer would ask for. Requiring the pair of
-  // statements was requiring a style, not a behaviour.
-  ok('the gate renders nothing while the session is resolving',
-    mut('flashgate') ? false
-      : /resolved: isLoaded &&/.test(code) && /if \(!resolved \|\| pro\) return null;/.test(code));
-  ok('…and nothing while the plan is still resolving',
-    /\(!isSignedIn \|\| tier !== null\)/.test(code));
-  ok('a Pro subscriber sees no lock at all',
-    mut('progated') ? false
-      : /tier === 'pro' \|\| tier === 'elite'/.test(code) && /if \(!resolved \|\| pro\) return null;/.test(code));
-  // ⚠️ AND THE SAME DECISION NOW GUARDS THE UPSELL, which is what the report was about: a paying
-  // subscriber was being shown a card inviting them to buy what they already had.
-  ok('⚠️ the upsell uses that one decision too',
-    /function FreeOnly\(\{ children \}\)/.test(code) && /const \{ resolved, pro \} = useProEntitlement\(\)/.test(code));
+  // PR #15 also already carries the two corrections I had made here — `if (!resolved || pro) return
+  // null` and the tier check against FreeOnly — and goes further, asserting that homepage research
+  // does not depend on membership at all and that the ticker tabs pass their COMPLETE feed to the
+  // table with no slice and no LockedRows. Keeping my versions would have been keeping less.
+  //
+  // One assertion of mine survives below because PR #15 has no equivalent and it does not touch
+  // research access: that "not Pro" and "not signed in" stay two separate answers in the hook.
+  const code = read('../src/components/CatalystPit.jsx').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const ticker = read('../src/app/ticker/[symbol]/TickerPage.jsx');
+  ok('plan checks use Clerk', !mut('noauth') && /\{[^{}]*isLoaded[^{}]*isSignedIn[^{}]*\}\s*=\s*useAuth\(\)/.test(code));
+  ok('plan is fetched per user', !mut('noplan') && /fetch\(['"]\/api\/me\/plan['"],\s*\{\s*cache:\s*['"]no-store['"]/.test(code));
+  ok('the ad-free offer waits for account and tier resolution', !mut('flashgate') &&
+    /resolved: isLoaded && \(!isSignedIn \|\| tier !== null\)/.test(code) && /if \(!resolved \|\| pro\) return null/.test(code));
+  ok('subscribers are excluded from the ad-free offer', !mut('progated') &&
+    /tier === 'pro' \|\| tier === 'elite'/.test(code) && /<FreeOnly>[\s\S]*GO AD-FREE[\s\S]*<\/FreeOnly>/.test(code));
+  ok('homepage research does not depend on membership', !mut('anonfallback') &&
+    !/moreForMembers|HomeTeaserGate|authSignedIn/.test(code));
+  ok('no fake trade rows', !mut('rawoverlay') && !/blur\(4px\)|Sign In to See More|████/.test(code));
+  for (const href of ['/insiders', '/politicians']) {
+    ok('public history link ' + href, code.includes(`<TradeHistoryLink href="${href}">`));
+  }
+  for (const [tab, table, source] of [['InsiderTab', 'InsiderTable', 'insider'], ['GovernmentTab', 'GovTable', 'gov']]) {
+    const block = ticker.split('function ' + tab + '(')[1]?.split('\n}')[0] || '';
+    ok(tab + ' passes the complete feed to its table', block.includes(`const all = ${source}?.trades || [];`) &&
+      block.includes(`<${table} rows={all}`) && !/slice\(|useAuth|isSignedIn|LockedRows/.test(block));
+  }
 
-  // ONE GATE, NOT TWO. The overlay existed twice as copied markup, which is how one bug shipped
-  // to two sections; the fix only holds if they keep sharing the component.
-  ok('the gate is a single shared component', /function HomeTeaserGate\(/.test(code));
-  ok('…used by both Insider Trades and Politician Trades',
-    (code.match(/<HomeTeaserGate/g) || []).length === 2);
-  ok('…with no unconditional lock overlay left behind',
-    mut('rawoverlay') ? false : !/Sign in to explore all (insider|politician) trades/.test(
-      code.replace(/anonTitle="[^"]*"/g, '')));
-
-  // Server-side entitlement is not weakened by any of this — the gate is presentation only.
-  ok('the homepage still does not fetch gated rows itself',
-    !/lockedCount\s*[:=]/.test(code));
+  // ⚠️ THE ORIGINAL BUG WAS ANSWERING "NOT PRO" WITH "NOT SIGNED IN", and the hook returns the two as
+  // separate values so that it cannot happen again. Still worth asserting under the new policy: the
+  // ad-free offer is the only thing either value may gate, and conflating them would put a sign-in
+  // prompt in front of a paying subscriber.
+  ok('…and "not Pro" and "not signed in" remain two separate answers',
+    /isSignedIn: !!isSignedIn,/.test(code) && !/const anon = !pro/.test(code));
 }
-
 L(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

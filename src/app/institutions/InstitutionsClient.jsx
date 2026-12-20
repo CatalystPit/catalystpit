@@ -293,11 +293,6 @@ function LatestActivity({ activity, filings }) {
  * 10,013 institutions — and not one of the ~53 managers the feature was actually built around was
  * reachable without JavaScript, because every list below arrives from /api/institutions after mount.
  *
- * ⚠️ AND THIS IS NOT THE CAPPED FEED WITH THE CAP REMOVED. publicCap is a login funnel over the two
- * LIVE arrays — latest filings, latest activity — and it is untouched: a logged-out reader still
- * sees ten rows of each, with the rest reported as locked. What this renders is the product's own
- * curated list, chosen editorially in lib/institutions.mjs long before this change. Publishing a
- * list we wrote is a different act from publishing the uncapped version of a list the funnel caps.
  *
  * Every row is a complete, attributed, dated fact with no number of our own invention in it: the
  * organisation, the person who runs it, the reporting period, the date it was disclosed, the number
@@ -459,14 +454,7 @@ function CuratedDirectory({ data }) {
 }
 
 export default function InstitutionsClient({ initialLatest = null, initialActivity = null, directory = null }) {
-  // ⚠️ initialLatest IS THE SERVER'S RENDER OF THE FILINGS LIST, NOT A HINT.
-  // app/institutions/page.jsx reads the same latestFilings this component fetches — now in
-  // lib/institutions-queries.mjs beside the ffRel freshness boundary and the publicCap login cap it
-  // must be paired with — so the 13F rows are in the HTML before any JavaScript runs. Measured on
-  // production beforehand: 167 words and no link to any of the 10,013 managers in the registry.
-  //
-  // ⚠️ IT IS THE LOGGED-OUT VIEW, CAPPED, because shared HTML is the logged-out view by definition.
-  // A signed-in reader's own fetch replaces it with the full history immediately after hydration.
+  // Start with the cached public filings and activity, then refresh on the client.
   const [latest, setLatest] = useState(initialLatest);
   const [activity, setActivity] = useState(initialActivity);
   const [featured, setFeatured] = useState(null);

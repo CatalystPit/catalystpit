@@ -5,13 +5,7 @@ import { resolveUserTier, eodCutoffIso } from '../../../lib/entitlements';
 import { INSTITUTIONS, INSTITUTION_BY_SLUG } from '../../../lib/institutions.mjs';
 import { and, eq, ne, inArray, desc, sql, isNotNull, ilike, or } from 'drizzle-orm';
 import { apiRateLimit } from '../../../lib/api-guard.mjs';
-// ⚠️ THE 13F READ, THE FREE END-OF-DAY BOUNDARY AND THE LOGGED-OUT ROW CAP NOW LIVE IN
-// lib/institutions-queries.mjs, BECAUSE app/institutions/page.jsx READS THEM TOO.
-//
-// ffRel is the licensing predicate and publicCap is the login funnel. Both now have two
-// callers, and a rule with two callers needs one definition — the same reason ctCut moved to
-// lib/congress-overview and NOT_SUPERSEDED to lib/insider-queries.
-import { ffRel, ffCut, PUBLIC_ROWS, publicCap as publicCapShared, latestFilings, latestActivity }
+import { ffRel, ffCut, latestFilings, latestActivity }
   from '../../../lib/institutions-queries.mjs';
 
 export const runtime = 'nodejs';
@@ -457,43 +451,16 @@ export async function GET(request) {
   if (_rl) return _rl;
 
   try {
-    // ⚠️ THIS ROUTE IS EDGE-CACHED, SO THE TIER DECIDES THE HEADERS AS WELL AS THE DATA.
-    //
-    // Every other dataset in this task is `no-store`, so a per-user cutoff is simply a WHERE clause.
-    // Here the response is shared by the CDN — which means a Pro response cached at the edge would be
-    // handed to Free users behind it, and a Free response cached first would hold Pro back. So the
-    // SHARED, CACHEABLE answer is the end-of-day one, and Pro gets the fresh answer uncached.
-    //
-    // That also keeps the public/SEO path exactly as fast as it is today: logged-out traffic still
-    // hits the same CDN entry it always did.
-    // ⚠️ AND THE PUBLIC TIER IS A THIRD ANSWER, WHICH IS WHY SIGNED-IN GOES DYNAMIC.
-    //
-    // Logged-out sees at most PUBLIC_ROWS records; signed-in Free sees the full history at the EOD
-    // cutoff. Those are different payloads, so they cannot share one CDN entry — and the one worth
-    // caching is the public one: it is the SEO path and the overwhelming majority of the traffic.
-    // Signed-in requests become dynamic, which matches every other gated dataset here (insiders,
-    // congress and politicians are already no-store for everyone).
+    // Guest responses retain their existing cache window and end-of-day cutoff.
     const { userId } = await auth();
     const loggedIn = !!userId;
     const tier = await resolveUserTier();
-    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');          // null for Pro/Elite
+    const cutoff = eodCutoffIso(loggedIn ? 'member' : 'guest');
     const headers = loggedIn ? { 'Cache-Control': 'private, no-store' } : CACHE;
     const freshHeaders = loggedIn
       ? { 'Cache-Control': 'private, no-store' }
       : { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=900' };
 
-    // ⚠️ TRUNCATED BEFORE SERIALISATION, so the browser never receives the rows it cannot show —
-    // the cap is on what leaves the server, not on what a component chooses to render. Applied to
-    // the payload rather than to fourteen queries because it must hold for every view uniformly,
-    // and because each array is already small (tens of rows, not thousands).
-    //
-    // ⚠️ SEO IS PRESERVED: ten real records per surface is still crawlable company content, and the
-    // identity, metadata and internal links are untouched. What is withheld is the depth.
-    // ⚠️ THE LOGIN CAP NOW LIVES IN lib/institutions-queries.mjs, because
-    // app/institutions/page.jsx renders the filings list on the server and MUST apply the same
-    // cap — shared HTML is the logged-out view by definition. A second copy of a row cap is how
-    // one surface starts publishing the signed-in product to an anonymous cache.
-    const publicCap = (payload) => publicCapShared(payload, { loggedIn });
     const sp = new URL(request.url).searchParams;
     const ac = sp.get('ac');
     if (ac != null) {
@@ -512,21 +479,21 @@ export async function GET(request) {
     // one answers "what landed today", and a filing that appears next week is the one thing it
     // must never do. Five minutes fresh, fifteen stale.
     if (view === 'latest-filings') {
-      return Response.json(publicCap({ view: 'latest-filings', filings: await latestFilings(25, cutoff) }),
+      return Response.json({ view: 'latest-filings', filings: await latestFilings(25, cutoff) },
         { headers: freshHeaders });
     }
     // Activity answers the same "what landed today" question as latest-filings and shares its
     // freshness for the same reason: a change disclosed this morning must not surface next week.
     if (view === 'activity') {
-      return Response.json(publicCap({ view: 'activity', activity: await latestActivity({ cutoff }) }),
+      return Response.json({ view: 'activity', activity: await latestActivity({ cutoff }) },
         { headers: freshHeaders });
     }
-    if (view === 'corporate') return Response.json(publicCap({ view: 'corporate', portfolios: await corporatePortfolios(300, cutoff) }), { headers });
-    if (view === 'corporate-activity') return Response.json(publicCap({ view: 'corporate-activity', events: await corporateActivity(120, cutoff) }), { headers });
+    if (view === 'corporate') return Response.json({ view: 'corporate', portfolios: await corporatePortfolios(300, cutoff) }, { headers });
+    if (view === 'corporate-activity') return Response.json({ view: 'corporate-activity', events: await corporateActivity(120, cutoff) }, { headers });
     const payload = ticker ? await tickerView(ticker.toUpperCase().trim(), cutoff)
       : slug ? await detailView(slug, cutoff)
       : await listView(q, page, pageSize, cutoff);
-    return Response.json(publicCap(payload), { headers });
+    return Response.json(payload, { headers });
   } catch (e) {
     console.log(`[institutions_api] failed: ${e.message}`);
     return Response.json({ error: e.message }, { status: 500 });

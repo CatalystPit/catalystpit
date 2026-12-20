@@ -80,7 +80,6 @@ export default function PoliticianDetail({ slug, ssr = null }) {
   const shown = tradeData?.trades || [];
   const matching = tradeData?.total || 0;
   const pages = tradeData?.pages || 0;
-  const lockedTrades = tradeData?.lockedCount || 0;
 
 
   return (
@@ -237,7 +236,7 @@ export default function PoliticianDetail({ slug, ssr = null }) {
                   </tbody>
                 </table>
               </div>
-              {pages > 1 && !lockedTrades && (
+              {pages > 1 && (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '9px 14px', borderTop: `1px solid ${C.border}`, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 11.5, color: C.muted }}>Page {page + 1} of {pages.toLocaleString('en-US')}</span>
                   <span style={{ display: 'flex', gap: 6 }}>
@@ -246,11 +245,6 @@ export default function PoliticianDetail({ slug, ssr = null }) {
                     <button type="button" disabled={page + 1 >= pages} onClick={() => setPage((v) => v + 1)}
                       style={{ ...FBTN, border: `1px solid ${C.border}`, background: C.white, color: C.muted, opacity: page + 1 >= pages ? 0.4 : 1 }}>Next</button>
                   </span>
-                </div>
-              )}
-              {lockedTrades > 0 && (
-                <div style={{ padding: '14px', borderTop: `1px solid ${C.border}`, background: C.surface, textAlign: 'center', fontSize: 12.5, color: C.text }}>
-                  {lockedTrades.toLocaleString('en-US')} more trades. Sign in to see the full record.
                 </div>
               )}
             </div>

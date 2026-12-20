@@ -1,5 +1,6 @@
 'use client';
 
+import TickerAuthLink from '../components/TickerAuthLink';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
@@ -1357,22 +1358,22 @@ export function TopNav({ active }) {
             burger its space back; nothing is lost, because the menu carries both. */}
         <span className="cp-nav-auth" style={{display:"contents"}}>
         <SignedOut>
-          <a href="/sign-in" style={{background:"transparent", border:"1px solid rgba(255,255,255,0.4)",
+          <TickerAuthLink href="/sign-in" style={{background:"transparent", border:"1px solid rgba(255,255,255,0.4)",
             color:"rgba(255,255,255,0.9)", height:32, padding:"0 16px", borderRadius:5, fontSize:13,
             cursor:"pointer", textDecoration:"none", display:"inline-flex", alignItems:"center",
             fontFamily:"'DM Sans',sans-serif", fontWeight:300}}
             onMouseEnter={e => { e.currentTarget.style.color = "#FFFFFF"; }}
             onMouseLeave={e => { e.currentTarget.style.color = "rgba(255,255,255,0.75)"; }}>
             Log In
-          </a>
-          <a href="/sign-up" style={{background:"#FFFFFF", border:"none", color:"#1E5C38",
+          </TickerAuthLink>
+          <TickerAuthLink href="/sign-up" style={{background:"#FFFFFF", border:"none", color:"#1E5C38",
             height:32, padding:"0 18px", borderRadius:5, fontSize:13, fontWeight:600,
             textDecoration:"none", display:"inline-flex", alignItems:"center", cursor:"pointer",
             fontFamily:"'DM Sans',sans-serif"}}
             onMouseEnter={e => e.currentTarget.style.background = "#F5F6F3"}
             onMouseLeave={e => e.currentTarget.style.background = "#FFFFFF"}>
             Start Free
-          </a>
+          </TickerAuthLink>
         </SignedOut>
         <SignedIn>
           {/* Watchlist lives in the right-edge WatchlistDock now (desktop); still in the mobile menu. */}
@@ -1439,18 +1440,18 @@ export function TopNav({ active }) {
           <SignedOut>
             <div className="cp-nav-auth-menu" style={{gap:10, padding:"12px 24px 14px",
               borderTop:"1px solid rgba(255,255,255,0.1)"}}>
-              <a href="/sign-in" onClick={() => setMenuOpen(false)}
+              <TickerAuthLink href="/sign-in" onClick={() => setMenuOpen(false)}
                 style={{flex:1, height:44, display:"inline-flex", alignItems:"center", justifyContent:"center",
                   background:"transparent", border:"1px solid rgba(255,255,255,0.4)", color:"rgba(255,255,255,0.9)",
                   borderRadius:5, fontSize:14, textDecoration:"none", fontFamily:"'DM Sans',sans-serif", fontWeight:300}}>
                 Log In
-              </a>
-              <a href="/sign-up" onClick={() => setMenuOpen(false)}
+              </TickerAuthLink>
+              <TickerAuthLink href="/sign-up" onClick={() => setMenuOpen(false)}
                 style={{flex:1, height:44, display:"inline-flex", alignItems:"center", justifyContent:"center",
                   background:"#FFFFFF", border:"none", color:"#1E5C38", borderRadius:5, fontSize:14,
                   fontWeight:600, textDecoration:"none", fontFamily:"'DM Sans',sans-serif"}}>
                 Start Free
-              </a>
+              </TickerAuthLink>
             </div>
           </SignedOut>
         </div>

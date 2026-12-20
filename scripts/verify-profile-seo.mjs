@@ -26,7 +26,7 @@
 //    universe confirmed may become an href.
 // 7. CONCENTRATION IS MEASURED AGAINST THE STOCK POSITIONS IT DESCRIBES, not the filing total —
 //    Scion's reads 4.9% against the total and 100.0% against the stock positions.
-// 8. THE LOGGED-OUT ROW CAP IS THE EXISTING FUNNEL AND IS NOT WIDENED.
+// 8. Profiles are compact and the interactive tables are public.
 // 9. THE SITEMAP AND THE INDEXING GATE DERIVE FROM ONE CONSTANT.
 //
 // Every assertion below has a `--mutate` hook that must turn it red. An assertion that cannot fail
@@ -277,30 +277,25 @@ L('7. concentration is a statement about the stock positions');
   ok('an impossible ratio is withheld rather than clamped', buildFundView(bad).topShare === null);
 }
 
-// ── 8. the logged-out funnel is the existing one ───────────────────────────
-
-L('8. the guest row cap is preserved, not widened');
+L('8. bounded profile summaries and public history');
 {
-  ok('PUBLIC_ROWS is 10', PUBLIC_ROWS === 10, String(PUBLIC_ROWS));
-  // ⚠️ THE OTHER COPY OF THE SAME NUMBER. /api/congress-trades states it as FREE_PREVIEW_ROWS and
-  // the profile read publishes PUBLIC_ROWS transaction rows; if they drift, the page either
-  // publishes more than the API does or silently shows less.
+  ok('compact profile size', PUBLIC_ROWS === 10, String(PUBLIC_ROWS));
   const route = readFileSync('src/app/api/congress-trades/route.js', 'utf8');
-  const n = Number((route.match(/FREE_PREVIEW_ROWS\s*=\s*(\d+)/) || [])[1]);
-  ok('⚠️ /api/congress-trades agrees on the guest row count', n === PUBLIC_ROWS, `${n} vs ${PUBLIC_ROWS}`);
-
+  ok('all readers can page through eligible disclosures',
+    !/FREE_PREVIEW_ROWS/.test(route) && /lockedCount: 0/.test(route)
+    && /\.limit\(pageSize\)\.offset\(page \* pageSize\)/.test(route));
   const reads = readFileSync('src/lib/profile-reads.mjs', 'utf8');
   ok('the profile read limits its row queries by PUBLIC_ROWS',
     (reads.match(/limit \$\{PUBLIC_ROWS\}/g) || []).length >= 2);
   ok('⚠️ the read never hard-codes a row limit for a published array',
     !/limit (2[0-9]|[3-9][0-9]|[1-9][0-9][0-9])\b[^`]*?(recent|holdings)/s.test(reads));
-  // The locked remainder is stated rather than silently truncated.
   const v = buildFundView(FUND_RAW());
-  ok('the withheld manager positions are counted', v.holdingsLockedCount === 20);
-  ok('...and explained', fundLimits(v).some((t) => /free account/.test(t)));
   const mv = buildMemberView(MEMBER_RAW());
-  ok('the withheld transactions are counted and explained',
-    mv.recentLockedCount === 1 && memberLimits(mv).some((t) => /free account/.test(t)));
+  ok('summary counts retain their meaning', v.holdingsLockedCount === 20 && mv.recentLockedCount === 1);
+  for (const limits of [fundLimits(v), memberLimits(mv)]) {
+    ok('summary explains its size without requiring an account',
+      limits.some(t => /This summary shows/.test(t)) && !limits.some(t => /free account|sign in/i.test(t)));
+  }
 }
 
 // ── 9. the indexing gate and the sitemap share one constant ────────────────
