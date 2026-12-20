@@ -102,10 +102,10 @@ const CHECKS = [
     label: 'the real rebuild write path, disposable Postgres', script: 'verify-rebuild-write-path.mjs', db: true },
 
   // ── 3. PRODUCT CONSISTENCY ────────────────────────────────────────────────────────────────────
-  { group: 3, kind: 'live', fast: true, name: 'discovery-links',
-    label: 'every Market Discovery destination returns its panel rows', script: 'verify-discovery-links.mjs' },
   { group: 3, kind: 'fixture', fast: true, name: 'screener-evidence',
     label: 'screener evidence uses stored values and active cutoffs', script: 'verify-screener-evidence.mjs', pure: true },
+  { group: 3, kind: 'live', fast: true, name: 'discovery-links',
+    label: 'every Market Discovery destination returns its panel rows', script: 'verify-discovery-links.mjs' },
   { group: 3, kind: 'live', fast: true, name: 'screen-links',
     label: 'preset round trips, research routes, malformed links', script: 'verify-screen-links.mjs' },
   { group: 3, kind: 'live', fast: false, name: 'saved-screen-lifecycle',
@@ -144,10 +144,19 @@ const CHECKS = [
     label: 'impact tiers and 8-K ordering', script: 'verify-impact.mjs' },
 
   // ── 6. USER EXPERIENCE ────────────────────────────────────────────────────────────────────────
+  { group: 6, kind: 'fixture', fast: true, name: 'news-presentation',
+    label: 'public news preserves headlines, filings, ticker filters and publisher text',
+    script: 'verify-news-presentation.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'news-media',
+    label: 'publisher images are genuine and unavailable images fall back to text',
+    script: 'verify-news-media.mjs', pure: true },
+  { group: 6, kind: 'fixture', fast: true, name: 'news-ticker-filter',
+    label: 'news ticker search and trending filters preserve matches',
+    script: 'verify-news-ticker-filter.mjs', pure: true },
   // ⚠️ THE PREVIEW IN A REAL BROWSER. Overflow needs layout and a signup gate needs rendered text;
   // neither is visible to a fetch of the HTML. Takes the preview URL in PREVIEW_URL.
   { group: 6, kind: 'preview', fast: false, name: 'screener-evidence-browser',
-    label: 'screener evidence opens and preserves results on desktop and mobile',
+    label: 'screener evidence drawer on desktop and mobile',
     script: 'verify-screener-evidence-browser.mjs', needsEnv: 'PREVIEW_URL' },
   { group: 6, kind: 'preview', fast: false, name: 'preview-viewports',
     label: 'the preview fits 1920/1440/1366/768/390 and gates no research',

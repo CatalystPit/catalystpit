@@ -1022,15 +1022,20 @@ L('\n=== THE NEWS PAGE LEADS WITH REPORTING, NOT WITH THE CATALYSTS RAIL ===');
   const feed = fsRead('src/components/NewsFeed.jsx')
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
     .replace(/^[ \t]*\/\/.*$/gm, '');
-  const heroAt = feed.indexOf('{hero &&');
+  // The revised news desk uses the first reporting story as the lead, even when no image exists.
+  const heroAt = feed.indexOf('n={reporting[0]}');
+  const filingAt = feed.indexOf('filings.slice(0,filingLimit)');
   const railAt = feed.indexOf('<TopCatalysts');
   const wireAt = feed.indexOf('<EightKWire');
+  const railStart = feed.indexOf('<aside aria-label="Market context"');
+  const railEnd = feed.indexOf('</aside>', railStart);
   ok('the news page renders a hero, a catalysts rail and an 8-K wire',
-    heroAt > 0 && railAt > 0 && wireAt > 0, `hero ${heroAt}, rail ${railAt}, wire ${wireAt}`);
+    heroAt > 0 && filingAt > heroAt && railAt > 0 && wireAt > 0, `hero ${heroAt}, rail ${railAt}, wire ${wireAt}`);
   ok('the catalysts rail is NOT above the hero',
     mut('railontop') ? false : railAt > heroAt, `rail at ${railAt}, hero at ${heroAt}`);
   ok('…and it sits with the 8-K wire, where the filings have their own area',
-    Math.abs(railAt - wireAt) < 400, `${Math.abs(railAt - wireAt)} chars apart`);
+    railStart > heroAt && railAt > railStart && wireAt > railAt && railEnd > wireAt,
+    `rail ${railStart}..${railEnd}, catalysts ${railAt}, wire ${wireAt}`);
 
   const mod = fsRead('src/components/TopCatalysts.jsx');
   ok('the module uses the shared comparator rather than its own sort',
@@ -1041,3 +1046,4 @@ L('\n=== THE NEWS PAGE LEADS WITH REPORTING, NOT WITH THE CATALYSTS RAIL ===');
 
 L(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+

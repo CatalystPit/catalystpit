@@ -14,8 +14,8 @@
 //   HONESTY    nothing is guessed, constructed or scraped. Every candidate is a URL the publisher
 //              put in their own feed next to that headline. A media:content pointing at a VIDEO is
 //              not an image, and a press kit's logo JPG is not a photograph of an event.
-//   COVERAGE   a card with no photograph and no company still shows something deliberate — our own
-//              drawn artwork for the story's category, never an empty rectangle.
+//   COVERAGE   the news river shows readable text without a photograph, never an empty rectangle.
+//              Existing original category artwork remains available to other surfaces.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -87,11 +87,15 @@ L('\n=== 3. AN IMAGE IS AN IMAGE, AND A LOGO IS NOT A PHOTOGRAPH ===');
 // ───────────────────────────────────────────────────────────────────────────
 L('\n=== 4. EVERY CARD SHOWS SOMETHING DELIBERATE ===');
 {
+  const card = code('src/components/NewsStoryCard.jsx');
   const art = code('src/components/NewsArt.jsx');
-  ok('⚠️ a story with no photo and no company gets editorial artwork',
-    mut('noart') ? false : /<NewsArt category=\{n\.tag\} \/>/.test(feed));
-  ok('…and the card has no branch that renders an empty panel',
-    mut('emptypanel') ? false : !/\) : null\}/.test(feed.slice(feed.indexOf('showImg ?'), feed.indexOf('showImg ?') + 2600)));
+  ok('⚠️ a story without a publisher photo retains its headline and has no empty image panel',
+    mut('noart') ? false : /<NewsStoryCard\b/.test(feed) && /<Title\b/.test(card)
+      && /const photo = !filing && Boolean\(n.imageUrl\) && !imageFailed/.test(card)
+      && /\{photo && <div className="cp-news-photo">/.test(card));
+  ok('…a failed publisher photo falls back to text, not a fake thumbnail',
+    mut('emptypanel') ? false : /onError=\{\(\)=>setImageFailed\(true\)\}/.test(card)
+      && /src=\{n.imageUrl\}/.test(card) && !/<NewsArt|<TickerLogo/.test(card));
   ok('the artwork is drawn by us, not fetched from anywhere',
     /<svg/.test(art) && !/\bfetch\(/.test(art) && !/https?:\/\//.test(art));
   ok('…and names the category, so it reads as a topic rather than as an event photo',
@@ -156,3 +160,4 @@ L('\n=== 5. THE EXTRACTOR, AGAINST REAL FEED SHAPES ===');
 L(`\n${pass} passed, ${fails.length} failed`);
 if (fails.length) { L('FAILED:'); fails.forEach((f) => L('  - ' + f)); process.exit(1); }
 L('EVERY NEWS MEDIA CHECK PASSED');
+
