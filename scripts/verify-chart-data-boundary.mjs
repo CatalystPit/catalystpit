@@ -1,6 +1,7 @@
 // Market-wide audit regressions: use the shipped pure candle and evidence
 // authorities and pin the route's storage predicates, not an imagined query.
 import assert from 'node:assert/strict';
+import { chartContinuity } from '../src/lib/price-continuity.mjs';
 import { readFileSync } from 'node:fs';
 import { validatedChartDailyRows } from '../src/lib/market/candles.mjs';
 import { chartInsiderGroup, chartSaleGroups, insiderBuyFacts, insiderSellFacts, eventClock, sharedEventDay } from '../src/lib/evidence/insider-facts.mjs';
@@ -20,6 +21,13 @@ const r=validatedChartDailyRows([good,...invalid],{ticker:'AAPL',endDate});
 check('the chart preserves the exact verified candle',r.bars.length===1&&r.bars[0].close===105&&r.bars[0].volume===50);
 check('all bad sources, symbols, future/weekend dates and impossible candles are counted',r.rejected===invalid.length);
 check('no licensed history is not fabricated',validatedChartDailyRows(invalid,{ticker:'AAPL',endDate}).bars.length===0);
+// The chart must not silently present a suspected split or reused-symbol seam.
+const step=Array.from({length:60},(_,i)=>({date:new Date(Date.UTC(2026,0,i+1)).toISOString().slice(0,10),close:i<30?10:100}));
+const before=JSON.stringify(step);
+const continuity=chartContinuity(step);
+check('sharp sustained level shift is flagged, not repaired by inventing prices',continuity.possibleBreaks===1&&continuity.lastBreak===step[30].date&&JSON.stringify(step)===before);
+check('ordinary stable data has no continuity warning',chartContinuity(step.map(b=>({...b,close:10}))).possibleBreaks===0);
+check('the warning is delivered and rendered by the shared chart',read('src/app/api/chart-daily/route.js').includes('priceContinuity: chartContinuity(finalRows)')&&read('src/lib/chart/chart-source.mjs').includes('payload?.meta?.priceContinuity')&&read('src/components/chart/CPChart.jsx').includes('Possible price-series break'));
 const route=read('src/app/api/chart-daily/route.js');
 const coverage=route.slice(route.indexOf('const [cov]'),route.indexOf('const minStored'));
 const response=route.slice(route.indexOf('const storedRows'),route.indexOf('const { bars: finalRows'));
@@ -50,4 +58,6 @@ const timeline=read('src/lib/evidence/timeline.js');
 check('chart selection retains nonderivative P/S shares without a positive-dollar gate',timeline.includes("and t.transaction_code in ('P','S') and coalesce(t.is_derivative,false)=false and t.shares > 0")&&timeline.includes(": 'and t.total_value > 0'"));
 check('chart has no silent 4000-row truncation; digest remains bounded',timeline.includes("sql.raw(chart ? '' : 'limit 4000')"));
 check('Congress public disclosure stays valid even if transaction date is impossible or mixed',timeline.includes('eventClock(transactionDay, day)')&&timeline.includes('eventTime: transactionClock')&&timeline.includes('transactionDate: disclosedTransactionDate'));
+const reactionData=read('src/lib/evidence/reaction-data.js');
+check('market reaction also inspects already loaded completed closes for unrecorded breaks',reactionData.includes('const continuity = analyzeSeries(bars)')&&reactionData.includes('q.usable !== false && continuity.usable')&&reactionData.includes('...continuity.breaks.map(b => b.date)'));
 console.log(checks+' chart data boundary assertions passed');

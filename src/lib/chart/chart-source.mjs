@@ -401,6 +401,7 @@ export function normalizeBars(payload, timeframeId) {
       // is a floor, not the security's inception. Never a claim about how much history exists.
       providerStale: payload?.meta?.providerStale === true,
       earliest: payload?.meta?.earliest ?? null,
+      priceContinuity: !intraday ? payload?.meta?.priceContinuity ?? null : null,
       error: payload?.error ? String(payload.error) : null,
     },
   };

@@ -44,7 +44,7 @@ import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
 import { lastCompletedSession } from './market-session.mjs';
 import {
   SEED_BATCH, SEED_FRESHNESS_DAYS, SEED_LOOKBACK_DAYS, SEED_BACKOFF_DAYS, backoffFor,
-  classifySeedFailure, classifySeedPass, SEED_REFUSALS, SEED_FAILURES, seedNote,
+  classifySeedFailure, classifySeedPass, SEED_REFUSALS, SEED_FAILURES, seedNote, SEED_PRIORITY_SQL,
 } from './seed-policy.mjs';
 
 /** The source every row written here carries. Reads across the product are gated on this list. */
@@ -322,13 +322,13 @@ export async function seedQueue({ limit = SEED_BATCH, now = null } = {}) {
   const clock = now ? sql`${now}::timestamptz` : sql`now()`;
   const r = await db.execute(sql`
     with known as (
-      select e.ticker, max(e.filed_at) as filed
+      select e.ticker, max(e.filed_at) as filed, 0 as priority
         from eightk_filings e where e.filed_at > now() - interval '120 days' group by e.ticker
       union all
-      select s.ticker, null::timestamptz from screener_stocks s
+      select s.ticker, null::timestamptz, ${sql.raw(SEED_PRIORITY_SQL)} from screener_stocks s
     ),
     candidate as (
-      select k.ticker, max(k.filed) as filed from known k
+      select k.ticker, max(k.filed) as filed, max(k.priority) as priority from known k
        where k.ticker ~ '^[A-Z]{1,5}(\.[A-Z])?$'
          and not exists (select 1 from ticker_daily_candles c where c.ticker = k.ticker)
        group by k.ticker
@@ -341,7 +341,7 @@ export async function seedQueue({ limit = SEED_BATCH, now = null } = {}) {
      where f.feed_key is null
         or f.last_polled_at is null
         or f.last_polled_at + make_interval(days => coalesce(f.quota_used, 1)) <= ${clock}
-     order by f.last_polled_at asc nulls first, c.filed desc nulls last, c.ticker
+     order by f.last_polled_at asc nulls first, c.priority desc, c.filed desc nulls last, c.ticker
      limit ${limit}`);
   return (r.rows ?? r).map((x) => x.ticker);
 }
