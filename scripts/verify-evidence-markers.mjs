@@ -227,6 +227,27 @@ sec('ZOOM-AWARE LABELS');
     expanded.every((x,i)=>x.text===m[i].text));
   check('off-screen text never covers the visible chart',
     layoutMarkerLabels(m,t=>({a:-30,b:460,c:200}[t]),700)[0].text==='');
+  // BE 18 Sep: planned and discretionary sales share the same candle. All
+  // displayed arrows must have text, including when there is no long-label room.
+  const be = [
+    {id:'be-discretionary',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'INSIDER SELL $616K'},
+    {id:'be-planned',time:'sep18',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'3 INSIDERS PLANNED SELL $2.5M'},
+    {id:'be-next',time:'sep21',position:'aboveBar',shape:'arrowDown',size:1,color:'#A83030',text:'INSIDER SELL $919K'},
+    {id:'be-buy',time:'sep18',position:'belowBar',shape:'arrowUp',size:1,color:'#1E5C38',text:'INSIDER BUY $100K'},
+  ];
+  for (const width of [320, 768, 1440]) {
+    const dense = layoutMarkerLabels(be,t=>t==='sep18'?80:92,width);
+    check('dense insider arrows never lose their label at '+width+'px', dense.every(x=>x.text.length>0));
+    check('same-day planned/discretionary facts remain distinct at '+width+'px',
+      dense[0].text.includes('SELL $616K') &&
+      dense[1].text.includes('PLANNED SELL') && dense[1].text.includes('$2.5M') &&
+      dense[2].text.includes('SELL $919K') && dense[3].text.includes('BUY $100K'));
+    check('popup identity and arrow styling stay unchanged at '+width+'px',
+      dense.every((x,i)=>x.id===be[i].id&&x.time===be[i].time&&x.shape===be[i].shape&&x.color===be[i].color&&x.position===be[i].position));
+  }
+  check('visible insider arrow at the edge is never made blank',
+    layoutMarkerLabels([be[0]],()=>3,320)[0].text.includes('$616K'));
+
 }
 
 sec('DENSITY AND GROUPING');
@@ -788,4 +809,5 @@ sec('\u26a0\ufe0f A FORM 4 CARRIES ITS OWN SECOND CLOCK AND ITS OWN FIGURES');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+
 
