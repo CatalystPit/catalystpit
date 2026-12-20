@@ -204,3 +204,24 @@ export function assertCanonicalCandles(rows, { ticker = null } = {}) {
   }
   return rows;
 }
+
+
+/** A stored row is not automatically a usable chart candle. Preserve existing
+ * licensed prices exactly; invalid rows produce a visible incomplete-history flag.
+ */
+export function validatedChartDailyRows(rows, { ticker, endDate }) {
+  const bars = [];
+  let rejected = 0;
+  for (const row of rows || []) {
+    try {
+      assertCanonicalCandles([row], { ticker });
+      if (!endDate || row.date > endDate ||
+          [0, 6].includes(new Date(row.date + 'T12:00:00Z').getUTCDay())) {
+        throw new CandleContractViolation('not a completed weekday', { ticker, date: row.date });
+      }
+      const { ticker: rowTicker, source, ...bar } = row;
+      bars.push(bar);
+    } catch { rejected++; }
+  }
+  return { bars, rejected };
+}

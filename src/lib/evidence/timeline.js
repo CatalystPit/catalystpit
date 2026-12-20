@@ -53,7 +53,9 @@ async function insiderTimeline(ticker, { from, to, coverage, chart = false }) {
   // Drizzle, never concatenate a symbol into raw SQL.
   const gated = gatedTradesSql({
     since: "'-infinity'::date", sources: SRC,
-    where: `and t.ticker = __CP_TICKER_BIND__ and t.filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS})) and t.total_value > 0`,
+    where: `and t.ticker = __CP_TICKER_BIND__ and t.filing_date >= (current_date - make_interval(days => ${MAX_RANGE_DAYS})) ${chart
+      ? "and t.transaction_code in ('P','S') and coalesce(t.is_derivative,false)=false and t.shares > 0"
+      : 'and t.total_value > 0'}`,
     columns: `, t.transaction_code, t.title, t.filing_date, t.accession, t.filing_url, t.owner_cik,
        t.price_per_share, t.shares,
        t.rule_10b5_1 as planned,
@@ -68,8 +70,8 @@ async function insiderTimeline(ticker, { from, to, coverage, chart = false }) {
            transaction_date, price_per_share, shares, planned, derivative, officer, director, owner_cik,
            irreconcilable, econ_dup, econ_uncertain
       from (${sql.raw(pieces[0])}${ticker}${sql.raw(pieces[1])}) g
-     order by filing_date asc
-     limit 4000`);
+     order by filing_date asc, accession asc, transaction_date asc
+     ${sql.raw(chart ? '' : 'limit 4000')}`);
   const all = rows(res).filter(x => x.econ_dup !== true);
   if (!all.length) return [];
 
@@ -253,6 +255,9 @@ async function congressTimeline(ticker, { from, to, coverage }) {
     const disclosedSide = congressDisclosureSide(items);
     const labelRepresentative = members.length === 1 && items.every(x => x.representative && x.representative === newest.representative) ? newest.representative : null;
     const prior = all.filter((x) => (ms(x.disclosure_date) ?? 0) < t);
+    const transactionDay = sharedEventDay(items);
+    const transactionClock = eventClock(transactionDay, day);
+    const disclosedTransactionDate = transactionClock ? transactionDay : null;
 
     out.push({
       ticker, family: FAMILY.CONGRESS,
@@ -265,7 +270,7 @@ async function congressTimeline(ticker, { from, to, coverage }) {
       // ⚠️ THE DISCLOSURE DATE IS THE PUBLIC CLOCK. transaction_date is carried as eventTime for the
       // detail panel and is never the marker's position.
       publicTime: day,
-      eventTime: newest.transaction_date || null,
+      eventTime: transactionClock,
       source: 'congress',
       sourceId: `${newest.member_slug || newest.representative}|${day}|${ticker}`,
       url: newest.link || null,
@@ -275,10 +280,10 @@ async function congressTimeline(ticker, { from, to, coverage }) {
         representative: newest.representative || null, chamber: newest.chamber || null,
         party: newest.party || null, state: newest.state || null,
         amountRange: newest.amount_range || null,
-        transactionDate: isoDay(newest.transaction_date),
+        transactionDate: disclosedTransactionDate,
         disclosureDate: day,
-        disclosureLagDays: newest.transaction_date
-          ? Math.max(0, Math.round((t - ms(newest.transaction_date)) / DAY)) : null,
+        disclosureLagDays: disclosedTransactionDate
+          ? Math.round((t - ms(disclosedTransactionDate)) / DAY) : null,
       },
       context: firstInContext({
         priorTimes: prior.map((x) => ms(x.disclosure_date)),
@@ -410,3 +415,4 @@ export async function tickerEvidenceRange(ticker, { from, to, now = Date.now(), 
     calculatedAt: new Date(now).toISOString(),
   };
 }
+

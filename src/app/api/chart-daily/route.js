@@ -1,10 +1,12 @@
 import { db } from '../../../lib/db';
 import { tickerDailyCandles } from '../../../lib/schema';
-import { and, eq, gte, lte, asc, sql } from 'drizzle-orm';
+import { and, eq, gte, lte, asc, inArray, sql } from 'drizzle-orm';
 import { fetchTiingoDaily } from '../../../lib/congress-ingest.mjs';
 import { apiRateLimit } from '../../../lib/api-guard.mjs';
-import { tiingoDailyToCanonical, assertCanonicalCandles } from '../../../lib/market/candles.mjs';
+import { tiingoDailyToCanonical, assertCanonicalCandles, validatedChartDailyRows } from '../../../lib/market/candles.mjs';
 import { isStale, claimRefreshAttempt, coalesce } from '../../../lib/market/refresh-policy.mjs';
+import { LICENSED_CANDLE_SOURCES } from '../../../lib/licensing/providers.mjs';
+import { lastCompletedSession } from '../../../lib/market/market-session.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -64,13 +66,17 @@ export async function GET(request) {
 
     const now = Date.now();
     const startDate = startDateFor(range, now);
-    const endDate = isoDate(now);
+    // Daily candles are completed-session history for every entitlement tier. Intraday
+    // forming bars belong exclusively to the entitlement-checked intraday endpoint.
+    const endDate = lastCompletedSession(now);
 
     // Ticker's global stored coverage drives the fetch decision (cheap, Postgres-only).
     const [cov] = await db
       .select({ minD: sql`min(${tickerDailyCandles.date})`, maxD: sql`max(${tickerDailyCandles.date})` })
       .from(tickerDailyCandles)
-      .where(eq(tickerDailyCandles.ticker, ticker));
+      .where(and(eq(tickerDailyCandles.ticker, ticker),
+        inArray(tickerDailyCandles.source, LICENSED_CANDLE_SOURCES),
+        lte(tickerDailyCandles.date, endDate)));
     const minStored = cov?.minD ? String(cov.minD).slice(0, 10) : null;
     const maxStored = cov?.maxD ? String(cov.maxD).slice(0, 10) : null;
 
@@ -122,14 +128,22 @@ export async function GET(request) {
         // The conversion and the guard live in market/candles.mjs so there is exactly one semantic
         // contract for this table and no second copy of the adjustment to drift.
         const rows = assertCanonicalCandles(
-          tiingoDailyToCanonical(data, { ticker, today: endDate }), { ticker });
+          tiingoDailyToCanonical(data.filter(row => String(row?.date || '').slice(0, 10) <= endDate),
+            { ticker, today: endDate }), { ticker });
         // Chunk inserts: 8 columns/row vs Postgres' 65535 bind-param cap ⇒ ≤8191 rows/statement.
         // 1000 keeps a wide margin and handles full histories (e.g. AAPL 'all' ≈ 11k rows).
         const CHUNK = 1000;
         for (let i = 0; i < rows.length; i += CHUNK) {
           const ins = await db.insert(tickerDailyCandles)
             .values(rows.slice(i, i + CHUNK))
-            .onConflictDoNothing({ target: [tickerDailyCandles.ticker, tickerDailyCandles.date] })
+            .onConflictDoUpdate({
+              target: [tickerDailyCandles.ticker, tickerDailyCandles.date],
+              // A licensed refresh may replace an unlicensed legacy row. Already
+              // licensed history is left untouched (corporate-action writer owns it).
+              set: { open: sql`excluded.open`, high: sql`excluded.high`, low: sql`excluded.low`,
+                close: sql`excluded.close`, volume: sql`excluded.volume`, source: sql`excluded.source` },
+              setWhere: sql`not (${inArray(tickerDailyCandles.source, LICENSED_CANDLE_SOURCES)})`,
+            })
             .returning({ date: tickerDailyCandles.date });
           fetched += ins.length;
         }
@@ -137,22 +151,27 @@ export async function GET(request) {
     }
 
     // Re-query the full requested range (now backfilled) — this is the response series.
-    const finalRows = await db
+    const storedRows = await db
       .select({
         date: tickerDailyCandles.date, open: tickerDailyCandles.open, high: tickerDailyCandles.high,
         low: tickerDailyCandles.low, close: tickerDailyCandles.close, volume: tickerDailyCandles.volume,
+        source: tickerDailyCandles.source, ticker: tickerDailyCandles.ticker,
       })
       .from(tickerDailyCandles)
       .where(and(
         eq(tickerDailyCandles.ticker, ticker),
+        inArray(tickerDailyCandles.source, LICENSED_CANDLE_SOURCES),
         gte(tickerDailyCandles.date, startDate),
         lte(tickerDailyCandles.date, endDate),
       ))
       .orderBy(asc(tickerDailyCandles.date));
 
-    // Tiingo failed AND we have nothing to show → empty, but still 200 (page renders clean).
-    if (tiingoFailed && finalRows.length === 0) {
-      return Response.json({ ticker, range, count: 0, candles: [], error: 'data_unavailable', meta: { cached: 0, fetched: 0 } });
+    // The writer validates new bars, but a historical bad row can predate that guard.
+    // Refuse malformed OHLC using the same authoritative validator; report the gap.
+    const { bars: finalRows, rejected } = validatedChartDailyRows(storedRows, { ticker, endDate });
+    // A refusal or missing licensed history is not a successful empty series.
+    if (!finalRows.length) {
+      return Response.json({ ticker, range, count: 0, candles: [], error: 'data_unavailable', meta: { cached: 0, fetched: 0, providerStale: tiingoFailed || rejected > 0, rejected } });
     }
 
     const cachedCount = Math.max(0, finalRows.length - fetched);
@@ -186,7 +205,9 @@ export async function GET(request) {
         requestedFrom: startDate,
         // The provider could not be reached or refused us, so this series is whatever was already
         // stored. Never a claim about how much history the security actually has.
-        providerStale: tiingoFailed === true,
+        providerStale: tiingoFailed === true || rejected > 0,
+        rejected,
+        source: 'tiingo',
       },
     });
   } catch (e) {
@@ -195,3 +216,4 @@ export async function GET(request) {
     return Response.json({ ticker, range, count: 0, candles: [], error: 'data_unavailable', meta: { cached: 0, fetched: 0 } });
   }
 }
+

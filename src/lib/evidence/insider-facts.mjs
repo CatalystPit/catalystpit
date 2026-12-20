@@ -61,7 +61,7 @@ export function eventDayRange(list) {
   const days = [];
   for (const x of list || []) {
     const d = isoDayOf(x?.transaction_date);
-    if (!d) return null;
+    if (!d || (x.filing_date && !eventClock(d, x.filing_date))) return null;
     days.push(d);
   }
   if (!days.length) return null;
@@ -103,7 +103,10 @@ export function usdLabel(n) {
  */
 export function chartInsiderGroup(rows) {
   const list = (Array.isArray(rows) ? rows : []).filter(x => x && x.econ_dup !== true);
-  const withheld = list.some(x => x.irreconcilable === true || x.econ_uncertain === true);
+  const withheld = list.some(x => x.irreconcilable === true || x.econ_uncertain === true ||
+    // A P/S filing may disclose shares with no reliably reported dollars. It
+    // remains an event, but a partial sum would masquerade as a complete one.
+    x.total_value == null || !Number.isFinite(Number(x.total_value)) || Number(x.total_value) <= 0);
   return withheld ? list.map(x => ({ ...x, total_value: null, price_per_share: null })) : list;
 }
 
@@ -204,10 +207,13 @@ export function insiderSellFacts(sellRows) {
  */
 function transactionFacts(list) {
   const shares = list.reduce((s, x) => s + (num(x.shares) || 0), 0);
+  const invalidClock = list.some(x => x.filing_date && x.transaction_date &&
+    !eventClock(isoDayOf(x.transaction_date), x.filing_date));
   return {
     shares: shares || null,
     pricePerShare: list.length === 1 ? (num(list[0].price_per_share) || null) : null,
-    transactionDate: sharedEventDay(list),
+    transactionDate: invalidClock ? null : sharedEventDay(list),
     transactionSpan: eventDayRange(list),
   };
 }
+

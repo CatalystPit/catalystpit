@@ -116,6 +116,8 @@ const CHECKS = [
     label: 'saved screens keep their ranking', script: 'verify-saved-screen-lifecycle.mjs' },
   { group: 3, kind: 'live', fast: false, name: 'near-zero-distance',
     label: 'exact-zero distance filters', script: 'verify-near-zero-distance.mjs' },
+  { group: 3, kind: 'fixture', fast: true, name: 'chart-data-boundary',
+    label: 'daily chart licenses, completed sessions and disclosure completeness', script: 'verify-chart-data-boundary.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'evidence-markers',
     label: 'all visible insider buy and sell labels, public-time placement, and verified amounts', script: 'verify-evidence-markers.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'evidence-visibility',
@@ -318,3 +320,4 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
