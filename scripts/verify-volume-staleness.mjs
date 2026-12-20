@@ -281,6 +281,22 @@ const START = { volume: 1_000_000, avgVol: 900_000, relVol: 1.11, price: 42.5, c
   const gapOnly = summariseStaleness([{ ticker: 'X', staleness: 'vendor_gap_recent', liquid: true, eligible: true, gapSessions: 2 }]);
   ok('a security inside the tolerated gap is watched, not alarmed',
     gapOnly.ok === true && gapOnly.watching[0] === 'X');
+  // ⚠️ "NOTHING FOUND" AND "NOTHING LOOKED AT" MUST NOT BE THE SAME HEARTBEAT. The rebuild only
+  // classifies when it has a market snapshot; without one it skips the block entirely and the list
+  // arrives empty. An empty list used to summarise to ok: true — so the ONE run where the licensed EOD
+  // read failed, the run where the product is most likely to be serving yesterday's figures, would
+  // have recorded a GREEN staleness clock. Same shape as a job reporting success for work it skipped,
+  // which this codebase has been bitten by three times (13F, fundamentals, the rebuild's own upserts).
+  const notRun = summariseStaleness([], { ran: false, reason: 'the licensed EOD read returned no session' });
+  ok('a check that could not run is not reported as healthy', notRun.ok === false && notRun.ran === false);
+  ok('…and its note says so rather than implying a clean market',
+    /not checked/.test(notRun.note) && !/0 /.test(notRun.note), notRun.note);
+  const cleanRun = summariseStaleness([], { ran: true });
+  ok('…while a check that ran and found nothing IS healthy', cleanRun.ok === true && cleanRun.ran === true);
+  ok('…and the two are distinguishable by the caller', notRun.ran !== cleanRun.ran);
+  // The default must be the safe one for a caller that forgets the flag entirely.
+  ok('an empty summary with no flag still reports that it ran', summariseStaleness([]).ran === true);
+
   // The market-wide break detector still has to work.
   const broke = summariseStaleness(Array.from({ length: STALE_LIQUID_BREAK_AT + 1 }, (_, i) => ({
     ticker: `V${i}`, staleness: 'vendor_gap_recent', liquid: true, eligible: false, gapSessions: 2,

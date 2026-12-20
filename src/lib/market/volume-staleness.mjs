@@ -259,7 +259,23 @@ export const STALE_LIQUID_BREAK_AT = 90;
  * @param {Array<{ticker: string, staleness: string, liquid: boolean, eligible: boolean,
  *                gapSessions: number|null}>} rows  one entry per security with no current bar
  */
-export function summariseStaleness(rows) {
+export function summariseStaleness(rows, { ran = true, reason = null } = {}) {
+  // ⚠️ "NOTHING WAS FOUND" AND "NOTHING WAS LOOKED AT" ARE NOT THE SAME HEARTBEAT, and the first
+  // version could not tell them apart. The rebuild only classifies securities when it has a market
+  // snapshot; without one it skips the block, `staleSeen` stays empty, and an empty list summarised to
+  // `ok: true`. So the ONE run where the licensed EOD read failed — the run where the product is most
+  // likely to be serving yesterday's figures — would have recorded a green staleness clock. That is
+  // the same shape as a heartbeat that reports success for a job which skipped its work, which this
+  // codebase has now been bitten by three times (13F, fundamentals, the rebuild's own `upserts`).
+  //
+  // A check that could not run is NOT ok. It reports why, and /api/health shows it red.
+  if (!ran) {
+    return {
+      ok: false, ran: false, total: 0, byClass: {},
+      unresolvedEligible: [], watching: [], unresolvedLiquid: 0, broken: false,
+      note: `staleness not checked — ${reason || 'no market snapshot'}`,
+    };
+  }
   const list = Array.isArray(rows) ? rows : [];
   const byClass = {};
   for (const r of list) byClass[r.staleness] = (byClass[r.staleness] || 0) + 1;
@@ -277,6 +293,7 @@ export function summariseStaleness(rows) {
   const broken = unresolvedLiquid.length > STALE_LIQUID_BREAK_AT;
   return {
     ok: unresolvedEligible.length === 0 && !broken,
+    ran: true,
     total: list.length,
     byClass,
     unresolvedEligible: unresolvedEligible.map((r) => r.ticker),

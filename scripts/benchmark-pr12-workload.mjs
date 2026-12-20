@@ -15,6 +15,7 @@
 import { neon } from '@neondatabase/serverless';
 import { pickSessionDates } from '../src/lib/market/session-quorum.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
+import { buildStaleCandlesQuery } from '../src/lib/market/stale-candles.mjs';
 
 const s = neon(process.env.DATABASE_URL);
 const RUNS = Number(process.env.BENCH_RUNS || 5);
@@ -93,86 +94,22 @@ const techChunk = (batch, limit) => `
 
 // ── 3. The staleness lookup: the query THIS CORRECTION ADDS ──────────────────────────────────────
 //
-// ⚠️ MEASURED IN BOTH SHAPES, because the first one was a mistake this benchmark found. Asking SQL
-// which tickers have no current bar means `group by ticker` over the whole table: a parallel
-// sequential scan of 9.55M rows / 1,445 MB, 123,088 buffer reads, 1,270 ms, every rebuild, to
-// identify 421 names. The rebuild already holds both sets in memory, so the corrected form passes the
-// names in and gets primary-key lookups instead.
-const candidates = (await s.query(`
-  with all_t as (select distinct ticker from ticker_daily_candles),
-  cur as (select distinct ticker from ticker_daily_candles
-           where source = any(${SRC}) and date = '${latest}'::date)
-  select a.ticker from all_t a where not exists (select 1 from cur c where c.ticker = a.ticker)`))
-  .map((r) => r.ticker);
-const BOUNDED_LAST_BAR = `
-  last_bar as (
-    select c.ticker, max(c.date) as d from ticker_daily_candles c
-     where c.ticker = any(${lit(candidates)}) and c.source = any(${SRC})
-     group by c.ticker having max(c.date) < '${latest}'::date),`;
-const SCANNING_LAST_BAR = `
-  last_bar as (
-    select c.ticker, max(c.date) as d from ticker_daily_candles c
-     where c.source = any(${SRC}) group by c.ticker having max(c.date) < '${latest}'::date),`;
-const STALENESS_TPL = `
-  with sessions as (
-    select date, (row_number() over (order by date desc)) - 1 as gap
-      from (select date from ticker_daily_candles
-             where source = any(${SRC}) and date <= '${latest}'::date
-             group by date order by date desc limit 400) d),
-  __LAST_BAR__
-  cik_now as (
-    select distinct on (e.ticker) e.ticker, e.cik from eightk_filings e
-     join last_bar l on l.ticker = e.ticker order by e.ticker, e.filed_at desc),
-  f25 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-           join last_bar l on l.ticker = e.ticker where e.items in ('25','25-NSE') group by e.ticker),
-  i301 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-            join last_bar l on l.ticker = e.ticker
-            where ',' || e.items || ',' like '%,3.01,%' group by e.ticker),
-  i201 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-            join last_bar l on l.ticker = e.ticker
-            where ',' || e.items || ',' like '%,2.01,%' group by e.ticker),
-  i501 as (select e.ticker, min(e.filed_at)::date d from eightk_filings e
-            join last_bar l on l.ticker = e.ticker
-            where ',' || e.items || ',' like '%,5.01,%' group by e.ticker),
-  succ as (
-    select distinct cn.ticker from cik_now cn
-      join last_bar l on l.ticker = cn.ticker
-      join eightk_filings e2 on e2.cik = cn.cik and e2.ticker <> cn.ticker
-     where e2.filed_at::date > l.d
-       and not (length(cn.ticker) >= 3 and e2.ticker like cn.ticker || '%')
-       and not (length(e2.ticker) >= 3 and cn.ticker like e2.ticker || '%')
-       and not (length(cn.ticker) >= 4 and length(e2.ticker) >= 4
-                and left(cn.ticker, 4) = left(e2.ticker, 4))),
-  own as (
-    select l.ticker, b.last_close, b.avg30 from last_bar l
-      cross join lateral (
-        select max(close) filter (where date = l.d) as last_close, avg(volume)::float8 as avg30
-          from (select date, close, volume from ticker_daily_candles
-                 where ticker = l.ticker and source = any(${SRC})
-                 order by date desc limit 30) r) b),
-  f8k as (select e.ticker from eightk_filings e join last_bar l on l.ticker = e.ticker
-           where e.filed_at > now() - interval '120 days' group by e.ticker),
-  f4 as (select i.ticker from insider_trades i join last_bar l on l.ticker = i.ticker
-          where i.filing_date > current_date - 120 group by i.ticker)
-  select l.ticker, coalesce(sg.gap, 999)::int as gap_sessions, own.last_close, own.avg30,
-         ((f25.d is not null and (cn.cik is null or f25.cik is null or f25.cik = cn.cik) and l.d <= f25.d + 20)
-          or (i201.d is not null and (i301.d is not null or i501.d is not null or f25.d is not null)
-              and (cn.cik is null or i201.cik is null or i201.cik = cn.cik) and l.d <= i201.d + 20)
-          or (i301.d is not null and (cn.cik is null or i301.cik is null or i301.cik = cn.cik)
-              and l.d <= i301.d + 20)) as delist_signal,
-         (sc.ticker is not null) as symbol_changed,
-         (f8k.ticker is not null or f4.ticker is not null) as issuer_filing
-    from last_bar l
-    left join succ sc on sc.ticker = l.ticker
-    left join own on own.ticker = l.ticker
-    left join sessions sg on sg.date = l.d
-    left join cik_now cn on cn.ticker = l.ticker
-    left join f25 on f25.ticker = l.ticker
-    left join i301 on i301.ticker = l.ticker
-    left join i201 on i201.ticker = l.ticker
-    left join i501 on i501.ticker = l.ticker
-    left join f8k on f8k.ticker = l.ticker
-    left join f4 on f4.ticker = l.ticker`;
+// ⚠️ THE TEXT COMES FROM THE SHIPPED BUILDER, NOT FROM A COPY WRITTEN HERE. The copy that used to
+// stand in this file was VALID while the production query was not: it ordered the CTEs differently,
+// so the missing comma that made the rebuild unparseable did not exist in the version being
+// benchmarked. A benchmark of a reconstruction measures the reconstruction.
+//
+// ⚠️ BOTH SHAPES ARE MEASURED, because the first one was a mistake this benchmark found. Asking SQL
+// which tickers have no current bar means grouping the whole table by ticker: a parallel sequential
+// scan of 9.55M rows / 1,445 MB, 123,088 buffer reads, 1,270 ms, every rebuild, to identify 421
+// names the rebuild already holds in memory.
+const allT = (await s.query('select distinct ticker from ticker_daily_candles')).map((r) => r.ticker);
+const priced = new Set((await s.query(`
+  select ticker from ticker_daily_candles where source = any(${SRC}) and date = '${latest}'::date`))
+  .map((r) => r.ticker));
+const candidates = allT.filter((t) => !priced.has(t));
+const STALENESS = buildStaleCandlesQuery({ sessionDate: latest, candidates });
+const STALENESS_SCAN = buildStaleCandlesQuery({ sessionDate: latest, candidates: null });
 
 // The previous-average read, bounded to the staleness set.
 const PREV_AVG = `
@@ -197,8 +134,6 @@ for (let i = 0; i < CHUNKS; i++) {
 }
 const phase2 = report('PHASE: technicals chunks — CHEAPENED by PR #12', await compare(techCases));
 
-const STALENESS = STALENESS_TPL.replace('__LAST_BAR__', BOUNDED_LAST_BAR);
-const STALENESS_SCAN = STALENESS_TPL.replace('__LAST_BAR__', SCANNING_LAST_BAR);
 const phase3 = report('PHASE: staleness + previous average — ADDED by this correction', await compare([
   ['staleness (full scan — rejected)', STALENESS_SCAN],
   ['staleness (bounded — shipped)', STALENESS],

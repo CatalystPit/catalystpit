@@ -28,6 +28,7 @@ import { isSicDescription } from './sic-descriptions.mjs';
 import { resolveClassifications, secTickerIndex } from './market/sec-classification.mjs';
 import { sessionVolume } from './market/session-volume.mjs';
 import { classifyStaleness, resolveSessionFacts, summariseStaleness } from './market/volume-staleness.mjs';
+import { buildStaleCandlesQuery, staleRowToSignals } from './market/stale-candles.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
 import { sicToMarketSector } from './market-taxonomy.mjs';
 import { isRenderableTicker } from './security-identity.mjs';
@@ -1512,119 +1513,18 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const prevVol = new Map();
   const staleCandidates = poly ? candleTickers.filter((t) => !poly.map.has(t)) : [];
   if (poly && staleCandidates.length) {
-    const staleRows = await db.execute(sql`
-      with sessions as (
-        select date, (row_number() over (order by date desc)) - 1 as gap
-          from (select date from ticker_daily_candles
-                 where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date <= ${poly.date}::date
-                 group by date order by date desc limit 400) d),
-      -- The candidate list is passed in, so this is 421 primary-key lookups and not a scan of 9.55
-      -- million rows. The HAVING still stands: a ticker whose only candles are unlicensed has no
-      -- licensed max(date) at all and must not be judged as if it had one.
-      last_bar as (
-        select c.ticker, max(c.date) as d
-          from ticker_daily_candles c
-         where c.ticker = any(${sql.raw(textArrayLiteral(staleCandidates))})
-           and c.source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
-         group by c.ticker
-        having max(c.date) < ${poly.date}::date),
-      -- ⚠️ THE CIK BEHIND THE TICKER TODAY, so a reassigned symbol cannot inherit the previous
-      -- issuer's delisting. A ticker's filing history is not the security's history.
-      cik_now as (
-        select distinct on (e.ticker) e.ticker, e.cik from eightk_filings e
-         join last_bar l on l.ticker = e.ticker order by e.ticker, e.filed_at desc),
-      -- ⚠️ ONE PASS PER ITEM CODE, DATED. The items column is a CSV, so the comma-wrapped match is
-      -- what distinguishes item 3.01 from 13.01 or 3.012; the IN test picks up the Form 25 row the
-      -- ingester writes with the form type in place of items.
-      f25 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-               join last_bar l on l.ticker = e.ticker where e.items in ('25','25-NSE') group by e.ticker),
-      i301 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-                join last_bar l on l.ticker = e.ticker
-                where ',' || e.items || ',' like '%,3.01,%' group by e.ticker),
-      i201 as (select e.ticker, min(e.filed_at)::date d, max(e.cik) cik from eightk_filings e
-                join last_bar l on l.ticker = e.ticker
-                where ',' || e.items || ',' like '%,2.01,%' group by e.ticker),
-      i501 as (select e.ticker, min(e.filed_at)::date d from eightk_filings e
-                join last_bar l on l.ticker = e.ticker
-                where ',' || e.items || ',' like '%,5.01,%' group by e.ticker),
-      -- ⚠️ HAS THIS SYMBOL BEEN REPLACED? The same CIK filing under a DIFFERENT ticker after this
-      -- ticker's last bar is a symbol change: FULC continues as SLTE, TGL as TSGB, INDV as SUPN. 33
-      -- of the stale securities on 2026-12-19, and the single largest root cause behind what used to
-      -- be called an "ingestion failure".
-      --
-      -- ⚠️ A SHARE CLASS IS NOT A SUCCESSOR, and that is the whole guard below. One CIK covers the
-      -- common, the warrants and the preferreds — LUCY/LUCYW, DGICA/DGICB, CHSCL/CHSCP, nine such
-      -- pairs trading today — so without it a warrant's 8-K would retire the common over a two-day
-      -- vendor gap. A prefix relationship or a shared four-character stem is therefore refused.
-      -- It costs precision on bankruptcy and foreign re-tickers (KPTI→KPTIQ, YHNA→YHNAF), which keep
-      -- the same stem; those reach the same published outcome through the gap test, under a less
-      -- specific reason. Measured: zero of the 14,097 securities trading today match this rule.
-      succ as (
-        select distinct cn.ticker from cik_now cn
-          join last_bar l on l.ticker = cn.ticker
-          join eightk_filings e2 on e2.cik = cn.cik and e2.ticker <> cn.ticker
-         where e2.filed_at::date > l.d
-           and not (length(cn.ticker) >= 3 and e2.ticker like cn.ticker || '%')
-           and not (length(e2.ticker) >= 3 and cn.ticker like e2.ticker || '%')
-           and not (length(cn.ticker) >= 4 and length(e2.ticker) >= 4
-                    and left(cn.ticker, 4) = left(e2.ticker, 4))),
-      f8k as (select e.ticker from eightk_filings e join last_bar l on l.ticker = e.ticker
-               where e.filed_at > now() - interval '120 days' group by e.ticker),
-      f4 as (select i.ticker from insider_trades i join last_bar l on l.ticker = i.ticker
-              where i.filing_date > current_date - 120 group by i.ticker)
-      -- ⚠️ LIQUIDITY JUDGED FROM THE SECURITY'S OWN BARS, NOT FROM screener_stocks. The policy below
-      -- nulls avg_vol for exactly these securities, so reading liquidity back out of the table would
-      -- make each one invisible to the alarm on the run AFTER the first run flagged it. Its own last
-      -- close and its own 30-session average cannot be cleared by anything this code does.
-      own as (
-        select l.ticker, b.last_close, b.avg30
-          from last_bar l
-          cross join lateral (
-            select max(close) filter (where date = l.d) as last_close, avg(volume)::float8 as avg30
-              from (select date, close, volume from ticker_daily_candles
-                     where ticker = l.ticker and source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
-                     order by date desc limit 30) r) b)
-      select l.ticker,
-             coalesce(sg.gap, 999)::int as gap_sessions,
-             own.last_close, own.avg30,
-             -- ⚠️ EVIDENCE OF REMOVAL, NOT THE PRESENCE OF AN ITEM CODE. Every branch needs a DATE and
-             -- the security's bars must have stopped around it: bars continuing more than twenty days
-             -- past a 3.01 ARE a cured deficiency or an exchange transfer, and bars continuing past a
-             -- 2.01 are the signature of the acquirer rather than the target. 2.01 alone is never
-             -- enough — it covers selling a factory. Measured: the undated LIKE rule called 99
-             -- securities delisted where 88 could be evidenced.
-             (
-                  (f25.d is not null and (cn.cik is null or f25.cik is null or f25.cik = cn.cik)
-                   and l.d <= f25.d + 20)
-               or (i201.d is not null and (i301.d is not null or i501.d is not null or f25.d is not null)
-                   and (cn.cik is null or i201.cik is null or i201.cik = cn.cik)
-                   and l.d <= i201.d + 20)
-               or (i301.d is not null and (cn.cik is null or i301.cik is null or i301.cik = cn.cik)
-                   and l.d <= i301.d + 20)
-             ) as delist_signal,
-             (sc.ticker is not null) as symbol_changed,
-             (f8k.ticker is not null or f4.ticker is not null) as issuer_filing
-        from last_bar l
-        left join succ sc on sc.ticker = l.ticker
-        left join own on own.ticker = l.ticker
-        left join sessions sg on sg.date = l.d
-        left join cik_now cn on cn.ticker = l.ticker
-        left join f25 on f25.ticker = l.ticker
-        left join i301 on i301.ticker = l.ticker
-        left join i201 on i201.ticker = l.ticker
-        left join i501 on i501.ticker = l.ticker
-        left join f8k on f8k.ticker = l.ticker
-        left join f4 on f4.ticker = l.ticker`);
-    for (const r of (staleRows.rows ?? staleRows)) {
-      staleByT.set(r.ticker, {
-        gapSessions: Number(r.gap_sessions),
-        delistSignal: r.delist_signal === true,
-        symbolChanged: r.symbol_changed === true,
-        issuerFiling: r.issuer_filing === true,
-        lastClose: r.last_close == null ? null : Number(r.last_close),
-        avg30: r.avg30 == null ? null : Number(r.avg30),
-      });
-    }
+    // ⚠️ THE QUERY LIVES IN market/stale-candles.mjs AND NOWHERE ELSE, because the copy that used to
+    // stand here was INVALID SQL and every test passed. Its f4 CTE ended `group by i.ticker)` and the
+    // next CTE opened with no comma between them — `syntax error at or near "own"` — so this rebuild
+    // would have thrown on its first statement. The monitor, the audit and the benchmark each ran a
+    // hand-written reconstruction of the same query against a real database and all three were green,
+    // because a reconstruction is a different query; the benchmark's copy even ordered the CTEs
+    // differently, which is precisely why it parsed. scripts/verify-stale-candles-sql.mjs now puts
+    // THIS text through the planner and asserts that no caller keeps a second copy.
+    const staleRows = await db.execute(sql.raw(
+      buildStaleCandlesQuery({ sessionDate: poly.date, candidates: staleCandidates })));
+    // Shared with the monitor and the audit, so a column rename cannot mean three different things.
+    for (const r of (staleRows.rows ?? staleRows)) staleByT.set(r.ticker, staleRowToSignals(r));
     // ⚠️ THE AVERAGE THAT MAY BE PRESERVED IS THE ONE ALREADY STORED, never a recomputed one:
     // recomputing over a window whose latest sessions are missing would change the number while
     // presenting it as unchanged.
@@ -2075,7 +1975,13 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // the alarm has to be legible from /api/health without a local experiment. The cron route records
   // it as its own heartbeat so "the rebuild ran" and "nothing it published is stale" stay separate
   // facts — a rebuild can succeed completely and still be publishing a security that stopped trading.
-  const staleness = summariseStaleness(staleSeen);
+  // ⚠️ THE SECOND ARGUMENT IS THE DIFFERENCE BETWEEN "CLEAN" AND "NOT CHECKED". Without a snapshot
+  // nothing was classified, so an empty `staleSeen` means the check never happened — not that every
+  // security is current. Reporting that as a success would put a green clock on the exact run where
+  // the product is most likely to be serving stale figures.
+  const staleness = summariseStaleness(staleSeen, poly
+    ? { ran: true }
+    : { ran: false, reason: 'the licensed EOD read returned no session' });
   if (!staleness.ok) console.log(`[screener] STALE SECURITIES: ${staleness.note}`);
   return {
     universe: tickers.length, upserts, pruned, technicals: tech.size, metaWithheld, fundWithheld,
