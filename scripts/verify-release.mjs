@@ -99,6 +99,12 @@ const CHECKS = [
     label: 'a verified symbol seeds its own history', script: 'verify-seed-new-tickers.mjs', db: true, vendor: true },
   { group: 4, kind: 'live', fast: true, name: 'pipelines',
     label: 'every tracked job has a schedule and a heartbeat', script: 'verify-pipelines.mjs' },
+  { group: 4, kind: 'live', fast: false, name: 'launch-integrity',
+    label: 'pricing, Pro gate and disclosure dates', script: 'verify-launch-integrity.mjs' },
+  { group: 4, kind: 'live', fast: false, name: 'evidence-consensus-audit',
+    label: 'consensus board access and publication', script: 'verify-evidence-consensus-audit.mjs' },
+  { group: 4, kind: 'live', fast: false, name: 'insider-officer-role',
+    label: 'officer role resolution and relation flags', script: 'verify-insider-officer-role.mjs' },
   { group: 4, kind: 'live', fast: false, name: 'monitoring',
     label: '/api/health reports per-job state', script: 'verify-monitoring.mjs' },
 

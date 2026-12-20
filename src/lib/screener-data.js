@@ -46,7 +46,7 @@ import {
   irreconcilableSql, netSql, valueWithheldSql,
 } from './insider-price-sanity.mjs';
 // Economic identity: several affiliated filers may disclose one transaction. See its own module.
-import { econDuplicatesSql } from './insider-economic-identity.mjs';
+import { econDuplicatesSql, economicRankSql } from './insider-economic-identity.mjs';
 import { captureFundamentalSnapshot } from './fundamental-snapshot';
 
 // Populates the screener_stocks universe from data we ALREADY own (no external provider):
@@ -1150,7 +1150,13 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
            bool_or(upper(w.action) = 'SELL')                                   as sell
       from (
         select t.ticker, t.action, t.total_value, t.executive,
-               ${sql.raw(irreconcilableSql('t', 'ref'))} as irreconcilable
+               ${sql.raw(irreconcilableSql('t', 'ref'))} as irreconcilable,
+               -- ⚠️ EMITTED HERE TOO, OR THE SHARED NET CANNOT SEE IT. netSql and sideTotalSql now read
+               -- w.econ_dup, and an inner select that builds irreconcilable by hand without also
+               -- emitting the rank fails with "column w.econ_dup does not exist" — which is what the
+               -- write-path harness caught. Two hand-written inner selects remain in the codebase and
+               -- both must carry both columns; everything else uses gatedTradesSql, which carries them.
+               ${sql.raw(economicRankSql('t'))}
           from insider_trades t
           -- ⚠️ LEFT JOIN: no licensed close must never mean no insider history. A security we hold no
           -- candle for yields a null reference, the comparison is not made, and the row is published

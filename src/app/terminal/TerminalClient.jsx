@@ -1,5 +1,6 @@
 'use client';
 import React from 'react';
+import { PRO_PRICE_USD } from '../../lib/pro-benefits.mjs';
 import ErrorState from '../../components/ErrorState';
 import {
   cursorFor, moveRect, applyResize, findSharedEdge, resizeStrips, isResizeHandle,
@@ -1673,7 +1674,12 @@ export default function TerminalClient() {
           <div style={{ background: C.white, border: `1px solid ${C.greenBorder}`, borderRadius: 10, padding: '40px 24px', textAlign: 'center' }}>
             <div style={{ fontSize: 18, fontWeight: 700, color: C.ink, marginBottom: 8 }}>The Terminal is a Pro feature</div>
             <div style={{ fontSize: 14, color: C.muted, maxWidth: 440, margin: '0 auto 18px' }}>A movable trading workspace with a live halt scanner, chart, movers and catalysts, arranged your way.</div>
-            <button onClick={() => startCheckout()} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 6, padding: '12px 26px', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: "'DM Sans',sans-serif" }}>Start Pro · $20/month</button>
+            {/* ⚠️ THE PRICE IS READ, NOT TYPED. This button said "$20/month" — the price before PR #14 —
+                on a live surface, while checkout charged $9.99. A customer clicking it was quoted one
+                figure and billed another, which is the exact failure the checkout verification was
+                added to prevent, reintroduced one layer up by a hard-coded string. PRO_PRICE_USD is
+                the single authority; a typed amount survives a price change and starts lying. */}
+            <button onClick={() => startCheckout()} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 6, padding: '12px 26px', fontSize: 14, fontWeight: 600, cursor: 'pointer', fontFamily: "'DM Sans',sans-serif" }}>{`Start Pro · $${PRO_PRICE_USD}/month`}</button>
             <PlanTerms interval="monthly" />
           </div>
         ) : (

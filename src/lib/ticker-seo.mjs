@@ -31,6 +31,8 @@ import { LICENSED_CANDLE_SOURCES_SQL, LICENSED_META_SOURCES } from './licensing/
 import {
   MAX_RECONCILABLE_PRICE_RATIO, irreconcilableSql, netSql, valueWithheldSql,
 } from './insider-price-sanity.mjs';
+// The shared net reads w.econ_dup, so this hand-written inner select must emit it as well.
+import { economicRankSql } from './insider-economic-identity.mjs';
 // ⚠️ THE ROW-VISIBILITY PREDICATE IS IMPORTED, NOT RETYPED HERE, and this is the fourth consumer of
 // it rather than a fourth copy. /ticker/[symbol]/insiders, the sitemap's bulk list and the canonical
 // page's link gate all ask different questions of the same set of filings, and this statement now
@@ -260,7 +262,12 @@ export const BUNDLE_SQL = `
                    -- far from the market — Musk's Tesla exercise is $23.34 against a $404.66 close.
                    -- Judging those rows withheld $7.09bn that was genuinely paid. Mirrors
                    -- isMarketPriced in insider-price-sanity.mjs, which the view applies per row.
-                   ${irreconcilableSql('t', 'ref')} as irreconcilable
+                   ${irreconcilableSql('t', 'ref')} as irreconcilable,
+                   -- ⚠️ AND THE ECONOMIC RANK, because the shared net reads w.econ_dup. A ticker page
+                   -- that counted an affiliated filer's restatement of the same block would disagree
+                   -- with the aggregate that no longer does — which is the drift this whole file's
+                   -- import exists to prevent.
+                   ${economicRankSql('t')}
               from insider_trades t
               -- left join for the same reason as insider_recent: no licensed close must never mean
               -- no insider history.
