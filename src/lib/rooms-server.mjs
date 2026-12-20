@@ -340,11 +340,11 @@ const cachedMarketPerformance = unstable_cache(
     const { heatmapBoard, compactRows } = await import('./heatmap/heatmap-store');
     const { sectorSummary, sectorNarrative } = await import('./heatmap/sector-summary.mjs');
     const { DEFAULT_TIMEFRAME } = await import('./heatmap/heatmap-window.mjs');
-    const { DEFAULT_UNIVERSE, universeLimit } = await import('./heatmap/heatmap-universe.mjs');
+    const { universeLimit } = await import('./heatmap/heatmap-universe.mjs');
 
     const board = await heatmapBoard({
       timeframe: DEFAULT_TIMEFRAME,
-      limit: universeLimit(DEFAULT_UNIVERSE),
+      limit: universeLimit('top500'),
     });
     if (!board?.rows?.length) return null;
 

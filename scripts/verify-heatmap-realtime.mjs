@@ -212,7 +212,7 @@ L('=== NOTHING ELSE ABOUT THE BOARD MOVED ===');
   ok('the row still carries the completed-session volume', /volume: l\?\.volume \?\? null/.test(storeCode));
   ok('no RVOL or VWAP appears', !/rvol|vwap/i.test(storeCode + routeCode));
 
-  ok('the universe is unchanged', /heatmapUniverse\(limit\)/.test(storeCode));
+  ok('live and completed-session paths use the same named universe', /const universe = await heatmapUniverse\(limit, index\)/.test(storeCode) && /intradayPrices\(tickers, \{ realtime, timeframe, limit: snapshotLimit/.test(storeCode));
   ok('the baseline session is unchanged', /baselineSession|anchorDateFor/.test(storeCode));
   ok('the quality gates still run', /returnBlocked\(quality\.get/.test(storeCode));
   ok('the market-cap ordering is untouched', !/marketCap/.test(

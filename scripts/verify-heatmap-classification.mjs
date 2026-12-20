@@ -49,9 +49,9 @@ ok('the eligible test reads all three copies of the asset type',
   /coalesce\(s\.asset_type,\s*a\.asset_type,\s*m\.asset_type\)/.test(RESOLVED_ASSET_TYPE_SQL));
 ok('a known non-equity type is excluded',
   HEATMAP_ELIGIBLE_SQL.includes(TRADEABLE_ASSET_TYPES_SQL));
-ok('an UNKNOWN type is still admitted',
-  mut('strictnull') ? false : /is null or/.test(HEATMAP_ELIGIBLE_SQL),
-  'the documented rule is "excluded when we KNOW it is not an operating company"');
+ok('an UNKNOWN type is NOT admitted by a size-ranked board',
+  mut('allowunknown') ? false : !/is null or/.test(HEATMAP_ELIGIBLE_SQL),
+  'FNMFO is preferred stock, not a $19.69T operating company');
 ok('the type list is Stock and ADRC', TRADEABLE_ASSET_TYPES.join(',') === 'Stock,ADRC');
 ok('the SQL literal matches the list',
   TRADEABLE_ASSET_TYPES.every((t) => TRADEABLE_ASSET_TYPES_SQL.includes(`'${t}'`)));

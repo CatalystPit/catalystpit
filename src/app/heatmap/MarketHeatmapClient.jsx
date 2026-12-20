@@ -11,7 +11,7 @@ import { isRealtime } from '../../lib/entitlement-rules.mjs';
 import HeatmapConstituents from './HeatmapConstituents';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import {
-  DEFAULT_UNIVERSE, availableUniverses, universeById,
+  DEFAULT_UNIVERSE, availableUniverses, universeById, isIndexUniverse,
   ALL_SECTORS, SECTOR_OTHER, sectorOptions, filterBySector,
   mostActive,
 } from '../../lib/heatmap/heatmap-universe.mjs';
@@ -323,7 +323,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
   // chips keep using the selected one, because those describe intent rather than data.
   const shownTimeframe = data?.timeframe || timeframe;
   const shownUniverse = data?.universe || universe;
-  const boardName = shownUniverse === 'all' ? 'All eligible securities' : (universeById(shownUniverse)?.label || 'Selected universe') + ' by market cap';
+  const boardName = isIndexUniverse(shownUniverse) ? universeById(shownUniverse).label : (universeById(shownUniverse)?.label || 'Selected universe') + ' by market cap';
   const scale = scaleFor(shownTimeframe);
   const drillSector = (id) => {
     setSector(id);
@@ -576,7 +576,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
         </div>
 
         <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap',margin:'5px 0 6px',fontSize:12,color:C.muted}} {...NO_ADS}>
-          <strong style={{color:C.ink}}>{boardName} · {shownTimeframe}{sector !== ALL_SECTORS ? ` · ${sector}` : ''}</strong>
+          <strong style={{color:C.ink}}>{boardName} · {shownTimeframe}{data?.membership?.stale ? ' · Membership review overdue' : ''}{sector !== ALL_SECTORS ? ` · ${sector}` : ''}</strong>
           <div aria-label={`Return color scale from minus ${scale} to plus ${scale} percent`} style={{display:'flex',gap:2,alignItems:'center',flexWrap:'wrap'}}>
             {[-scale,-scale/2,0,scale/2,scale].map(v=><span key={v} style={{background:heatColor(v,scale),color:'#fff',fontSize:10,fontWeight:700,padding:'4px 6px',borderRadius:3}}>{v>0?'+':''}{v}%</span>)}
             <span style={{fontSize:10,marginLeft:5}}>Gray = unavailable</span>
@@ -682,6 +682,16 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
           </div>
         )}
 
+        {data?.membership && <div data-heatmap-membership style={{fontSize:12,color:C.muted,margin:'0 0 10px',lineHeight:1.5}}>
+          {data.membership.representedCompanies} of {data.membership.expectedCompanies} index companies represented
+          {' · '}{data.membership.expectedSecurities} constituent securities. Share classes are grouped to avoid counting issuer market cap twice.
+          {' '}<a href={data.membership.source} target="_blank" rel="noreferrer" style={{color:C.green}}>Membership reference</a>
+          {' '}reviewed {longDay(data.membership.reviewedAt)} (public reference, CC BY-SA 4.0).
+          {data.membership.changeSource && <> <a href={data.membership.changeSource} target="_blank" rel="noreferrer" style={{color:C.green}}>Changes effective {longDay(data.membership.effectiveAt)}</a>.</>}
+          {' '}Tile sizes and sector summaries use full company market caps, not official index weights or index returns.
+          {data.membership.missingCompanies.length>0 && <> Missing market cap or classification for {data.membership.missingCompanies.join(', ')}.</>}
+          {data.membership.stale && <> Membership review overdue; this is the last reviewed list, not confirmed current membership.</>}
+        </div>}
         <HeatmapConstituents key={shownUniverse+'|'+shownTimeframe+'|'+sector} rows={rows} timeframe={shownTimeframe}
           title={sector === ALL_SECTORS ? 'Selected' : sector} boardName={boardName}
           open={showConstituents} onToggle={()=>setShowConstituents(v=>!v)} />

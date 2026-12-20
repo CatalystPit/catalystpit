@@ -2,7 +2,7 @@ import { auth } from '@clerk/nextjs/server';
 import { callerHasRealtime } from '../../../../lib/entitlements';
 import { heatmapBoard, compactRows } from '../../../../lib/heatmap/heatmap-store';
 import { isTimeframe, DEFAULT_TIMEFRAME, TIMEFRAMES } from '../../../../lib/heatmap/heatmap-window.mjs';
-import { universeLimit, DEFAULT_UNIVERSE, UNIVERSES } from '../../../../lib/heatmap/heatmap-universe.mjs';
+import { universeLimit, resolveUniverseId, UNIVERSES } from '../../../../lib/heatmap/heatmap-universe.mjs';
 import { coalesce } from '../../../../lib/market/refresh-policy.mjs';
 import { SNAPSHOT_FRESH_MS } from '../../../../lib/heatmap/heatmap-realtime.mjs';
 
@@ -53,7 +53,7 @@ export async function GET(request) {
   try {
     const sp = new URL(request.url).searchParams;
     const timeframe = isTimeframe(sp.get('timeframe')) ? sp.get('timeframe') : DEFAULT_TIMEFRAME;
-    const universe = sp.get('universe') || DEFAULT_UNIVERSE;
+    const universe = resolveUniverseId(sp.get('universe'));
     const limit = universeLimit(universe);
 
     // Whether the CALLER is asking on the entitled URL. This decides the cache header only — see
@@ -84,8 +84,8 @@ export async function GET(request) {
     //
     // ⚠️ WHAT IS SHARED IS THE HEATMAP'S NUMERATOR, IN ITS OWN NAMESPACE — not /api/quotes. That
     // route still refuses to store an entitled quote, and this changes nothing about it.
-    const board = await coalesce(`heatmap:${timeframe}:${limit}:${realtime ? 'rt' : 'eod'}`,
-      () => heatmapBoard({ timeframe, limit, realtime }));
+    const board = await coalesce(`heatmap:${timeframe}:${universe}:${limit}:${realtime ? 'rt' : 'eod'}`,
+      () => heatmapBoard({ timeframe, limit, universeId: universe, realtime }));
 
     // ⚠️ FRESHNESS IS WHAT THE BOARD ACTUALLY CONTAINS, NOT WHAT THE VIEWER IS ENTITLED TO. An
     // entitled reader whose quote feed returned nothing usable is looking at completed-session
@@ -108,7 +108,7 @@ export async function GET(request) {
     const snapshotStale = open && Number.isFinite(snapAge) && snapAge > SNAPSHOT_FRESH_MS;
 
     return Response.json({
-      timeframe, universe, asOf: board.asOf,
+      timeframe, universe, asOf: board.asOf, membership: board.membership ?? null,
       // What the percentages are measured FROM. A reader comparing against another site needs this
       // more than anything else on the page.
       baselineDate: board.baselineDate,

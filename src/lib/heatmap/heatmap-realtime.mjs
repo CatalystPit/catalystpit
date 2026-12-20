@@ -71,7 +71,8 @@ const PREFIX = NS ? `cp:hm:${NS}` : 'cp:hm';
 /** True when this process is namespaced away from production. Exported so probes can assert it. */
 export const kvNamespace = () => NS || null;
 
-export const snapshotKey = (limit) => `${PREFIX}:rt:${Number(limit) || 0}`;
+const universeCacheId = value => /^index-(sp500|nasdaq100|dow)-\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : String(Number(value) || 0);
+export const snapshotKey = (limit) => `${PREFIX}:rt:${universeCacheId(limit)}`;
 
 const kv = async (path, body) => {
   if (!KV_URL || !KV_TOKEN) return null;
@@ -161,7 +162,7 @@ export async function writeSnapshot(limit, prices, { provider = 'tiingo', calcul
  * blocks it. Failing to ACQUIRE is not an error — it means somebody else is already doing the work.
  */
 export const REBUILD_LOCK_SEC = 30;
-export const lockKey = (limit) => `${PREFIX}:rt:lock:${Number(limit) || 0}`;
+export const lockKey = (limit) => `${PREFIX}:rt:lock:${universeCacheId(limit)}`;
 
 export async function acquireRebuildLock(limit) {
   // SET NX: succeeds only if absent, so exactly one caller wins.

@@ -1,16 +1,9 @@
 // WHICH SECURITIES ARE ON THE BOARD, and who leads it.
 //
-// THE RULE THIS FILE EXISTS TO ENFORCE: a universe is only offered when its membership is actually
-// KNOWN. We can rank by market capitalisation because we store market capitalisation. We cannot
-// offer "S&P 500" because we do not hold its constituent list, and labelling the top 500 names by
-// market cap as the S&P 500 would be a fabrication a reader could act on — the index is a committee's
-// selection, not a size ranking, and the two differ by dozens of names.
-//
-// So unavailable universes are DECLARED, with the reason, rather than silently omitted. That is the
-// architecture hook: when a constituent source is licensed, an entry flips to available and the page
-// gains a control without any other change.
-//
+// A named index is sourced membership, never a market-cap ranking. The shared dated reference
+// controls the heatmap and screener, and coverage is disclosed whenever data is missing.
 // Pure: no database, no network.
+import { isIndexUniverse } from "../index-membership.mjs";
 
 /**
  * WHAT COUNTS AS A SECURITY ON A MARKET HEATMAP.
@@ -85,9 +78,9 @@ export const isTradeableAssetType = (t) => TRADEABLE_ASSET_TYPES.includes(t);
  * warrants, units, preferreds, rights and funds — and they were carrying almost all of the missing
  * sector weight, because an instrument that is not a company has no sector to find.
  *
- * ⚠️ THE PERMISSIVE `is null` SURVIVES, DELIBERATELY. The rule is still "admitted when we do not
- * know": what changed is that we now ask all three copies before concluding we do not know, so
- * `null` means no venue row and no rebuilt row rather than one stale column being empty.
+ * Unknown asset type is no longer sufficient for a size-ranked board. FNMFO (preferred stock)
+ * entered Top 100 at a bogus $19.69T because there was no asset classification. Only affirmative
+ * common stock/ADR classification qualifies outside an explicitly sourced index membership.
  *
  * Both the board's query and the health probe that alarms on it use these literals, so the alarm
  * cannot drift away from the population it protects — which is exactly how 113 unclassified
@@ -103,62 +96,28 @@ export const TRADEABLE_ASSET_TYPES_SQL =
   `ARRAY[${TRADEABLE_ASSET_TYPES.map((t) => `'${t}'`).join(',')}]::text[]`;
 
 /**
- * The board's membership test: a known non-equity type is out, everything else is in.
+ * The legacy size-ranked board admits only affirmatively classified common equity/ADR.
  *
  * One expression, used by the query that draws the board AND by the probe that alarms on it.
  */
 export const HEATMAP_ELIGIBLE_SQL =
-  `(${RESOLVED_ASSET_TYPE_SQL} is null or ${RESOLVED_ASSET_TYPE_SQL} = any(${TRADEABLE_ASSET_TYPES_SQL}))`;
+  `(${RESOLVED_ASSET_TYPE_SQL} = any(${TRADEABLE_ASSET_TYPES_SQL}))`;
 
-/**
- * The universes the page can offer.
- *
- * The sizes are chosen from MEASURED market-cap coverage of the eligible universe, so each option is
- * a meaningful slice of the market rather than a round number: 100 = 62%, 300 = 79%, 500 = 87%,
- * 1000 = 94%, 2000 = 98%. "All eligible" is every operating company we can measure.
- *
- * `available: false` IS THE VISIBILITY FLAG, and it means the option is not offered at all.
- *
- * ⚠️ IT USED TO MEAN "SHOW IT DISABLED, WITH THE REASON". That was honest about the product's intent
- * and wrong for the reader: a dropdown whose first job is to pick a size was advertising two entries
- * that could not be picked, each carrying a sentence about data licensing that means nothing to
- * someone choosing between Top 100 and Top 500. Naming a constraint we cannot act on is not
- * transparency, it is noise in a control.
- *
- * The DEFINITIONS stay, with their limits and their descriptions, because the blocker is a licence
- * rather than a design decision — flipping one of these to `available: true` is all it takes to offer
- * it again, and every consumer below already reads the flag.
- */
+// Only published benchmark membership is offered in the heatmap UI. The legacy size IDs are
+// retained for old callers and bookmarks; they are not aliases for an index.
 export const UNIVERSES = Object.freeze([
-  { id: 'top100', label: 'Top 100', available: true, limit: 100, coverage: 62,
-    description: 'The 100 largest operating companies we cover — about 62% of total market cap.' },
-  { id: 'top150', label: 'Top 150', available: true, limit: 150, coverage: 68,
-    description: 'The 150 largest operating companies we cover — about 68% of total market cap.' },
-  { id: 'top300', label: 'Top 300', available: true, limit: 300, coverage: 79,
-    description: 'The 300 largest operating companies we cover — about 79% of total market cap.' },
-  { id: 'top500', label: 'Top 500', available: true, limit: 500, coverage: 87,
-    description: 'The 500 largest operating companies we cover — about 87% of total market cap.' },
-  { id: 'top1000', label: 'Top 1000', available: true, limit: 1000, coverage: 94,
-    description: 'The 1,000 largest operating companies we cover — about 94% of total market cap.' },
-  { id: 'top2000', label: 'Top 2000', available: true, limit: 2000, coverage: 98,
-    description: 'The 2,000 largest operating companies we cover — about 98% of total market cap.' },
-  { id: 'all', label: 'All eligible', available: true, limit: 6000, coverage: 100,
-    description: 'Every operating company with a market capitalisation and a current price. Best used with a sector selected.' },
-  { id: 'sp500', label: 'S&P 500', available: false, limit: 500,
-    description: 'Requires licensed index constituent data. The largest 500 by market cap is NOT the S&P 500.' },
-  { id: 'nasdaq100', label: 'Nasdaq 100', available: false, limit: 100,
-    description: 'Requires licensed index constituent data. Exchange listing alone does not determine membership.' },
+  {id:'sp500',label:'S&P 500',available:true,limit:503,description:'Dated S&P 500 constituents, grouped by company.'},
+  {id:'nasdaq100',label:'Nasdaq-100',available:true,limit:101,description:'Dated Nasdaq-100 constituents, grouped by company.'},
+  {id:'dow',label:'Dow Jones 30',available:true,limit:30,description:'Dated Dow Jones Industrial Average constituents.'},
+  ...[100,150,300,500,1000,2000].map(limit=>({id:'top'+limit,label:'Top '+limit,available:false,legacy:true,limit,description:'Legacy size ranking; not an index.'})),
+  {id:'all',label:'All eligible',available:false,legacy:true,limit:6000,description:'Legacy positively classified equity universe.'},
 ]);
-
-export const DEFAULT_UNIVERSE = 'top500';
-export const universeById = (id) => UNIVERSES.find((u) => u.id === id) || null;
-export const availableUniverses = () => UNIVERSES.filter((u) => u.available);
-
-/** How many rows a universe asks for, defaulting rather than throwing on an unknown or gated id. */
-export function universeLimit(id) {
-  const u = universeById(id);
-  return u && u.available ? u.limit : universeById(DEFAULT_UNIVERSE).limit;
-}
+export const DEFAULT_UNIVERSE = 'sp500';
+export const universeById = id => UNIVERSES.find(u=>u.id===id)||null;
+export const availableUniverses = () => UNIVERSES.filter(u=>u.available);
+export function resolveUniverseId(id) { return universeById(id)?.id || DEFAULT_UNIVERSE; }
+export function universeLimit(id) { return universeById(resolveUniverseId(id)).limit; }
+export { isIndexUniverse };
 
 export const SECTOR_OTHER = 'Other';
 export const ALL_SECTORS = '__all__';

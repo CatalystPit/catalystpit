@@ -7,7 +7,7 @@ import { DEFAULT_UNIVERSE, universeLimit, UNIVERSES } from '../../lib/heatmap/he
 
 export const metadata = pageMeta({
   title: { absolute: 'Market Heatmap · US Market Performance by Sector · CatalystPit' },
-  description: 'A market heatmap of the largest US-listed securities, sized by market capitalization and colored by return over one day, week, month or year.',
+  description: 'Explore S&P 500, Nasdaq-100 and Dow Jones stocks by sector, sized by market capitalization and colored by return over one day, week, month or year.',
   path: '/heatmap',
 });
 
@@ -58,7 +58,7 @@ export default async function HeatmapPage() {
   //
   // Settled independently of the board: a movers failure must not cost the heatmap, and vice versa.
   const [board0, initialMovers] = await Promise.all([
-    heatmapBoard({ timeframe: DEFAULT_TIMEFRAME, limit: universeLimit(DEFAULT_UNIVERSE) }).catch(() => null),
+    heatmapBoard({ timeframe: DEFAULT_TIMEFRAME, limit: universeLimit(DEFAULT_UNIVERSE), universeId: DEFAULT_UNIVERSE }).catch(() => null),
     readMoversRoom().catch(() => null),
   ]);
 
@@ -68,7 +68,7 @@ export default async function HeatmapPage() {
     if (!board) throw new Error('no board');
     const measured = board.rows.filter((r) => r.pct != null).length;
     initial = {
-      timeframe: DEFAULT_TIMEFRAME, universe: DEFAULT_UNIVERSE,
+      timeframe: DEFAULT_TIMEFRAME, universe: DEFAULT_UNIVERSE, membership: board.membership ?? null,
       asOf: board.asOf, baselineDate: board.baselineDate, anchorDate: board.anchorDate ?? null,
       // ⚠️ THIS FIRST PAINT IS ALWAYS END-OF-DAY, AND THAT IS NOW A DELIBERATE COMPROMISE RATHER
       // THAN THE WHOLE TRUTH. The page is statically cached (revalidate below) and has no session,
