@@ -1,6 +1,8 @@
 'use client';
 import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
 import ChartGrid from './ChartGrid';
+import ScreenEvidence, { EvidenceButton } from './ScreenEvidence';
+import { evidenceCriteria } from '../../lib/screener-evidence.mjs';
 import ErrorState from '../../components/ErrorState';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
@@ -281,17 +283,14 @@ function PublishedScreens({ data, bindHover }) {
 
       <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px' }}>
         <h3 style={{ fontSize: 12, fontWeight: 700, color: C.ink, margin: '0 0 6px' }}>
-          Screens that need an account
+          More disclosure research
         </h3>
         <p style={{ margin: 0, fontSize: 11.5, color: C.muted, fontWeight: 300, lineHeight: 1.6 }}>
-          Screening the whole universe by our ninety-day insider, congressional and institutional
-          flow is part of CatalystPit Pro, so those screens are not published here. The underlying
-          research is free to read, filing by filing:{' '}
+          Screen insider, congressional and institutional disclosures using the Presets above, without an account. Read the underlying research filing by filing:{' '}
           <a href="/insiders" style={{ color: C.green }}>insider buying and selling</a>,{' '}
           <a href="/politicians" style={{ color: C.green }}>congressional stock trades</a>,{' '}
           <a href="/institutions" style={{ color: C.green }}>13F institutional holdings</a> and{' '}
-          <a href="/heatmap" style={{ color: C.green }}>sector performance</a>. Every preset is also
-          in the Presets control above, where you can run it yourself.
+          <a href="/heatmap" style={{ color: C.green }}>sector performance</a>. 
         </p>
       </div>
     </section>
@@ -394,6 +393,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // paints over these values per viewer after hydration, so an entitled reader sees exactly what
   // they are entitled to and a shared cache holds only the closing basis.
   const [data, setData] = useState(initialData);
+  const [dataQuery, setDataQuery] = useState(initialData ? DEFAULT_QUERY : null);
+  const [evidenceTicker, setEvidenceTicker] = useState(null);
   // ⚠️ NOT `useState(true)` WHEN THE SERVER ALREADY ANSWERED — fifty rows replaced by skeletons for
   // the length of one fetch is a visible regression paid for an invisible gain.
   const [loading, setLoading] = useState(!initialData);
@@ -502,7 +503,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         if (j?.error || !Array.isArray(j?.rows)) throw Error('screener unavailable');
         const corrected = lastValidPage(page, j.total, j.pageSize || 50);
         if (page !== corrected) { replaceNext.current = true; setPage(corrected); return; }
-        setData(j); setLoadError(false);
+        setData(j); setDataQuery(qs); setLoadError(false);
       } catch {
         if (signal.aborted) return;
         setData({ rows: [], total: 0 }); setLoadError(true);
@@ -599,6 +600,14 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
     if (Object.hasOwn(COL, field) && !cols.includes(field)) cols.push(field);
   }
   const ignored = [...new Set([...(data?.droppedFilters || []), ...Object.keys(filters).filter(k => meta && !meta[k]?.available)])];
+  const criteria = evidenceCriteria(filters, ignored);
+  // A query change can render before its fetch effect starts. Never explain the previous
+  // result using new cutoffs, and always read the original row (not the quote overlay).
+  const canExplain = dataQuery === qs && !loading && !loadError && !linkError &&
+    criteria.some(c => c.key !== 'assetType');
+  const evidenceIndex = canExplain ? rows.findIndex(r => r.ticker === evidenceTicker) : -1;
+  useEffect(() => { setEvidenceTicker(null); }, [qs, data, loading, linkError]);
+
   const groupsToShow = activeCat === 'All' ? REAL_CATS : [activeCat];
 
   const chipLabel = (key, cond) => {
@@ -665,9 +674,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               the label was wrong, which is indistinguishable from the data being wrong. Now the
               control says which order was actually applied. */}
           {data?.sortRefused && (
-            <span title="Ranking by this column is a Pro feature. These results are ordered by market cap."
+            <span title="The requested ranking is unavailable. These results are ordered by market cap."
               style={{ fontSize: 10, color: C.muted, border: `1px solid ${C.border}`, borderRadius: 4, padding: '3px 7px', whiteSpace: 'nowrap' }}>
-              ordered by Mkt Cap · <a href="/account" style={{ color: C.green, textDecoration: 'none', fontWeight: 600 }}>Pro ranks by this</a>
+              ordered by Mkt Cap
             </span>
           )}
           <input value={ticker} aria-label="Ticker prefix" onChange={(e) => { setPage(0); setTicker(e.target.value.trim().toUpperCase()); }} placeholder="Ticker…" style={{ ...inputStyle, width: 110 }} />
@@ -790,7 +799,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
         <div {...NO_ADS} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
           {view === 'Charts' && !loading && !loadError && rows.length > 0
             ? <ChartGrid key={qs} rows={rows} offset={page * (data?.pageSize || 50)} rank={rank}
-                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String} />
+                rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String}
+                onExplain={canExplain ? setEvidenceTicker : undefined} />
             : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
@@ -826,6 +836,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                           style={{ display: 'flex', alignItems: 'center', gap: 7, color: 'inherit', textDecoration: 'none' }}>
                           <TickerLogo symbol={r.ticker} size={18} />{r.ticker}
                         </a>
+                        {canExplain && <div style={{marginTop:5}}><EvidenceButton ticker={r0.ticker} onClick={setEvidenceTicker} /></div>}
                       </td>
                       {cols.map((ck) => { const c = COL[ck]; const v = r[ck];
                         const color = c.color && typeof v === 'number' ? (v > 0 ? C.green : v < 0 ? C.red : C.text) : C.text;
@@ -867,7 +878,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               — which is a statement about what has been publicly disclosed, not a claim that
               informed money is positioned or that the ticker will outperform. The filter and its
               calculation are unchanged; only the label is. */}
-          Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Descriptive &amp; fundamental filters unlock when a market-data feed is connected. Not investment advice.
+          Live now: Catalyst Pit evidence markers (◆) + price/volume/technicals for our covered universe (short interest, RSI, SMAs, performance). Available filters are enabled; metrics without coverage are marked unavailable. Not investment advice.
         </div>
 
         {/* ⚠️ BELOW THE TOOL, NOT ABOVE IT. Somebody arriving on /screener to screen stocks must
@@ -880,6 +891,12 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
 
       </div>
       )}
+
+      {evidenceIndex >= 0 && <ScreenEvidence row={rows[evidenceIndex]} criteria={criteria}
+        remaining={Object.keys(filters).length - criteria.length}
+        previous={evidenceIndex > 0 ? () => setEvidenceTicker(rows[evidenceIndex - 1].ticker) : null}
+        next={evidenceIndex + 1 < rows.length ? () => setEvidenceTicker(rows[evidenceIndex + 1].ticker) : null}
+        onClose={() => setEvidenceTicker(null)} />}
 
       {/* Hovering a ticker pops a little daily chart. Non-interactive (pointer-events none) so the
           row click still navigates to the stock page. Shared with the Dividend Calendar. */}

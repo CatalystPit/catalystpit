@@ -102,6 +102,8 @@ const CHECKS = [
     label: 'the real rebuild write path, disposable Postgres', script: 'verify-rebuild-write-path.mjs', db: true },
 
   // ── 3. PRODUCT CONSISTENCY ────────────────────────────────────────────────────────────────────
+  { group: 3, kind: 'fixture', fast: true, name: 'screener-evidence',
+    label: 'screener evidence uses stored values and active cutoffs', script: 'verify-screener-evidence.mjs', pure: true },
   { group: 3, kind: 'live', fast: true, name: 'discovery-links',
     label: 'every Market Discovery destination returns its panel rows', script: 'verify-discovery-links.mjs' },
   { group: 3, kind: 'live', fast: true, name: 'screen-links',
@@ -153,6 +155,9 @@ const CHECKS = [
     script: 'verify-news-ticker-filter.mjs', pure: true },
   // ⚠️ THE PREVIEW IN A REAL BROWSER. Overflow needs layout and a signup gate needs rendered text;
   // neither is visible to a fetch of the HTML. Takes the preview URL in PREVIEW_URL.
+  { group: 6, kind: 'preview', fast: false, name: 'screener-evidence-browser',
+    label: 'screener evidence drawer on desktop and mobile',
+    script: 'verify-screener-evidence-browser.mjs', needsEnv: 'PREVIEW_URL' },
   { group: 6, kind: 'preview', fast: false, name: 'preview-viewports',
     label: 'the preview fits 1920/1440/1366/768/390 and gates no research',
     script: 'verify-preview-viewports.mjs', needsEnv: 'PREVIEW_URL' },

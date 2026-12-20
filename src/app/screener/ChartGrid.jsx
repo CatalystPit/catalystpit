@@ -1,9 +1,10 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { C } from '../../lib/cp-shared';
+import { EvidenceButton } from './ScreenEvidence';
 import { GRID_SIZE, priceLine } from '../../lib/screener-charts.mjs';
 
-export default function ChartGrid({rows, offset, rank, rankLabel, formatRank}) {
+export default function ChartGrid({rows, offset, rank, rankLabel, formatRank, onExplain}) {
   const [start, setStart] = useState(0);
   const [result, setResult] = useState(null);
   const [attempt, setAttempt] = useState(0);
@@ -51,8 +52,9 @@ export default function ChartGrid({rows, offset, rank, rankLabel, formatRank}) {
               {line.to.date < current.through && <small>Latest session missing</small>}
             </> : <p style={{minHeight:84}}>{!current?'Loading chart…':current.error?'Chart unavailable':'Insufficient closing history'}</p>}
           </a>
-          <div style={{borderTop:'1px solid '+C.border,marginTop:10,paddingTop:9,display:'flex',justifyContent:'space-between',gap:8,fontSize:12}}>
+          <div style={{borderTop:'1px solid '+C.border,marginTop:10,paddingTop:9,display:'flex',justifyContent:'space-between',flexWrap:'wrap',alignItems:'center',gap:8,fontSize:12}}>
             <span>{rankLabel} · {formatRank(r[rank])}</span>
+            {onExplain && <EvidenceButton ticker={r.ticker} onClick={onExplain} />}
             <a href={href+'/insiders'} style={{color:C.green}}>Insider activity →</a>
           </div>
         </article>;
