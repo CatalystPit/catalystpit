@@ -5,6 +5,7 @@ import { computeTtm, deriveFundamentals } from '../src/lib/sec/xbrl-facts.mjs';
 const now=new Date('2026-12-20T12:00:00Z');
 assert.ok(annualFrameCandidates(now).includes('CY2026'));
 assert.ok(annualFrameCandidates(now).includes('CY2025'));
+assert.ok(annualFrameCandidates(new Date('2027-01-01')).includes('CY2025'));
 const mapping=new Map([[1,['EXAMPLE','EXAMPLE.B']],[2,['OTHER']]]);
 const row=(start,end,val,filed='2026-08-10',form='10-Q')=>({start,end,val,filed,form,accn:'0000000001-26-000001'});
 const docs={cik:1,facts:{'us-gaap':{

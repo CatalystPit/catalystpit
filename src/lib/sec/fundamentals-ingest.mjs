@@ -139,7 +139,7 @@ export async function fetchAllFrames({ now = new Date(), fetchImpl = fetch, onPr
     for (const key of ANNUAL_ONLY_KEYS) {
       const c = CONCEPTS[key];
       for (let i = 0; i < c.chain.length; i++) {
-        for (const fr of annualCandidates.slice(0, 2)) await pull(c, key, c.taxonomy, c.chain[i], c.unit, fr, 'annual', i);
+        for (const fr of annualCandidates) await pull(c, key, c.taxonomy, c.chain[i], c.unit, fr, 'annual', i);
       }
     }
     // ⚠️ THE ANNUAL FRAME FOR THE QUARTERLY CONCEPTS TOO, AND THIS IS WHAT MAKES TTM POSSIBLE AT ALL.
