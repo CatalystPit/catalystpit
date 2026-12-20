@@ -15,7 +15,7 @@ ranked AS (
     AND period_end-period_start BETWEEN 363 AND 370
     AND taxonomy='us-gaap' AND unit='USD' AND kind='duration'
     AND tag=ANY($3::text[]) AND val>=0 AND val < 'Infinity'::double precision
-    AND accn ~ '^\d{10}-\d{2}-\d{6}$'
+    AND accn ~ '^[0-9]{10}-[0-9]{2}-[0-9]{6}$'
     AND (rn=1 OR (newer_start-period_end=1 AND newer_end-period_end BETWEEN 364 AND 371))
   ) IS TRUE AS valid
   FROM ranked r CROSS JOIN settings
