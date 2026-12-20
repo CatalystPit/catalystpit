@@ -581,10 +581,11 @@ console.log('\n── the arrows have to say what they are ──');
   ok('the live marker build is still the only thing setting markers on the series',
     mut('touchlivemarkers') ? false : /markersApiRef\.current\.setMarkers\(visibleMarkers\)/.test(cs) && /const visibleMarkers = viewportMarkers\(built\.markers\)/.test(cs) && /plugin\.setMarkers\(markers\)/.test(cs));
   const em = load('src/lib/chart/evidence-markers.mjs');
-  ok('the live marker text rule is unchanged: routine markers carry a count or nothing',
+  ok('the live marker text comes from the canonical group label',
     /text: g\.label \|\| \(g\.items\.length > 1 \? String\(g\.items\.length\) : ''\)/.test(em));
-  ok('...and only promoted insider buys carry words on the chart itself',
-    /g\.label = g\.tier === 'prominent' \? markerLabelFor\(g\.items\) : ''/.test(em));
+  ok('routine insider and Congress labels are eligible, then the viewport prevents overlap',
+    /g\.label = markerLabelFor\(g\.items\)/.test(em) &&
+    /layoutMarkerLabels\(markers, time => ts\.timeToCoordinate\(time\), ts\.width\(\)\)/.test(cs));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -879,3 +880,4 @@ if (MUT && fail === 0) {
   process.exit(3);
 }
 process.exitCode = fail === 0 ? 0 : 1;
+
