@@ -20,6 +20,10 @@ import {
 import { secTickerIndex } from '../market/sec-classification.mjs';
 import { loadFilerTypes, resolveFilerType, ensureFilerTypeTable } from './sec-filer-type.mjs';
 import { ensureScreenerTables } from '../screener-data.js';
+import { loadSecurityTypes } from '../market/security-type-ingest.mjs';
+import { singleCommonListings, singleSecurityCap, CAP_REFERENCE_TICKERS } from '../market/market-cap-authority.mjs';
+import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
+import { lastCompletedSession } from '../market/market-session.mjs';
 
 /**
  * Fetch SEC XBRL frames, select and store facts, derive fundamentals, write them.
@@ -116,9 +120,15 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   log(`filer types resolved ${resolved}${throttledOut ? ' (stopped early)' : ''}`);
 
   // ── 5. Licensed prices, from our own store ─────────────────────────────────
+  const types = await loadSecurityTypes();
+  const singles = singleCommonListings(index,types);
   const px = await db.execute(sql`
-    select s.ticker, s.price, (select max(date)::text from ticker_daily_candles c where c.ticker = s.ticker) as price_date
-      from screener_stocks s where s.price is not null`);
+    select s.ticker, c.close as price, c.date::text as price_date
+      from screener_stocks s cross join lateral (
+        select close,date from ticker_daily_candles where ticker=s.ticker
+          and source=any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)}) and date<=${lastCompletedSession()}::date
+        order by date desc limit 1
+      ) c where s.price is not null`);
   const priceBy = new Map((px.rows ?? px).map((r) => [r.ticker, { price: Number(r.price), priceDate: r.price_date }]));
   log(`licensed prices available for ${priceBy.size} tickers`);
 
@@ -150,6 +160,13 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     const d = deriveFundamentals(rows, {
       price: p.price ?? null, priceDate: p.priceDate ?? null,
       filerType: known.get(cik)?.filerType ?? null,
+    });
+    // Use the same security/unit/date authority as the metadata writer. Reviewed class caps
+    // belong exclusively to the completed-session rebuild, not the undimensioned SEC frames.
+    d.marketCap = CAP_REFERENCE_TICKERS.has(ticker) ? null : singleSecurityCap({
+      price:p.price,priceDate:p.priceDate,shares:d.sharesOutstanding,sharesAsOf:d.sharesAsOf,
+      filesDomestic:known.get(cik)?.filerType==='domestic',filesForeign:known.get(cik)?.filerType==='foreign',
+      assetType:types.get(ticker),singleCommon:singles.has(ticker),
     });
     for (const [k, v] of Object.entries(d.reasons || {})) reasonTally.set(`${k}:${v}`, (reasonTally.get(`${k}:${v}`) || 0) + 1);
     if (d.revenueTtm != null) counts.revenue++;
@@ -270,7 +287,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // read them from, and only for rows whose provenance is already approved — a market cap written onto an
   // unknown-provenance row would be served by nothing and confuse the next audit.
   let metaWrote = 0;
-  const withCap = writes.filter((w) => w.d.sharesOutstanding != null);
+  const withCap = writes.filter((w) => w.d.sharesOutstanding != null && !CAP_REFERENCE_TICKERS.has(w.ticker));
   for (let i = 0; i < withCap.length; i += 300) {
     const batch = withCap.slice(i, i + 300);
     const values = batch.map(({ ticker, d }) => sql`(${ticker}, ${d.sharesOutstanding}, ${d.marketCap}, 'sec+tiingo', now())`);
@@ -279,7 +296,8 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       values ${sql.join(values, sql`, `)}
       on conflict (ticker) do update set
         shares_out = excluded.shares_out, market_cap = excluded.market_cap,
-        source = excluded.source, updated_at = now()`);
+        source = excluded.source, updated_at = now()
+      where screener_meta.source = excluded.source`);
     metaWrote += batch.length;
   }
   log(`screener_meta rows updated with SEC shares/market cap ${metaWrote}`);
@@ -287,3 +305,4 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   return { ok: true, derived: counts.rows, written: wrote, swept: swept.rowCount ?? 0,
     metaWritten: metaWrote, ...counts, derivedCounts };
 }
+

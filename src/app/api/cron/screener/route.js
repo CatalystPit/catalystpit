@@ -57,6 +57,7 @@ export async function GET(request) {
     // on a quiet night; it cannot legitimately find none, because its inputs are our own tables.
     const wrote = Number(res?.upserts) > 0;
     const note = `${res.universe} tickers · ${res.upserts} upserts · ${res.pruned ?? 0} pruned`
+      + (res.marketCapReview ? ` · cap ${res.marketCapReview.available}/${res.marketCapReview.total} · expiring ${res.marketCapReview.expiring.length}` : '')
       + (res.phase ? ` · ${Object.entries(res.phase).filter(([, v]) => v >= 500).map(([k, v]) => `${k} ${Math.round(v / 1000)}s`).join(' ')}` : '')
       + (res.skipped?.length ? ` · skipped ${res.skipped.join(',')}` : '')
       + ` · ${Math.round((res.ms ?? 0) / 1000)}s`;
@@ -88,3 +89,4 @@ export async function GET(request) {
     return Response.json({ ok: false, error: e.message }, { status: 500 });
   }
 }
+
