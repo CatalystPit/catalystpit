@@ -21,6 +21,8 @@ import { db, client } from './lib/disposable-db-client.mjs';
 import { rebuildScreener, backfillTechnicals } from '../src/lib/screener-data.js';
 import { completed52WeekSessions } from '../src/lib/market/performance.mjs';
 import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
+import { readStoredHistory, applyVerifiedHistoryRepair } from '../src/lib/market/history-repair-runner.mjs';
+import { planHistoryRepair } from '../src/lib/market/history-repair-plan.mjs';
 
 let failures = 0;
 const ok = (label, pass, detail = '') => {
@@ -245,6 +247,27 @@ ok('…and the successor symbol joined it without a price, having no candles',
 ok('every row carries this run\'s stamp',
   [...t9.values()].every((r) => r.updated_at != null));
 ok('the rebuild reports what it wrote', Number(res.upserts) > 0, `${res.upserts} upserts`);
+
+section('10. the guarded repair uses one real atomic write and verifies it');
+const snap=await readStoredHistory('AAA');
+const repairedBars=snap.bars.map((b,i)=>({...b,ticker:'AAA',...(i===40?{open:b.open+0.02}: {})}));
+const approvedPlan=planHistoryRepair({ticker:'AAA',stored:snap.bars,vendor:repairedBars,through:LAST,flagDates:[hole]});
+ok('only the changed row is eligible',approvedPlan.result==='repair_ready' && approvedPlan.rows.length===1);
+await q(`update ticker_daily_candles set volume=volume+1 where ticker='AAA' and date=${lit(hole)}`);
+const race=await applyVerifiedHistoryRepair({ticker:'AAA',snapshot:snap,plan:approvedPlan});
+ok('a changed snapshot writes NO rows',race.result==='concurrent_change_or_incomplete_write' && race.written===0);
+const nowSnap=await readStoredHistory('AAA');
+const plan2=planHistoryRepair({ticker:'AAA',stored:nowSnap.bars,vendor:repairedBars,through:LAST,flagDates:[hole]});
+const done=await applyVerifiedHistoryRepair({ticker:'AAA',snapshot:nowSnap,plan:plan2});
+ok('actual update is atomic and read back',done.result==='repair_verified' && done.written===1);
+const finalSnap=await readStoredHistory('AAA');
+ok('corrected row matches vendor and every other date remains',finalSnap.bars.length===snap.bars.length &&
+  Math.abs(finalSnap.bars[40].open-repairedBars[40].open)<1e-9);
+const seedBars=repairedBars.slice(-25).map(b=>({...b,ticker:'EEE'}));
+const empty=await readStoredHistory('EEE');
+const seedPlan=planHistoryRepair({ticker:'EEE',stored:empty.bars,vendor:seedBars,through:LAST,seed:true});
+const seeded=await applyVerifiedHistoryRepair({ticker:'EEE',snapshot:empty,plan:seedPlan,seed:true});
+ok('seed uses one atomic insert and verified readback',seeded.result==='seed_verified' && seeded.written===25);
 
 console.log(failures
   ? `\n  ${failures} FAILURE(S)\n`
