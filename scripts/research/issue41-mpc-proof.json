@@ -1,0 +1,1286 @@
+{
+  "ticker": "MPC",
+  "cik": 1510295,
+  "accn": "0001510295-26-000009",
+  "start": "2025-01-01",
+  "end": "2025-12-31",
+  "opening": "2024-12-31",
+  "provenance": [
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029526000009/mpc-20251231_htm.xml",
+      "sha256": "33c2a63d191bbbb94c2e7343f9961df913a933de6344fe12bba6fbf512610b73"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029526000009/mpc-20251231_cal.xml",
+      "sha256": "231127bd2864d3eb8e7d8a377543f87449d275aaae5eeb593c62457f1ac3b596"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/1510295/000151029526000009/mpc-20251231_pre.xml",
+      "sha256": "1b90a1732b7bfd4753bd637f5f64914e498204fbb82fa5dd7b84d9235be401e3"
+    }
+  ],
+  "roles": [
+    {
+      "role": "http://www.marathonpetroleum.com/role/ConsolidatedBalanceSheets",
+      "category": "balance",
+      "checks": [
+        {
+          "period": "closing",
+          "root": "{http://fasb.org/us-gaap/2025}Assets",
+          "status": "incomplete",
+          "parent": "83955000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}AssetsCurrent",
+              "weight": "1.0",
+              "value": "24780000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-165",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}EquityMethodInvestments",
+              "weight": "1.0",
+              "value": "6795000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-167",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-1239",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
+              "weight": "1.0",
+              "value": "37397000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-169",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-1292",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IntangibleAssetsNetExcludingGoodwill",
+              "weight": "1.0",
+              "value": "2714000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-173",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseRightOfUseAsset",
+              "weight": "1.0",
+              "value": "1493000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-175",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-2301",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OtherAssetsNoncurrent",
+              "weight": "1.0",
+              "value": "1422000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-177",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [
+            "Goodwill"
+          ],
+          "difference": "9354000000.0"
+        },
+        {
+          "period": "closing",
+          "root": "{http://fasb.org/us-gaap/2025}Liabilities",
+          "status": "exact",
+          "parent": "59869000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "19678000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-193",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligations",
+              "weight": "1.0",
+              "value": "30505000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-195",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-1502",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DeferredIncomeTaxLiabilitiesNet",
+              "weight": "1.0",
+              "value": "5984000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-197",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
+              "weight": "1.0",
+              "value": "1173000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-199",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseLiabilityNoncurrent",
+              "weight": "1.0",
+              "value": "993000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-201",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-2305",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DeferredCreditsAndOtherLiabilitiesNoncurrent",
+              "weight": "1.0",
+              "value": "1536000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-203",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "closing",
+          "root": "{http://fasb.org/us-gaap/2025}LiabilitiesAndStockholdersEquity",
+          "status": "exact",
+          "parent": "83955000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}Liabilities",
+              "weight": "1.0",
+              "value": "59869000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-205",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}RedeemableNoncontrollingInterestEquityCarryingAmount",
+              "weight": "1.0",
+              "value": "0",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-209",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+              "weight": "1.0",
+              "value": "24086000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-239",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-480",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "closing",
+          "root": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+          "status": "exact",
+          "parent": "19678000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}AccountsPayableCurrent",
+              "weight": "1.0",
+              "value": "12974000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-181",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}EmployeeRelatedLiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "1107000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-183",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}TaxesPayableCurrent",
+              "weight": "1.0",
+              "value": "1484000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-185",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligationsCurrent",
+              "weight": "1.0",
+              "value": "2371000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-187",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseLiabilityCurrent",
+              "weight": "1.0",
+              "value": "489000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-189",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-2303",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OtherLiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "1253000000",
+              "contexts": [
+                [
+                  "c-15",
+                  "f-191",
+                  "-6"
+                ],
+                [
+                  "c-15",
+                  "f-1771",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "opening",
+          "root": "{http://fasb.org/us-gaap/2025}Assets",
+          "status": "exact",
+          "parent": "78858000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}AssetsCurrent",
+              "weight": "1.0",
+              "value": "24447000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-166",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}EquityMethodInvestments",
+              "weight": "1.0",
+              "value": "6857000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-168",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-1240",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
+              "weight": "1.0",
+              "value": "35028000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-170",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-1295",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}Goodwill",
+              "weight": "1.0",
+              "value": "8244000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-172",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-1309",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IntangibleAssetsNetExcludingGoodwill",
+              "weight": "1.0",
+              "value": "1774000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-174",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseRightOfUseAsset",
+              "weight": "1.0",
+              "value": "1300000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-176",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-2302",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OtherAssetsNoncurrent",
+              "weight": "1.0",
+              "value": "1208000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-178",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "opening",
+          "root": "{http://fasb.org/us-gaap/2025}Liabilities",
+          "status": "exact",
+          "parent": "54352000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "20827000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-194",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligations",
+              "weight": "1.0",
+              "value": "24432000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-196",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-1503",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DeferredIncomeTaxLiabilitiesNet",
+              "weight": "1.0",
+              "value": "5771000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-198",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}PensionAndOtherPostretirementDefinedBenefitPlansLiabilitiesNoncurrent",
+              "weight": "1.0",
+              "value": "1157000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-200",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseLiabilityNoncurrent",
+              "weight": "1.0",
+              "value": "860000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-202",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-2306",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DeferredCreditsAndOtherLiabilitiesNoncurrent",
+              "weight": "1.0",
+              "value": "1305000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-204",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "opening",
+          "root": "{http://fasb.org/us-gaap/2025}LiabilitiesAndStockholdersEquity",
+          "status": "exact",
+          "parent": "78858000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}Liabilities",
+              "weight": "1.0",
+              "value": "54352000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-206",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}RedeemableNoncontrollingInterestEquityCarryingAmount",
+              "weight": "1.0",
+              "value": "203000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-210",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+              "weight": "1.0",
+              "value": "24303000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-240",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-444",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        },
+        {
+          "period": "opening",
+          "root": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+          "status": "exact",
+          "parent": "20827000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}AccountsPayableCurrent",
+              "weight": "1.0",
+              "value": "13906000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-182",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}EmployeeRelatedLiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "1096000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-184",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}TaxesPayableCurrent",
+              "weight": "1.0",
+              "value": "1204000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-186",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligationsCurrent",
+              "weight": "1.0",
+              "value": "3049000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-188",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OperatingLeaseLiabilityCurrent",
+              "weight": "1.0",
+              "value": "417000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-190",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-2304",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OtherLiabilitiesCurrent",
+              "weight": "1.0",
+              "value": "1155000000",
+              "contexts": [
+                [
+                  "c-16",
+                  "f-192",
+                  "-6"
+                ],
+                [
+                  "c-16",
+                  "f-1772",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        }
+      ],
+      "exact_context_leads": [
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}Assets",
+          "value": "83955000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-179",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}CashAndCashEquivalentsAtCarryingValue",
+          "value": "3672000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-155",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}Liabilities",
+          "value": "59869000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-205",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+          "value": "19678000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-193",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligations",
+          "value": "30505000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-195",
+              "-6"
+            ],
+            [
+              "c-15",
+              "f-1502",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligationsCurrent",
+          "value": "2371000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-187",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
+          "value": "37397000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-169",
+              "-6"
+            ],
+            [
+              "c-15",
+              "f-1292",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquity",
+          "value": "17314000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-235",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "closing",
+          "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+          "value": "24086000000",
+          "contexts": [
+            [
+              "c-15",
+              "f-239",
+              "-6"
+            ],
+            [
+              "c-15",
+              "f-480",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}Assets",
+          "value": "78858000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-180",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}CashAndCashEquivalentsAtCarryingValue",
+          "value": "3210000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-156",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}Liabilities",
+          "value": "54352000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-206",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+          "value": "20827000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-194",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligations",
+          "value": "24432000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-196",
+              "-6"
+            ],
+            [
+              "c-16",
+              "f-1503",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}LongTermDebtAndCapitalLeaseObligationsCurrent",
+          "value": "3049000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-188",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}PropertyPlantAndEquipmentAndFinanceLeaseRightOfUseAssetAfterAccumulatedDepreciationAndAmortization",
+          "value": "35028000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-170",
+              "-6"
+            ],
+            [
+              "c-16",
+              "f-1295",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquity",
+          "value": "17745000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-236",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "opening",
+          "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+          "value": "24303000000",
+          "contexts": [
+            [
+              "c-16",
+              "f-240",
+              "-6"
+            ],
+            [
+              "c-16",
+              "f-444",
+              "-6"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "role": "http://www.marathonpetroleum.com/role/ConsolidatedStatementsofCashFlows",
+      "category": "cashflow",
+      "checks": [
+        {
+          "period": "annual",
+          "root": "{http://fasb.org/us-gaap/2025}NetCashProvidedByUsedInOperatingActivities",
+          "status": "exact",
+          "parent": "8253000000",
+          "components": [
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}ProfitLoss",
+              "weight": "1.0",
+              "value": "5878000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-95",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-119",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-243",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}AmortizationOfFinancingCostsAndDiscounts",
+              "weight": "1.0",
+              "value": "39000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-246",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DepreciationDepletionAndAmortization",
+              "weight": "1.0",
+              "value": "3251000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-71",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-249",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-838",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-957",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}PensionAndOtherPostretirementBenefitsExpenseReversalOfExpenseNoncash",
+              "weight": "1.0",
+              "value": "16000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-252",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}DeferredIncomeTaxExpenseBenefit",
+              "weight": "1.0",
+              "value": "282000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-255",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-1040",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}GainLossOnDispositionOfAssets1",
+              "weight": "-1.0",
+              "value": "173000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-59",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-258",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IncomeLossFromEquityMethodInvestments",
+              "weight": "-1.0",
+              "value": "1622000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-56",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-261",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-906",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}EquityMethodInvestmentDividendsOrDistributions",
+              "weight": "1.0",
+              "value": "1255000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-264",
+                  "-6"
+                ],
+                [
+                  "c-1",
+                  "f-1261",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}UnrealizedGainLossOnDerivativesAndCommodityContracts",
+              "weight": "-1.0",
+              "value": "16000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-267",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInAccountsReceivable",
+              "weight": "-1.0",
+              "value": "-890000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-270",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInInventories",
+              "weight": "-1.0",
+              "value": "596000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-273",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInAccountsPayableAndAccruedLiabilities",
+              "weight": "1.0",
+              "value": "-776000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-276",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}IncreaseDecreaseInOtherOperatingCapitalNet",
+              "weight": "-1.0",
+              "value": "-13000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-279",
+                  "-6"
+                ]
+              ]
+            },
+            {
+              "concept": "{http://fasb.org/us-gaap/2025}OtherOperatingActivitiesCashFlowStatement",
+              "weight": "1.0",
+              "value": "-188000000",
+              "contexts": [
+                [
+                  "c-1",
+                  "f-282",
+                  "-6"
+                ]
+              ]
+            }
+          ],
+          "missing": [],
+          "difference": "0.0"
+        }
+      ],
+      "exact_context_leads": [
+        {
+          "period": "annual",
+          "concept": "{http://fasb.org/us-gaap/2025}AmortizationOfFinancingCostsAndDiscounts",
+          "value": "39000000",
+          "contexts": [
+            [
+              "c-1",
+              "f-246",
+              "-6"
+            ]
+          ]
+        },
+        {
+          "period": "annual",
+          "concept": "{http://fasb.org/us-gaap/2025}DepreciationDepletionAndAmortization",
+          "value": "3251000000",
+          "contexts": [
+            [
+              "c-1",
+              "f-71",
+              "-6"
+            ],
+            [
+              "c-1",
+              "f-249",
+              "-6"
+            ],
+            [
+              "c-1",
+              "f-838",
+              "-6"
+            ],
+            [
+              "c-1",
+              "f-957",
+              "-6"
+            ]
+          ]
+        }
+      ]
+    }
+  ],
+  "review": {
+    "source": "https://www.sec.gov/Archives/edgar/data/1510295/000151029526000009/mpc-20251231.htm",
+    "debtNote": "https://www.sec.gov/Archives/edgar/data/1510295/000151029526000009/R32.htm",
+    "closing": {
+      "borrowings": [
+        6449000000,
+        161000000,
+        689000000,
+        26000000000,
+        6000000
+      ],
+      "gross": 33305000000,
+      "issueCosts": 204000000,
+      "discount": 225000000,
+      "financeLeaseTotal": 695000000,
+      "commercialPaper": 0,
+      "redeemableNci": 0
+    },
+    "opening": {
+      "borrowings": [
+        5699000000,
+        174000000,
+        718000000,
+        21200000000,
+        6000000
+      ],
+      "gross": 27797000000,
+      "issueCosts": 142000000,
+      "discount": 174000000,
+      "financeLeaseTotal": 724000000,
+      "redeemableNci": 203000000
+    },
+    "annual": {
+      "operatingIncome": 8291000000,
+      "pretax": 7015000000,
+      "tax": 1137000000,
+      "consolidatedDa": 3251000000,
+      "segmentDa": [
+        1627000000,
+        1450000000,
+        69000000,
+        105000000
+      ],
+      "preferredShares": 0
+    },
+    "notes": [
+      "Note 19 explicitly enumerates outstanding borrowings for consolidated MPC and MPLX for both dates, including finance lease obligations. The balance sheet debt due within one year and long-term debt reconcile to net carrying debt after costs and discounts. No separate commercial paper outstanding at closing per liquidity discussion; no drawn revolving or securitization borrowing per debt tables.",
+      "Note 10 consolidated D&A reconciliation excludes equity-method joint venture D&A. Opening redeemable noncontrolling interest is presented outside permanent equity; strict existing balance identity excludes ROIC. No policy change."
+    ]
+  }
+}
