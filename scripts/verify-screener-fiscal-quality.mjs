@@ -115,3 +115,10 @@ assert.equal(deriveFiscalQuality(select(both),asOf).fiscalEvAdjustment,150e6,'no
 both.facts['us-gaap'].DebtAndCapitalLeaseObligations.units.USD[1].val=400e6;
 assert.equal(deriveFiscalQuality(select(both),asOf).ebitda,null,'contradictory complete totals withheld');
 console.log('PASS: same-filing debt-and-lease aggregate, no guessed zero, duplicate addition, wrong period/accession or conflicting total.');
+
+const nonproduction=structuredClone(doc);
+nonproduction.facts['us-gaap'].DepreciationAndAmortization=nonproduction.facts['us-gaap'].DepreciationDepletionAndAmortization;
+delete nonproduction.facts['us-gaap'].DepreciationDepletionAndAmortization;
+assert.equal(deriveFiscalQuality(select(nonproduction),asOf).ebitda,null,'nonproduction D&A is not full D&A');
+assert.equal(deriveFiscalQuality(rows.map(f=>f.concept==='fiscal:quality:da'?{...f,tag:'DepreciationAndAmortization'}:f),asOf).ebitda,null,'even previously selected nonproduction D&A must be rejected');
+console.log('PASS: partial nonproduction D&A cannot become published EBITDA.');

@@ -44,6 +44,8 @@ const KNOWN_UNSOURCED = new Set([
 ]);
 // Production reconciliation on 2026-12-20 compared 150,764 retained SEC facts
 // with 18,401 screener securities and found zero fiscal-quality mismatches.
+// 13 of the initial 78 EV/EBITDA ratios rely on the nonproduction D&A tag;
+// 65 had the genuine total tag. The EV floor uses that valid-source baseline.
 // All previously pending columns are now populated. These floors are deliberately
 // below the observed baseline to allow legitimate reporting/eligibility changes.
 // They are regression tripwires, not coverage targets. No exemption remains.
@@ -51,7 +53,7 @@ const KNOWN_UNSOURCED = new Set([
 // the one-shot reconciliation still enforces exactly 550 days from the licensed session.
 // Counts are computed in the existing aggregate, not a new periodic scan.
 const QUALITY_FLOORS = {
-  ev_ebitda: 60, roic: 55, eps_growth_3y: 1000, eps_growth_5y: 750,
+  ev_ebitda: 52, roic: 55, eps_growth_3y: 1000, eps_growth_5y: 750,
 };
 const QUALITY_DATES = ['capital_fiscal_year_end','eps_fiscal_year_end'];
 

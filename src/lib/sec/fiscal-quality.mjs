@@ -24,7 +24,9 @@ const instant=(...tags)=>field('instant','USD',...tags);
 // is comprehensive; long-term current maturities are not short-term loans.
 export const QUALITY_INPUTS=Object.freeze({
   operatingIncome:usd('OperatingIncomeLoss'),
-  da:usd('DepreciationDepletionAndAmortization','DepreciationAndAmortization'),
+  // DepreciationAndAmortization is specifically nonproduction D&A in the
+  // FASB taxonomy, not the full cash-flow total. It cannot substitute here.
+  da:usd('DepreciationDepletionAndAmortization'),
   pretax:usd('IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),
   tax:usd('IncomeTaxExpenseBenefit'),
   assets:instant('Assets'),
