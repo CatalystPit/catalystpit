@@ -1,0 +1,80 @@
+name: Issue 41 other-liability cohort
+on:
+  push:
+    branches: [research/issue-41-other-liability-cohort, main]
+    paths:
+      - '.github/workflows/issue41-other-liability-cohort.yml'
+      - 'src/lib/sec/fiscal-cohort-other-packets.mjs'
+      - 'src/lib/sec/fiscal-cohort-recovery.mjs'
+      - 'scripts/test-fiscal-cohort-other-recovery.mjs'
+      - 'scripts/verify-fiscal-other-cohort-projection.mjs'
+permissions:
+  contents: read
+jobs:
+  projection:
+    if: github.ref == 'refs/heads/research/issue-41-other-liability-cohort'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-cohort-other-recovery.mjs
+          node scripts/test-fiscal-cohort-recovery.mjs
+          node scripts/test-fiscal-note-scope-recovery.mjs
+          node scripts/test-fiscal-disjoint-recovery.mjs
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Read-only whole-universe candidate projection
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show 1837d115043edd985f60a95f2583c0f523f5fff0:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          # The old fiscal-quality module must load the OLD cohort validator,
+          # not the candidate module with newly imported packet identities.
+          git show 1837d115043edd985f60a95f2583c0f523f5fff0:src/lib/sec/fiscal-cohort-recovery.mjs > src/lib/sec/fiscal-cohort-recovery-baseline.tmp.mjs
+          sed -i 's|./fiscal-cohort-recovery.mjs|./fiscal-cohort-recovery-baseline.tmp.mjs|' src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-other-cohort-projection.mjs
+  apply:
+    if: github.ref == 'refs/heads/main' && github.event.before == '1837d115043edd985f60a95f2583c0f523f5fff0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-cohort-other-recovery.mjs
+          node scripts/test-fiscal-cohort-recovery.mjs
+          node scripts/test-fiscal-note-scope-recovery.mjs
+          node scripts/test-fiscal-disjoint-recovery.mjs
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Reconcile and atomically apply approved additions
+        env:
+          ISSUE41_APPLY: reviewed-other-cohort-v1
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git show 1837d115043edd985f60a95f2583c0f523f5fff0:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          git show 1837d115043edd985f60a95f2583c0f523f5fff0:src/lib/sec/fiscal-cohort-recovery.mjs > src/lib/sec/fiscal-cohort-recovery-baseline.tmp.mjs
+          sed -i 's|./fiscal-cohort-recovery.mjs|./fiscal-cohort-recovery-baseline.tmp.mjs|' src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-other-cohort-projection.mjs --apply
+      - name: Verify live public and fundamental data
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs

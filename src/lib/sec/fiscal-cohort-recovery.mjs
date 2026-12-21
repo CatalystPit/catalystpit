@@ -1,4 +1,6 @@
 import {COHORT_PACKETS} from './fiscal-cohort-packets.mjs';
+import {OTHER_COHORT_PACKETS} from './fiscal-cohort-other-packets.mjs';
+const ALL_COHORT_PACKETS=Object.freeze([...COHORT_PACKETS,...OTHER_COHORT_PACKETS]);
 const P='fiscal:quality:', integer=Number.isSafeInteger, nn=v=>integer(v)&&v>=0;
 const gaap=s=>/^\{https?:\/\/fasb\.org\/us-gaap\/\d{4}(?:-\d{2}-\d{2})?\}/.test(s);
 const local=s=>s.slice(s.lastIndexOf('}')+1);
@@ -21,7 +23,7 @@ function recValue(rec){
 // Runtime authority: only explicitly reviewed, current, exact filing identities.
 // Missing CompanyFacts may be recovered from actual audited source disclosures.
 // Reject any contradictory stored input; no implied zero or numerical scope guessing.
-export function evaluateCohort(rows,anchor,specs,packets=COHORT_PACKETS){
+export function evaluateCohort(rows,anchor,specs,packets=ALL_COHORT_PACKETS){
   const hits=packets.filter(p=>p.ticker===anchor?.ticker&&p.cik===Number(anchor?.cik)&&p.accn===anchor?.accn&&p.start===anchor?.start&&p.end===anchor?.end);
   if(hits.length!==1)return {result:null,reason:'no unique reviewed identity'};
   const p=hits[0];
@@ -105,8 +107,30 @@ export function evaluateCohort(rows,anchor,specs,packets=COHORT_PACKETS){
           check(seen.size===4&&seen.has('LongTermDebtCurrent')&&seen.has('LongTermDebtNoncurrent')&&leaseC.filter(t=>seen.has(t)).length===1&&leaseL.filter(t=>seen.has(t)).length===1,'separate face classification');
           const term=raw(period,'LongTermDebt');check(term===raw(period,'LongTermDebtCurrent')+raw(period,'LongTermDebtNoncurrent')&&term===b.noteDebt,'net term note');
           debt=sum(parts.map(x=>x.v));check(debt===term+b.financeLeaseTotal,'separate face debt total');
+        }else if(p.mode==='term-plus-other-leases'||p.mode==='term-including-leases'){
+          // Note scope is reviewed separately; the balance-sheet reconciliation
+          // verifies that the tagged term debt occupies disjoint face lines and
+          // that the explicitly quantified lease claim fits its disclosed parent.
+          check(seen.has('LongTermDebtCurrent')&&seen.has('LongTermDebtNoncurrent')&&[...seen].every(t=>['LongTermDebtCurrent','LongTermDebtNoncurrent','ShortTermBorrowings'].includes(t)),'term face classification');
+          if(seen.has('ShortTermBorrowings'))check(raw(period,'ShortTermBorrowings')===0,'additional positive short borrowing');
+          const term=raw(period,'LongTermDebt');
+          check(term===raw(period,'LongTermDebtCurrent')+raw(period,'LongTermDebtNoncurrent')&&term===b.noteDebt,'term carrying value');
+          check(b.leaseContainers?.length===2&&b.leaseContainers.every(t=>typeof t==='string'),'lease container evidence');
+          for(const [side,v] of [[0,lc],[1,ll]]){
+            const tag=b.leaseContainers[side],matched=b.recs[side].components.filter(c=>local(c.concept)===tag&&Number(c.weight)===1);
+            check(matched.length===1&&nn(Number(matched[0].value))&&v<=Number(matched[0].value),'finance lease container mismatch');
+            if(p.mode==='term-including-leases')check(tag===(side===0?'LongTermDebtCurrent':'LongTermDebtNoncurrent'),'inclusive lease container');
+            else check(!seen.has(tag)&&!debtLabel.test(tag),'separate lease overlaps debt');
+          }
+          if(p.mode==='term-plus-other-leases'&&b.leaseContainers[1]==='LeaseLiabilityNoncurrent'){
+            const operating=raw(period,'OperatingLeaseLiabilityNoncurrent',true);
+            // Where the filing reports a combined face lease line, the reviewed
+            // note explicitly proves the operating portion independently.
+            check(nn(b.otherOperatingLeaseNoncurrent)&&b.otherOperatingLeaseNoncurrent+ll===Number(b.recs[1].components.find(c=>local(c.concept)==='LeaseLiabilityNoncurrent').value)&&(operating===null||operating===b.otherOperatingLeaseNoncurrent),'combined lease liability scope');
+          }
+          debt=term+(p.mode==='term-plus-other-leases'?b.financeLeaseTotal:0);
         }else{
-          check(p.mode==='inclusive-face'&&parts.length===2&&parts.some(x=>x.side===0&&currentTags.has(x.tag)&&x.v>=lc)&&parts.some(x=>x.side===1&&longTags.has(x.tag)&&x.v>=ll),'inclusive lease classification');
+          check(p.mode==='inclusive-face' &&parts.length===2&&parts.some(x=>x.side===0&&currentTags.has(x.tag)&&x.v>=lc)&&parts.some(x=>x.side===1&&longTags.has(x.tag)&&x.v>=ll),'inclusive lease classification');
           debt=sum(parts.map(x=>x.v));check(debt===b.noteDebt&&debt===raw(period,'DebtAndCapitalLeaseObligations'),'inclusive debt note');
         }
       }
@@ -119,6 +143,7 @@ export function evaluateCohort(rows,anchor,specs,packets=COHORT_PACKETS){
     check(Number.isFinite(roic),'finite ROIC');
     let ebitda=null,adjustment=null;
     if(p.ev){
+      if(p.mode==='term-plus-other-leases'||p.mode==='term-including-leases')check(!p.facts.some(f=>['closing','opening'].includes(f.period)&&/^(PreferredStock|TemporaryEquity)/.test(f.tag)&&f.value!==0),'source preferred or temporary equity claim');
       check(p.ev.preferredZeroReview.length>60&&p.ev.daReview.length>60&&p.ev.daParts.length>0,'EV scope provenance');
       const tags=new Set(p.ev.daParts.map(x=>x.tag));check(tags.size===p.ev.daParts.length,'duplicate D&A components');
       for(const part of p.ev.daParts)check(nn(part.value)&&part.value===raw('annual',part.tag),'D&A input');
@@ -129,4 +154,4 @@ export function evaluateCohort(rows,anchor,specs,packets=COHORT_PACKETS){
     return {result:{roic,ebitda,adjustment},reason:null};
   }catch(e){return {result:null,reason:e.message};}
 }
-export function reviewedCohortRecovery(rows,anchor,specs,packets=COHORT_PACKETS){return evaluateCohort(rows,anchor,specs,packets).result;}
+export function reviewedCohortRecovery(rows,anchor,specs,packets=ALL_COHORT_PACKETS){return evaluateCohort(rows,anchor,specs,packets).result;}
