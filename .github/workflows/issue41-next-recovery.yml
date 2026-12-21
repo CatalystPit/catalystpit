@@ -1,0 +1,71 @@
+name: Issue 41 next exact source recovery gate
+on:
+  push:
+    branches: [fix/issue-41-next-recovery, main]
+    paths:
+      - 'src/lib/sec/fiscal-recovery-next-packets.mjs'
+      - 'src/lib/sec/fiscal-recovery.mjs'
+      - 'scripts/verify-fiscal-recovery-next-projection.mjs'
+      - 'scripts/test-fiscal-recovery.mjs'
+      - '.github/workflows/issue41-next-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  projection:
+    if: github.ref == 'refs/heads/fix/issue-41-next-recovery'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Reconcile current production and prove strictly additive source recovery
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show d8d45cb71dd8fe3b41780191c248c3982bca7f7a:src/lib/sec/fiscal-quality.mjs | sed 's@./fiscal-recovery.mjs@./fiscal-recovery-baseline.tmp.mjs@g' > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          git show d8d45cb71dd8fe3b41780191c248c3982bca7f7a:src/lib/sec/fiscal-recovery.mjs > src/lib/sec/fiscal-recovery-baseline.tmp.mjs
+          node scripts/verify-fiscal-recovery-next-projection.mjs
+          rm src/lib/sec/*-baseline.tmp.mjs
+  apply:
+    # Requires explicit owner approval and exact base before this PR is merged.
+    if: github.ref == 'refs/heads/main' && github.event.before == 'd8d45cb71dd8fe3b41780191c248c3982bca7f7a'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Repeat whole-universe proof, then atomically apply exact additions
+        env:
+          ISSUE41_APPLY: reviewed-recovery-v2
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git show d8d45cb71dd8fe3b41780191c248c3982bca7f7a:src/lib/sec/fiscal-quality.mjs | sed 's@./fiscal-recovery.mjs@./fiscal-recovery-baseline.tmp.mjs@g' > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          git show d8d45cb71dd8fe3b41780191c248c3982bca7f7a:src/lib/sec/fiscal-recovery.mjs > src/lib/sec/fiscal-recovery-baseline.tmp.mjs
+          node scripts/verify-fiscal-recovery-next-projection.mjs --apply
+          rm src/lib/sec/*-baseline.tmp.mjs
+      - name: Independently reconcile live public and fundamental storage
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs
