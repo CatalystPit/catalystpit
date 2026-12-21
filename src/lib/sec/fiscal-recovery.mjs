@@ -3,8 +3,8 @@
 // All existing source rows in the affected contexts must agree with the source
 // document, including debt, equity, lease and preferred-claim facts.
 import {FISCAL_RECOVERY_PACKETS} from './fiscal-recovery-packets.mjs';
-import {NEXT_REVIEWED_PACKETS} from './fiscal-recovery-next-packets.mjs';
-const ALL_PACKETS=[...FISCAL_RECOVERY_PACKETS,...NEXT_REVIEWED_PACKETS];
+import {NEXT_REVIEWED_PACKETS,STATEMENT_REVIEWED_PACKETS} from './fiscal-recovery-next-packets.mjs';
+const ALL_PACKETS=[...FISCAL_RECOVERY_PACKETS,...NEXT_REVIEWED_PACKETS,...STATEMENT_REVIEWED_PACKETS];
 const P='fiscal:quality:',nn=v=>Number.isSafeInteger(v)&&v>=0;
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const valid=(x)=>Number.isSafeInteger(x);
@@ -20,6 +20,7 @@ export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpenin
   if(hits.length!==1)return null;
   const p=hits[0];
   try{
+    if(p.kind==='statement-both'||p.kind==='statement-roic')return statementRecovery(p,rows,anchor,specs);
     ensure(p.opening===new Date(Date.parse(p.start)-86400000).toISOString().slice(0,10)&&p.preferredClaim===false&&p.preferredEvidence.length>20&&p.sources.length===3&&p.sources.every(s=>s.url.startsWith('https://www.sec.gov/Archives/edgar/data/'+p.cik+'/'+p.accn.replaceAll('-','')+'/')&&/^[0-9a-f]{64}$/.test(s.sha256)));
     const by=new Map();
     for(const f of rows){
@@ -86,4 +87,50 @@ export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpenin
     ensure(Number.isFinite(roic));
     return {ebitda:oi+da,adjustment:closing.adjustment,roic};
   }catch{return null}
+}
+
+// Independently reviewed exact primary-statement + note totals, separate from
+// the old Company's CompanyFacts debt selection. ROIC never depends on D&A.
+// EV is available only for explicitly reviewed operating D&A and preferred scope.
+function statementRecovery(p,rows,anchor,specs){
+  const base='https://www.sec.gov/Archives/edgar/data/'+p.cik+'/'+p.accn.replaceAll('-','')+'/';
+  ensure(p.opening===new Date(Date.parse(p.start)-86400000).toISOString().slice(0,10)&&p.scope.filing.startsWith(base)&&p.scope.debt.length>50&&p.sources.length>=3&&p.sources.length<=4&&p.sources.every(s=>s.url.startsWith(base)&&/^[0-9a-f]{64}$/.test(s.sha256)));
+  const by=new Map();
+  for(const f of rows){
+    if(!f.concept.startsWith(P))continue;
+    const key=f.concept.slice(P.length),spec=specs[key];
+    const period=f.end===p.end?(spec?.kind==='duration'?'annual':'closing'):f.end===p.opening?'opening':null;
+    if(!period)continue;
+    ensure(spec&&Number(f.cik)===p.cik&&f.accn===p.accn&&f.source==='sec:xbrl-companyfacts'&&f.taxonomy==='us-gaap'&&f.unit===spec.unit&&f.kind===spec.kind&&spec.tags.includes(f.tag)&&valid(f.val)&&(period==='annual'?f.start===p.start:f.start==null));
+    const id=period+'.'+key;ensure(!by.has(id));by.set(id,f.val);
+    if(key.startsWith('preferred')){ensure(f.val===0);if(key==='preferredShares')continue;}
+    ensure(source(p,period,f.tag)===f.val);
+  }
+  const oi=source(p,'annual','OperatingIncomeLoss');
+  ensure(oi===anchor.val&&by.get('annual.operatingIncome')===oi);
+  function b(period){
+    const proof=p.packets[period];
+    ensure(proof.period===period&&proof.total.tag==='DebtAndCapitalLeaseObligations'&&proof.parts.length===2&&proof.debtNoteRoles.length&&proof.balanceRole.length>20&&proof.liabilityReconciliation.length===2&&proof.liabilityReconciliation.every(r=>r.status==='exact'));
+    const debt=source(p,period,proof.total.tag),current=source(p,period,'LongTermDebtAndCapitalLeaseObligationsCurrent'),long=source(p,period,'LongTermDebtAndCapitalLeaseObligations');
+    ensure(nn(debt)&&nn(current)&&nn(long)&&debt===proof.total.value&&current+long===debt&&proof.parts.some(x=>x.classification==='current'&&x.tag==='LongTermDebtAndCapitalLeaseObligationsCurrent'&&x.value===current)&&proof.parts.some(x=>x.classification==='noncurrent'&&x.tag==='LongTermDebtAndCapitalLeaseObligations'&&x.value===long));
+    for(const rec of proof.liabilityReconciliation){
+      ensure(rec.missing.length===0&&Number(rec.difference)===0&&rec.components.every(x=>['1','1.0','-1','-1.0'].includes(x.weight)&&Number.isSafeInteger(Number(x.value)))&&rec.components.reduce((v,x)=>v+Number(x.weight)*Number(x.value),0)===Number(rec.parent));
+    }
+    const assets=source(p,period,'Assets'),liabilities=source(p,period,'Liabilities'),parent=source(p,period,'StockholdersEquity'),equity=source(p,period,'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest',false)??parent,cash=source(p,period,'CashAndCashEquivalentsAtCarryingValue');
+    ensure(assets>0&&nn(liabilities)&&assets===liabilities+equity&&equity>=parent&&nn(cash)&&cash<=assets&&debt<=liabilities);
+    for(const [key,v] of Object.entries({debtCurrent:current,debtMaturing:current,debtNoncurrent:long})){const stored=by.get(period+'.'+key);ensure(stored===undefined||stored===v);}
+    // If selected short borrowing exists, it must be explicitly zero; other
+    // positive borrowing outside the reviewed current/long components is not authorized.
+    ensure(!by.has(period+'.shortBorrowing')||by.get(period+'.shortBorrowing')===0);
+    return {capital:debt+equity-cash,adjustment:debt+equity-parent-cash};
+  }
+  const c=b('closing'),o=b('opening'),pretax=source(p,'annual','IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),tax=source(p,'annual','IncomeTaxExpenseBenefit');
+  ensure(pretax>0&&nn(tax)&&tax<=pretax&&c.capital>0&&o.capital>0);
+  const roic=100*oi*(1-tax/pretax)/((c.capital+o.capital)/2);
+  ensure(Number.isFinite(roic));
+  if(p.kind==='statement-roic'){ensure(p.scope.roicOnly.length>50);return {ebitda:null,adjustment:null,roic};}
+  ensure(p.scope.da.length>50&&p.scope.preferred.length>20&&source(p,'closing','PreferredStockValue')===0&&source(p,'opening','PreferredStockValue')===0);
+  const da=source(p,'annual','DepreciationAndAmortization');
+  ensure(nn(da)&&da===p.scope.daValue&&oi+da>0&&(!by.has('annual.da')||by.get('annual.da')===da));
+  return {ebitda:oi+da,adjustment:c.adjustment,roic};
 }

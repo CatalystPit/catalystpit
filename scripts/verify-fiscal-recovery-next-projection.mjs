@@ -3,7 +3,8 @@ import {readFileSync} from 'node:fs';
 import {writeReviewedUpdates} from './lib/write-reviewed-debt.mjs';
 import {deriveFiscalQuality,fiscalEvEbitda,operatingCompany,fiscalTickerBatches} from '../src/lib/sec/fiscal-quality.mjs';
 import {deriveFiscalQuality as oldDerive} from '../src/lib/sec/fiscal-quality-baseline.tmp.mjs';
-import {NEXT_REVIEWED_PACKETS as evidence} from '../src/lib/sec/fiscal-recovery-next-packets.mjs';
+import {NEXT_REVIEWED_PACKETS,STATEMENT_REVIEWED_PACKETS} from '../src/lib/sec/fiscal-recovery-next-packets.mjs';
+const evidence=[...NEXT_REVIEWED_PACKETS,...STATEMENT_REVIEWED_PACKETS];
 import {lastCompletedSession} from '../src/lib/market/market-session.mjs';
 import {CAP_REFERENCE_TICKERS} from '../src/lib/market/market-cap-reference.mjs';
 const apply=process.argv.includes('--apply');
@@ -46,19 +47,19 @@ function independentlyCalculate(p,s,rows,a){
   const source=(period,tag)=>{const hits=p.facts.filter(f=>f.period===period&&f.tag===tag);if(hits.length!==1)throw Error('nonunique source fact '+tag);return hits[0].value};
   const stored=(period,k)=>rows.find(f=>f.concept===P+k&&f.accn===p.accn&&f.period_end===(period==='opening'?p.opening:p.end)&&f.period_start===(period==='annual'?p.start:null))?.val;
   function b(period){
-    const d=p.kind==='full'?source(period,'DebtCurrent')+source(period,'DebtAndCapitalLeaseObligations'):p.kind==='debt'?p.review[period].total:p.closingDebt;
+    const d=p.kind==='full'?source(period,'DebtCurrent')+source(period,'DebtAndCapitalLeaseObligations'):p.kind==='debt'?p.review[period].total:p.kind.startsWith('statement-')?source(period,'DebtAndCapitalLeaseObligations'):p.closingDebt;
     const parent=source(period,'StockholdersEquity'),eqFact=p.facts.find(f=>f.period===period&&f.tag==='StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'),equity=eqFact?.value??parent;
     const cash=source(period,'CashAndCashEquivalentsAtCarryingValue');
     return {capital:d+equity-cash,adjustment:d+equity-parent-cash,debt:d};
   }
-  const oi=source('annual','OperatingIncomeLoss'),c=b('closing'),da=p.kind==='da'?p.review.total:source('annual','DepreciationDepletionAndAmortization');
-  const ebitda=oi+da;
+  const oi=source('annual','OperatingIncomeLoss'),c=b('closing'),da=p.kind==='da'?p.review.total:p.kind==='statement-both'?source('annual','DepreciationAndAmortization'):p.kind==='statement-roic'?null:source('annual','DepreciationDepletionAndAmortization');
+  const ebitda=da==null?null:oi+da;
   let roic=s.roic;
   if(p.kind!=='da'){
     const o=b('opening'),pretax=source('annual','IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),tax=source('annual','IncomeTaxExpenseBenefit');
     roic=100*(oi-oi*tax/pretax)/((c.capital+o.capital)/2);
   }
-  return {ev:(s.market_cap+c.adjustment)/ebitda,ebitda,adjustment:c.adjustment,roic,debt:c.debt};
+  return {ev:ebitda==null?s.ev_ebitda:(s.market_cap+c.adjustment)/ebitda,ebitda:ebitda==null?s.ebitda:ebitda,adjustment:ebitda==null?s.fiscal_ev_adjustment:c.adjustment,roic,debt:c.debt};
 }
 for(const s of stocks){
   const rows=facts.get(s.ticker)||[],a=rows.filter(f=>f.concept===P+'operatingIncome').sort((x,y)=>y.period_end.localeCompare(x.period_end))[0];
@@ -83,7 +84,7 @@ for(const s of stocks){
   }
   try{
     const exp=independentlyCalculate(p,s,rows,a);
-    if(old.ev!=null||n.ev==null||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||
+    if((p.kind==='statement-roic'?!close(old.ev,n.ev):old.ev!=null||n.ev==null)||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||
         (p.kind==='da'?!close(old.roic,n.roic):old.roic!=null||n.roic==null))throw Error('independent source arithmetic or metric scope mismatch');
     changes.push({ticker:s.ticker,old:{ev:old.ev,roic:old.roic},new:{ev:n.ev,roic:n.roic},debt:exp.debt,fiscalEnd:p.end});
     updates.push({ticker:s.ticker,new:n,source:s.source,snapshot:s});
@@ -91,7 +92,7 @@ for(const s of stocks){
   }catch(err){sourceMismatches++;errors.push({ticker:s.ticker,reason:err.message});}
 }
 console.log('RECOVERY_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes,baselineMismatches,sourceMismatches,unexpected,errors}));
-if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==2||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(['LMB','NX']))throw Error('whole-universe recovery gate failed');
+if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.filter(p=>p.kind!=='statement-roic').length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==4||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(['LMB','MUSA','NCLH','NX']))throw Error('whole-universe recovery gate failed');
 if(apply)return await writeReviewedUpdates(q,updates,close,dateEq);
 }
 const {default:postgres}=await import('postgres');
