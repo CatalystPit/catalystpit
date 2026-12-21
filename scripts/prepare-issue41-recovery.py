@@ -23,7 +23,13 @@ for p in read('issue41-reviewed-debt.json'):
 for p in read('issue41-reviewed-da.json'):
     if p['ticker'] not in da_debt:continue
     x=a.verify(p)
-    out.append(simple(p,x['exactStandardFacts'],'da',review=p['review'],proofs={'annual.da':x['proof']},closingDebt=da_debt[p['ticker']],preferredClaim=False,preferredEvidence='Audited consolidated balance sheet excludes preferred capital; AME, LII, TRU explicitly none issued; URI equity statement contains only common equity. Debt note reconciles complete net carrying debt; finance leases are included where applicable.'))
+    # The reviewed cash-flow fact may be an issuer extension (URI).
+    # Preserve the actual namespace and context; never relabel it US GAAP.
+    raw=x['exactStandardFacts']
+    proof=x['proof']
+    if not any(f['concept']==proof['concept'] and f['period']=='annual' for f in raw):
+        raw.append({'period':'annual','concept':proof['concept'],'tag':p['review']['tag'],'value':proof['value'],'contexts':proof['contexts']})
+    out.append(simple(p,raw,'da',review=p['review'],proofs={'annual.da':x['proof']},closingDebt=da_debt[p['ticker']],preferredClaim=False,preferredEvidence='Audited consolidated balance sheet excludes preferred capital; AME, LII, TRU explicitly none issued; URI equity statement contains only common equity. Debt note reconciles complete net carrying debt; finance leases are included where applicable.'))
 p=read('issue41-pkoh-proof.json')
 docs=[]
 for f in p['sources']:

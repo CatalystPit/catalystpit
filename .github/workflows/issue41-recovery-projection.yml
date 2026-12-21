@@ -1,0 +1,35 @@
+name: Issue 41 whole-universe recovery projection
+on:
+  push:
+    branches: [fix/issue-41-reviewed-recovery]
+    paths:
+      - 'src/lib/sec/fiscal-recovery*.mjs'
+      - 'src/lib/sec/fiscal-quality.mjs'
+      - 'scripts/verify-fiscal-recovery-projection.mjs'
+      - 'scripts/test-fiscal-recovery.mjs'
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Reconcile all securities before any recovery is eligible for release
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show 8b1d5effb419ae53540b2e76d287fa3b97f6b3eb:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-recovery-projection.mjs
+          rm src/lib/sec/fiscal-quality-baseline.tmp.mjs
