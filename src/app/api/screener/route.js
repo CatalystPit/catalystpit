@@ -10,7 +10,7 @@ import { signalAvailability, callerCapabilities } from '../../../lib/scan/market
 // callerHasRealtime stays: market-data FRESHNESS is a licensing constraint, resolved per caller.
 // resolveUserAccess and isProTier are gone because the research tier they gated no longer exists.
 import { callerHasRealtime } from '../../../lib/entitlements';
-import { PRO_AGGREGATE_FIELDS, isProAggregateField, sanitizeFilters, sanitizeSort } from '../../../lib/screener-entitlement.mjs';
+import { PRO_AGGREGATE_FIELDS, isProAggregateField, sanitizeFilters, sanitizeSort, stripUnsourcedScreenerFields } from '../../../lib/screener-entitlement.mjs';
 
 // ⚠️ THE RESEARCH TIER IS RETIRED. Every screener analytic is public under the ad-supported model;
 // the optional membership removes advertising only. Kept as one named constant so the two places
@@ -253,7 +253,7 @@ export async function GET(request) {
     // published. Stripping on the way out means a column added to screener_stocks tomorrow is exposed
     // only if somebody also adds it to the non-gated set, rather than by default.
     // Nothing is stripped: the aggregate fields are part of the public research product now.
-    const safeRows = rows;
+    const safeRows = rows.map(stripUnsourcedScreenerFields);
 
     if (wantCsv) {
       const stamp = new Date().toISOString().slice(0, 10);

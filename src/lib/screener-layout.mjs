@@ -7,10 +7,9 @@ export const SCREEN_COLUMNS = Object.freeze({
   ipoDate: ['IPO date', 'text'], marketCap: ['Mkt cap', 'cap'],
   price: ['Close', 'price'], changePct: ['Chg %', 'signedPct'], volume: ['Volume', 'vol'],
   avgVol: ['Avg vol', 'vol'], relVol: ['Rel vol', 'ratio'],
-  sharesOut: ['Shares out', 'vol'], daysToCover: ['Days to cover', 'number'],
+  sharesOut: ['Shares out', 'vol'],
   dividendYield: ['Dividend yield', 'pct'], beta: ['Beta', 'number'],
-  // The legacy short-interest sort remains accepted for old URLs; the feed currently
-  // lacks verified coverage, so neither short float nor float shares is offered here.
+  // Short-interest and free-float measures are not sourced by the approved SEC/Tiingo screener.
   pe: ['P/E', 'number'], ps: ['P/S', 'number'], pb: ['P/B', 'number'],
   pFcf: ['P/FCF (FY)', 'number'], fcfFiscalYearEnd: ['FCF fiscal year end', 'text'],
   pCash: ['P/Cash', 'number'], evEbitda: ['EV/EBITDA (FY)', 'number'], capitalFiscalYearEnd: ['Capital fiscal year end','text'], evSales: ['EV/Sales', 'number'], payoutRatio: ['Payout ratio', 'pct'],
@@ -47,7 +46,7 @@ export const SCREEN_COLUMNS = Object.freeze({
   hasMaterial8k: ['Material 8-K', 'bool', true], newsRecent: ['Recent catalyst', 'bool', true],
   newsCategory: ['Catalyst category', 'text'], breakingToday: ['Breaking today', 'bool'],
 });
-export const SCREEN_SORT_KEYS = Object.freeze(['ticker', ...Object.keys(SCREEN_COLUMNS), 'shortFloat']);
+export const SCREEN_SORT_KEYS = Object.freeze(['ticker', ...Object.keys(SCREEN_COLUMNS)]);
 export const SCREEN_VIEWS = Object.freeze({
   Overview: ['company','sector','industry','country','marketCap','pe','price','changePct','volume'],
   Descriptive: ['company','exchange','assetType','sector','industry','country','ipoDate','marketCap','sharesOut','price'],
@@ -57,7 +56,7 @@ export const SCREEN_VIEWS = Object.freeze({
   Ownership: ['instOwnPct','insiderBuy90d','insiderSell90d','insiderBuyers90d','insiderNet90d','insiderValueWithheld','congressBuy90d','congressNet90d','fundNetQoq'],
   Performance: ['price','changePct','perf1w','perf1m','perf3m','perf6m','perfYtd','perf1y','perf3y','perf5y','beta','volatility'],
   Technical: ['price','rsi14','sma20','sma50','sma200','hi52','lo52','atr14','relVol','gap','changeFromOpen'],
-  Volume: ['price','changePct','volume','avgVol','relVol','sharesOut','daysToCover'],
+  Volume: ['price','changePct','volume','avgVol','relVol','sharesOut'],
   News: ['hasMaterial8k','newsRecent','newsCategory','breakingToday','changePct'],
   Custom: [],
   Charts: [],

@@ -14,7 +14,7 @@ for (const key of ['pCash','perf5y','evSales','roa','operMargin','quickRatio','e
   'perfYtd','perf3y','gap','beta','atr14','instOwnPct','dividendYield','payoutRatio','congressNet90d']) {
   assert.ok(SCREEN_SORT_KEYS.includes(key), key+' cannot be sorted');
 }
-for (const key of ['forwardPe','peg','insiderOwnPct','floatShares','shortFloat']) assert.ok(!Object.hasOwn(SCREEN_COLUMNS,key), key+' is unsourced');
+for (const key of ['forwardPe','peg','insiderOwnPct','floatShares','shortFloat','daysToCover']) assert.ok(!Object.hasOwn(SCREEN_COLUMNS,key), key+' is unsourced');
 assert.deepEqual(customColumns(['pe','pe','constructor','__proto__','price','unknown']), ['pe','price']);
 assert.deepEqual(customColumns(null), DEFAULT_CUSTOM_COLUMNS);
 assert.equal(customColumns(Object.keys(SCREEN_COLUMNS)).length, MAX_CUSTOM_COLUMNS);
