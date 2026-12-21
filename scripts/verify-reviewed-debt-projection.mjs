@@ -1,13 +1,23 @@
-// Read-only whole-universe comparison against the deployed pre-fix implementation
-// and independent source-based expected changes. No write credentials accepted.
+// Whole-universe comparison against the deployed pre-fix implementation and
+// independent source arithmetic. Default read-only. Explicit guarded apply runs
+// the same checks again inside a serializable transaction; only reviewed fiscal
+// columns are updated, with no raw-fact writes or unrelated changes.
 import {neon} from '@neondatabase/serverless';
+import {readFileSync} from 'node:fs';
+import {writeReviewedUpdates} from './lib/write-reviewed-debt.mjs';
 import {deriveFiscalQuality,fiscalEvEbitda,operatingCompany,fiscalTickerBatches} from '../src/lib/sec/fiscal-quality.mjs';
 import {deriveFiscalQuality as oldDerive} from '../src/lib/sec/fiscal-quality-baseline.tmp.mjs';
 import {FISCAL_DEBT_EVIDENCE as evidence} from '../src/lib/sec/fiscal-debt-evidence.mjs';
 import {lastCompletedSession} from '../src/lib/market/market-session.mjs';
 import {CAP_REFERENCE_TICKERS} from '../src/lib/market/market-cap-reference.mjs';
-if(!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
-const q=neon(process.env.DATABASE_URL_READONLY),asOf=lastCompletedSession(),P='fiscal:quality:';
+const apply=process.argv.includes('--apply'),transactionCheck=process.argv.includes('--transaction-check');
+const mainRelease=()=>process.env.GITHUB_REF==='refs/heads/main'&&process.env.GITHUB_EVENT_NAME==='push'&&
+  JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')).before==='3352a4aabe8d0c372f76b398177629bf8a87fee9';
+if(apply&&(!mainRelease()||process.env.ISSUE41_APPLY!=='reviewed-debt-v1'||!process.env.DATABASE_URL))
+  throw Error('Apply requires the exact approved main release push');
+if(!apply&&!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
+async function reconcile(q){
+const asOf=lastCompletedSession(),P='fiscal:quality:';
 const stocks=await q.query(`select s.ticker,s.asset_type,s.sic_code,s.price,s.market_cap,s.ev_ebitda,s.roic,s.eps_growth_3y,s.eps_growth_5y,
   s.capital_fiscal_year_end::text,s.eps_fiscal_year_end::text,f.ebitda,f.fiscal_ev_adjustment,f.roic as stored_roic,
   f.eps_growth_3y as stored_eps3,f.eps_growth_5y as stored_eps5,f.capital_fiscal_year_end::text as stored_capital_date,
@@ -24,7 +34,7 @@ for(const batch of fiscalTickerBatches(stocks.map(s=>s.ticker))){
 }
 const close=(a,b)=>a==null||b==null?a==null&&b==null:Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(b));
 const dateEq=(a,b)=>(a??null)===(b??null);
-const changes=[],internalChanges=[],errors=[];let baselineMismatches=0,sourceMismatches=0,unexpected=0;
+const changes=[],internalChanges=[],updates=[],errors=[];let baselineMismatches=0,sourceMismatches=0,unexpected=0;
 let before={ev:0,roic:0,eps3:0,eps5:0},after={...before};
 const riskRecord=(a,end)=>evidence.find(x=>x.cik===Number(a?.cik)&&x.accn===a?.accn&&x.end===end);
 function quality(s,rows,derive){
@@ -81,7 +91,26 @@ for(const s of stocks){
   }else if(changedInternal){
     internalChanges.push({ticker:s.ticker,old:{ebitda:old.ebitda,adjustment:old.fiscalEvAdjustment},new:{ebitda:n.ebitda,adjustment:n.fiscalEvAdjustment}});
   }
+  updates.push({ticker:s.ticker,new:n,source:s.source,snapshot:s});
 }
 console.log('REVIEWED_DEBT_INTERNAL '+JSON.stringify(internalChanges));
 console.log('REVIEWED_DEBT_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes:changes.length,internalChanges:internalChanges.length,baselineMismatches,sourceMismatches,unexpected,errors}));
-if(baselineMismatches||sourceMismatches||unexpected||changes.length<8||after.roic!==before.roic||after.ev!==before.ev-1)process.exitCode=1;
+// Exact reviewed stock set, not merely a net count. Future changes demand a
+// fresh source review and a new release gate rather than this one-shot apply.
+const expected=['AMAT','ASUR','AXON','CPRI','IRDM','JBSS','NTWK','PCYO','RDNT','TROX'];
+const names=changes.map(x=>x.ticker).sort();
+const pass=!baselineMismatches&&!sourceMismatches&&!unexpected&&JSON.stringify(names)===JSON.stringify(expected)&&
+  after.roic===before.roic&&after.ev===before.ev-1&&after.eps3===before.eps3&&after.eps5===before.eps5&&
+  updates.length===11&&internalChanges.length===1&&internalChanges[0].ticker==='SFWL'&&internalChanges[0].new.ebitda===null&&internalChanges[0].new.adjustment===null;
+if(!pass)throw Error('Whole-universe reviewed-debt release gate failed; no writes');
+if(!apply)return;
+return await writeReviewedUpdates(q,updates,close,dateEq);
+}
+if(apply||transactionCheck){
+  const {default:postgres}=await import('postgres');
+  const db=postgres(apply?process.env.DATABASE_URL:process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
+  try{
+    const written=await db.begin(apply?'isolation level serializable':'isolation level serializable read only',async tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));
+    console.log(apply?'REVIEWED_DEBT_COMMITTED '+JSON.stringify({written}):'REVIEWED_DEBT_TRANSACTION_CHECK passed (read only)');
+  }finally{await db.end({timeout:5});}
+}else await reconcile(neon(process.env.DATABASE_URL_READONLY));

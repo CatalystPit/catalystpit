@@ -1,18 +1,23 @@
-name: Filed debt scope correction projection (read only)
+name: Filed debt scope correction
 on:
   push:
-    branches: [fix/issue-41-reviewed-debt]
-  pull_request:
-    branches: [main]
+    branches: [fix/issue-41-reviewed-debt, main]
     paths:
+      - '.github/workflows/issue41-reviewed-debt-correction.yml'
       - 'src/lib/sec/fiscal-debt-evidence.mjs'
       - 'src/lib/sec/fiscal-quality.mjs'
       - 'scripts/test-fiscal-debt-evidence.mjs'
+      - 'scripts/test-write-reviewed-debt.mjs'
+      - 'scripts/lib/write-reviewed-debt.mjs'
       - 'scripts/verify-reviewed-debt-projection.mjs'
 permissions:
   contents: read
+concurrency:
+  group: issue41-reviewed-debt-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   project:
+    if: github.ref == 'refs/heads/fix/issue-41-reviewed-debt'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -27,10 +32,41 @@ jobs:
       - run: |
           node scripts/test-fiscal-debt-evidence.mjs
           node scripts/verify-screener-fiscal-quality.mjs
+          node scripts/test-write-reviewed-debt.mjs
       - name: Compare against deployed baseline and all stored financial inputs
         env:
           DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
         run: |
           git show 3352a4aabe8d0c372f76b398177629bf8a87fee9:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
-          node scripts/verify-reviewed-debt-projection.mjs
+          node scripts/verify-reviewed-debt-projection.mjs --transaction-check
           rm src/lib/sec/fiscal-quality-baseline.tmp.mjs
+  apply:
+    # One-time approved production release only; never runs on subsequent pushes.
+    if: github.ref == 'refs/heads/main' && github.event.before == '3352a4aabe8d0c372f76b398177629bf8a87fee9'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+          node scripts/test-write-reviewed-debt.mjs
+      - name: Atomic reviewed corrections only after repeating the complete gate
+        env:
+          ISSUE41_APPLY: reviewed-debt-v1
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git show 3352a4aabe8d0c372f76b398177629bf8a87fee9:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-reviewed-debt-projection.mjs --apply
+          rm src/lib/sec/fiscal-quality-baseline.tmp.mjs
+      - name: Independently reconcile production public and fundamental values
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs
