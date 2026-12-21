@@ -37,6 +37,18 @@ def is_debt_note(role):
     s=role.rsplit('/',1)[-1].lower()
     return bool(re.search(r'debt|borrow|creditfacilit|financingarrangement|financingobligation',s)) and not any(x in s for x in ('balancesheet','cashflow','fairvalue','maturity','maturities','interestexpense','futurepayment','covenant','derivative'))
 def proof_balance(facts,cal,pre,period):
+    # Debt note totals can exclude inventory/vendor financing deliberately
+    # classified as accounts payable. A positive balance in an independently
+    # filed financing disclosure is an unresolved financing scope, even when
+    # the face debt total reconciles perfectly. Require manual scope treatment.
+    financing=re.compile(r'inventoryfinanc|supplierfinanc|vendorfinanc|floorplan|supplychainfinanc|reversefactor',re.I)
+    for role,edges in pre.items():
+        concepts={tag for pair in edges for tag in pair}
+        if financing.search(role.rsplit('/',1)[-1]):
+            if any(p==period and k in concepts and f[0]>0 for (k,p),f in facts.items()):
+                return None,'separate_financing_disclosure_requires_scope_review'
+        if any(p==period and financing.search(e.local(k)) and f[0]>0 for (k,p),f in facts.items()):
+            return None,'separate_financing_fact_requires_scope_review'
     total=one(facts,'DebtAndCapitalLeaseObligations',period)
     if not posfact(total):return None,'no_explicit_standard_all_debt_total'
     note_roles=[role for role in pre if is_debt_note(role) and listed(pre,role,total['concept'])]
@@ -122,6 +134,18 @@ def proof_da(facts,cal,pre):
             total=sum(f['value'] for f in pairs)
             if (len(parts)==1 and tags=={'DepreciationAndAmortization'} or tags==DA_COMPONENTS) and sum(f['value'] for f in parts)==total:
                 results.append({'role':role,'parts':parts,'excluded':excluded,'value':total,'noteComponents':pairs,'noteRoles':note_roles,'reconciliation':rec,'method':'independent_note_components'})
+    # A reported cash-flow addback may include financing fee amortization
+    # classified as interest expense on the income statement (e.g. NCLH).
+    # If an independently presented operating D&A line differs, refuse.
+    income_lines=[]
+    for role,edges in pre.items():
+        tail=role.rsplit('/',1)[-1].lower()
+        if not re.search(r'statement.*(?:income|operations|earnings|profit|loss)',tail) or re.search(r'detail|segment|schedule|note|disclos|parenthetical',tail):continue
+        for tag in DA_DIRECT:
+            f=one(facts,tag,period)
+            if f and listed(pre,role,f['concept']):income_lines.append(f)
+    if income_lines:
+        results=[r for r in results if all(f['value']==r['value'] for f in income_lines)]
     ids={(r['value'],tuple(sorted(x['tag'] for x in r['parts']))) for r in results}
     if len(ids)!=1:return None,'no_unique_corroborated_complete_da'
     return results[0],None

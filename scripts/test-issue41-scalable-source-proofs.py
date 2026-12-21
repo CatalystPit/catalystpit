@@ -62,3 +62,16 @@ F[(root,'annual')]=fact(95)
 depreciation=Q('Depreciation');F[(depreciation,'annual')]=F.pop((da,'annual'));E[(root,depreciation)]=E.pop((root,da))
 assert p.proof_da(F,{C:E},{C:dict(E)})[0] is None
 print('PASS: complete operating D&A; exclude financing amortization; refuse custom or partial amortization')
+
+# NSIT-style separately presented inventory financing must never disappear
+# merely because the conventional long-term debt subtotal reconciles.
+f,c,r=balance_debt(); account=Q('AccountsPayableOtherCurrent');f[(account,'closing')]=fact(75)
+r['http://example.com/role/InventoryFinancingFacilitiesDetails']={(account,Q('LiabilitiesCurrent')):'1'}
+assert p.proof_balance(f,c,r,'closing')[1]=='separate_financing_disclosure_requires_scope_review'
+print('PASS: separate inventory financing disclosed outside conventional debt')
+
+F={(root,'annual'):fact(100),(da,'annual'):fact(30),(income,'annual'):fact(70),(Q('DepreciationAndAmortization'),'annual'):fact(25)}
+E={(root,da):'1',(root,income):'1'}
+incomeRole='http://example.com/role/ConsolidatedStatementsOfOperations'
+assert p.proof_da(F,{C:E},{C:dict(E),incomeRole:{(Q('OperatingIncomeLoss'),Q('DepreciationAndAmortization')):'1'}})[0] is None
+print('PASS: cash-flow D&A differing from income-statement D&A is withheld')
