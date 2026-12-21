@@ -1,0 +1,43 @@
+name: Issue 41 priority cohort exact filing recovery (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-cohort-proofs.yml','scripts/issue41-cohort-proofs.py','scripts/test-issue41-cohort-proofs.py','scripts/project-issue41-cohorts.mjs']
+permissions:
+  contents: read
+concurrency:
+  group: issue41-cohort-review
+  cancel-in-progress: true
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: |
+          python3 scripts/test-issue41-cohort-proofs.py
+          python3 scripts/test-issue41-exact-filing.py
+          node scripts/test-issue41-blockers.mjs
+      - run: npm ci
+      - name: Resolve the exact accession of each priority-cohort stock (read only)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/report-issue41-coverage.mjs "$RUNNER_TEMP/issue41-targets.json"
+      - name: Fetch original SEC filing evidence for the priority cohorts
+        run: python3 scripts/issue41-cohort-proofs.py "$RUNNER_TEMP/issue41-targets.json" "$RUNNER_TEMP/issue41-cohort-proofs.json"
+      - name: Test explicit filed facts against actual screener eligibility (read only)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/project-issue41-cohorts.mjs "$RUNNER_TEMP/issue41-cohort-proofs.json"
+      - name: Retain SEC public-source review evidence temporarily
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: issue41-cohort-proofs
+          path: ${{ runner.temp }}/issue41-cohort-proofs.json
+          retention-days: 7
+          if-no-files-found: ignore
