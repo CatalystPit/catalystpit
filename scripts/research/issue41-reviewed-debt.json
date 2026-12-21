@@ -1,0 +1,179 @@
+[
+  {
+    "ticker": "ADT",
+    "cik": 1703056,
+    "accn": "0001703056-26-000022",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1703056/000170305626000022/adt-20251231_htm.xml",
+        "sha256": "bcd4e5769ae837d8f735d4490e44b06ea17b2ea1d2ebf57b91c364b779bfa035"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1703056/000170305626000022/adt-20251231_cal.xml",
+        "sha256": "4c85cb491847ab86afb54240b14f0af65dd4e69c027160855b5202012dec7201"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1703056/000170305626000022/adt-20251231_pre.xml",
+        "sha256": "1ba983e5ca501cfaf31218f64fbbfc2d63c1468b7fd7900d288deffb7661f8a5"
+      }
+    ],
+    "review": {
+      "closing": {
+        "parts": [
+          7799208000,
+          47765000
+        ],
+        "adjustments": [
+          -30579000,
+          -22949000,
+          -103811000
+        ],
+        "total": 7689634000,
+        "leases": 47765000,
+        "current": 310204000,
+        "noncurrent": 7379430000,
+        "grossReference": 7799208000
+      },
+      "opening": {
+        "parts": [
+          7791903000,
+          69442000
+        ],
+        "adjustments": [
+          -12081000,
+          -26990000,
+          -115201000
+        ],
+        "total": 7707073000,
+        "leases": 69442000,
+        "current": 195791000,
+        "noncurrent": 7511282000,
+        "grossReference": 7791903000
+      },
+      "note": "Debt note total principal plus finance leases less net discount, financing costs and purchase accounting adjustments; securitized receivables borrowings included in principal. Complete net carrying table agrees to current maturities and long-term debt.",
+      "grossReferenceScope": "Reported debt principal excluding finance leases, before discount, deferred financing costs, and purchase-accounting adjustments. It is not carrying debt; the separately reported noncurrent carrying balance is used."
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1703056/000170305626000022/adt-20251231.htm"
+  },
+  {
+    "ticker": "ELF",
+    "cik": 1600033,
+    "accn": "0001600033-26-000020",
+    "start": "2025-04-01",
+    "end": "2026-03-31",
+    "opening": "2025-03-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1600033/000160003326000020/elf-20260331_htm.xml",
+        "sha256": "c186a34a886733ff2e6e93cef5cf9ddbb1e32eb8647793cf38458d5309a8ce0b"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1600033/000160003326000020/elf-20260331_cal.xml",
+        "sha256": "2dc516fef52a1617db4513d88004ad88768a1e800bf628454e48691b78661f87"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1600033/000160003326000020/elf-20260331_pre.xml",
+        "sha256": "53729210d089a5ad14ffe02e17b610a9ac73e1b69eb0651205109e5a72b91b88"
+      }
+    ],
+    "review": {
+      "closing": {
+        "parts": [
+          256676000,
+          585000000
+        ],
+        "adjustments": [
+          -2328000
+        ],
+        "total": 839348000,
+        "leases": 0,
+        "current": 30000000,
+        "noncurrent": 809348000,
+        "grossReference": 841676000
+      },
+      "opening": {
+        "parts": [
+          256676000,
+          0
+        ],
+        "adjustments": [],
+        "total": 256676000,
+        "leases": 0,
+        "current": 0,
+        "noncurrent": 256676000
+      },
+      "note": "Note 8 revolving line and term loan debt table net of issuance costs. Note on leases reports all lease liabilities as operating leases; total lease liabilities equal those components at both dates. No finance lease carrying balance outside debt. Total indebtedness disclosure agrees with gross closing debt.",
+      "grossReferenceScope": "Reported principal before debt issuance costs. No carrying-value substitution."
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1600033/000160003326000020/elf-20260331.htm"
+  },
+  {
+    "ticker": "LOW",
+    "cik": 60667,
+    "accn": "0000060667-26-000029",
+    "start": "2025-02-01",
+    "end": "2026-01-30",
+    "opening": "2025-01-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/60667/000006066726000029/low-20260130_htm.xml",
+        "sha256": "4dffcb76a02ad3a8c3a8c60b25a4551c834e46d9f8f46506a597f725c0d76201"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/60667/000006066726000029/low-20260130_cal.xml",
+        "sha256": "6e37872a65aeeb4f904d6b73b2e4c168b6c3fc70b82c778ab796f6fce8874e87"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/60667/000006066726000029/low-20260130_pre.xml",
+        "sha256": "dffea70221984a4a372848b9c541938136a2cf74654138efae05959d6fc9b1a2"
+      }
+    ],
+    "review": {
+      "closing": {
+        "parts": [
+          1000000,
+          12638000000,
+          9140000000,
+          1054000000,
+          2456000000,
+          5574000000,
+          3954000000,
+          2714000000,
+          1999000000,
+          391000000
+        ],
+        "adjustments": [],
+        "total": 39921000000,
+        "leases": 391000000,
+        "current": 2431000000,
+        "noncurrent": 37490000000,
+        "grossReference": 39819000000
+      },
+      "opening": {
+        "parts": [
+          1000000,
+          13700000000,
+          5565000000,
+          1054000000,
+          2454000000,
+          5572000000,
+          3953000000,
+          2713000000,
+          0,
+          475000000
+        ],
+        "adjustments": [],
+        "total": 35487000000,
+        "leases": 475000000,
+        "current": 2586000000,
+        "noncurrent": 32901000000
+      },
+      "note": "Long-term debt note reports carrying amounts by secured and unsecured debt category including finance lease obligations. Both dates explicitly disclose no borrowings under commercial paper program or long-term revolving credit agreements, and new short-term revolving facility had no outstanding borrowings at closing. Do not use gross principal maturity schedule.",
+      "grossReferenceScope": "Principal maturities schedule excludes original issue discounts, issuance costs, fair-value hedge adjustments, and finance leases. It is not net carrying debt."
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/60667/000006066726000029/low-20260130.htm"
+  }
+]

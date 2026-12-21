@@ -1,0 +1,19 @@
+name: Issue 41 reviewed recovery source evidence
+on:
+  push:
+    branches: [fix/issue-41-reviewed-recovery]
+    paths:
+      - 'scripts/prepare-issue41-recovery.py'
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/prepare-issue41-recovery.py /tmp/issue41-recovery.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-recovery-source-packets
+          path: /tmp/issue41-recovery.json
