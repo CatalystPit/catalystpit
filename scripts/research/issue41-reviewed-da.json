@@ -1,0 +1,249 @@
+[
+  {
+    "ticker": "AMAT",
+    "cik": 6951,
+    "accn": "0001628280-26-078645",
+    "start": "2025-10-27",
+    "end": "2026-10-25",
+    "opening": "2025-10-26",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/6951/000162828026078645/amat-20261025_htm.xml",
+        "sha256": "e2070aa54b5d99540c54daba9e1d05804f33c723ce964600fc87dcc779ca683c"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/6951/000162828026078645/amat-20261025_cal.xml",
+        "sha256": "06f75b271e86b244cf3b4b569a0a8a4992b742c385a0afe066ebe0d163751324"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/6951/000162828026078645/amat-20261025_pre.xml",
+        "sha256": "d35668a10263cf9de3993ee89a27c0d62e259bb0a095ce0f4a1a5052038a2299"
+      }
+    ],
+    "review": {
+      "total": 571000000,
+      "components": [
+        401000000,
+        65000000,
+        105000000
+      ],
+      "method": "reportable segments plus corporate; total consolidated D&A equals cash-flow line",
+      "tag": "DepreciationAndAmortization",
+      "operatingIncome": 11087000000
+    },
+    "previousSourceFact": {
+      "tag": "DepreciationAndAmortization",
+      "value": "571000000",
+      "contexts": [
+        [
+          "c-1",
+          "f-291",
+          "-6"
+        ],
+        [
+          "c-1",
+          "f-1451",
+          "-6"
+        ]
+      ]
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/6951/000162828026078645/amat-20261025.htm"
+  },
+  {
+    "ticker": "AME",
+    "cik": 1037868,
+    "accn": "0001037868-26-000016",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1037868/000103786826000016/ame-20251231_htm.xml",
+        "sha256": "38dbf136dd04e258292a4422939be11af5b1d19b29eafac1044bfe5103695079"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1037868/000103786826000016/ame-20251231_cal.xml",
+        "sha256": "39f501e5f33a39a2c5cca6ecc66c92733ad79c0b04b6ddbd1f52f19899d98b53"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1037868/000103786826000016/ame-20251231_pre.xml",
+        "sha256": "5a6a1b5855027849be62be97329c9a646a5b019a0ba6ca7c8cf64b229138ee91"
+      }
+    ],
+    "review": {
+      "total": 422804000,
+      "components": [
+        145536000,
+        277268000
+      ],
+      "method": "consolidated segment note reports total depreciation and total amortization separately; matches CF",
+      "tag": "DepreciationAndAmortization",
+      "operatingIncome": 1910317000
+    },
+    "previousSourceFact": {
+      "tag": "DepreciationAndAmortization",
+      "value": "422804000",
+      "contexts": [
+        [
+          "c-1",
+          "f-312",
+          "-3"
+        ],
+        [
+          "c-1",
+          "f-1677",
+          "-3"
+        ]
+      ]
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1037868/000103786826000016/ame-20251231.htm"
+  },
+  {
+    "ticker": "LII",
+    "cik": 1069202,
+    "accn": "0001069202-26-000028",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1069202/000106920226000028/lii-20251231_htm.xml",
+        "sha256": "06d38475e2672677bb168a16e3612637154f82aa468ec7a256b885cf2c9148d2"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1069202/000106920226000028/lii-20251231_cal.xml",
+        "sha256": "4e8e9f47e96f71dbb1ef4ab369c5cd4c7425edbf1f38e62edf57c1093678c065"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1069202/000106920226000028/lii-20251231_pre.xml",
+        "sha256": "d70b4ec5446ee706a7a36ef0b544c1d9107842011eb024062474fb2db0fc9928"
+      }
+    ],
+    "review": {
+      "total": 112500000,
+      "components": [
+        46900000,
+        36000000,
+        29600000
+      ],
+      "method": "segment note includes both reportable segments and corporate, exact sum matches consolidated CF",
+      "tag": "DepreciationAndAmortization"
+    },
+    "previousSourceFact": {
+      "tag": "DepreciationAndAmortization",
+      "value": "112500000",
+      "contexts": [
+        [
+          "c-1",
+          "f-371",
+          "-5"
+        ],
+        [
+          "c-1",
+          "f-836",
+          "-5"
+        ]
+      ]
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1069202/000106920226000028/lii-20251231.htm"
+  },
+  {
+    "ticker": "TRU",
+    "cik": 1552033,
+    "accn": "0001552033-26-000012",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1552033/000155203326000012/tru-20251231_htm.xml",
+        "sha256": "f0c8433ccd665d4be1da06b23bba65e438a569ef55ab3e91d8ccc7b5001c6b8e"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1552033/000155203326000012/tru-20251231_cal.xml",
+        "sha256": "389b6f51aeb4fa7bff03119c0411f44b41291f0a076dc9a6c17ab0b7e23f9b2e"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1552033/000155203326000012/tru-20251231_pre.xml",
+        "sha256": "18537230204c17be0603ee4f0333d3cff2e7173012adbfe3d2c6ce2387329b0a"
+      }
+    ],
+    "review": {
+      "total": 574800000,
+      "components": [
+        103400000,
+        471400000
+      ],
+      "method": "PP&E note depreciation and intangible assets note amortization; total corroborated by income statement and CF",
+      "tag": "DepreciationAndAmortization",
+      "operatingIncome": 857800000
+    },
+    "previousSourceFact": {
+      "tag": "DepreciationAndAmortization",
+      "value": "574800000",
+      "contexts": [
+        [
+          "c-1",
+          "f-137",
+          "-5"
+        ],
+        [
+          "c-1",
+          "f-271",
+          "-5"
+        ],
+        [
+          "c-1",
+          "f-1535",
+          "-5"
+        ]
+      ]
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1552033/000155203326000012/tru-20251231.htm"
+  },
+  {
+    "ticker": "URI",
+    "cik": 1067701,
+    "accn": "0001067701-26-000007",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770126000007/uri-20251231_htm.xml",
+        "sha256": "8111622586d5a5dd13f26e6c3513c444fea3521695f565c202d6918028552bcf"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770126000007/uri-20251231_cal.xml",
+        "sha256": "4a98457fa39f4b9886155d047722e07ceadcd01757b4e1908e745629eb0558fb"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1067701/000106770126000007/uri-20251231_pre.xml",
+        "sha256": "9275b968dc8e39cc911a4f1dd44228019a3c5dcb3570a4181c125095dfe96181"
+      }
+    ],
+    "review": {
+      "total": 3108000000,
+      "components": [
+        2670000000,
+        438000000
+      ],
+      "method": "income statement and EBITDA reconciliation identify rental depreciation and all nonrental D&A including intangibles; financing amortization separately stated and excluded",
+      "tag": "DepreciationAndAmortizationExcludingFinancingCostsAndDiscounts",
+      "operatingIncome": 3973000000,
+      "excludedFinancingAmortization": 15000000
+    },
+    "previousSourceFact": {
+      "tag": "DepreciationAndAmortizationExcludingFinancingCostsAndDiscounts",
+      "value": "3108000000",
+      "contexts": [
+        [
+          "c-1",
+          "f-276",
+          "-6"
+        ]
+      ]
+    },
+    "filing": "https://www.sec.gov/Archives/edgar/data/1067701/000106770126000007/uri-20251231.htm"
+  }
+]

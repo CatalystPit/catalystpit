@@ -1,0 +1,25 @@
+name: Issue 41 reviewed D&A source projection (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-reviewed-da.yml','scripts/verify-issue41-reviewed-da.py','scripts/project-issue41-reviewed-da.mjs','scripts/research/issue41-reviewed-da.json']
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node scripts/test-issue41-reviewed-da.mjs
+      - run: npm ci
+      - name: Re-fetch exact filed instances and check independently reviewed notes
+        run: python3 scripts/verify-issue41-reviewed-da.py scripts/research/issue41-reviewed-da.json "$RUNNER_TEMP/issue41-reviewed-da.json"
+      - name: Compare against production using existing read-only credential
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/project-issue41-reviewed-da.mjs "$RUNNER_TEMP/issue41-reviewed-da.json"
