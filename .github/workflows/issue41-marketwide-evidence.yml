@@ -1,0 +1,40 @@
+name: Issue 41 marketwide inventory and scalable evidence (read only)
+on:
+  push:
+    branches: [research/issue-41-marketwide-evidence]
+    paths:
+      - '.github/workflows/issue41-marketwide-evidence.yml'
+      - 'scripts/issue41-marketwide-inventory.mjs'
+      - 'scripts/issue41-scalable-source-proofs.py'
+      - 'scripts/issue41-scalable-projection.mjs'
+permissions:
+  contents: read
+concurrency:
+  group: issue41-marketwide-evidence
+  cancel-in-progress: false
+jobs:
+  marketwide:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Inventory all securities and verify released public values
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/issue41-marketwide-inventory.mjs /tmp/marketwide-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue41-marketwide-inventory
+          path: /tmp/marketwide-inventory.json
+      - name: Extract full carrying-debt and D&A proof packets in bounded batch
+        run: |
+          python scripts/issue41-scalable-source-proofs.py /tmp/marketwide-inventory.json /tmp/marketwide-source-proofs.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue41-marketwide-source-proofs
+          path: /tmp/marketwide-source-proofs.json
