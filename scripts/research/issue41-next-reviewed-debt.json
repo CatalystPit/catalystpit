@@ -1,0 +1,246 @@
+[
+  {
+    "ticker": "DXC",
+    "cik": 1688568,
+    "accn": "0001688568-26-000022",
+    "start": "2025-04-01",
+    "end": "2026-03-31",
+    "opening": "2025-03-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1688568/000168856826000022/dxc-20260331_htm.xml",
+        "sha256": "db7f1018bd820eafd6003bfdadaff1d35c5f6b35e824d3bc473c8b4cda025e20"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1688568/000168856826000022/dxc-20260331_cal.xml",
+        "sha256": "44181fb07a5cdea49517d057d801ca1625fae2374bd8aa613bf4cf2c44c6d0e1"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1688568/000168856826000022/dxc-20260331_pre.xml",
+        "sha256": "5fa402ce6c092118d312afe807e98ab2e6718b5fedc96433f71620644bc39904"
+      }
+    ],
+    "filing": "https://www.sec.gov/Archives/edgar/data/1688568/000168856826000022/dxc-20260331.htm",
+    "review": {
+      "closing": {
+        "parts": [
+          400000000,
+          92000000,
+          28000000,
+          862000000,
+          648000000,
+          731000000,
+          687000000,
+          82000000,
+          7000000,
+          15000000
+        ],
+        "adjustments": [],
+        "current": 520000000,
+        "noncurrent": 3032000000,
+        "total": 3552000000,
+        "leases": 174000000
+      },
+      "opening": {
+        "parts": [
+          702000000,
+          123000000,
+          55000000,
+          698000000,
+          808000000,
+          647000000,
+          644000000,
+          155000000,
+          28000000,
+          16000000
+        ],
+        "adjustments": [],
+        "current": 880000000,
+        "noncurrent": 2996000000,
+        "total": 3876000000,
+        "leases": 278000000
+      },
+      "note": "Debt note 10 includes current and noncurrent finance leases, debt carrying balances, all asset-financing and other borrowings. Balance sheet reports no preferred shares issued at both dates.",
+      "grossReferenceScope": "Reported gross debt principal/carrying amount before deferred financing costs, not net debt. Use the separately reported carrying face balance."
+    }
+  },
+  {
+    "ticker": "LMB",
+    "cik": 1606163,
+    "accn": "0001628280-26-013285",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1606163/000162828026013285/lmb-20251231_htm.xml",
+        "sha256": "de252951c8f5b02d728156473cf2eb5d9e4a1092360d93a74d969231973f4ee4"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1606163/000162828026013285/lmb-20251231_cal.xml",
+        "sha256": "07cb4976d87b0dc1cec9c956dbf6c2b61f74845f363de863ad967357d4c117b4"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1606163/000162828026013285/lmb-20251231_pre.xml",
+        "sha256": "f45bde4f0c05a62ea912e6d92c57ddcd8077d5b0b9b259d73572a05e1445f907"
+      }
+    ],
+    "filing": "https://www.sec.gov/Archives/edgar/data/1606163/000162828026013285/lmb-20251231.htm",
+    "review": {
+      "closing": {
+        "parts": [
+          10000000,
+          20570000,
+          5351000
+        ],
+        "adjustments": [
+          -354000
+        ],
+        "current": 5031000,
+        "noncurrent": 30536000,
+        "total": 35567000,
+        "leases": 25921000,
+        "grossReference": 35921000
+      },
+      "opening": {
+        "parts": [
+          10000000,
+          11888000,
+          5351000
+        ],
+        "adjustments": [
+          -371000
+        ],
+        "current": 3314000,
+        "noncurrent": 23554000,
+        "total": 26868000,
+        "leases": 17239000,
+        "grossReference": 27239000
+      },
+      "note": "Debt note net of discount and issuance costs includes revolving credit, vehicle leases and Pontiac financing liability. Lease note independently matches 25.921m and 17.239m current plus noncurrent financing liabilities. Equity statement lists only common equity; preferred shares were repurchased.",
+      "grossReferenceScope": "Reported gross debt principal/carrying amount before deferred financing costs, not net debt. Use the separately reported carrying face balance."
+    }
+  },
+  {
+    "ticker": "NX",
+    "cik": 1423221,
+    "accn": "0001423221-26-000118",
+    "start": "2025-11-01",
+    "end": "2026-10-31",
+    "opening": "2025-10-31",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1423221/000142322126000118/nx-20261031_htm.xml",
+        "sha256": "317133c8ed24e47b14f856ec674211285d18566b09cdb7f3530b251a75656d36"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1423221/000142322126000118/nx-20261031_cal.xml",
+        "sha256": "54934185acadad985025b18327cde938aeab5e056e8fead31815aa3d4adf6cd4"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1423221/000142322126000118/nx-20261031_pre.xml",
+        "sha256": "a324aef0aeeafd81090175f588377db98ea7112353d44c2fa542ab471513b6e4"
+      }
+    ],
+    "filing": "https://www.sec.gov/Archives/edgar/data/1423221/000142322126000118/nx-20261031.htm",
+    "review": {
+      "closing": {
+        "parts": [
+          443750000,
+          148500000,
+          52080000
+        ],
+        "adjustments": [
+          -8096000
+        ],
+        "current": 26424000,
+        "noncurrent": 609810000,
+        "total": 636234000,
+        "leases": 50878000,
+        "grossReference": 644330000
+      },
+      "opening": {
+        "parts": [
+          468750000,
+          172500000,
+          62619000
+        ],
+        "adjustments": [
+          -11040000
+        ],
+        "current": 27561000,
+        "noncurrent": 665268000,
+        "total": 692829000,
+        "leases": 60733000,
+        "grossReference": 703869000
+      },
+      "note": "Debt note carrying total includes term loan, revolving facility and finance leases and other, net of financing costs; lease note confirms portions included within current and noncurrent debt. Equity note reports no issued or outstanding preferred stock at either date.",
+      "grossReferenceScope": "Reported gross debt principal/carrying amount before deferred financing costs, not net debt. Use the separately reported carrying face balance."
+    }
+  },
+  {
+    "ticker": "USFD",
+    "cik": 1665918,
+    "accn": "0001665918-26-000008",
+    "start": "2024-12-29",
+    "end": "2025-12-27",
+    "opening": "2024-12-28",
+    "provenance": [
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1665918/000166591826000008/usfd-20251227_htm.xml",
+        "sha256": "b1eb7e9b18c93d008be8e832714d9e925fbc36dcb56ccae66e0bd98f48593d9f"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1665918/000166591826000008/usfd-20251227_cal.xml",
+        "sha256": "e6448b52d4df4e3b39decfa94576b61864865aedd17a88416200edd06a51cd55"
+      },
+      {
+        "url": "https://www.sec.gov/Archives/edgar/data/1665918/000166591826000008/usfd-20251227_pre.xml",
+        "sha256": "ae75515f7b26753b0673be6afccb5ab4eadf9d3a7476037cf01b550d8193cbbf"
+      }
+    ],
+    "filing": "https://www.sec.gov/Archives/edgar/data/1665918/000166591826000008/usfd-20251227.htm",
+    "review": {
+      "closing": {
+        "parts": [
+          429000000,
+          609000000,
+          712000000,
+          497000000,
+          896000000,
+          498000000,
+          496000000,
+          498000000,
+          557000000,
+          8000000
+        ],
+        "adjustments": [],
+        "current": 137000000,
+        "noncurrent": 5063000000,
+        "total": 5200000000,
+        "leases": 557000000
+      },
+      "opening": {
+        "parts": [
+          223000000,
+          610000000,
+          717000000,
+          496000000,
+          895000000,
+          497000000,
+          496000000,
+          496000000,
+          490000000,
+          8000000
+        ],
+        "adjustments": [],
+        "current": 109000000,
+        "noncurrent": 4819000000,
+        "total": 4928000000,
+        "leases": 490000000
+      },
+      "note": "Note 9 net carrying values include ABL, term loans, senior debt, financing leases and other debt. Note 13/16 confirms no series A preferred capital in either year.",
+      "grossReferenceScope": "Reported gross debt principal/carrying amount before deferred financing costs, not net debt. Use the separately reported carrying face balance."
+    }
+  }
+]
