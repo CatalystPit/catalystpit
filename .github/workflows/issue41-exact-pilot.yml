@@ -1,0 +1,17 @@
+name: Issue 41 exact filing context pilot (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-exact-pilot.yml','scripts/issue41-exact-filing-pilot.py','scripts/test-issue41-exact-filing.py']
+permissions:
+  contents: read
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test exact-context reader and fail-closed arithmetic
+        run: python3 scripts/test-issue41-exact-filing.py
+      - name: Fetch seven original SEC instances and filing linkbases, no database
+        run: python3 scripts/issue41-exact-filing-pilot.py
