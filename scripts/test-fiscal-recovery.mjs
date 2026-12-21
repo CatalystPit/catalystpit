@@ -20,7 +20,7 @@ for(const p of packets){
   const ending=p.kind==='da'?{debt:p.closingDebt,evAdjustment:p.closingDebt,preferred:false}:null;
   const r=reviewedRecovery(rows,a,QUALITY_INPUTS,ending,null);
   assert(r,p.ticker+' source fixture rejected');
-  if(p.kind==='statement-roic'){assert.equal(r.ebitda,null);assert.equal(r.adjustment,null);}else assert(r.ebitda>0);
+  if(p.kind.endsWith('-roic')){assert.equal(r.ebitda,null);assert.equal(r.adjustment,null);}else assert(r.ebitda>0);
   if(p.kind!=='da')assert(Number.isFinite(r.roic));
   for(const changes of [{cik:p.cik+1},{accn:'0000000001-26-000001'},{start:'2020-01-01'},{end:'2020-12-31'},{val:a.val+1}]){
     assert.equal(reviewedRecovery(rows,{...a,...changes},QUALITY_INPUTS,ending,null),null,p.ticker+' mutated anchor');

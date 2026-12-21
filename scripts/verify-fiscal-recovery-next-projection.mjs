@@ -47,12 +47,12 @@ function independentlyCalculate(p,s,rows,a){
   const source=(period,tag)=>{const hits=p.facts.filter(f=>f.period===period&&f.tag===tag);if(hits.length!==1)throw Error('nonunique source fact '+tag);return hits[0].value};
   const stored=(period,k)=>rows.find(f=>f.concept===P+k&&f.accn===p.accn&&f.period_end===(period==='opening'?p.opening:p.end)&&f.period_start===(period==='annual'?p.start:null))?.val;
   function b(period){
-    const d=p.kind==='full'?source(period,'DebtCurrent')+source(period,'DebtAndCapitalLeaseObligations'):p.kind==='debt'?p.review[period].total:p.kind.startsWith('statement-')?source(period,'DebtAndCapitalLeaseObligations'):p.closingDebt;
+    const d=p.kind==='full'?source(period,'DebtCurrent')+source(period,'DebtAndCapitalLeaseObligations'):p.kind==='debt'?p.review[period].total:p.kind==='statement-split-roic'?['CommercialPaper','LongTermDebtCurrent','LongTermDebtNoncurrent','FinanceLeaseLiabilityCurrent','FinanceLeaseLiabilityNoncurrent'].reduce((t,k)=>t+source(period,k),0):p.kind.startsWith('statement-')?source(period,'DebtAndCapitalLeaseObligations'):p.closingDebt;
     const parent=source(period,'StockholdersEquity'),eqFact=p.facts.find(f=>f.period===period&&f.tag==='StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'),equity=eqFact?.value??parent;
     const cash=source(period,'CashAndCashEquivalentsAtCarryingValue');
     return {capital:d+equity-cash,adjustment:d+equity-parent-cash,debt:d};
   }
-  const oi=source('annual','OperatingIncomeLoss'),c=b('closing'),da=p.kind==='da'?p.review.total:p.kind==='statement-both'?source('annual','DepreciationAndAmortization'):p.kind==='statement-roic'?null:source('annual','DepreciationDepletionAndAmortization');
+  const oi=source('annual','OperatingIncomeLoss'),c=b('closing'),da=p.kind==='da'?p.review.total:p.kind==='statement-both'?source('annual','DepreciationAndAmortization'):p.kind.endsWith('-roic')?null:source('annual','DepreciationDepletionAndAmortization');
   const ebitda=da==null?null:oi+da;
   let roic=s.roic;
   if(p.kind!=='da'){
@@ -84,7 +84,7 @@ for(const s of stocks){
   }
   try{
     const exp=independentlyCalculate(p,s,rows,a);
-    if((p.kind==='statement-roic'?!close(old.ev,n.ev):old.ev!=null||n.ev==null)||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||
+    if((p.kind.endsWith('-roic')?!close(old.ev,n.ev):old.ev!=null||n.ev==null)||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||
         (p.kind==='da'?!close(old.roic,n.roic):old.roic!=null||n.roic==null))throw Error('independent source arithmetic or metric scope mismatch');
     changes.push({ticker:s.ticker,old:{ev:old.ev,roic:old.roic},new:{ev:n.ev,roic:n.roic},debt:exp.debt,fiscalEnd:p.end});
     updates.push({ticker:s.ticker,new:n,source:s.source,snapshot:s});
@@ -92,7 +92,7 @@ for(const s of stocks){
   }catch(err){sourceMismatches++;errors.push({ticker:s.ticker,reason:err.message});}
 }
 console.log('RECOVERY_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes,baselineMismatches,sourceMismatches,unexpected,errors}));
-if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.filter(p=>p.kind!=='statement-roic').length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==4||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(['LMB','MUSA','NCLH','NX']))throw Error('whole-universe recovery gate failed');
+if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.filter(p=>!p.kind.endsWith('-roic')).length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==5||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(['AAPL','LMB','MUSA','NCLH','NX']))throw Error('whole-universe recovery gate failed');
 if(apply)return await writeReviewedUpdates(q,updates,close,dateEq);
 }
 const {default:postgres}=await import('postgres');

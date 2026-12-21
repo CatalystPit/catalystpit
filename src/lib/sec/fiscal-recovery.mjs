@@ -20,7 +20,7 @@ export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpenin
   if(hits.length!==1)return null;
   const p=hits[0];
   try{
-    if(p.kind==='statement-both'||p.kind==='statement-roic')return statementRecovery(p,rows,anchor,specs);
+    if(p.kind==='statement-both'||p.kind==='statement-roic'||p.kind==='statement-split-roic')return statementRecovery(p,rows,anchor,specs);
     ensure(p.opening===new Date(Date.parse(p.start)-86400000).toISOString().slice(0,10)&&p.preferredClaim===false&&p.preferredEvidence.length>20&&p.sources.length===3&&p.sources.every(s=>s.url.startsWith('https://www.sec.gov/Archives/edgar/data/'+p.cik+'/'+p.accn.replaceAll('-','')+'/')&&/^[0-9a-f]{64}$/.test(s.sha256)));
     const by=new Map();
     for(const f of rows){
@@ -109,6 +109,19 @@ function statementRecovery(p,rows,anchor,specs){
   const oi=source(p,'annual','OperatingIncomeLoss');
   ensure(oi===anchor.val&&by.get('annual.operatingIncome')===oi);
   function b(period){
+    if(p.kind==='statement-split-roic'){
+      const short=source(p,period,'CommercialPaper'),current=source(p,period,'LongTermDebtCurrent'),long=source(p,period,'LongTermDebtNoncurrent'),term=source(p,period,'LongTermDebt'),leaseC=source(p,period,'FinanceLeaseLiabilityCurrent'),leaseL=source(p,period,'FinanceLeaseLiabilityNoncurrent');
+      const r=p.scope[period];ensure([short,current,long,term,leaseC,leaseL].every(nn)&&term===current+long&&short===r.short&&term===r.term&&leaseC===r.leaseC&&leaseL===r.leaseL);
+      // Notes identify both finance leases as other liabilities, separate
+      // from reported term debt and commercial paper: never infer from tags.
+      for(const [key,v] of Object.entries({debtMaturing:current,debtNoncurrent:long,debtInclusive:term,shortBorrowing:short,financeLeaseCurrent:leaseC,financeLeaseNoncurrent:leaseL})){
+        ensure(!by.has(period+'.'+key)||by.get(period+'.'+key)===v);
+      }
+      ensure(!by.has(period+'.debtCurrent')); // overlapping broad debt tag needs review
+      const debt=term+short+leaseC+leaseL,assets=source(p,period,'Assets'),liabilities=source(p,period,'Liabilities'),parent=source(p,period,'StockholdersEquity'),equity=source(p,period,'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest',false)??parent,cash=source(p,period,'CashAndCashEquivalentsAtCarryingValue');
+      ensure(assets>0&&nn(liabilities)&&assets===liabilities+equity&&equity>=parent&&nn(cash)&&cash<=assets&&debt<=liabilities&&source(p,period,'LiabilitiesCurrent')+source(p,period,'LiabilitiesNoncurrent')===liabilities);
+      return {capital:debt+equity-cash,adjustment:debt+equity-parent-cash};
+    }
     const proof=p.packets[period];
     ensure(proof.period===period&&proof.total.tag==='DebtAndCapitalLeaseObligations'&&proof.parts.length===2&&proof.debtNoteRoles.length&&proof.balanceRole.length>20&&proof.liabilityReconciliation.length===2&&proof.liabilityReconciliation.every(r=>r.status==='exact'));
     const debt=source(p,period,proof.total.tag),current=source(p,period,'LongTermDebtAndCapitalLeaseObligationsCurrent'),long=source(p,period,'LongTermDebtAndCapitalLeaseObligations');
@@ -128,7 +141,7 @@ function statementRecovery(p,rows,anchor,specs){
   ensure(pretax>0&&nn(tax)&&tax<=pretax&&c.capital>0&&o.capital>0);
   const roic=100*oi*(1-tax/pretax)/((c.capital+o.capital)/2);
   ensure(Number.isFinite(roic));
-  if(p.kind==='statement-roic'){ensure(p.scope.roicOnly.length>50);return {ebitda:null,adjustment:null,roic};}
+  if(p.kind==='statement-roic'||p.kind==='statement-split-roic'){ensure(p.scope.roicOnly.length>50);return {ebitda:null,adjustment:null,roic};}
   ensure(p.scope.da.length>50&&p.scope.preferred.length>20&&source(p,'closing','PreferredStockValue')===0&&source(p,'opening','PreferredStockValue')===0);
   const da=source(p,'annual','DepreciationAndAmortization');
   ensure(nn(da)&&da===p.scope.daValue&&oi+da>0&&(!by.has('annual.da')||by.get('annual.da')===da));
