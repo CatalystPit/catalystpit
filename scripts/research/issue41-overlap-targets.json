@@ -1,0 +1,1073 @@
+[
+  {
+    "ticker": "PM",
+    "period": "closing",
+    "accn": "0001628280-26-005939",
+    "cik": 1413329,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 168000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 3533000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 19.41924144429536,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "IDXX",
+    "period": "closing",
+    "accn": "0000874716-26-000038",
+    "cik": 874716,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 398000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 74995000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 37.64483264402936,
+      "roic": 48.92971773147538
+    }
+  },
+  {
+    "ticker": "IDXX",
+    "period": "opening",
+    "accn": "0000874716-26-000038",
+    "cik": 874716,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 250000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 167787000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 37.64483264402936,
+      "roic": 48.92971773147538
+    }
+  },
+  {
+    "ticker": "ACMR",
+    "period": "closing",
+    "accn": "0001628280-26-013231",
+    "cik": 1680062,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 74041000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 35082000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 4.347558489590904,
+      "roic": 8.460106073768175
+    }
+  },
+  {
+    "ticker": "ACMR",
+    "period": "opening",
+    "accn": "0001628280-26-013231",
+    "cik": 1680062,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 32814000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 44472000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 4.347558489590904,
+      "roic": 8.460106073768175
+    }
+  },
+  {
+    "ticker": "AMCR",
+    "period": "closing",
+    "accn": "0001748790-26-000022",
+    "cik": 1748790,
+    "end": "2026-06-30",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 135000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 15000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 9.37126042910006,
+      "roic": 6.561743167387078
+    }
+  },
+  {
+    "ticker": "AMCR",
+    "period": "opening",
+    "accn": "0001748790-26-000022",
+    "cik": 1748790,
+    "end": "2025-06-30",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 116000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 141000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 9.37126042910006,
+      "roic": 6.561743167387078
+    }
+  },
+  {
+    "ticker": "FIS",
+    "period": "closing",
+    "accn": "0001136893-26-000013",
+    "cik": 1136893,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 2729000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 1284000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 6.886099669525387,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "AXON",
+    "period": "closing",
+    "accn": "0001628280-26-011360",
+    "cik": 1069183,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 80552000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 80552000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 1735.1899822964192,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "AMAT",
+    "period": "closing",
+    "accn": "0001628280-26-078645",
+    "cik": 6951,
+    "end": "2026-10-25",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 1299000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 1200000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 41.851658431043006
+    }
+  },
+  {
+    "ticker": "ASUR",
+    "period": "closing",
+    "accn": "0001628280-26-012270",
+    "cik": 884144,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 4344000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 4344000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 21.866868002883923,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "PAYX",
+    "period": "opening",
+    "accn": "0001193125-26-307785",
+    "cik": 723531,
+    "end": "2025-05-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 18600000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 399800000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 14.411335796325893,
+      "roic": 26.069937016543815
+    }
+  },
+  {
+    "ticker": "CVS",
+    "period": "opening",
+    "accn": "0000064803-26-000010",
+    "cik": 64803,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 2119000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 3624000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 16.98427105481114,
+      "roic": 2.846132609913019
+    }
+  },
+  {
+    "ticker": "D",
+    "period": "closing",
+    "accn": "0001193125-26-063120",
+    "cik": 715957,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 2457000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 2409000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 4.908635055892417
+    }
+  },
+  {
+    "ticker": "D",
+    "period": "opening",
+    "accn": "0001193125-26-063120",
+    "cik": 715957,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 2500000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 1725000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 4.908635055892417
+    }
+  },
+  {
+    "ticker": "CPRI",
+    "period": "closing",
+    "accn": "0001530721-26-000047",
+    "cik": 1530721,
+    "end": "2026-03-28",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 14000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 14000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 1.6385194551922813
+    }
+  },
+  {
+    "ticker": "CPRI",
+    "period": "opening",
+    "accn": "0001530721-26-000047",
+    "cik": 1530721,
+    "end": "2025-03-29",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 24000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 24000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 1.6385194551922813
+    }
+  },
+  {
+    "ticker": "FE",
+    "period": "closing",
+    "accn": "0001031296-26-000046",
+    "cik": 1031296,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 325000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 723000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 4.60811260743545
+    }
+  },
+  {
+    "ticker": "FE",
+    "period": "opening",
+    "accn": "0001031296-26-000046",
+    "cik": 1031296,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 550000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 977000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 4.60811260743545
+    }
+  },
+  {
+    "ticker": "CURV",
+    "period": "closing",
+    "accn": "0001792781-26-000007",
+    "cik": 1792781,
+    "end": "2026-01-31",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 31020000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 16144000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 7.615812134833415,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "GIS",
+    "period": "closing",
+    "accn": "0001628280-26-046466",
+    "cik": 40704,
+    "end": "2026-05-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 68400000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 1053600000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 20.19402235941707,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "GPRE",
+    "period": "closing",
+    "accn": "0001309402-26-000019",
+    "cik": 1309402,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 33584000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 3924000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 35.81567748605143,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "DCI",
+    "period": "opening",
+    "accn": "0000029644-26-000085",
+    "cik": 29644,
+    "end": "2025-07-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 31200000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 6700000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 15.70250565298201,
+      "roic": 19.443655345741725
+    }
+  },
+  {
+    "ticker": "HD",
+    "period": "closing",
+    "accn": "0001628280-26-019436",
+    "cik": 354950,
+    "end": "2026-02-01",
+    "short": {
+      "tag": "CommercialPaper",
+      "value": 4464000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 4967000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 15.809518675512212,
+      "roic": 25.32200222093292
+    }
+  },
+  {
+    "ticker": "HD",
+    "period": "opening",
+    "accn": "0001628280-26-019436",
+    "cik": 354950,
+    "end": "2025-02-02",
+    "short": {
+      "tag": "CommercialPaper",
+      "value": 316000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 4582000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 15.809518675512212,
+      "roic": 25.32200222093292
+    }
+  },
+  {
+    "ticker": "OGE",
+    "period": "opening",
+    "accn": "0001193125-26-055414",
+    "cik": 1021635,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 469300000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 32400000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 6.4546742765801115
+    }
+  },
+  {
+    "ticker": "IRDM",
+    "period": "closing",
+    "accn": "0001418819-26-000009",
+    "cik": 1418819,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 3402000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 3402000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 15.259218427116881,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "EIX",
+    "period": "closing",
+    "accn": "0000827052-26-000012",
+    "cik": 827052,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 2390000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 1928000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 6.429907645469506,
+      "roic": 9.79569116174192
+    }
+  },
+  {
+    "ticker": "EIX",
+    "period": "opening",
+    "accn": "0000827052-26-000012",
+    "cik": 827052,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 998000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 2049000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 6.429907645469506,
+      "roic": 9.79569116174192
+    }
+  },
+  {
+    "ticker": "JBSS",
+    "period": "closing",
+    "accn": "0001193125-26-356919",
+    "cik": 880117,
+    "end": "2026-06-25",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 33615000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 6052000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 4.816685692868582,
+      "roic": 14.874057052620882
+    }
+  },
+  {
+    "ticker": "JBSS",
+    "period": "opening",
+    "accn": "0001193125-26-356919",
+    "cik": 880117,
+    "end": "2025-06-26",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 57584000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 941000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 4.816685692868582,
+      "roic": 14.874057052620882
+    }
+  },
+  {
+    "ticker": "LHX",
+    "period": "opening",
+    "accn": "0000202058-26-000015",
+    "cik": 202058,
+    "end": "2025-01-03",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 515000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 640000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 17.75820501479604,
+      "roic": 5.761850147211423
+    }
+  },
+  {
+    "ticker": "LII",
+    "period": "closing",
+    "accn": "0001069202-26-000028",
+    "cik": 1069202,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "CommercialPaper",
+      "value": 226000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 18300000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 39.97886424907004
+    }
+  },
+  {
+    "ticker": "MOD",
+    "period": "closing",
+    "accn": "0001104659-26-066795",
+    "cik": 67347,
+    "end": "2026-03-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 7500000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 43900000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 32.63852958066809,
+      "roic": 16.385779532097356
+    }
+  },
+  {
+    "ticker": "MOD",
+    "period": "opening",
+    "accn": "0001104659-26-066795",
+    "cik": 67347,
+    "end": "2025-03-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 9300000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 44800000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 32.63852958066809,
+      "roic": 16.385779532097356
+    }
+  },
+  {
+    "ticker": "OC",
+    "period": "closing",
+    "accn": "0001370946-26-000067",
+    "cik": 1370946,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 50000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 435000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 14.126187044743833,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "NTWK",
+    "period": "closing",
+    "accn": "0001493152-26-044483",
+    "cik": 1039280,
+    "end": "2026-06-30",
+    "short": {
+      "tag": "LoansPayableCurrent",
+      "value": 8107703,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 8187170,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 13.372368640864988
+    }
+  },
+  {
+    "ticker": "NTWK",
+    "period": "opening",
+    "accn": "0001493152-26-044483",
+    "cik": 1039280,
+    "end": "2025-06-30",
+    "short": {
+      "tag": "LoansPayableCurrent",
+      "value": 8226206,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 8240061,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 13.372368640864988
+    }
+  },
+  {
+    "ticker": "PCYO",
+    "period": "closing",
+    "accn": "0001104659-26-129690",
+    "cik": 276720,
+    "end": "2026-08-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 2164000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 2164000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 13.799855369532427,
+      "roic": 6.975271556064428
+    }
+  },
+  {
+    "ticker": "PCYO",
+    "period": "opening",
+    "accn": "0001104659-26-129690",
+    "cik": 276720,
+    "end": "2025-08-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 411000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 411000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 13.799855369532427,
+      "roic": 6.975271556064428
+    }
+  },
+  {
+    "ticker": "PSMT",
+    "period": "closing",
+    "accn": "0001041803-26-000039",
+    "cik": 1041803,
+    "end": "2026-08-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 1861000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 64591000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 14.184084358938087,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "RDNT",
+    "period": "closing",
+    "accn": "0001628280-26-013337",
+    "cik": 790526,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 25424000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 25424000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 26.325599848308652,
+      "roic": 2.110558401584714
+    }
+  },
+  {
+    "ticker": "RDNT",
+    "period": "opening",
+    "accn": "0001628280-26-013337",
+    "cik": 790526,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 24692000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 24692000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 26.325599848308652,
+      "roic": 2.110558401584714
+    }
+  },
+  {
+    "ticker": "RDNW",
+    "period": "closing",
+    "accn": "0001596961-26-000015",
+    "cik": 1596961,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "NotesPayableCurrent",
+      "value": 218400000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 400000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 47.33632992954546,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "SO",
+    "period": "closing",
+    "accn": "0000092122-26-000006",
+    "cik": 92122,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 722000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 6220000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 5.782115961259382
+    }
+  },
+  {
+    "ticker": "SO",
+    "period": "opening",
+    "accn": "0000092122-26-000006",
+    "cik": 92122,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 1338000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 4718000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 5.782115961259382
+    }
+  },
+  {
+    "ticker": "VST",
+    "period": "closing",
+    "accn": "0001692819-26-000006",
+    "cik": 1692819,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 1800000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 1201000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 7.305780182326573
+    }
+  },
+  {
+    "ticker": "TROX",
+    "period": "closing",
+    "accn": "0001530804-26-000006",
+    "cik": 1530804,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 51000000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 39000000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 67.83471181183673,
+      "roic": null
+    }
+  },
+  {
+    "ticker": "VFC",
+    "period": "opening",
+    "accn": "0000103379-26-000030",
+    "cik": 103379,
+    "end": "2025-03-29",
+    "short": {
+      "tag": "ShortTermBorrowings",
+      "value": 11916000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtAndCapitalLeaseObligationsCurrent",
+      "value": 540579000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": null,
+      "roic": 8.981339272640668
+    }
+  },
+  {
+    "ticker": "TBCH",
+    "period": "closing",
+    "accn": "0001193125-26-104436",
+    "cik": 1493761,
+    "end": "2025-12-31",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 29383000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 8571000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 10.38073386535386,
+      "roic": 12.8910241029849
+    }
+  },
+  {
+    "ticker": "TBCH",
+    "period": "opening",
+    "accn": "0001193125-26-104436",
+    "cik": 1493761,
+    "end": "2024-12-31",
+    "short": {
+      "tag": "LinesOfCreditCurrent",
+      "value": 49412000,
+      "unit": "USD"
+    },
+    "maturity": {
+      "tag": "LongTermDebtCurrent",
+      "value": 1250000,
+      "unit": "USD"
+    },
+    "reported": {
+      "ev": 10.38073386535386,
+      "roic": 12.8910241029849
+    }
+  }
+]

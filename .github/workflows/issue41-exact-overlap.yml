@@ -1,0 +1,21 @@
+name: Issue 41 original filing check of published overlap candidates (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-exact-overlap.yml','scripts/audit-issue41-exact-overlap.py','scripts/research/issue41-overlap-targets.json']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/test-issue41-exact-overlap.py
+      - name: Check current debt component structure in original SEC statements
+        run: python3 scripts/audit-issue41-exact-overlap.py scripts/research/issue41-overlap-targets.json "$RUNNER_TEMP/issue41-overlap-evidence.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue41-overlap-evidence
+          path: ${{ runner.temp }}/issue41-overlap-evidence.json
+          retention-days: 7
