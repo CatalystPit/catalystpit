@@ -1,0 +1,76 @@
+name: Issue 41 reviewed note scope projection
+on:
+  push:
+    branches: [research/issue-41-reviewed-note-scope, main]
+    paths:
+      - '.github/workflows/issue41-reviewed-note-scope.yml'
+      - 'src/lib/sec/fiscal-note-scope-*.mjs'
+      - 'src/lib/sec/fiscal-cohort-*.mjs'
+      - 'src/lib/sec/fiscal-quality.mjs'
+      - 'scripts/test-fiscal-note-scope-recovery.mjs'
+      - 'scripts/test-fiscal-cohort-recovery.mjs'
+      - 'scripts/verify-fiscal-note-scope-projection.mjs'
+permissions:
+  contents: read
+jobs:
+  projection:
+    if: github.ref == 'refs/heads/research/issue-41-reviewed-note-scope'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-note-scope-recovery.mjs
+          node scripts/test-fiscal-cohort-recovery.mjs
+          node scripts/test-fiscal-disjoint-recovery.mjs
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Read-only whole-universe candidate projection
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show 4593365a83825e2a8f2ad0a2830fcb8be2558e3d:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-note-scope-projection.mjs
+
+  apply:
+    # Executes only when the owner-approved exact-base release reaches main.
+    if: github.ref == 'refs/heads/main' && github.event.before == '4593365a83825e2a8f2ad0a2830fcb8be2558e3d'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-note-scope-recovery.mjs
+          node scripts/test-fiscal-cohort-recovery.mjs
+          node scripts/test-fiscal-disjoint-recovery.mjs
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Reconcile and atomically apply exact verified additions
+        env:
+          ISSUE41_APPLY: reviewed-cohort-v1
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git show 4593365a83825e2a8f2ad0a2830fcb8be2558e3d:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-note-scope-projection.mjs --apply
+      - name: Verify live public and fundamental data
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs
