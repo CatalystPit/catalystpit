@@ -86,3 +86,10 @@ assert.deepEqual(batches.flat(),batchInput);
 assert.throws(()=>fiscalTickerBatches(['AAA'],1000));
 assert.deepEqual(fiscalTickerBatches([]),[]);
 console.log('PASS: bounded indexed fact reads across 6,437 unique tickers; no duplicates or unbounded response.');
+
+const nonproduction=structuredClone(doc);
+nonproduction.facts['us-gaap'].DepreciationAndAmortization=nonproduction.facts['us-gaap'].DepreciationDepletionAndAmortization;
+delete nonproduction.facts['us-gaap'].DepreciationDepletionAndAmortization;
+assert.equal(deriveFiscalQuality(select(nonproduction),asOf).ebitda,null,'nonproduction D&A is not full D&A');
+assert.equal(deriveFiscalQuality(rows.map(f=>f.concept==='fiscal:quality:da'?{...f,tag:'DepreciationAndAmortization'}:f),asOf).ebitda,null,'even previously selected nonproduction D&A must be rejected');
+console.log('PASS: partial nonproduction D&A cannot become published EBITDA.');

@@ -284,10 +284,16 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // Read this only for the one-off archive/dry report, not every scheduled run.
   if (DRY || companyFactsArchive) {
     const old = await db.execute(sql`select f.ticker, f.revenue_ttm, f.net_income_ttm, f.eps_ttm,
-      f.free_cash_flow, f.sales_growth_3y, f.sales_growth_5y, f.roic, f.eps_growth_3y, f.eps_growth_5y, s.ev_ebitda, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
+      f.free_cash_flow, f.sales_growth_3y, f.sales_growth_5y, f.roic, f.eps_growth_3y, f.eps_growth_5y, s.ev_ebitda, s.capital_fiscal_year_end::text as published_capital_date, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
       join screener_stocks s on s.ticker=f.ticker where f.source='sec'`);
     const before=new Map((old.rows??old).map(r=>[r.ticker,r]));
     const projected=new Map(writes.map(w=>[w.ticker,w.d]));
+    // The prior source tag, not a ticker allowlist or a net coverage count,
+    // distinguishes an unsupported prior EV/EBITDA from a valid value lost.
+    const oldDa=new Map(storedFacts.filter(f=>f.concept==='fiscal:quality:da'&&f.source===COMPANYFACTS_SOURCE)
+      .map(f=>[f.ticker+'|'+f.periodEnd,f.tag]));
+    const invalidEvLost=[];
+    const validEvLost=[];
     const coverage={};
     const kindByTicker=new Map(universe.map(r=>[r.ticker,r.asset_type]));
     for (const ticker of tickers) {
@@ -298,7 +304,13 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow'],['sales_growth_3y','salesGrowth3y'],['sales_growth_5y','salesGrowth5y'],['ev_ebitda','projectedEvEbitda'],['roic','roic'],['eps_growth_3y','epsGrowth3y'],['eps_growth_5y','epsGrowth5y']]) {
         if (!c.fields[newKey]) c.fields[newKey]={before:0,after:0,recovered:0,lost:0};
         const f=c.fields[newKey], was=a[oldKey]!=null, will=b[newKey]!=null;
-        if(was)f.before++; if(will)f.after++; if(!was&&will)f.recovered++; if(was&&!will)f.lost++;
+        if(was)f.before++; if(will)f.after++; if(!was&&will)f.recovered++; if(was&&!will) {
+          f.lost++;
+          if(kind==='Stock'&&newKey==='projectedEvEbitda') {
+            const invalid=oldDa.get(ticker+'|'+a.published_capital_date)==='DepreciationAndAmortization';
+            (invalid?invalidEvLost:validEvLost).push(ticker);
+          }
+        }
       }
     }
     log('COVERAGE '+JSON.stringify(coverage));
@@ -306,17 +318,24 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       const a=before.get(ticker), b=projected.get(ticker);
       log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow,fcfFiscalYearEnd:b.fcfFiscalYearEnd,salesGrowth3y:b.salesGrowth3y,salesGrowth5y:b.salesGrowth5y,revenueFiscalYearEnd:b.revenueFiscalYearEnd,evEbitda:b.projectedEvEbitda,ebitda:b.ebitda,fiscalEvAdjustment:b.fiscalEvAdjustment,roic:b.roic,epsGrowth3y:b.epsGrowth3y,epsGrowth5y:b.epsGrowth5y,capitalFiscalYearEnd:b.capitalFiscalYearEnd,epsFiscalYearEnd:b.epsFiscalYearEnd}:null}));
     }
-    if (DRY) { log('\n[DRY] nothing written'); return {ok:true, written:0, derived:counts.rows, ...counts, derivedCounts,coverage}; }
+    log('EV_SOURCE_RETIREMENTS '+JSON.stringify({unsupportedPreviouslyPublished:invalidEvLost,validSourceLost:validEvLost}));
+    if (DRY && (!companyFactsArchive || LIMIT)) {
+      log('[DRY] limited or non-archive diagnostic only; no release acceptance; nothing written');
+      return {ok:true,written:0,derived:counts.rows,...counts,derivedCounts,coverage,validEvLost,invalidEvLost};
+    }
     // Production apply must recompute the coverage projection from this exact
     // archive and current production snapshot BEFORE the first fact/metric write.
     const stockCoverage = coverage.Stock?.fields || coverage.common?.fields;
     // This report uses the same actual asset_type that governs the repair.
     if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm','freeCashFlow','salesGrowth3y','salesGrowth5y'].some(key =>
-      !stockCoverage[key] || stockCoverage[key].after < stockCoverage[key].before)) {
+      !stockCoverage[key] || stockCoverage[key].lost!==0)) {
       return {ok:false,reason:'stock-core-coverage-regression',coverage};
     }
-    if(['projectedEvEbitda','roic','epsGrowth3y','epsGrowth5y'].some(key=>!stockCoverage[key]||stockCoverage[key].after<1||stockCoverage[key].after<stockCoverage[key].before))
-      return {ok:false,reason:'fiscal-quality-coverage-regression',coverage};
+    if(['roic','epsGrowth3y','epsGrowth5y'].some(key=>!stockCoverage[key]||stockCoverage[key].after<1||stockCoverage[key].lost!==0) ||
+      !stockCoverage.projectedEvEbitda || stockCoverage.projectedEvEbitda.after<1 ||
+      validEvLost.length || stockCoverage.projectedEvEbitda.after<stockCoverage.projectedEvEbitda.before-invalidEvLost.length)
+      return {ok:false,reason:'fiscal-quality-coverage-regression',coverage,validEvLost,invalidEvLost};
+    if (DRY) { log('\n[DRY] nothing written'); return {ok:true, written:0, derived:counts.rows, ...counts, derivedCounts,coverage,validEvLost,invalidEvLost}; }
   }
 
   const n = await storeFacts(factsToStore.filter(f => f.source !== COMPANYFACTS_SOURCE || freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|'))));
