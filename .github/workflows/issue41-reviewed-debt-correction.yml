@@ -1,0 +1,36 @@
+name: Filed debt scope correction projection (read only)
+on:
+  push:
+    branches: [fix/issue-41-reviewed-debt]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/lib/sec/fiscal-debt-evidence.mjs'
+      - 'src/lib/sec/fiscal-quality.mjs'
+      - 'scripts/test-fiscal-debt-evidence.mjs'
+      - 'scripts/verify-reviewed-debt-projection.mjs'
+permissions:
+  contents: read
+jobs:
+  project:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Compare against deployed baseline and all stored financial inputs
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show 3352a4aabe8d0c372f76b398177629bf8a87fee9:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-reviewed-debt-projection.mjs
+          rm src/lib/sec/fiscal-quality-baseline.tmp.mjs

@@ -14,7 +14,7 @@ const stocks=await q.query(`select s.ticker,s.asset_type,s.sic_code,s.price,s.ma
 const facts=new Map();
 let sourceFactCount=0;
 for(const batch of fiscalTickerBatches(stocks.map(s=>s.ticker))) {
-  const rows=await q.query(`select ticker,concept,taxonomy,tag,unit,kind,period_start::text,period_end::text,val,accn,source
+  const rows=await q.query(`select ticker,cik,concept,taxonomy,tag,unit,kind,period_start::text,period_end::text,val,accn,source
     from sec_xbrl_facts where ticker=any($1::text[]) and (concept like 'fiscal:quality:%' or concept like 'fiscal:eps:%'
       or concept in ('annual:revenue','annual:operatingIncome','annual:epsDiluted','fiscal:revenue'))
       and period_end>=current_date-interval '2400 days'`,[batch]);
@@ -47,3 +47,4 @@ for(const s of stocks) {
 }
 console.log('VERIFIED',JSON.stringify({securities:stocks.length,sourceFacts:sourceFactCount,covered,mismatches}));
 if(mismatches||Object.values(covered).some(n=>n<1))process.exitCode=1;
+
