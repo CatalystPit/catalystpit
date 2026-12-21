@@ -1,0 +1,24 @@
+{
+  "asOf": "2026-12-18",
+  "targets": 3081,
+  "uniqueFilings": 3060,
+  "processedFilings": 314,
+  "remainingFilings": 2746,
+  "remainingTickers": 2765,
+  "batches": 28,
+  "inventory": {
+    "run": 50801051483,
+    "artifact": 17436943383
+  },
+  "sourceProofArtifacts": [
+    {
+      "run": 50801051483,
+      "artifact": 17437851430
+    },
+    {
+      "run": 50802250564,
+      "artifact": 17438905335
+    }
+  ],
+  "warning": "Completion here means successfully parsed source documents, not publication coverage. Successful exact source parses must still pass scope and metric tests; keep unresolved parsed filings in manual semantic-note review."
+}
