@@ -328,10 +328,10 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     const stockCoverage = coverage.Stock?.fields || coverage.common?.fields;
     // This report uses the same actual asset_type that governs the repair.
     if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm','freeCashFlow','salesGrowth3y','salesGrowth5y'].some(key =>
-      !stockCoverage[key] || stockCoverage[key].after < stockCoverage[key].before)) {
+      !stockCoverage[key] || stockCoverage[key].lost!==0)) {
       return {ok:false,reason:'stock-core-coverage-regression',coverage};
     }
-    if(['roic','epsGrowth3y','epsGrowth5y'].some(key=>!stockCoverage[key]||stockCoverage[key].after<1||stockCoverage[key].after<stockCoverage[key].before) ||
+    if(['roic','epsGrowth3y','epsGrowth5y'].some(key=>!stockCoverage[key]||stockCoverage[key].after<1||stockCoverage[key].lost!==0) ||
       !stockCoverage.projectedEvEbitda || stockCoverage.projectedEvEbitda.after<1 ||
       validEvLost.length || stockCoverage.projectedEvEbitda.after<stockCoverage.projectedEvEbitda.before-invalidEvLost.length)
       return {ok:false,reason:'fiscal-quality-coverage-regression',coverage,validEvLost,invalidEvLost};

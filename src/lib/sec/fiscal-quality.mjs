@@ -24,8 +24,7 @@ const instant=(...tags)=>field('instant','USD',...tags);
 // is comprehensive; long-term current maturities are not short-term loans.
 export const QUALITY_INPUTS=Object.freeze({
   operatingIncome:usd('OperatingIncomeLoss'),
-  // DepreciationAndAmortization is specifically nonproduction D&A in the
-  // FASB taxonomy, not the full cash-flow total. It cannot substitute here.
+  // Nonproduction D&A is not necessarily the full cash-flow D&A total.
   da:usd('DepreciationDepletionAndAmortization'),
   pretax:usd('IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest'),
   tax:usd('IncomeTaxExpenseBenefit'),
@@ -34,10 +33,6 @@ export const QUALITY_INPUTS=Object.freeze({
   parentEquity:instant('StockholdersEquity'),
   totalEquity:instant('StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'),
   cash:instant('CashAndCashEquivalentsAtCarryingValue'),
-  // The complete reported debt-and-finance-lease aggregate is direct evidence,
-  // not a sum of overlapping short / long loan tags. (US GAAP taxonomy:
-  // DebtAndCapitalLeaseObligations covers short-term, long-term and lease debt.)
-  debtTotal:instant('DebtAndCapitalLeaseObligations'),
   debtCurrent:instant('DebtCurrent'),
   debtMaturing:instant('LongTermDebtAndFinanceLeaseObligationsCurrent','LongTermDebtAndCapitalLeaseObligationsCurrent','LongTermDebtCurrent'),
   debtNoncurrent:instant('LongTermDebtAndFinanceLeaseObligationsNoncurrent','LongTermDebtAndCapitalLeaseObligations','LongTermDebtNoncurrent'),
@@ -177,56 +172,26 @@ function balance(rows,anchor,end) {
     !near(assets,liabilities+total)||total<parent-1||cash>assets)return null;
   const current=get('debtCurrent'), maturing=get('debtMaturing'), long=get('debtNoncurrent'),
     inclusive=get('debtInclusive'), short=get('shortBorrowing'), leaseC=get('financeLeaseCurrent'), leaseL=get('financeLeaseNoncurrent');
-  const debtTotal=get('debtTotal');
-  // Preserve the previous component path. Allow a direct, same-filing total
-  // to replace missing components, not to override contradictory evidence.
-  const componentDebt=()=>{
-    let c=current?.val;
-    if(!nonneg(c)) {
-      if(!nonneg(maturing?.val)||!nonneg(short?.val))return null;
-      c=maturing.val+short.val;
-      if(leaseC?.val>0&&!/LeaseObligations/.test(maturing.tag))return null;
-    }
-    if(nonneg(maturing?.val)&&c<maturing.val || nonneg(short?.val)&&c<short.val)return null;
-    if(nonneg(maturing?.val)&&nonneg(short?.val)&&c+1<maturing.val+short.val)return null;
-    let l=long?.val;
-    if(!nonneg(l)) {
-      if(!nonneg(inclusive?.val)||!nonneg(maturing?.val)||inclusive.val<maturing.val)return null;
-      l=inclusive.val-maturing.val;
-    }
-    if(leaseL?.val>0&&(!long||!/LeaseObligations/.test(long.tag)))return null;
-    return c+l;
-  };
-  let debt=componentDebt();
-  if(debtTotal) {
-    const v=debtTotal.val;
-    if(!nonneg(v))return null;
-    const observations=[current,maturing,long,inclusive,short,leaseC,leaseL].filter(Boolean);
-    if(observations.some(f=>!nonneg(f.val)))return null;
-    if(current) {
-      const currentComponents=[maturing?.val,short?.val,leaseC?.val];
-      if(currentComponents.some(x=>nonneg(x)&&x>current.val&&!near(x,current.val)))return null;
-      if(maturing&&short&&current.val<maturing.val+short.val&&!near(current.val,maturing.val+short.val))return null;
-    }
-    if(inclusive&&maturing?.tag==='LongTermDebtCurrent'&&long?.tag==='LongTermDebtNoncurrent'&&
-        !near(inclusive.val,maturing.val+long.val))return null;
-    // Known disjoint subtotals form lower bounds; never add a lease twice.
-    // A direct total can answer where the separate current/noncurrent amounts
-    // weren't tagged. Contradictory complete component sums are still withheld.
-    const lowerBounds=[current?.val,maturing?.val,long?.val,inclusive?.val,short?.val,leaseC?.val,leaseL?.val];
-    if(nonneg(current?.val)&&nonneg(long?.val))lowerBounds.push(current.val+long.val+
-      (nonneg(leaseL?.val)&&long.tag==='LongTermDebtNoncurrent'?leaseL.val:0));
-    if(nonneg(inclusive?.val)&&nonneg(short?.val)&&['ShortTermBorrowings','ShortTermDebt'].includes(short.tag))
-      lowerBounds.push(inclusive.val+short.val);
-    if(nonneg(leaseC?.val)&&nonneg(leaseL?.val))lowerBounds.push(leaseC.val+leaseL.val);
-    if(lowerBounds.some(x=>nonneg(x)&&x>v&&!near(x,v)))return null;
-    if(debt!==null&&!near(debt,v))return null;
-    debt=v;
+  let c=current?.val;
+  if(!nonneg(c)) {
+    // Maturities alone do not establish total current debt. A reported short
+    // borrowing amount (including explicit zero) supplies the missing half.
+    if(!nonneg(maturing?.val)||!nonneg(short?.val))return null;
+    c=maturing.val+short.val;
+    if(leaseC?.val>0&&!/LeaseObligations/.test(maturing.tag))return null;
   }
-  if(!nonneg(debt)||debt>liabilities+Math.max(1,liabilities*0.0001))return null;
+  if(nonneg(maturing?.val)&&c<maturing.val || nonneg(short?.val)&&c<short.val)return null;
+  if(nonneg(maturing?.val)&&nonneg(short?.val)&&c+1<maturing.val+short.val)return null;
+  let l=long?.val;
+  if(!nonneg(l)) {
+    if(!nonneg(inclusive?.val)||!nonneg(maturing?.val)||inclusive.val<maturing.val)return null;
+    l=inclusive.val-maturing.val;
+  }
+  if(leaseL?.val>0&&(!long||! /LeaseObligations/.test(long.tag)))return null;
+  if(c+l>liabilities+Math.max(1,liabilities*0.0001))return null;
   const preferred=[get('preferredValue'),get('preferredShares')].some(x=>x&&x.val!==0);
   const nci=total-parent;
-  return {capital:debt+total-cash,evAdjustment:debt+Math.max(0,nci)-cash,preferred};
+  return {capital:c+l+total-cash,evAdjustment:c+l+Math.max(0,nci)-cash,preferred};
 }
 
 export function deriveFiscalQuality(facts,asOf) {
