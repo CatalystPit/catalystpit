@@ -3,6 +3,8 @@
 // All existing source rows in the affected contexts must agree with the source
 // document, including debt, equity, lease and preferred-claim facts.
 import {FISCAL_RECOVERY_PACKETS} from './fiscal-recovery-packets.mjs';
+import {NEXT_REVIEWED_PACKETS} from './fiscal-recovery-next-packets.mjs';
+const ALL_PACKETS=[...FISCAL_RECOVERY_PACKETS,...NEXT_REVIEWED_PACKETS];
 const P='fiscal:quality:',nn=v=>Number.isSafeInteger(v)&&v>=0;
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const valid=(x)=>Number.isSafeInteger(x);
@@ -13,7 +15,7 @@ function source(p,period,tag,required=true){
   ensure(hits.length===1&&valid(hits[0].value)&&hits[0].contexts.length>0);
   return hits[0].value;
 }
-export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpening,packets=FISCAL_RECOVERY_PACKETS){
+export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpening,packets=ALL_PACKETS){
   const hits=packets.filter(x=>x.cik===Number(anchor?.cik)&&x.accn===anchor?.accn&&x.start===anchor?.start&&x.end===anchor?.end);
   if(hits.length!==1)return null;
   const p=hits[0];

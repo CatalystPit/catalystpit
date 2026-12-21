@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import {FISCAL_RECOVERY_PACKETS as packets} from '../src/lib/sec/fiscal-recovery-packets.mjs';
+import {FISCAL_RECOVERY_PACKETS as originalPackets} from '../src/lib/sec/fiscal-recovery-packets.mjs';
 import {deriveFiscalQuality,QUALITY_INPUTS} from '../src/lib/sec/fiscal-quality.mjs';
 import {reviewedRecovery} from '../src/lib/sec/fiscal-recovery.mjs';
+import {NEXT_REVIEWED_PACKETS} from '../src/lib/sec/fiscal-recovery-next-packets.mjs';
+const packets=[...originalPackets,...NEXT_REVIEWED_PACKETS];
 const P='fiscal:quality:',asOf='2026-12-18';
 for(const p of packets){
   const rows=[];

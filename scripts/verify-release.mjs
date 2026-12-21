@@ -95,6 +95,12 @@ const CHECKS = [
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-fiscal-quality',
     label: 'Filed capital, operating EBITDA, ROIC and same-filing EPS comparisons', script: 'verify-screener-fiscal-quality.mjs', pure: true },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-debt-evidence',
+    label: 'Filed debt and financing lease scope; reject ambiguous amounts', script: 'test-fiscal-debt-evidence.mjs', pure: true },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-recovery-evidence',
+    label: 'Exact filing recovery, stale anchors, source mutations and preferred claims', script: 'test-fiscal-recovery.mjs', pure: true },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-recovery-writes',
+    label: 'Only additive reviewed updates; atomic transaction and changed snapshot refusal', script: 'test-write-reviewed-debt.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-annual-metrics',
     label: 'Fiscal revenue growth and price/free-cash-flow provenance', script: 'verify-screener-annual-metrics.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'fundamental-supplement',
@@ -333,4 +339,5 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
