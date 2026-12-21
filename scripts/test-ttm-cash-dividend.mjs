@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import { trailingCashDividend as calc, trailingDividendWindow as window } from '../src/lib/ttm-cash-dividend.mjs';
+import { previousTradingDay } from '../src/lib/market/market-session.mjs';
+const asOf='2026-12-18', w=window(asOf);
+assert.deepEqual(w,{cutoff:'2025-12-18',from:'2025-12-18',to:asOf});
+const make = () => {
+ const bars=[];
+ for(let d=asOf;d>=w.from;d=previousTradingDay(d))bars.push({time:d,divCash:0,splitFactor:1});
+ return {ok:true,provider:'tiingo',bars:bars.reverse()};
+};
+const on=(r,d)=>r.bars.find(b=>b.time===d);
+let r=make(); assert.equal(calc(r,asOf),0);
+on(r,'2025-12-18').divCash=1; // excluded left bound
+for(const d of ['2026-01-16','2026-04-17','2026-07-17','2026-10-16'])on(r,d).divCash=1;
+assert.equal(calc(r,asOf),4);
+on(r,'2026-06-15').splitFactor=2;
+assert.equal(calc(r,asOf),3);
+on(r,'2026-06-15').splitFactor=0.5;
+assert.equal(calc(r,asOf),6);
+on(r,'2026-06-15').divCash=1;assert.equal(calc(r,asOf),null);
+r=make();r.bars.splice(20,1);assert.equal(calc(r,asOf),null);
+r=make();r.bars.shift();assert.equal(calc(r,asOf),null);
+r=make();r.bars.pop();assert.equal(calc(r,asOf),null);
+r=make();r.bars.push({...r.bars[20]});assert.equal(calc(r,asOf),null);
+r=make();r.bars[20].divCash=null;assert.equal(calc(r,asOf),null);
+r=make();r.bars[20].splitFactor=null;assert.equal(calc(r,asOf),null);
+r=make();r.bars[20].splitFactor=0;assert.equal(calc(r,asOf),null);
+r=make();r.bars[20].divCash=-1;assert.equal(calc(r,asOf),null);
+r=make();r.provider='other';assert.equal(calc(r,asOf),null);
+assert.equal(window('2024-02-29').cutoff,'2023-02-28');
+assert.equal(window('2026-02-30'),null);
+console.log('Calendar TTM window, explicit zero, split/reverse split, missing sessions and malformed/unlicensed inputs verified.');
