@@ -1,0 +1,232 @@
+name: Issue 41 single-pass filing sweep (read only)
+on:
+  push:
+    branches: [research/issue-41-complete-filing-sweep]
+    paths: ['.github/workflows/issue41-complete-filing-sweep.yml']
+permissions:
+  contents: read
+concurrency:
+  group: issue41-complete-filing-sweep
+  cancel-in-progress: false
+jobs:
+  filing-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Reconcile current production baseline and prepare deduplicated queue
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          python scripts/test-issue41-scalable-source-proofs.py
+          node scripts/issue41-marketwide-inventory.mjs /tmp/inventory.json
+          python scripts/build-issue41-review-queue.py /tmp/inventory.json /tmp/remaining.json scripts/research/issue41-previous-source-identities.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue41-sweep-inventory
+          path: |
+            /tmp/inventory.json
+            /tmp/remaining.json
+      - name: Extract SEC filing blocks 01-01
+        run: |
+          mkdir -p /tmp/issue41-sweep-01-01
+          for batch in $(seq 0 0); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-01-01/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 01-01
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-01-01/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-01-01/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-01-01
+          path: /tmp/issue41-sweep-01-01/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 02-04
+        run: |
+          mkdir -p /tmp/issue41-sweep-02-04
+          for batch in $(seq 1 3); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-02-04/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 02-04
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-02-04/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-02-04/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-02-04
+          path: /tmp/issue41-sweep-02-04/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 05-07
+        run: |
+          mkdir -p /tmp/issue41-sweep-05-07
+          for batch in $(seq 4 6); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-05-07/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 05-07
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-05-07/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-05-07/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-05-07
+          path: /tmp/issue41-sweep-05-07/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 08-10
+        run: |
+          mkdir -p /tmp/issue41-sweep-08-10
+          for batch in $(seq 7 9); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-08-10/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 08-10
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-08-10/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-08-10/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-08-10
+          path: /tmp/issue41-sweep-08-10/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 11-13
+        run: |
+          mkdir -p /tmp/issue41-sweep-11-13
+          for batch in $(seq 10 12); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-11-13/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 11-13
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-11-13/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-11-13/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-11-13
+          path: /tmp/issue41-sweep-11-13/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 14-16
+        run: |
+          mkdir -p /tmp/issue41-sweep-14-16
+          for batch in $(seq 13 15); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-14-16/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 14-16
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-14-16/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-14-16/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-14-16
+          path: /tmp/issue41-sweep-14-16/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 17-19
+        run: |
+          mkdir -p /tmp/issue41-sweep-17-19
+          for batch in $(seq 16 18); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-17-19/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 17-19
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-17-19/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-17-19/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-17-19
+          path: /tmp/issue41-sweep-17-19/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 20-22
+        run: |
+          mkdir -p /tmp/issue41-sweep-20-22
+          for batch in $(seq 19 21); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-20-22/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 20-22
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-20-22/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-20-22/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-20-22
+          path: /tmp/issue41-sweep-20-22/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 23-25
+        run: |
+          mkdir -p /tmp/issue41-sweep-23-25
+          for batch in $(seq 22 24); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-23-25/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 23-25
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-23-25/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-23-25/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-23-25
+          path: /tmp/issue41-sweep-23-25/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 26-28
+        run: |
+          mkdir -p /tmp/issue41-sweep-26-28
+          for batch in $(seq 25 27); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-26-28/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 26-28
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-26-28/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-26-28/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-26-28
+          path: /tmp/issue41-sweep-26-28/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Extract SEC filing blocks 29-30
+        run: |
+          mkdir -p /tmp/issue41-sweep-29-30
+          for batch in $(seq 28 29); do
+            python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-29-30/batch-"$batch".json
+          done
+      - name: Project only exact source candidates 29-30
+        env:
+          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-29-30/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-29-30/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-29-30
+          path: /tmp/issue41-sweep-29-30/
+          if-no-files-found: ignore
+          retention-days: 14
