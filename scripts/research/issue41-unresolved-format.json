@@ -1,0 +1,1174 @@
+[
+  {
+    "ticker": "AAP",
+    "cik": 1158449,
+    "accn": "0001193125-26-051305",
+    "start": "2024-12-29",
+    "end": "2026-01-03",
+    "opening": "2024-12-28",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "ABEO",
+    "cik": 318306,
+    "accn": "0001493152-26-010413",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "nonpositive_ebitda"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "ACCS",
+    "cik": 843006,
+    "accn": "0001683168-26-002018",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "ADEA",
+    "cik": 1803696,
+    "accn": "0001193125-26-076549",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "ADMA",
+    "cik": 1368514,
+    "accn": "0001140361-26-006815",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "AIM",
+    "cik": 946644,
+    "accn": "0001493152-26-013301",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "nonpositive_closing_capital",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "ALSN",
+    "cik": 1411207,
+    "accn": "0001193125-26-065627",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "ALTO",
+    "cik": 778164,
+    "accn": "0001213900-26-027687",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_maturities_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "AVT",
+    "cik": 8858,
+    "accn": "0001104659-26-096346",
+    "start": "2025-06-29",
+    "end": "2026-06-27",
+    "opening": "2025-06-28",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": []
+  },
+  {
+    "ticker": "BGS",
+    "cik": 1278027,
+    "accn": "0001104659-26-022961",
+    "start": "2024-12-29",
+    "end": "2026-01-03",
+    "opening": "2024-12-28",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "BHE",
+    "cik": 863436,
+    "accn": "0001193125-26-064849",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "BLDR",
+    "cik": 1316835,
+    "accn": "0001193125-26-054643",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "BRID",
+    "cik": 14177,
+    "accn": "0001493152-26-004079",
+    "start": "2024-11-02",
+    "end": "2025-10-31",
+    "opening": "2024-11-01",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "BTMD",
+    "cik": 1819253,
+    "accn": "0001193125-26-106099",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "no_positive_authorized_cap"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "CAKE",
+    "cik": 887596,
+    "accn": "0001104659-26-018643",
+    "start": "2025-01-01",
+    "end": "2025-12-30",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_maturities_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "CECO",
+    "cik": 3197,
+    "accn": "0001193125-26-085815",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.noncurrent_finance_lease_scope_unresolved"
+    ]
+  },
+  {
+    "ticker": "CVLG",
+    "cik": 928658,
+    "accn": "0001437749-26-006086",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid",
+      "no_positive_authorized_cap"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "CVSA",
+    "cik": 730464,
+    "accn": "0001104659-26-092044",
+    "start": "2025-07-01",
+    "end": "2026-06-30",
+    "opening": "2025-06-30",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "CWCO",
+    "cik": 928340,
+    "accn": "0001104659-26-028587",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "preferred_claim_present",
+      "no_positive_authorized_cap"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "DAC",
+    "cik": 1369241,
+    "accn": "0001104659-26-021574",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "no_positive_authorized_cap"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "DAN",
+    "cik": 26780,
+    "accn": "0001437749-26-006076",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "opening.assets_liabilities_equity_not_reconciled",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "DG",
+    "cik": 29534,
+    "accn": "0001104659-26-032325",
+    "start": "2025-02-01",
+    "end": "2026-01-30",
+    "opening": "2025-01-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "DPZ",
+    "cik": 1286681,
+    "accn": "0001193125-26-062321",
+    "start": "2024-12-30",
+    "end": "2025-12-28",
+    "opening": "2024-12-29",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "DWSN",
+    "cik": 799165,
+    "accn": "0001104659-26-037886",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "ECL",
+    "cik": 31462,
+    "accn": "0001104659-26-018357",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": []
+  },
+  {
+    "ticker": "ESOA",
+    "cik": 1357971,
+    "accn": "0001104659-26-136969",
+    "start": "2025-10-01",
+    "end": "2026-09-30",
+    "opening": "2025-09-30",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": []
+  },
+  {
+    "ticker": "FIX",
+    "cik": 1035983,
+    "accn": "0001104659-26-017530",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "FUSE",
+    "cik": 2033383,
+    "accn": "0001493152-26-013285",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "nonpositive_closing_capital",
+      "nonpositive_opening_capital",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "GOGO",
+    "cik": 1537054,
+    "accn": "0001193125-26-082487",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "HLIO",
+    "cik": 1024795,
+    "accn": "0001193125-26-087747",
+    "start": "2024-12-29",
+    "end": "2026-01-03",
+    "opening": "2024-12-28",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "HLIT",
+    "cik": 851310,
+    "accn": "0001193125-26-067506",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "HOS",
+    "cik": 866829,
+    "accn": "0000866829-26-000008",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "HRMY",
+    "cik": 1802665,
+    "accn": "0001104659-26-018859",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "HUN",
+    "cik": 1307954,
+    "accn": "0001437749-26-004524",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "HXL",
+    "cik": 717605,
+    "accn": "0001193125-26-046377",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "IA",
+    "cik": 836690,
+    "accn": "0001104659-25-123847",
+    "start": "2024-10-01",
+    "end": "2025-09-30",
+    "opening": "2024-09-30",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_maturities_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "ICCC",
+    "cik": 811641,
+    "accn": "0001437749-26-010339",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "INSW",
+    "cik": 1679049,
+    "accn": "0001104659-26-020113",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "JBHT",
+    "cik": 728535,
+    "accn": "0001437749-26-005294",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "LE",
+    "cik": 799288,
+    "accn": "0001193125-26-126210",
+    "start": "2025-02-01",
+    "end": "2026-01-30",
+    "opening": "2025-01-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "LEDS",
+    "cik": 1333822,
+    "accn": "0001193125-26-479479",
+    "start": "2025-09-01",
+    "end": "2026-08-31",
+    "opening": "2025-08-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "LFST",
+    "cik": 1845257,
+    "accn": "0001193125-26-071462",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "LNN",
+    "cik": 836157,
+    "accn": "0001193125-26-428926",
+    "start": "2025-09-01",
+    "end": "2026-08-31",
+    "opening": "2025-08-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "LNTH",
+    "cik": 1521036,
+    "accn": "0001193125-26-073498",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "MD",
+    "cik": 893949,
+    "accn": "0001193125-26-058074",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "MEDS",
+    "cik": 2030763,
+    "accn": "0001493152-26-012004",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "MSFT",
+    "cik": 789019,
+    "accn": "0001193125-26-323660",
+    "start": "2025-07-01",
+    "end": "2026-06-30",
+    "opening": "2025-06-30",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "MTX",
+    "cik": 891014,
+    "accn": "0000891014-26-000067",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "NCLH",
+    "cik": 1513761,
+    "accn": "0001104659-26-022067",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "NEOG",
+    "cik": 711377,
+    "accn": "0001193125-26-326092",
+    "start": "2025-06-01",
+    "end": "2026-05-31",
+    "opening": "2025-05-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "NHC",
+    "cik": 1047335,
+    "accn": "0001437749-26-005910",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "NTWK",
+    "cik": 1039280,
+    "accn": "0001493152-26-044483",
+    "start": "2025-07-01",
+    "end": "2026-06-30",
+    "opening": "2025-06-30",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": []
+  },
+  {
+    "ticker": "ODFL",
+    "cik": 878927,
+    "accn": "0001193125-26-067161",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "OESX",
+    "cik": 1409375,
+    "accn": "0001193125-26-257468",
+    "start": "2025-04-01",
+    "end": "2026-03-31",
+    "opening": "2025-03-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "OGE",
+    "cik": 1021635,
+    "accn": "0001193125-26-055414",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": []
+  },
+  {
+    "ticker": "OLLI",
+    "cik": 1639300,
+    "accn": "0001140361-26-010409",
+    "start": "2025-02-02",
+    "end": "2026-01-31",
+    "opening": "2025-02-01",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "OSIS",
+    "cik": 1039065,
+    "accn": "0001104659-26-099752",
+    "start": "2025-07-01",
+    "end": "2026-06-30",
+    "opening": "2025-06-30",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "OVV",
+    "cik": 1792580,
+    "accn": "0001193125-26-064309",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.noncurrent_finance_lease_scope_unresolved",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "PBYI",
+    "cik": 1401667,
+    "accn": "0001437749-26-005891",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "PDFS",
+    "cik": 1120914,
+    "accn": "0001437749-26-005366",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "tax_exceeds_pretax"
+    ]
+  },
+  {
+    "ticker": "PI",
+    "cik": 1114995,
+    "accn": "0001193125-26-042813",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "pretax_missing_or_nonpositive",
+      "tax_missing_or_negative"
+    ]
+  },
+  {
+    "ticker": "PLAB",
+    "cik": 810136,
+    "accn": "0001140361-26-048501",
+    "start": "2025-11-01",
+    "end": "2026-10-31",
+    "opening": "2025-10-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "PRIM",
+    "cik": 1361538,
+    "accn": "0001104659-26-018677",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "PTC",
+    "cik": 857005,
+    "accn": "0001193125-26-470217",
+    "start": "2025-10-01",
+    "end": "2026-09-30",
+    "opening": "2025-09-30",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "QRHC",
+    "cik": 1442236,
+    "accn": "0001193125-26-104675",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "RCKY",
+    "cik": 895456,
+    "accn": "0001437749-26-007634",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "RS",
+    "cik": 861884,
+    "accn": "0001104659-26-020651",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "SORA",
+    "cik": 2033515,
+    "accn": "0001213900-26-050019",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid",
+      "no_positive_authorized_cap"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "SSNC",
+    "cik": 1402436,
+    "accn": "0001193125-26-076745",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "THRM",
+    "cik": 903129,
+    "accn": "0001193125-26-059602",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "TRNS",
+    "cik": 99302,
+    "accn": "0001437749-26-018588",
+    "start": "2025-03-30",
+    "end": "2026-03-28",
+    "opening": "2025-03-29",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "VRRM",
+    "cik": 1682745,
+    "accn": "0001193125-26-067293",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "VSH",
+    "cik": 103730,
+    "accn": "0000103730-26-000019",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid",
+      "tax_exceeds_pretax"
+    ]
+  },
+  {
+    "ticker": "WCN",
+    "cik": 1318220,
+    "accn": "0001104659-26-013700",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  },
+  {
+    "ticker": "XPON",
+    "cik": 1894954,
+    "accn": "0001903596-26-000075",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "full_da_missing_or_invalid"
+    ],
+    "roic": [
+      "pretax_missing_or_nonpositive"
+    ]
+  },
+  {
+    "ticker": "ZBH",
+    "cik": 1136869,
+    "accn": "0001193125-26-059853",
+    "start": "2025-01-01",
+    "end": "2025-12-31",
+    "opening": "2024-12-31",
+    "ev": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid"
+    ],
+    "roic": [
+      "closing.current_debt_and_short_borrowing_missing_or_invalid",
+      "opening.current_debt_and_short_borrowing_missing_or_invalid"
+    ]
+  }
+]

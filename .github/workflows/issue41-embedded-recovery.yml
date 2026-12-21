@@ -1,0 +1,20 @@
+name: Issue 41 unresolved filing format recovery (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-embedded-recovery.yml','scripts/issue41-embedded-recovery.py','scripts/research/issue41-unresolved-format.json']
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/test-issue41-embedded-recovery.py
+      - run: python3 scripts/issue41-embedded-recovery.py scripts/research/issue41-unresolved-format.json "$RUNNER_TEMP/new-format-proofs.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: issue41-embedded-evidence
+          path: ${{ runner.temp }}/new-format-proofs.json
+          retention-days: 7
