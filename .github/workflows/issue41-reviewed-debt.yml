@@ -1,0 +1,25 @@
+name: Issue 41 reviewed debt note cohort projection (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-reviewed-debt.yml','scripts/verify-issue41-reviewed-debt.py','scripts/project-issue41-reviewed-debt.mjs','scripts/research/issue41-reviewed-debt.json']
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node scripts/test-issue41-reviewed-debt.mjs
+      - run: npm ci
+      - name: Check both exact filed balance dates and independently reviewed debt note
+        run: python3 scripts/verify-issue41-reviewed-debt.py scripts/research/issue41-reviewed-debt.json "$RUNNER_TEMP/issue41-reviewed-debt.json"
+      - name: Project ratios using existing read-only screener inputs
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/project-issue41-reviewed-debt.mjs "$RUNNER_TEMP/issue41-reviewed-debt.json"
