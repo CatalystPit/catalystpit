@@ -1,0 +1,38 @@
+name: Issue 41 disjoint face and note debt gate
+on:
+  push:
+    branches: [fix/issue-41-disjoint-note-recovery]
+    paths:
+      - 'src/lib/sec/fiscal-disjoint-*.mjs'
+      - 'src/lib/sec/fiscal-recovery.mjs'
+      - 'scripts/test-fiscal-disjoint-recovery.mjs'
+      - 'scripts/verify-fiscal-disjoint-projection.mjs'
+      - '.github/workflows/issue41-disjoint-proof.yml'
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-disjoint-recovery.mjs
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/test-write-reviewed-debt.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+      - name: Reconcile production and independently verify additions (read-only)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          git show dc61fcf672ab3cd92f9ada4016ad75f0618c8e15:src/lib/sec/fiscal-quality.mjs | sed 's@./fiscal-recovery.mjs@./fiscal-recovery-baseline.tmp.mjs@g' > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          git show dc61fcf672ab3cd92f9ada4016ad75f0618c8e15:src/lib/sec/fiscal-recovery.mjs > src/lib/sec/fiscal-recovery-baseline.tmp.mjs
+          node scripts/verify-fiscal-disjoint-projection.mjs

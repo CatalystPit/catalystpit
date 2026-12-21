@@ -2,6 +2,7 @@
 // not replacement CompanyFacts rows. Future filing changes fail closed.
 // All existing source rows in the affected contexts must agree with the source
 // document, including debt, equity, lease and preferred-claim facts.
+import {disjointRecovery} from './fiscal-disjoint-recovery.mjs';
 import {FISCAL_RECOVERY_PACKETS} from './fiscal-recovery-packets.mjs';
 import {NEXT_REVIEWED_PACKETS,STATEMENT_REVIEWED_PACKETS} from './fiscal-recovery-next-packets.mjs';
 const ALL_PACKETS=[...FISCAL_RECOVERY_PACKETS,...NEXT_REVIEWED_PACKETS,...STATEMENT_REVIEWED_PACKETS];
@@ -17,6 +18,7 @@ function source(p,period,tag,required=true){
 }
 export function reviewedRecovery(rows,anchor,specs,originalEnding,originalOpening,packets=ALL_PACKETS){
   const hits=packets.filter(x=>x.cik===Number(anchor?.cik)&&x.accn===anchor?.accn&&x.start===anchor?.start&&x.end===anchor?.end);
+  if(hits.length===0)return disjointRecovery(rows,anchor,specs);
   if(hits.length!==1)return null;
   const p=hits[0];
   try{
@@ -147,3 +149,4 @@ function statementRecovery(p,rows,anchor,specs){
   ensure(nn(da)&&da===p.scope.daValue&&oi+da>0&&(!by.has('annual.da')||by.get('annual.da')===da));
   return {ebitda:oi+da,adjustment:c.adjustment,roic};
 }
+
