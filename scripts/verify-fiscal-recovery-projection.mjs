@@ -1,11 +1,14 @@
 // Whole-universe read-only candidate gate: no writes, no changes to existing values.
-import {neon} from '@neondatabase/serverless';
+import {readFileSync} from 'node:fs';
+import {writeReviewedUpdates} from './lib/write-reviewed-debt.mjs';
 import {deriveFiscalQuality,fiscalEvEbitda,operatingCompany,fiscalTickerBatches} from '../src/lib/sec/fiscal-quality.mjs';
 import {deriveFiscalQuality as oldDerive} from '../src/lib/sec/fiscal-quality-baseline.tmp.mjs';
 import {FISCAL_RECOVERY_PACKETS as evidence} from '../src/lib/sec/fiscal-recovery-packets.mjs';
 import {lastCompletedSession} from '../src/lib/market/market-session.mjs';
 import {CAP_REFERENCE_TICKERS} from '../src/lib/market/market-cap-reference.mjs';
-if(!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
+const apply=process.argv.includes('--apply');
+if(apply&&(!process.env.DATABASE_URL||process.env.ISSUE41_APPLY!=='reviewed-recovery-v1'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_EVENT_NAME!=='push'||JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')).before!=='8b1d5effb419ae53540b2e76d287fa3b97f6b3eb'))throw Error('Apply requires explicitly approved exact main release push');
+if(!apply&&!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
 async function reconcile(q){
 const asOf=lastCompletedSession(),P='fiscal:quality:';
 const stocks=await q.query(`select s.ticker,s.asset_type,s.sic_code,s.price,s.market_cap,s.ev_ebitda,s.roic,s.eps_growth_3y,s.eps_growth_5y,
@@ -24,7 +27,7 @@ for(const batch of fiscalTickerBatches(stocks.map(s=>s.ticker))){
 }
 const close=(a,b)=>a==null||b==null?a==null&&b==null:Number.isFinite(a)&&Number.isFinite(b)&&Math.abs(a-b)<=1e-9*Math.max(1,Math.abs(b));
 const dateEq=(a,b)=>(a??null)===(b??null);
-const changes=[],internalChanges=[],updates=[],errors=[];let baselineMismatches=0,sourceMismatches=0,unexpected=0;
+const changes=[],updates=[],errors=[];let baselineMismatches=0,sourceMismatches=0,unexpected=0;
 let before={ev:0,roic:0,eps3:0,eps5:0},after={...before};
 
 function quality(s,rows,derive){
@@ -71,7 +74,7 @@ for(const s of stocks){
   const p=evidence.find(x=>x.ticker===s.ticker&&x.cik===Number(a?.cik)&&x.accn===a?.accn&&x.end===a?.period_end);
   const fields=['ev','roic','ebitda','fiscalEvAdjustment','epsGrowth3y','epsGrowth5y'];
   const modified=fields.some(k=>!close(old[k],n[k]))||old.capitalFiscalYearEnd!==n.capitalFiscalYearEnd||old.epsFiscalYearEnd!==n.epsFiscalYearEnd;
-  if(p)console.log('RECOVERY_CANDIDATE '+JSON.stringify({ticker:s.ticker,kind:p.kind,old:{ev:old.ev,roic:old.roic},new:{ev:n.ev,roic:n.roic,ebitda:n.ebitda,adjustment:n.fiscalEvAdjustment},raw:rows.filter(f=>f.concept.startsWith(P)).map(f=>({concept:f.concept,tag:f.tag,end:f.period_end,val:f.val}))}));
+
   if(!modified)continue;
   if(!p||s.asset_type!=='Stock'||s.source!=='sec'||!operatingCompany(s.sic_code)||CAP_REFERENCE_TICKERS.has(s.ticker)||
       fields.some(k=>old[k]!=null&&!close(old[k],n[k]))||!close(old.epsGrowth3y,n.epsGrowth3y)||!close(old.epsGrowth5y,n.epsGrowth5y)||old.epsFiscalYearEnd!==n.epsFiscalYearEnd||
@@ -83,13 +86,15 @@ for(const s of stocks){
     if(old.ev!=null||n.ev==null||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||
         (p.kind==='da'?!close(old.roic,n.roic):old.roic!=null||n.roic==null))throw Error('independent source arithmetic or metric scope mismatch');
     changes.push({ticker:s.ticker,old:{ev:old.ev,roic:old.roic},new:{ev:n.ev,roic:n.roic},debt:exp.debt,fiscalEnd:p.end});
+    updates.push({ticker:s.ticker,new:n,source:s.source,snapshot:s});
     console.log('RECOVERY_ADDITION '+JSON.stringify(changes.at(-1)));
   }catch(err){sourceMismatches++;errors.push({ticker:s.ticker,reason:err.message});}
 }
 console.log('RECOVERY_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes,baselineMismatches,sourceMismatches,unexpected,errors}));
-if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length)throw Error('whole-universe recovery gate failed');
+if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==7||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(['ADT','AME','LII','LOW','PKOH','TRU','URI']))throw Error('whole-universe recovery gate failed');
+if(apply)return await writeReviewedUpdates(q,updates,close,dateEq);
 }
 const {default:postgres}=await import('postgres');
-const db=postgres(process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
-try{await db.begin('isolation level serializable read only',tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));}
+const db=postgres(apply?process.env.DATABASE_URL:process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
+try{const written=await db.begin(apply?'isolation level serializable':'isolation level serializable read only',tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));if(apply)console.log('RECOVERY_COMMITTED '+JSON.stringify({written}));}
 finally{await db.end({timeout:5});}

@@ -1,16 +1,18 @@
 name: Issue 41 whole-universe recovery projection
 on:
   push:
-    branches: [fix/issue-41-reviewed-recovery]
+    branches: [fix/issue-41-reviewed-recovery, main]
     paths:
       - 'src/lib/sec/fiscal-recovery*.mjs'
       - 'src/lib/sec/fiscal-quality.mjs'
       - 'scripts/verify-fiscal-recovery-projection.mjs'
       - 'scripts/test-fiscal-recovery.mjs'
+      - '.github/workflows/issue41-recovery-projection.yml'
 permissions:
   contents: read
 jobs:
   projection:
+    if: github.ref == 'refs/heads/fix/issue-41-reviewed-recovery'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -33,3 +35,36 @@ jobs:
           git show 8b1d5effb419ae53540b2e76d287fa3b97f6b3eb:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
           node scripts/verify-fiscal-recovery-projection.mjs
           rm src/lib/sec/fiscal-quality-baseline.tmp.mjs
+
+  apply:
+    # Never runs on previews or future unrelated pushes; the owner must approve
+    # the exact release before this branch is merged.
+    if: github.ref == 'refs/heads/main' && github.event.before == '8b1d5effb419ae53540b2e76d287fa3b97f6b3eb'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: |
+          node scripts/test-fiscal-recovery.mjs
+          node scripts/test-fiscal-debt-evidence.mjs
+          node scripts/verify-screener-fiscal-quality.mjs
+          node scripts/test-write-reviewed-debt.mjs
+      - name: Repeat exact whole-universe checks, then atomically apply seven additions
+        env:
+          ISSUE41_APPLY: reviewed-recovery-v1
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          git show 8b1d5effb419ae53540b2e76d287fa3b97f6b3eb:src/lib/sec/fiscal-quality.mjs > src/lib/sec/fiscal-quality-baseline.tmp.mjs
+          node scripts/verify-fiscal-recovery-projection.mjs --apply
+          rm src/lib/sec/fiscal-quality-baseline.tmp.mjs
+      - name: Reconcile live public and fundamental storage independently
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/verify-fiscal-quality-live.mjs
