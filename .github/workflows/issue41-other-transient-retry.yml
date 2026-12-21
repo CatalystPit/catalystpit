@@ -1,0 +1,47 @@
+name: Issue 41 one other transient filing retry (read only)
+on:
+  push:
+    branches: [research/issue-41-annual-form-scope]
+    paths: ['.github/workflows/issue41-other-transient-retry.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: issue41-other-transient-retry
+  cancel-in-progress: false
+jobs:
+  agco-exact-retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify exact identity and projection guards
+        run: |
+          python scripts/test-issue41-annual-form-identity.py
+          python scripts/test-issue41-annual-form-retry-summary.py
+      - name: Retry only the unparsed AGCO identity after transient 504
+        run: |
+          mkdir -p /tmp/issue41-other-retry
+          python scripts/issue41-run-filing-batch.py scripts/research/issue41-other-transient-retry-queue.json 0 /tmp/issue41-other-retry/rows.json
+      - name: Require exact one-identity completion
+        run: |
+          python scripts/summarize-issue41-annual-form-retry.py \
+            scripts/research/issue41-other-transient-retry-queue.json \
+            /tmp/issue41-other-retry/combined.json /tmp/issue41-other-retry/rows.json
+      - name: Project exact source candidate read only
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-other-retry/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-other-retry/rows.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-other-transient-retry
+          path: /tmp/issue41-other-retry/
+          if-no-files-found: error
+          retention-days: 30
