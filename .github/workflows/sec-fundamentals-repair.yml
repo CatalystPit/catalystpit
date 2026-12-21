@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   coverage:
-    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'fix/fundamental-coverage' || github.head_ref == 'fix/fundamental-parity' || github.head_ref == 'fix/fundamental-quality') && contains(github.event.pull_request.labels.*.name, 'full-verify'))
+    if: github.event_name == 'workflow_dispatch' || ((github.head_ref == 'fix/fundamental-coverage' || github.head_ref == 'fix/fundamental-parity' || github.head_ref == 'fix/fundamental-quality' || github.head_ref == 'fix/fiscal-debt-coverage') && contains(github.event.pull_request.labels.*.name, 'full-verify'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:

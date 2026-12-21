@@ -86,3 +86,32 @@ assert.deepEqual(batches.flat(),batchInput);
 assert.throws(()=>fiscalTickerBatches(['AAA'],1000));
 assert.deepEqual(fiscalTickerBatches([]),[]);
 console.log('PASS: bounded indexed fact reads across 6,437 unique tickers; no duplicates or unbounded response.');
+
+// A reported complete debt subtotal includes the short, long and finance
+// lease components. It is neither a proxy using total liabilities nor a
+// license to assume the missing short-term component is zero.
+const complete=structuredClone(doc);
+delete complete.facts['us-gaap'].DebtCurrent;
+delete complete.facts['us-gaap'].LongTermDebtNoncurrent;
+for(const [year,val] of [[2024,200e6],[2025,300e6]]) {
+  (complete.facts['us-gaap'].DebtAndCapitalLeaseObligations??={units:{USD:[]}}).units.USD.push({
+    end:year+'-12-31',val,accn:ac(2025),form:'10-K',filed:'2026-03-01'});
+}
+const totalOnly=deriveFiscalQuality(select(complete),asOf);
+assert.equal(totalOnly.ebitda,240e6);
+assert.equal(totalOnly.fiscalEvAdjustment,150e6);
+close(totalOnly.roic,d.roic);
+const totalRows=select(complete);
+assert.equal(deriveFiscalQuality(totalRows.map(f=>f.concept==='fiscal:quality:debtTotal'&&f.periodEnd==='2025-12-31'?{...f,val:501e6}:f),asOf).ebitda,null);
+assert.equal(deriveFiscalQuality(totalRows.map(f=>f.concept==='fiscal:quality:debtTotal'&&f.periodEnd==='2025-12-31'?{...f,accn:'0000000002-26-000001'}:f),asOf).ebitda,null);
+for(const [tag,val] of [['DebtCurrent',301e6],['LongTermDebtNoncurrent',301e6],['FinanceLeaseLiabilityCurrent',301e6]]) {
+  const conflict=structuredClone(complete);
+  conflict.facts['us-gaap'][tag]={units:{USD:[{end:'2025-12-31',val,accn:ac(2025),form:'10-K',filed:'2026-03-01'}]}};
+  assert.equal(deriveFiscalQuality(select(conflict),asOf).ebitda,null,tag);
+}
+const both=structuredClone(doc);
+both.facts['us-gaap'].DebtAndCapitalLeaseObligations=structuredClone(complete.facts['us-gaap'].DebtAndCapitalLeaseObligations);
+assert.equal(deriveFiscalQuality(select(both),asOf).fiscalEvAdjustment,150e6,'no double count of aggregate and components');
+both.facts['us-gaap'].DebtAndCapitalLeaseObligations.units.USD[1].val=400e6;
+assert.equal(deriveFiscalQuality(select(both),asOf).ebitda,null,'contradictory complete totals withheld');
+console.log('PASS: same-filing debt-and-lease aggregate, no guessed zero, duplicate addition, wrong period/accession or conflicting total.');

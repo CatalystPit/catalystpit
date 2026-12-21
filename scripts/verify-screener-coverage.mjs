@@ -42,44 +42,18 @@ const KNOWN_UNSOURCED = new Set([
   'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
   'short_float',       // divides by float, so null wherever float is
 ]);
-// ⚠️ BACKED BY A WRITER THIS RELEASE SHIPS, AND STILL EMPTY IN PRODUCTION UNTIL IT DEPLOYS.
-//
-// An entry here is neither a tolerated gap (KNOWN_UNSOURCED) nor a dead filter. It is a column whose
-// writer is PROVEN IN THIS TREE by a behavioural suite, and whose production rows arrive at the first
-// rebuild after the deploy — which a pre-merge gate reading production cannot see however long it
-// waits. The distinction matters because the two states need opposite responses: a dead filter is a
-// defect to fix, and this is a defect already fixed, waiting on a cron.
-//
-//   rel_vol   measured on production 2026-12-20: 0 of 18,354 rows. It was 2,438 the day before.
-//
-//     ROOT CAUSE, AND IT IS NOT "THE CRON WAS LATE". The deployed rebuild writes rel_vol from the
-//     TECHNICALS pass alone — `tk?.relVol`, with no fallback, and `excluded.rel_vol` rather than a
-//     coalesce in the upsert — and that pass is capped at maxCandleTickers and abandoned at
-//     PHASE_WALLS.technicals. So the column has only ever held whatever slice of the market the pass
-//     reached before its clock ran out: 2,438 rows one night, zero the next, with no error anywhere.
-//     Market Discovery's Unusual Volume panel and home-discovery's `where rel_vol >= 2` read this
-//     column, so the panel empties with it — and the old assertion, "at least some data", passed
-//     happily at 13% coverage.
-//
-//     THE FIX IS IN THIS RELEASE. rel_vol is computed for every security with a bar on the latest
-//     completed session, inside licensedEod()'s single aggregate, by the shared sessionVolume()
-//     authority: no chunk cap, no time wall, same number for every consumer.
-//
-//     PROVEN BEHAVIOURALLY, AND DELIBERATELY NOT HERE. verify-rebuild-write-path runs the REAL
-//     rebuild against a disposable Postgres and asserts rel_vol is written for a current security,
-//     cleared for a stale one, and restored when its bars come back. This suite reads production, so
-//     it can only ever report what last night's run managed; the assertions below therefore check
-//     that the proof still exists and still runs, so an entry here cannot come to point at coverage
-//     that has quietly gone.
-//
-//     WHEN IT CLEARS. The first 08:30 UTC rebuild after the deploy populates the column, section 2
-//     passes on the data itself, and this entry then describes nothing and comes out.
-const PENDING_REBUILD = new Map([
-  ['rel_vol', { proof: 'verify-rebuild-write-path.mjs' }],
-  // Temporary until first authorized archive/rebuild; remove immediately on
-  // production verification. Each field is exercised by the actual write path.
-  ...['ev_ebitda','roic','eps_growth_3y','eps_growth_5y'].map(c=>[c,{proof:'verify-rebuild-write-path.mjs'}]),
-]);
+// Production reconciliation on 2026-12-20 compared 150,764 retained SEC facts
+// with 18,401 screener securities and found zero fiscal-quality mismatches.
+// All previously pending columns are now populated. These floors are deliberately
+// below the observed baseline to allow legitimate reporting/eligibility changes.
+// They are regression tripwires, not coverage targets. No exemption remains.
+// Date tripwire includes seven calendar days for completed-session weekends/holidays;
+// the one-shot reconciliation still enforces exactly 550 days from the licensed session.
+// Counts are computed in the existing aggregate, not a new periodic scan.
+const QUALITY_FLOORS = {
+  ev_ebitda: 60, roic: 55, eps_growth_3y: 1000, eps_growth_5y: 750,
+};
+const QUALITY_DATES = ['capital_fiscal_year_end','eps_fiscal_year_end'];
 
 // Legitimately sparse because the underlying EVENT is rare, not because the wiring is broken.
 const LEGITIMATELY_SPARSE = new Set([
@@ -134,32 +108,33 @@ else {
     "count(*) filter (where p_fcf is not null and (p_fcf<=0 or p_fcf>='Infinity'::double precision or fcf_fiscal_year_end is null or fcf_fiscal_year_end>current_date))::int bad_pfcf",
     "count(*) filter (where (sales_growth_3y is not null or sales_growth_5y is not null) and (revenue_fiscal_year_end is null or revenue_fiscal_year_end>current_date or sales_growth_3y < -100 or sales_growth_5y < -100 or sales_growth_3y >= 'Infinity'::double precision or sales_growth_5y >= 'Infinity'::double precision))::int bad_fiscal_growth"
   ] : [];
-  const sel = [...backed.map((c) => `count(*) filter (where "${c}" is not null)::int "${c}"`), ...fiscalIntegrity].join(', ');
+  const qualityCols=[...Object.keys(QUALITY_FLOORS),...QUALITY_DATES];
+  ok('all released fiscal-quality storage columns exist',qualityCols.every(c=>cols.has(c)));
+  ok('all released fiscal-quality filters are tested',Object.keys(QUALITY_FLOORS).every(c=>backed.includes(c)));
+  const qualityIntegrity=qualityCols.every(c=>cols.has(c))?[
+    ...Object.keys(QUALITY_FLOORS).map(c=>`count(*) filter (where asset_type='Stock' and "${c}" is not null)::int "stock_${c}"`),
+    "count(*) filter (where (ev_ebitda is not null or roic is not null) and (asset_type is distinct from 'Stock' or capital_fiscal_year_end is null or capital_fiscal_year_end>current_date or capital_fiscal_year_end<current_date-557 or ev_ebitda<=0 or ev_ebitda>='Infinity'::double precision or roic<='-Infinity'::double precision or roic>='Infinity'::double precision))::int bad_capital_quality",
+    "count(*) filter (where (eps_growth_3y is not null or eps_growth_5y is not null) and (asset_type is distinct from 'Stock' or eps_fiscal_year_end is null or eps_fiscal_year_end>current_date or eps_fiscal_year_end<current_date-557 or eps_growth_3y<=-100 or eps_growth_5y<=-100 or eps_growth_3y>='Infinity'::double precision or eps_growth_5y>='Infinity'::double precision))::int bad_eps_quality"
+  ]:[];
+  const sel = [...backed.map((c) => `count(*) filter (where "${c}" is not null)::int "${c}"`), ...fiscalIntegrity,...qualityIntegrity].join(', ');
   const [r] = await sql.query(`select ${sel} from screener_stocks`);
+  if(qualityIntegrity.length) {
+    for(const [c,floor] of Object.entries(QUALITY_FLOORS)) {
+      const have=r['stock_'+c];
+      console.log(`    ${c}: ${n(have)} common stocks (minimum ${floor})`);
+      ok(`${c} stays above its measured coverage floor`,have>=floor,`${n(have)} < ${floor}`);
+    }
+    ok('published quality metrics have finite valid values and current fiscal dates',r.bad_capital_quality===0&&r.bad_eps_quality===0,JSON.stringify({capital:r.bad_capital_quality,eps:r.bad_eps_quality}));
+  }
+  ok('relative volume remains broadly populated',r.rel_vol>=tot.c*0.60,`${n(r.rel_vol)} of ${n(tot.c)}`);
   if (fiscalIntegrity.length) ok('released annual metrics have valid values and fiscal dates',r.bad_pfcf===0&&r.bad_fiscal_growth===0,JSON.stringify({pfcf:r.bad_pfcf,growth:r.bad_fiscal_growth}));
   const dead = [];
   for (const c of backed) {
     if (KNOWN_UNSOURCED.has(c)) continue;
-    if (r[c] === 0 && PENDING_REBUILD.has(c)) continue;   // see PENDING_REBUILD — writer proven, data pending
     if (r[c] === 0) dead.push(c);
   }
   for (const c of dead) console.log('    DEAD: ' + c + ' is offered as a filter and is null for every row');
   ok('every offered filter has at least some data', dead.length === 0, dead.join(', '));
-
-  // ⚠️ AND THE PENDING ENTRIES OWE THEIR PROOF, EVERY RUN. An entry that silently loses the suite
-  // behind it becomes an exemption with nothing holding it up, which is exactly the shape of defect
-  // KNOWN_UNSOURCED's own comment was written against. Both halves are checked: the proof asserts
-  // the column, and the gate still runs the proof.
-  const release = await readFile(new URL('./verify-release.mjs', import.meta.url), 'utf8');
-  for (const [c, p] of PENDING_REBUILD) {
-    const have = r[c] ?? 0;
-    console.log(`    PENDING: ${c} — ${n(have)} rows in production; the writer ships in this release`
-      + (have > 0 ? ' and HAS NOW LANDED — remove this entry' : ''));
-    const proof = await readFile(new URL('./' + p.proof, import.meta.url), 'utf8');
-    ok(`⚠️ ${c} is still asserted by ${p.proof}`, proof.includes(c), 'the behavioural proof no longer names it');
-    ok(`⚠️ …and that suite still runs in the gate`, release.includes(p.proof),
-      'verify-release no longer schedules it');
-  }
 
   section('3. the tracked gaps are still hidden, and still empty');
   // Queried DIRECTLY, not via the offered-filter list. Once these were hidden they left `backed`,
