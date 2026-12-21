@@ -5,8 +5,10 @@ on:
     paths:
       - '.github/workflows/issue41-reviewed-note-scope.yml'
       - 'src/lib/sec/fiscal-note-scope-*.mjs'
+      - 'src/lib/sec/fiscal-cohort-*.mjs'
       - 'src/lib/sec/fiscal-quality.mjs'
       - 'scripts/test-fiscal-note-scope-recovery.mjs'
+      - 'scripts/test-fiscal-cohort-recovery.mjs'
       - 'scripts/verify-fiscal-note-scope-projection.mjs'
 permissions:
   contents: read
@@ -25,6 +27,7 @@ jobs:
       - run: npm ci
       - run: |
           node scripts/test-fiscal-note-scope-recovery.mjs
+          node scripts/test-fiscal-cohort-recovery.mjs
           node scripts/test-fiscal-disjoint-recovery.mjs
           node scripts/test-fiscal-recovery.mjs
           node scripts/test-fiscal-debt-evidence.mjs

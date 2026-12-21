@@ -1,7 +1,11 @@
 // Whole-universe read-only production parity and independently computed note-scope candidate.
 import {deriveFiscalQuality,fiscalEvEbitda,operatingCompany,fiscalTickerBatches} from '../src/lib/sec/fiscal-quality.mjs';
 import {deriveFiscalQuality as oldDerive} from '../src/lib/sec/fiscal-quality-baseline.tmp.mjs';
-import {NOTE_SCOPE_PACKETS as evidence} from '../src/lib/sec/fiscal-note-scope-packets.mjs';
+import {NOTE_SCOPE_PACKETS} from '../src/lib/sec/fiscal-note-scope-packets.mjs';
+import {COHORT_PACKETS} from '../src/lib/sec/fiscal-cohort-packets.mjs';
+import {evaluateCohort} from '../src/lib/sec/fiscal-cohort-recovery.mjs';
+import {QUALITY_INPUTS} from '../src/lib/sec/fiscal-quality.mjs';
+const evidence=[...NOTE_SCOPE_PACKETS,...COHORT_PACKETS];
 import {lastCompletedSession} from '../src/lib/market/market-session.mjs';
 import {CAP_REFERENCE_TICKERS} from '../src/lib/market/market-cap-reference.mjs';
 if(!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
@@ -38,16 +42,35 @@ function quality(s,rows,derive){
     source:s.source,ebitda:d.ebitda,adjustment:d.fiscalEvAdjustment,fiscalYearEnd:d.capitalFiscalYearEnd,asOf});
   return {...d,ev,publicCapitalDate:ev!=null||d.roic!=null?d.capitalFiscalYearEnd:null,publicEpsDate:d.epsGrowth3y!=null||d.epsGrowth5y!=null?d.epsFiscalYearEnd:null};
 }
+// Independent source transcription (USD millions): [Assets, total liabilities,
+// reviewed debt incl finance leases, unrestricted cash] both comparison dates;
+// [GAAP Operating income, pretax, tax, operating D&A where reviewed].
+// The independently computed capital equation uses assets minus non-debt
+// liabilities minus cash, rather than the runtime equity + debt bridge.
+const reviewed={
+ DUK:{accn:'0001326160-26-000014',c:[195736,142717,89836,245],o:[186343,135087,84273,314],i:[8626,5712,642]},
+ FTI:{accn:'0001681459-26-000010',c:[10118.2,6712.9,522.2,1031.9],o:[9869.2,6730.8,998.9,1157.7],i:[1436.1,1270,302.9]},
+ RRR:{accn:'0001653653-26-000004',c:[4167.073,3834.789,3436.681,142.471],o:[4045.531,3738.698,3407.480,164.383],i:[597.427,402.320,46.650]},
+ JHX:{accn:'0001159152-26-000045',c:[13688.6,7263.1,4638.5,269.2],o:[5229.9,3068.4,1122.5,562.7],i:[447.6,206.7,102.7]},
+ IBP:{accn:'0001580905-26-000004',c:[2068,1358.1,893.3,321.9],o:[2059.9,1354.6,883.0,327.6],i:[386.4,357,91.6,107.3]},
+ WEN:{accn:'0000030697-26-000009',c:[4956.561,4839.178,3433.640,300.833],o:[5034.843,4775.491,3338.165,450.512],i:[343.452,227.246,62.171]},
+ MYE:{accn:'0001193125-26-092521',c:[851.321,557.095,353.805,45.050],o:[860.815,583.303,383.574,32.222],i:[74.556,45.135,10.207]},
+ NX:{accn:'0001423221-26-000118',c:[1954.947,1194.908,636.234,92.372],o:[1968.233,1242.054,692.829,78.118],i:[107.550,64.461,15.014,98.280]},
+ BA:{accn:'0001628280-26-004357',c:[168235,162778,54098,10921],o:[156363,160277,53864,13801],i:[4281,2635,397]},
+ TNC:{accn:'0000097134-26-000008',c:[1268.9,665.5,273.6,106.2],o:[1190.1,568,199.5,99.6],i:[68.3,57.9,14.1]},
+ LIN:{accn:'0001628280-26-011430',c:[86817,47076,27203,5056],o:[80147,40659,21827,4850],i:[8923,8897,1989]}
+};
 function independentlyCalculate(p,s,rows,a){
-  if(p.ticker!=='DUK'||p.accn!=='0001326160-26-000014')throw Error('Independent source review not implemented');
-  // Independent route from the published consolidated face statement:
-  // invested capital = assets minus non-debt liabilities minus cash.
-  // USD millions. Note 6 includes finance leases in debt. Note 7 total
-  // agrees with all three face debt lines. Preferred is included in equity.
-  const c=195736-(21047-2624-7104)-41562-245;
-  const o=186343-(19357-3584-4349)-39390-314;
-  const roic=100*(8626-8626*642/5712)/((c+o)/2);
-  return {ev:s.ev_ebitda,ebitda:s.ebitda,adjustment:s.fiscal_ev_adjustment,roic,debt:89836000000};
+  const v=reviewed[p.ticker];
+  if(!v||v.accn!==p.accn)throw Error('Independent source review missing');
+  const cap=([assets,liabilities,debt,cash])=>assets-(liabilities-debt)-cash;
+  const [oi,pretax,tax,da]=v.i;
+  const roic=200*(oi-oi*tax/pretax)/(cap(v.c)+cap(v.o));
+  const ebitda=da===undefined?s.ebitda:Math.round((oi+da)*1e6);
+  const adjustment=da===undefined?s.fiscal_ev_adjustment:Math.round((v.c[2]-v.c[3])*1e6);
+  const ev=da===undefined?s.ev_ebitda:(s.market_cap+adjustment)/ebitda;
+  if(da!==undefined&&(!(s.market_cap>0)||!(s.price>0)||CAP_REFERENCE_TICKERS.has(s.ticker)))throw Error('EV market cap not eligible');
+  return {ev,ebitda,adjustment,roic,debt:Math.round(v.c[2]*1e6)};
 }
 for(const s of stocks){
   const rows=facts.get(s.ticker)||[],a=rows.filter(f=>f.concept===P+'operatingIncome').sort((x,y)=>y.period_end.localeCompare(x.period_end))[0];
@@ -64,7 +87,7 @@ for(const s of stocks){
   const fields=['ev','roic','ebitda','fiscalEvAdjustment','epsGrowth3y','epsGrowth5y'];
   const modified=fields.some(k=>!close(old[k],n[k]))||old.capitalFiscalYearEnd!==n.capitalFiscalYearEnd||old.epsFiscalYearEnd!==n.epsFiscalYearEnd;
 
-  if(!modified){if(p)console.log('NOTE_SCOPE_NOT_RECOVERED '+JSON.stringify({ticker:s.ticker,asset:s.asset_type,source:s.source,old:old.roic,candidate:n.roic,rows:rows.filter(r=>r.concept.startsWith(P)).map(r=>({concept:r.concept,tag:r.tag,period_end:r.period_end,val:r.val,accn:r.accn,cik:r.cik,unit:r.unit,source:r.source,kind:r.kind,taxonomy:r.taxonomy,period_start:r.period_start}))}));continue;}
+  if(!modified){if(p){const diagnostic=evaluateCohort(rows.map(r=>({...r,start:r.period_start,end:r.period_end})),{...a,start:a.period_start,end:a.period_end},QUALITY_INPUTS);console.log('NOTE_SCOPE_NOT_RECOVERED '+JSON.stringify({ticker:s.ticker,asset:s.asset_type,source:s.source,old:old.roic,candidate:n.roic,reason:diagnostic.reason}));}continue;}
   if(!p||s.asset_type!=='Stock'||s.source!=='sec'||!operatingCompany(s.sic_code)||CAP_REFERENCE_TICKERS.has(s.ticker)||
       fields.some(k=>old[k]!=null&&!close(old[k],n[k]))||!close(old.epsGrowth3y,n.epsGrowth3y)||!close(old.epsGrowth5y,n.epsGrowth5y)||old.epsFiscalYearEnd!==n.epsFiscalYearEnd||
       (old.capitalFiscalYearEnd!=null&&old.capitalFiscalYearEnd!==n.capitalFiscalYearEnd)){
@@ -72,16 +95,17 @@ for(const s of stocks){
   }
   try{
     const exp=independentlyCalculate(p,s,rows,a);
-    if(!close(old.ev,n.ev)||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||old.roic!=null||n.roic==null)throw Error('independent source arithmetic or metric scope mismatch');
+    if((p.ev?old.ev!=null||n.ev==null:!close(old.ev,n.ev))||!close(n.ev,exp.ev)||!close(n.ebitda,exp.ebitda)||!close(n.fiscalEvAdjustment,exp.adjustment)||!close(n.roic,exp.roic)||n.capitalFiscalYearEnd!==p.end||old.roic!=null||n.roic==null)throw Error('independent source arithmetic or metric scope mismatch');
     changes.push({ticker:s.ticker,old:{ev:old.ev,roic:old.roic},new:{ev:n.ev,roic:n.roic},debt:exp.debt,fiscalEnd:p.end});
     updates.push({ticker:s.ticker,new:n,source:s.source,snapshot:s});
     console.log('RECOVERY_ADDITION '+JSON.stringify(changes.at(-1)));
   }catch(err){sourceMismatches++;errors.push({ticker:s.ticker,reason:err.message});}
 }
 console.log('RECOVERY_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes,baselineMismatches,sourceMismatches,unexpected,errors}));
-if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev!==before.ev||after.roic-before.roic!==evidence.length||updates.length!==evidence.length||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(evidence.map(p=>p.ticker).sort()))throw Error('whole-universe recovery gate failed');
+if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==COHORT_PACKETS.filter(p=>p.ev).length||after.roic-before.roic!==evidence.length||updates.length!==evidence.length||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(evidence.map(p=>p.ticker).sort()))throw Error('whole-universe recovery gate failed');
 }
 const {default:postgres}=await import('postgres');
 const db=postgres(process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
 try{await db.begin('isolation level serializable read only',tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));}
 finally{await db.end({timeout:5});}
+
