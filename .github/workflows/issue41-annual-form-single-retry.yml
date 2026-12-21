@@ -1,4 +1,5 @@
 name: Issue 41 one transient annual-form retry (read only)
+# Exact source identity is CIK/accession/period; ticker remains a share-class target.
 on:
   push:
     branches: [research/issue-41-annual-form-scope]
