@@ -33,6 +33,7 @@ for(const p of COHORT_PACKETS){
   const lm=structuredClone(p);lm.balance.opening.financeLeaseTotal+=1;assert.equal(reviewedCohortRecovery(r,anchor,QUALITY_INPUTS,[lm]),null);
   if(p.ev){
     const d=structuredClone(p);d.ev.daParts[0].value+=1;assert.equal(reviewedCohortRecovery(r,anchor,QUALITY_INPUTS,[d]),null);
+    if(p.ev.daCorroborations){const e=structuredClone(p);e.ev.daCorroborations[0][0]++;assert.equal(reviewedCohortRecovery(r,anchor,QUALITY_INPUTS,[e]),null);}
     assert.equal(reviewedCohortRecovery([...r.filter(x=>x.concept!==P+'preferredValue'),{...anchor,concept:P+'preferredValue',tag:'PreferredStockValue',unit:'USD',kind:'instant',start:null,val:1}],anchor,QUALITY_INPUTS),null);
   }
   if(p.mode==='separate-other-and-redeemable-nci'){

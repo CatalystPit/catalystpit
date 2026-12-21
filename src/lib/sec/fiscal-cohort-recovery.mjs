@@ -123,6 +123,7 @@ export function evaluateCohort(rows,anchor,specs,packets=COHORT_PACKETS){
       const tags=new Set(p.ev.daParts.map(x=>x.tag));check(tags.size===p.ev.daParts.length,'duplicate D&A components');
       for(const part of p.ev.daParts)check(nn(part.value)&&part.value===raw('annual',part.tag),'D&A input');
       const da=sum(p.ev.daParts.map(x=>x.value));check(oi+da>0,'positive EBITDA');
+      if(p.ev.daCorroborations)check(p.ev.daCorroborations.length>=2&&p.ev.daCorroborations.every(a=>a.length>=2&&a.every(nn)&&sum(a)===da),'independent operating D&A corroborations');
       ebitda=oi+da;adjustment=c.adjustment;
     }
     return {result:{roic,ebitda,adjustment},reason:null};
