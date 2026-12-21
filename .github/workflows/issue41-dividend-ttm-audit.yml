@@ -1,0 +1,29 @@
+name: Issue 41 dividend TTM source audit (read only)
+on:
+  push:
+    branches: [research/screener-dividend-ttm]
+    paths:
+      - '.github/workflows/issue41-dividend-ttm-audit.yml'
+permissions:
+  contents: read
+concurrency:
+  group: issue41-dividend-ttm-audit
+  cancel-in-progress: false
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify pure calendar, split and source-completeness guards
+        run: node scripts/test-ttm-cash-dividend.mjs
+      - name: Audit licensed live samples and inventory stale storage
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+          TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+        run: node scripts/audit-ttm-cash-dividend.mjs
