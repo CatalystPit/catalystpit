@@ -25,6 +25,7 @@ import { loadSecurityTypes } from '../market/security-type-ingest.mjs';
 import { singleCommonListings, singleSecurityCap, CAP_REFERENCE_TICKERS } from '../market/market-cap-authority.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { lastCompletedSession } from '../market/market-session.mjs';
+import { operatingCompany, fiscalEvEbitda, fiscalTickerBatches } from './fiscal-quality.mjs';
 
 /**
  * Fetch SEC XBRL frames, select and store facts, derive fundamentals, write them.
@@ -36,6 +37,10 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   const startedAt=Date.now();
   const LIMIT = limit, FILERS = filers, DRY = dry;
   if (!DRY) {
+  const schema=await db.execute(sql`select count(*)::int n from information_schema.columns
+    where table_schema='public' and ((table_name='screener_stocks' and column_name in ('capital_fiscal_year_end','eps_fiscal_year_end'))
+      or (table_name='screener_fundamentals' and column_name in ('fiscal_ev_adjustment','capital_fiscal_year_end','eps_fiscal_year_end')))`);
+  if(Number((schema.rows??schema)[0]?.n)!==5)return {ok:false,reason:'explicit-fiscal-quality-migration-required'};
   await ensureFactTables();
   await ensureFilerTypeTable();
   await ensureScreenerTables();
@@ -71,9 +76,10 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   }
 
   // ── 1. Our universe, and SEC's own ticker→CIK index ─────────────────────────
-  const uni = await db.execute(sql`select ticker,asset_type,market_cap from screener_stocks order by ticker`);
+  const uni = await db.execute(sql`select ticker,asset_type,market_cap,sic_code,price from screener_stocks order by ticker`);
   const universe = uni.rows ?? uni;
   const tickers = universe.map(r => r.ticker);
+  const universeByTicker=new Map(universe.map(r=>[r.ticker,r]));
   const stockCaps = new Map(universe.filter(r=>r.asset_type==='Stock').map(r=>[r.ticker,Number(r.market_cap)||0]));
   const supplementEligible = new Set(universe.filter(r=>r.asset_type==='Stock'||r.asset_type==='ADRC').map(r=>r.ticker));
   const index = await secTickerIndex();
@@ -95,6 +101,9 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
 
   const supplementalMapping = new Map([...cikToTickers].map(([c,t])=>[c,t.filter(x=>supplementEligible.has(x))]).filter(([,t])=>t.length));
   const perShareTickers = new Set(stockCaps.keys());
+  const types = await loadSecurityTypes();
+  const singles = singleCommonListings(index,types);
+  const qualityPerShareTickers=new Set([...perShareTickers].filter(t=>singles.has(t)&&!CAP_REFERENCE_TICKERS.has(t)));
 
   // ── 2. The frames ──────────────────────────────────────────────────────────
   log('fetching frames…');
@@ -110,14 +119,20 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   if (!frameFacts.length) return { ok: false, reason: 'empty-sec-frames' };
   // Bulk supplement is read once, then stored as selected-period facts. The nightly
   // frames path reads only recent supplemental rows and cannot erase them.
-  const stored = await db.execute(sql`select ticker,cik,concept,taxonomy,tag,unit,kind,
+  const supplementalTickers=[...supplementalMapping.values()].flat();
+  const storedFacts=[];
+  for(const batch of fiscalTickerBatches(supplementalTickers)) {
+    const stored = await db.execute(sql`select ticker,cik,concept,taxonomy,tag,unit,kind,
     period_start::text as "periodStart",period_end::text as "periodEnd",
     fiscal_label as "fiscalLabel",val,accn,frame,source
-    from sec_xbrl_facts where source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
-    and (period_end >= current_date - interval '1140 days' or (concept='fiscal:revenue' and period_end >= current_date - interval '2400 days'))
-    and (kind <> 'instant' or period_end >= current_date - interval '200 days')
+    from sec_xbrl_facts where ticker in (${sql.join(batch.map(t=>sql`${t}`),sql`,`)})
+    and source in (${COMPANYFACTS_SOURCE},${COMPANYFACTS_Q4_SOURCE})
+    and (period_end >= current_date - interval '1140 days' or ((concept='fiscal:revenue' or concept like 'fiscal:eps:%' or concept like 'fiscal:quality:%') and period_end >= current_date - interval '2400 days'))
+    and (kind <> 'instant' or concept like 'fiscal:quality:%' or period_end >= current_date - interval '200 days')
     and (concept not in ('operatingCashFlow','capex','fiscal:operatingCashFlow','fiscal:capex') or period_end >= current_date - interval '550 days')`);
-  let supplements = stored.rows ?? stored;
+  storedFacts.push(...(stored.rows??stored));
+  }
+  let supplements = storedFacts;
   const fresh = [];
   const refreshedCiks = new Set();
   if (companyFactsArchive) {
@@ -127,7 +142,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       documents++;
       seenCiks.add(Number(doc.cik));
       refreshedCiks.add(Number(doc.cik));
-      for (const fact of selectCompanyFacts(doc, supplementalMapping, new Date(), perShareTickers)) fresh.push(fact);
+      for (const fact of selectCompanyFacts(doc, supplementalMapping, new Date(), perShareTickers, qualityPerShareTickers)) fresh.push(fact);
     }
     const frameCiks = new Set(frameFacts.filter(f=>supplementalMapping.has(Number(f.cik))).map(f=>f.cik));
     const represented=[...frameCiks].filter(c=>seenCiks.has(Number(c))).length;
@@ -146,7 +161,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       if (r.ok) {
         fetched++;
         refreshedCiks.add(Number(cik));
-        fresh.push(...selectCompanyFacts(r.doc,supplementalMapping,new Date(),perShareTickers));
+        fresh.push(...selectCompanyFacts(r.doc,supplementalMapping,new Date(),perShareTickers,qualityPerShareTickers));
       } else if (r.stop) { log('companyfacts refresh stopped: '+r.reason); break; }
       await new Promise(resolve=>setTimeout(resolve,350));
     }
@@ -187,8 +202,6 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   log(`filer types resolved ${resolved}${throttledOut ? ' (stopped early)' : ''}`);
 
   // ── 5. Licensed prices, from our own store ─────────────────────────────────
-  const types = await loadSecurityTypes();
-  const singles = singleCommonListings(index,types);
   const px = await db.execute(sql`
     select s.ticker, c.close as price, c.date::text as price_date
       from screener_stocks s cross join lateral (
@@ -219,7 +232,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   const counts = { rows: 0, revenue: 0, eps: 0, pe: 0, mcap: 0, shares: 0, fcf: 0 };
   // The derived surface, counted so a run reports coverage rather than only failures.
   const DERIVED = ['grossMargin', 'operMargin', 'netMargin', 'roe', 'roa', 'currentRatio', 'quickRatio',
-    'totalDebt', 'debtEquity', 'ltDebtEquity', 'revGrowthTtm', 'epsGrowthTtm', 'assets', 'liabilities', 'salesGrowth3y', 'salesGrowth5y', 'fcfFiscalYearEnd'];
+    'totalDebt', 'debtEquity', 'ltDebtEquity', 'revGrowthTtm', 'epsGrowthTtm', 'assets', 'liabilities', 'salesGrowth3y', 'salesGrowth5y', 'fcfFiscalYearEnd','ebitda','roic','epsGrowth3y','epsGrowth5y'];
   const derivedCounts = Object.fromEntries(DERIVED.map((k) => [k, 0]));
   const reasonTally = new Map();
   const writes = [];
@@ -232,6 +245,17 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     });
     // Use the same security/unit/date authority as the metadata writer. Reviewed class caps
     // belong exclusively to the completed-session rebuild, not the undimensioned SEC frames.
+    const u=universeByTicker.get(ticker);
+    // Only common shares: the undimensioned issuer report does not establish
+    // ADR economics or the basis of a particular class. Exclude financial/
+    // real-estate vehicles from operating capital metrics.
+    if(u?.asset_type!=='Stock'||!operatingCompany(u?.sic_code)) {
+      d.ebitda=null;d.fiscalEvAdjustment=null;d.roic=null;d.capitalFiscalYearEnd=null;
+    }
+    if(u?.asset_type!=='Stock'||!qualityPerShareTickers.has(ticker)) {d.epsGrowth3y=null;d.epsGrowth5y=null;d.epsFiscalYearEnd=null;}
+    d.projectedEvEbitda=fiscalEvEbitda({marketCap:CAP_REFERENCE_TICKERS.has(ticker)?null:Number(u?.market_cap),
+      price:Number(u?.price),assetType:u?.asset_type,source:'sec',ebitda:d.ebitda,adjustment:d.fiscalEvAdjustment,
+      fiscalYearEnd:d.capitalFiscalYearEnd,asOf:lastCompletedSession()});
     d.marketCap = CAP_REFERENCE_TICKERS.has(ticker) ? null : singleSecurityCap({
       price:p.price,priceDate:p.priceDate,shares:d.sharesOutstanding,sharesAsOf:d.sharesAsOf,
       filesDomestic:known.get(cik)?.filerType==='domestic',filesForeign:known.get(cik)?.filerType==='foreign',
@@ -260,7 +284,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   // Read this only for the one-off archive/dry report, not every scheduled run.
   if (DRY || companyFactsArchive) {
     const old = await db.execute(sql`select f.ticker, f.revenue_ttm, f.net_income_ttm, f.eps_ttm,
-      f.free_cash_flow, f.sales_growth_3y, f.sales_growth_5y, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
+      f.free_cash_flow, f.sales_growth_3y, f.sales_growth_5y, f.roic, f.eps_growth_3y, f.eps_growth_5y, s.ev_ebitda, f.ttm_end_date::text as ttm_end_date from screener_fundamentals f
       join screener_stocks s on s.ticker=f.ticker where f.source='sec'`);
     const before=new Map((old.rows??old).map(r=>[r.ticker,r]));
     const projected=new Map(writes.map(w=>[w.ticker,w.d]));
@@ -271,7 +295,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       if (!coverage[kind]) coverage[kind]={universe:0,fields:{}};
       const c=coverage[kind]; c.universe++;
       const a=before.get(ticker)||{}, b=projected.get(ticker)||{};
-      for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow'],['sales_growth_3y','salesGrowth3y'],['sales_growth_5y','salesGrowth5y']]) {
+      for (const [oldKey,newKey] of [['revenue_ttm','revenueTtm'],['net_income_ttm','netIncomeTtm'],['eps_ttm','epsDilutedTtm'],['free_cash_flow','freeCashFlow'],['sales_growth_3y','salesGrowth3y'],['sales_growth_5y','salesGrowth5y'],['ev_ebitda','projectedEvEbitda'],['roic','roic'],['eps_growth_3y','epsGrowth3y'],['eps_growth_5y','epsGrowth5y']]) {
         if (!c.fields[newKey]) c.fields[newKey]={before:0,after:0,recovered:0,lost:0};
         const f=c.fields[newKey], was=a[oldKey]!=null, will=b[newKey]!=null;
         if(was)f.before++; if(will)f.after++; if(!was&&will)f.recovered++; if(was&&!will)f.lost++;
@@ -280,17 +304,19 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     log('COVERAGE '+JSON.stringify(coverage));
     for (const ticker of ['MSFT','AAPL','AVGO','AMZN','NVDA','JPM','WMT']) {
       const a=before.get(ticker), b=projected.get(ticker);
-      log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow,fcfFiscalYearEnd:b.fcfFiscalYearEnd,salesGrowth3y:b.salesGrowth3y,salesGrowth5y:b.salesGrowth5y,revenueFiscalYearEnd:b.revenueFiscalYearEnd}:null}));
+      log('ISSUER '+ticker+' '+JSON.stringify({before:a,after:b?{revenue:b.revenueTtm,eps:b.epsDilutedTtm,netIncome:b.netIncomeTtm,ttm:b.ttmEndDate,fcf:b.freeCashFlow,fcfFiscalYearEnd:b.fcfFiscalYearEnd,salesGrowth3y:b.salesGrowth3y,salesGrowth5y:b.salesGrowth5y,revenueFiscalYearEnd:b.revenueFiscalYearEnd,evEbitda:b.projectedEvEbitda,ebitda:b.ebitda,fiscalEvAdjustment:b.fiscalEvAdjustment,roic:b.roic,epsGrowth3y:b.epsGrowth3y,epsGrowth5y:b.epsGrowth5y,capitalFiscalYearEnd:b.capitalFiscalYearEnd,epsFiscalYearEnd:b.epsFiscalYearEnd}:null}));
     }
     if (DRY) { log('\n[DRY] nothing written'); return {ok:true, written:0, derived:counts.rows, ...counts, derivedCounts,coverage}; }
     // Production apply must recompute the coverage projection from this exact
     // archive and current production snapshot BEFORE the first fact/metric write.
     const stockCoverage = coverage.Stock?.fields || coverage.common?.fields;
     // This report uses the same actual asset_type that governs the repair.
-    if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm','freeCashFlow'].some(key =>
+    if (!stockCoverage || ['revenueTtm','netIncomeTtm','epsDilutedTtm','freeCashFlow','salesGrowth3y','salesGrowth5y'].some(key =>
       !stockCoverage[key] || stockCoverage[key].after < stockCoverage[key].before)) {
       return {ok:false,reason:'stock-core-coverage-regression',coverage};
     }
+    if(['projectedEvEbitda','roic','epsGrowth3y','epsGrowth5y'].some(key=>!stockCoverage[key]||stockCoverage[key].after<1||stockCoverage[key].after<stockCoverage[key].before))
+      return {ok:false,reason:'fiscal-quality-coverage-regression',coverage};
   }
 
   const n = await storeFacts(factsToStore.filter(f => f.source !== COMPANYFACTS_SOURCE || freshKeys.has([f.ticker,f.concept,f.periodEnd].join('|'))));
@@ -322,6 +348,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       ${d.currentRatio}, ${d.quickRatio}, ${d.debtEquity}, ${d.ltDebtEquity},
       ${d.revGrowthTtm}, ${d.epsGrowthTtm}, ${d.salesGrowthQoq}, ${d.epsGrowthQoq},
       ${d.salesGrowth3y}, ${d.salesGrowth5y}, ${d.revenueFiscalYearEnd}::date, ${d.fcfFiscalYearEnd}::date,
+      ${d.ebitda}, ${d.fiscalEvAdjustment}, ${d.roic}, ${d.epsGrowth3y}, ${d.epsGrowth5y}, ${d.capitalFiscalYearEnd}::date, ${d.epsFiscalYearEnd}::date,
       ${d.operatingCashFlow}, ${d.capex}, ${d.freeCashFlow}, ${d.peBasis}, ${d.ttmEndDate}::date,
       ${FUNDAMENTALS_SOURCE}, now())`);
     await db.execute(sql`
@@ -333,6 +360,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
          current_ratio, quick_ratio, debt_equity, lt_debt_equity,
          rev_growth_ttm, eps_growth_ttm, sales_growth_qoq, eps_growth_qoq,
          sales_growth_3y, sales_growth_5y, revenue_fiscal_year_end, fcf_fiscal_year_end,
+         ebitda, fiscal_ev_adjustment, roic, eps_growth_3y, eps_growth_5y, capital_fiscal_year_end, eps_fiscal_year_end,
          operating_cash_flow, capex, free_cash_flow, pe_basis, ttm_end_date, source, updated_at)
       values ${sql.join(values, sql`, `)}
       on conflict (ticker) do update set
@@ -362,9 +390,10 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
         -- figures. Measured before this change: 4,104 of 6,422 'sec' rows carried at least one such
         -- value, across margins, ROE/ROA, both liquidity ratios, both leverage ratios and every growth
         -- field. Writing a row now means owning ALL of it; a metric we cannot derive reads "—".
-        ebitda = NULL, roic = NULL,
-        eps_growth_3y = NULL, sales_growth_3y = excluded.sales_growth_3y,
-        eps_growth_5y = NULL, sales_growth_5y = excluded.sales_growth_5y,
+        ebitda = excluded.ebitda, fiscal_ev_adjustment = excluded.fiscal_ev_adjustment, roic = excluded.roic,
+        eps_growth_3y = excluded.eps_growth_3y, sales_growth_3y = excluded.sales_growth_3y,
+        eps_growth_5y = excluded.eps_growth_5y, sales_growth_5y = excluded.sales_growth_5y,
+        capital_fiscal_year_end = excluded.capital_fiscal_year_end, eps_fiscal_year_end = excluded.eps_fiscal_year_end,
         revenue_fiscal_year_end = excluded.revenue_fiscal_year_end,
         fcf_fiscal_year_end = excluded.fcf_fiscal_year_end,
         eps_growth_this_yr = NULL`);
@@ -397,6 +426,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
       eps_growth_this_yr = NULL,
       operating_cash_flow = NULL, capex = NULL, free_cash_flow = NULL,
       revenue_fiscal_year_end = NULL, fcf_fiscal_year_end = NULL,
+      capital_fiscal_year_end = NULL, eps_fiscal_year_end = NULL, fiscal_ev_adjustment = NULL,
       pe_basis = NULL, ttm_end_date = NULL, updated_at = now()
     where source = ${FUNDAMENTALS_SOURCE} and updated_at < ${RUN_START.toISOString()}::timestamptz`);
   log(`stale 'sec' rows cleared (not written by this run): ${swept.rowCount ?? swept.rows?.length ?? 0}`);

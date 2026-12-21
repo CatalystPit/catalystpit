@@ -21,7 +21,7 @@ const section = (s) => console.log('\n' + s);
 const n = (x) => Number(x).toLocaleString('en-US');
 // The fiscal growth SQL columns have an explicit underscore before the interval;
 // generic camelCase conversion alone would silently skip those two offered filters.
-const columnAliases = { salesGrowth3y: 'sales_growth_3y', salesGrowth5y: 'sales_growth_5y' };
+const columnAliases = { salesGrowth3y: 'sales_growth_3y', salesGrowth5y: 'sales_growth_5y', epsGrowth3y:'eps_growth_3y', epsGrowth5y:'eps_growth_5y' };
 const snake = (s) => columnAliases[s] ?? s.replace(/[A-Z]/g, (c) => '_' + c.toLowerCase()).replace(/(\d+)/g, '$1');
 
 // Filters offered in the UI that are KNOWN to have no source wired yet. Each is a real gap, tracked
@@ -38,9 +38,6 @@ const KNOWN_UNSOURCED = new Set([
   //
   // The entries below are the ones the SEC pipeline genuinely cannot fill; each is also switched off
   // in screener-filters.js, where the per-filter reason is written out.
-  'ev_ebitda',         // EBITDA needs D&A, a cash-flow concept the ingest does not fetch
-  'roic',              // needs NOPAT and invested capital — not derived
-  'eps_growth_3y', 'eps_growth_5y', // no consistently split-adjusted annual EPS history
   'eps_growth_this_yr',// forward-looking; no estimate source
   'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
   'short_float',       // divides by float, so null wherever float is
@@ -79,6 +76,9 @@ const KNOWN_UNSOURCED = new Set([
 //     passes on the data itself, and this entry then describes nothing and comes out.
 const PENDING_REBUILD = new Map([
   ['rel_vol', { proof: 'verify-rebuild-write-path.mjs' }],
+  // Temporary until first authorized archive/rebuild; remove immediately on
+  // production verification. Each field is exercised by the actual write path.
+  ...['ev_ebitda','roic','eps_growth_3y','eps_growth_5y'].map(c=>[c,{proof:'verify-rebuild-write-path.mjs'}]),
 ]);
 
 // Legitimately sparse because the underlying EVENT is rare, not because the wiring is broken.

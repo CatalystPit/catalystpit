@@ -3,6 +3,7 @@
 import { CONCEPTS, QUARTERLY_KEYS, ANNUAL_ONLY_KEYS } from './xbrl-concepts.mjs';
 import { validateDuration, validateInstant, deriveFourthQuarter, fiscalLabel, computeTtm } from './xbrl-facts.mjs';
 import { selectFacts } from './xbrl-select.mjs';
+import { selectFiscalQualityFacts } from './fiscal-quality.mjs';
 
 export const COMPANYFACTS_SOURCE = 'sec:xbrl-companyfacts';
 export const COMPANYFACTS_Q4_SOURCE = 'sec:xbrl-companyfacts-derived-q4';
@@ -12,7 +13,7 @@ const date = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && Numb
 const cutoff = (now, days) => new Date(now.getTime() - days * 86400000).toISOString().slice(0,10);
 const keyFor = f => [f.ticker, f.concept, f.periodEnd].join('|');
 
-export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShareTickers = null) {
+export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShareTickers = null, qualityPerShareTickers = perShareTickers) {
   const cik = Number(doc?.cik);
   if (!Number.isSafeInteger(cik) || !cikToTickers.has(cik) || !doc.facts) return [];
   const today = now.toISOString().slice(0,10);
@@ -70,8 +71,9 @@ export function selectCompanyFacts(doc, cikToTickers, now = new Date(), perShare
     const k=f.concept;
     if (!newestQuarter.has(k) || f.periodEnd > newestQuarter.get(k)) newestQuarter.set(k,f.periodEnd);
   }
-  return selected.filter(f => f.concept.startsWith('annual:') ? f.periodEnd >= oldest : !QUARTERLY_KEYS.includes(f.concept) || newestQuarter.get(f.concept) >= cutoff(now, 200))
+  const base = selected.filter(f => f.concept.startsWith('annual:') ? f.periodEnd >= oldest : !QUARTERLY_KEYS.includes(f.concept) || newestQuarter.get(f.concept) >= cutoff(now, 200))
     .map(f => ({...f,source: f.source === 'sec:xbrl-derived-q4' ? COMPANYFACTS_Q4_SOURCE : COMPANYFACTS_SOURCE}));
+  return [...base,...selectFiscalQualityFacts(doc,cikToTickers.get(cik),now,qualityPerShareTickers)];
 }
 
 export function mergeSupplementalFacts(frames, supplements, cikToTickers) {
@@ -114,13 +116,14 @@ export function supplementalQueue(facts, cikToTickers, stockCaps, now=new Date()
     if (!byTicker.has(f.ticker)) byTicker.set(f.ticker,{revenue:[],epsDiluted:[]});
     byTicker.get(f.ticker)[f.concept].push({start:f.periodStart,end:f.periodEnd,val:f.val});
   }
-  const latestFiscal = new Map();
+  const latestFiscal = new Map(), latestQuality = new Map();
   for (const f of facts) if (f.concept==='fiscal:revenue' && (!latestFiscal.has(f.ticker) || f.periodEnd>latestFiscal.get(f.ticker))) latestFiscal.set(f.ticker,f.periodEnd);
+  for (const f of facts) if (f.concept==='fiscal:quality:operatingIncome' && (!latestQuality.has(f.ticker)||f.periodEnd>latestQuality.get(f.ticker))) latestQuality.set(f.ticker,f.periodEnd);
   const candidates=[], fiscalCandidates=[];
   for (const [cik,tickers] of cikToTickers) {
     const stocks=tickers.filter(t=>stockCaps.has(t));
     if (!stocks.length) continue;
-    if (stocks.some(t=>!latestFiscal.has(t)||latestFiscal.get(t)<cutoff(now,365))) fiscalCandidates.push({cik,cap:Math.max(...stocks.map(t=>stockCaps.get(t)||0))});
+    if (stocks.some(t=>!latestFiscal.has(t)||latestFiscal.get(t)<cutoff(now,365)||!latestQuality.has(t)||latestQuality.get(t)<latestFiscal.get(t))) fiscalCandidates.push({cik,cap:Math.max(...stocks.map(t=>stockCaps.get(t)||0))});
     if (!stocks.some(t=> {
       const f=byTicker.get(t);
       if (!f) return true;

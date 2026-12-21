@@ -93,6 +93,8 @@ const CHECKS = [
   },
   { group: 2, kind: 'live', fast: true, name: 'same-day-accessions',
     label: 'a day of many Form 4s is ingested and served whole', script: 'verify-same-day-accessions.mjs' },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-fiscal-quality',
+    label: 'Filed capital, operating EBITDA, ROIC and same-filing EPS comparisons', script: 'verify-screener-fiscal-quality.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-annual-metrics',
     label: 'Fiscal revenue growth and price/free-cash-flow provenance', script: 'verify-screener-annual-metrics.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'fundamental-supplement',

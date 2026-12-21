@@ -125,7 +125,7 @@ L('\n=== PART 2: FILTER AVAILABILITY ===');
   // so there is nothing to enable without inventing a data pipeline or a number.
   const stillOff = ['analystRec', 'earningsDate', 'targetPrice', 'epsGrowthNextYr',
     'epsGrowthNext5y', 'earningsSurprise', 'revenueSurprise', 'etfType', 'aum', 'expenseRatio'];
-  for (const k of ['pFcf','salesGrowth3y','salesGrowth5y']) ok(k+' is enabled',FILTERS[k]?.available===true && FILTERS[k]?.col===k);
+  for (const k of ['pFcf','salesGrowth3y','salesGrowth5y','evEbitda','roic','epsGrowth3y','epsGrowth5y']) ok(k+' is enabled',FILTERS[k]?.available===true && FILTERS[k]?.col===k);
   for (const k of stillOff) {
     ok(`${k} remains disabled (no column)`, FILTERS[k] && !FILTERS[k].available, k);
   }

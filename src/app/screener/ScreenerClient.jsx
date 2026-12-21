@@ -865,7 +865,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               — which is a statement about what has been publicly disclosed, not a claim that
               informed money is positioned or that the ticker will outperform. The filter and its
               calculation are unchanged; only the label is. */}
-          Screening, sorting and CSV use completed-session values. Latest quotes, when shown below Close, follow your price access tier. A dash means unavailable, not zero. ◆ indicates Catalyst Pit filing research.
+          Screening, sorting and CSV use completed-session values. Latest quotes, when shown below Close, follow your price access tier. A dash means unavailable, not zero. ◆ indicates Catalyst Pit filing research. FY EV/EBITDA uses completed-session common equity value plus filed book debt and noncontrolling equity, less unrestricted cash, divided by annual operating income plus D&amp;A. FY ROIC uses operating income after the filed effective tax rate over average annual book invested capital. EPS CAGR compounds same-filing diluted EPS comparisons (split-adjusted under SEC reporting rules). Missing or ambiguous inputs are withheld.
         </div>
 
         {/* ⚠️ BELOW THE TOOL, NOT ABOVE IT. Somebody arriving on /screener to screen stocks must
