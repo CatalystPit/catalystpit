@@ -1,0 +1,52 @@
+name: Issue 41 exact annual-form retry (read only)
+on:
+  push:
+    branches: [research/issue-41-annual-form-scope]
+    paths:
+      - '.github/workflows/issue41-annual-form-retry.yml'
+      - 'scripts/research/issue41-annual-form-retry-queue.json'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: issue41-annual-form-retry
+  cancel-in-progress: false
+jobs:
+  exact-retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify annual-form compatibility and exact retry contract
+        run: |
+          python scripts/test-issue41-annual-form-identity.py
+          python scripts/test-issue41-annual-form-retry-summary.py
+      - name: Retry only the 368 exact failed filing identities
+        run: |
+          mkdir -p /tmp/issue41-annual-form-retry
+          for batch in 0 1 2 3; do
+            python scripts/issue41-run-filing-batch.py scripts/research/issue41-annual-form-retry-queue.json "$batch" /tmp/issue41-annual-form-retry/batch-"$batch".json
+          done
+      - name: Require exact queue completion and summarize evidence
+        run: |
+          python scripts/summarize-issue41-annual-form-retry.py \
+            scripts/research/issue41-annual-form-retry-queue.json \
+            /tmp/issue41-annual-form-retry/combined.json \
+            /tmp/issue41-annual-form-retry/batch-*.json
+      - name: Project only exact source candidates
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-annual-form-retry/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-annual-form-retry/batch-*.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-annual-form-retry
+          path: /tmp/issue41-annual-form-retry/
+          if-no-files-found: error
+          retention-days: 30
