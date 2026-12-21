@@ -2,6 +2,7 @@
 // retain the actual standard tag, SEC accession, currency, and period.
 // Never blend separate balance dates or compare EPS across split bases.
 import { currentFiscalYearEnd } from './screener-annual-valuation.mjs';
+import { recoverNoteScopeRoic } from './fiscal-note-scope-recovery.mjs';
 import { reviewedRecovery } from './fiscal-recovery.mjs';
 import { FISCAL_DEBT_EVIDENCE } from './fiscal-debt-evidence.mjs';
 
@@ -239,6 +240,7 @@ export function deriveFiscalQuality(facts,asOf) {
         if(result.roic===null&&recovered.roic!==null)result.roic=recovered.roic;
       }
     }
+    if(result.roic===null)result.roic=recoverNoteScopeRoic(rows,oi);
     if(result.ebitda!==null||result.roic!==null)result.capitalFiscalYearEnd=oi.end;
   }
   const eps=rows.find(f=>f.concept===ep+'anchor');
