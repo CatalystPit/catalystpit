@@ -1,0 +1,36 @@
+name: Issue 41 fiscal coverage evidence (one-time read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-research.yml', 'scripts/issue41-blockers.mjs', 'scripts/report-issue41-coverage.mjs', 'scripts/test-issue41-blockers.mjs', 'scripts/survey-issue41-primary.py', 'scripts/test-issue41-primary.py']
+permissions:
+  contents: read
+concurrency:
+  group: issue41-fiscal-evidence
+  cancel-in-progress: true
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Test diagnostic parity and conservative source discovery
+        run: |
+          node scripts/test-issue41-blockers.mjs
+          python3 scripts/test-issue41-primary.py
+      - run: npm ci
+      - name: Count actual missing-input blockers using the existing read-only credential
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/report-issue41-coverage.mjs "$RUNNER_TEMP/issue41-targets.json"
+      - name: Download official SEC primary financial statements once
+        run: |
+          for q in 2025q4 2026q1 2026q2 2026q3; do
+            curl --fail --location --max-time 180 --user-agent 'CatalystPit Research contact@catalystpit.com' --output "$RUNNER_TEMP/$q.zip" "https://www.sec.gov/files/dera/data/financial-statement-data-sets/$q.zip"
+          done
+      - name: Count primary statement discovery leads (no ratios or writes)
+        run: python3 scripts/survey-issue41-primary.py "$RUNNER_TEMP/issue41-targets.json" "$RUNNER_TEMP/2025q4.zip" "$RUNNER_TEMP/2026q1.zip" "$RUNNER_TEMP/2026q2.zip" "$RUNNER_TEMP/2026q3.zip"
