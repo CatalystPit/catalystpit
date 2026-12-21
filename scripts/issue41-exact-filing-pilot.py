@@ -11,6 +11,8 @@ from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
 
+ANNUAL_FORMS=frozenset(('10-K','10-K/A','20-F','20-F/A','40-F','40-F/A'))
+
 X='http://www.xbrl.org/2003/instance';L='http://www.xbrl.org/2003/linkbase';XL='http://www.w3.org/1999/xlink';I='http://www.xbrl.org/2003/iso4217'
 Q=lambda ns,k:'{'+ns+'}'+k
 DEBT=re.compile(r'debt|borrow|lines?ofcredit|creditfacilit|financelease|capitallease|notespayable|commercialpaper|loan|securitiz',re.I)
@@ -76,7 +78,11 @@ def extract(xml,cik,start,end):
         except (InvalidOperation,TypeError,ValueError):
             data[(f.tag,role)].append(None);continue
         data[(f.tag,role)].append((value,radius,f.get('contextRef'),f.get('id'),dec))
-    if metadata.get('DocumentType')!={'10-K'} or metadata.get('DocumentPeriodEndDate')!={end} or not metadata.get('EntityCentralIndexKey') or any(not x.isdigit() or int(x)!=cik for x in metadata['EntityCentralIndexKey']):
+    forms=metadata.get('DocumentType',set())
+    # An annual amendment or foreign annual form is eligible to be examined,
+    # not automatically a full filing. Identity/date and every financial context
+    # plus the independently reconciled primary statements remain mandatory.
+    if len(forms)!=1 or not forms<=ANNUAL_FORMS or metadata.get('DocumentPeriodEndDate')!={end} or not metadata.get('EntityCentralIndexKey') or any(not x.isdigit() or int(x)!=cik for x in metadata['EntityCentralIndexKey']):
         raise ValueError('Exact DEI filing identity/period not established: '+repr(dict(metadata)))
     output={}
     for key,vals in data.items():
