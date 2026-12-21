@@ -1,0 +1,32 @@
+name: Primary balance sheet debt evidence (read only)
+on:
+  push:
+    branches: [research/primary-debt-recovery]
+permissions:
+  contents: read
+concurrency:
+  group: primary-debt-evidence
+  cancel-in-progress: true
+jobs:
+  candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: python3 scripts/verify-sec-primary-debt.py
+      - run: npm ci
+      - name: Fetch four latest available official quarterly statement files
+        run: |
+          for q in 2025q4 2026q1 2026q2 2026q3; do
+            curl --fail --location --max-time 180 --user-agent 'CatalystPit Research contact@catalystpit.com' --output "$RUNNER_TEMP/$q.zip" "https://www.sec.gov/files/dera/data/financial-statement-data-sets/$q.zip"
+          done
+      - name: Extract and match primary statement totals (read-only)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: |
+          python3 scripts/read-sec-primary-debt.py "$RUNNER_TEMP/2025q4.zip" "$RUNNER_TEMP/2026q1.zip" "$RUNNER_TEMP/2026q2.zip" "$RUNNER_TEMP/2026q3.zip" > "$RUNNER_TEMP/primary-debt.jsonl"
+          node scripts/report-primary-debt-candidates.mjs "$RUNNER_TEMP/primary-debt.jsonl"
