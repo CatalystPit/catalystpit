@@ -2,6 +2,7 @@
 // retain the actual standard tag, SEC accession, currency, and period.
 // Never blend separate balance dates or compare EPS across split bases.
 import { currentFiscalYearEnd } from './screener-annual-valuation.mjs';
+import { FISCAL_DEBT_EVIDENCE } from './fiscal-debt-evidence.mjs';
 
 const SRC='sec:xbrl-companyfacts', DAY=86400000;
 const annualForm=/^(10-K|20-F|40-F)(\/A)?$/;
@@ -172,24 +173,39 @@ function balance(rows,anchor,end) {
     !near(assets,liabilities+total)||total<parent-1||cash>assets)return null;
   const current=get('debtCurrent'), maturing=get('debtMaturing'), long=get('debtNoncurrent'),
     inclusive=get('debtInclusive'), short=get('shortBorrowing'), leaseC=get('financeLeaseCurrent'), leaseL=get('financeLeaseNoncurrent');
+  // Current borrowing and current maturities are not intrinsically disjoint:
+  // a face amount can include the other component (or contain a gross-vs-net
+  // difference). Only exact, accession- and date-bound evidence authorizes a
+  // sum, a deduplication, or an additional independently reported obligation.
+  const reviewed=FISCAL_DEBT_EVIDENCE.find(x=>x.cik===Number(anchor.cik)&&x.accn===anchor.accn&&x.end===end);
+  const match=(f,x)=>f&&Number(f.cik)===Number(anchor.cik)&&f.tag===x.tag&&f.val===x.value&&f.unit===x.unit;
   let c=current?.val;
-  if(!nonneg(c)) {
-    // Maturities alone do not establish total current debt. A reported short
-    // borrowing amount (including explicit zero) supplies the missing half.
-    if(!nonneg(maturing?.val)||!nonneg(short?.val))return null;
-    c=maturing.val+short.val;
+  if(reviewed) {
+    if(!match(short,reviewed.short)||!match(maturing,reviewed.maturity)||
+      !nonneg(reviewed.current)||(current&&current.val!==reviewed.current))return null;
+    c=reviewed.current;
     if(leaseC?.val>0&&!/LeaseObligations/.test(maturing.tag))return null;
+  } else {
+    if(!nonneg(c)) {
+      if(!nonneg(maturing?.val)||!nonneg(short?.val))return null;
+      // Fail closed for new or changed positive pairs; numerical inequality
+      // (or equality) alone cannot prove different obligations.
+      if(maturing.val>0&&short.val>0)return null;
+      c=maturing.val+short.val;
+      if(leaseC?.val>0&&!/LeaseObligations/.test(maturing.tag))return null;
+    }
+    if(nonneg(maturing?.val)&&c<maturing.val || nonneg(short?.val)&&c<short.val)return null;
+    if(nonneg(maturing?.val)&&nonneg(short?.val)&&c+1<maturing.val+short.val)return null;
   }
-  if(nonneg(maturing?.val)&&c<maturing.val || nonneg(short?.val)&&c<short.val)return null;
-  if(nonneg(maturing?.val)&&nonneg(short?.val)&&c+1<maturing.val+short.val)return null;
   let l=long?.val;
   if(!nonneg(l)) {
     if(!nonneg(inclusive?.val)||!nonneg(maturing?.val)||inclusive.val<maturing.val)return null;
     l=inclusive.val-maturing.val;
   }
+  if(reviewed?.noncurrent!==undefined&&(!long||Number(long.cik)!==Number(anchor.cik)||l!==reviewed.noncurrent))return null;
   if(leaseL?.val>0&&(!long||! /LeaseObligations/.test(long.tag)))return null;
   if(c+l>liabilities+Math.max(1,liabilities*0.0001))return null;
-  const preferred=[get('preferredValue'),get('preferredShares')].some(x=>x&&x.val!==0);
+  const preferred=reviewed?.preferredClaim===true||[get('preferredValue'),get('preferredShares')].some(x=>x&&x.val!==0);
   const nci=total-parent;
   return {capital:c+l+total-cash,evAdjustment:c+l+Math.max(0,nci)-cash,preferred};
 }
@@ -260,3 +276,4 @@ export function fiscalTickerBatches(tickers,size=500) {
   for(let i=0;i<unique.length;i+=size)batches.push(unique.slice(i,i+size));
   return batches;
 }
+

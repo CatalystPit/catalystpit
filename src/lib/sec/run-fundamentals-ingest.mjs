@@ -224,7 +224,7 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
     cikByTicker.set(f.ticker,f.cik);
     if (!byTicker.has(f.ticker)) byTicker.set(f.ticker, []);
     byTicker.get(f.ticker).push({
-      ticker: f.ticker, concept: f.concept, kind: f.kind, tag: f.tag, taxonomy: f.taxonomy, unit: f.unit,
+      ticker: f.ticker, cik: f.cik, concept: f.concept, kind: f.kind, tag: f.tag, taxonomy: f.taxonomy, unit: f.unit,
       period_start: f.periodStart, period_end: f.periodEnd, val: f.val, accn: f.accn, fiscal_label: f.fiscalLabel, source: f.source,
     });
   }
@@ -472,4 +472,5 @@ export async function runSecFundamentalsIngest({ limit = 0, filers = 0, dry = fa
   return { ok: true, derived: counts.rows, written: wrote, swept: swept.rowCount ?? 0,
     metaWritten: metaWrote, ...counts, derivedCounts };
 }
+
 
