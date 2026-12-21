@@ -25,11 +25,12 @@ base = {"cik": 1, "accn": "a", "start": "2025-01-01", "end": "2025-12-31"}
 queue = {
     "sourceRuns": [1],
     "identityKey": "CIK|accession|period-start|period-end",
-    "securityTargets": 1,
-    "batches": [[{**base, "tickers": [{"ticker": "X"}]}]],
+    "securityTargets": 2,
+    "batches": [[{**base, "tickers": [{"ticker": "X"}, {"ticker": "X.A"}]}]],
 }
-assert run(queue, [{**base, "packets": {"annualDA": {}}, "termScopeLeads": []}]).returncode == 0
+good=[{**base,"ticker":ticker,"packets":{"annualDA":{}},"termScopeLeads":[]} for ticker in ("X","X.A")]
+assert run(queue, good).returncode == 0
 assert run(queue, []).returncode != 0
-assert run(queue, [{**base}, {**base}]).returncode != 0
-assert run(queue, [{**base, "cik": 2}]).returncode != 0
+assert run(queue, [good[0],good[0]]).returncode != 0
+assert run(queue, [{**good[0], "cik": 2},good[1]]).returncode != 0
 print("Exact retry identity completeness, duplicate refusal and unexpected-result refusal passed.")
