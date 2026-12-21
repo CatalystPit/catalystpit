@@ -9,7 +9,7 @@ permissions:
   actions: read
 concurrency:
   group: issue41-annual-form-retry
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   exact-single-retry:
     runs-on: ubuntu-latest
@@ -25,19 +25,18 @@ jobs:
       - run: npm ci
       - name: Verify replacement guard
         run: python scripts/test-issue41-annual-form-retry-finalize.py
-      - name: Download retained 367-of-368 artifact
+      - name: Download retained source artifacts
         run: |
-          mkdir -p /tmp/issue41-prior /tmp/issue41-final
+          mkdir -p /tmp/issue41-prior /tmp/issue41-retry /tmp/issue41-final
           gh run download 50822056950 --repo CatalystPit/catalystpit --name issue41-annual-form-retry --dir /tmp/issue41-prior
-      - name: Retry only DAC exact identity after transient 502
-        run: python scripts/issue41-run-filing-batch.py scripts/research/issue41-annual-form-single-retry-queue.json 0 /tmp/issue41-final/retry.json
+          gh run download 50824434185 --repo CatalystPit/catalystpit --name issue41-annual-form-retry-final --dir /tmp/issue41-retry
       - name: Prove exact 368-identity completion
         run: |
           python scripts/finalize-issue41-annual-form-retry.py \
             scripts/research/issue41-annual-form-retry-queue.json \
             scripts/research/issue41-annual-form-single-retry-queue.json \
             /tmp/issue41-final/final-rows.json \
-            /tmp/issue41-prior/batch-*.json --retry /tmp/issue41-final/retry.json
+            /tmp/issue41-prior/batch-*.json --retry /tmp/issue41-retry/retry.json
           python scripts/summarize-issue41-annual-form-retry.py \
             scripts/research/issue41-annual-form-retry-queue.json \
             /tmp/issue41-final/combined.json /tmp/issue41-final/final-rows.json
