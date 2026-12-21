@@ -1,0 +1,354 @@
+{
+  "ticker": "PKOH",
+  "cik": 76282,
+  "accn": "0000076282-26-000007",
+  "start": "2025-01-01",
+  "end": "2025-12-31",
+  "opening": "2024-12-31",
+  "sources": [
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/76282/000007628226000007/pkoh-20251231_htm.xml",
+      "sha256": "c115a652e1053bd4a441ea76f571ea991163bb8c13c549603001b26ad368d688"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/76282/000007628226000007/pkoh-20251231_cal.xml",
+      "sha256": "567590674cab6ef3aac540e1c39c5abd4de4f5da49ae4404b034ab9c9caefbcd"
+    },
+    {
+      "url": "https://www.sec.gov/Archives/edgar/data/76282/000007628226000007/pkoh-20251231_pre.xml",
+      "sha256": "d114f0fd91f063f3d492f282702b0d5b26b2fb1750a762d513ca4909819a67b4"
+    }
+  ],
+  "readOnlyPilotRun": 50724569950,
+  "exactContextFacts": [
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}Assets",
+      "value": "1419600000",
+      "contexts": [
+        [
+          "c-4",
+          "f-74",
+          "-5"
+        ],
+        [
+          "c-4",
+          "f-794",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}CashAndCashEquivalentsAtCarryingValue",
+      "value": "44800000",
+      "contexts": [
+        [
+          "c-4",
+          "f-54",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}DebtAndCapitalLeaseObligations",
+      "value": "620700000",
+      "contexts": [
+        [
+          "c-4",
+          "f-86",
+          "-5"
+        ],
+        [
+          "c-4",
+          "f-973",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}DebtCurrent",
+      "value": "8300000",
+      "contexts": [
+        [
+          "c-4",
+          "f-78",
+          "-5"
+        ],
+        [
+          "c-4",
+          "f-969",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+      "value": "366600000",
+      "contexts": [
+        [
+          "c-4",
+          "f-84",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesNoncurrent",
+      "value": "670200000",
+      "contexts": [
+        [
+          "c-4",
+          "f-92",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquity",
+      "value": "380900000",
+      "contexts": [
+        [
+          "c-4",
+          "f-120",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "closing",
+      "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+      "value": "382800000",
+      "contexts": [
+        [
+          "c-4",
+          "f-124",
+          "-5"
+        ],
+        [
+          "c-4",
+          "f-310",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}Assets",
+      "value": "1365100000",
+      "contexts": [
+        [
+          "c-5",
+          "f-75",
+          "-5"
+        ],
+        [
+          "c-5",
+          "f-795",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}CashAndCashEquivalentsAtCarryingValue",
+      "value": "53100000",
+      "contexts": [
+        [
+          "c-5",
+          "f-55",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}DebtAndCapitalLeaseObligations",
+      "value": "618300000",
+      "contexts": [
+        [
+          "c-5",
+          "f-87",
+          "-5"
+        ],
+        [
+          "c-5",
+          "f-974",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}DebtCurrent",
+      "value": "8400000",
+      "contexts": [
+        [
+          "c-5",
+          "f-79",
+          "-5"
+        ],
+        [
+          "c-5",
+          "f-970",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+      "value": "361100000",
+      "contexts": [
+        [
+          "c-5",
+          "f-85",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}LiabilitiesNoncurrent",
+      "value": "666900000",
+      "contexts": [
+        [
+          "c-5",
+          "f-93",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquity",
+      "value": "330800000",
+      "contexts": [
+        [
+          "c-5",
+          "f-121",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "opening",
+      "concept": "{http://fasb.org/us-gaap/2025}StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+      "value": "337100000",
+      "contexts": [
+        [
+          "c-5",
+          "f-125",
+          "-5"
+        ],
+        [
+          "c-5",
+          "f-286",
+          "-5"
+        ]
+      ]
+    },
+    {
+      "period": "annual",
+      "concept": "{http://fasb.org/us-gaap/2025}DepreciationDepletionAndAmortization",
+      "value": "33000000.0",
+      "contexts": [
+        [
+          "c-1",
+          "f-317",
+          "-5"
+        ],
+        [
+          "c-1",
+          "f-779",
+          "-5"
+        ]
+      ]
+    }
+  ],
+  "exactChecks": [
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "closing",
+      "root": "{http://fasb.org/us-gaap/2025}Assets",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "closing",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesAndStockholdersEquity",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "closing",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "closing",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesNoncurrent",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "opening",
+      "root": "{http://fasb.org/us-gaap/2025}Assets",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "opening",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesAndStockholdersEquity",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "opening",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesCurrent",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedBalanceSheets",
+      "period": "opening",
+      "root": "{http://fasb.org/us-gaap/2025}LiabilitiesNoncurrent",
+      "status": "exact"
+    },
+    {
+      "role": "http://www.pkoh.com/role/ConsolidatedStatementsofCashFlows",
+      "period": "annual",
+      "root": "{http://fasb.org/us-gaap/2025}NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
+      "status": "exact"
+    }
+  ],
+  "manualFilingReview": {
+    "source": "https://www.sec.gov/Archives/edgar/data/76282/000007628226000007/pkoh-20251231.htm",
+    "basis": "USD as reported in millions, converted exactly to USD; no estimate. Note 10 financing arrangements reconciles carrying debt; Note 14 lease classification confirms finance leases are included in both debt lines. Notes 1 and 9 and the continuing-operations cash-flow statement reconcile full D&A.",
+    "closing": {
+      "grossDebt": 635700000,
+      "debtIssueCosts": 6700000,
+      "financeLeaseCurrentIncluded": 3200000,
+      "financeLeaseNoncurrentIncluded": 13400000
+    },
+    "opening": {
+      "grossDebt": 628700000,
+      "debtIssueCosts": 2000000,
+      "financeLeaseCurrentIncluded": 3300000,
+      "financeLeaseNoncurrentIncluded": 13700000
+    },
+    "annual": {
+      "operatingIncome": 66300000,
+      "pretax": 23800000,
+      "tax": 2800000,
+      "depreciation": 26100000,
+      "intangibleAmortization": 6900000,
+      "preferredSharesIssuedAndOutstanding": 0
+    }
+  }
+}

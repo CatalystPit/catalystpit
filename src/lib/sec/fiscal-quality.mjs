@@ -2,6 +2,7 @@
 // retain the actual standard tag, SEC accession, currency, and period.
 // Never blend separate balance dates or compare EPS across split bases.
 import { currentFiscalYearEnd } from './screener-annual-valuation.mjs';
+import { reviewedRecovery } from './fiscal-recovery.mjs';
 import { FISCAL_DEBT_EVIDENCE } from './fiscal-debt-evidence.mjs';
 
 const SRC='sec:xbrl-companyfacts', DAY=86400000;
@@ -207,7 +208,7 @@ function balance(rows,anchor,end) {
   if(c+l>liabilities+Math.max(1,liabilities*0.0001))return null;
   const preferred=reviewed?.preferredClaim===true||[get('preferredValue'),get('preferredShares')].some(x=>x&&x.val!==0);
   const nci=total-parent;
-  return {capital:c+l+total-cash,evAdjustment:c+l+Math.max(0,nci)-cash,preferred};
+  return {debt:c+l,capital:c+l+total-cash,evAdjustment:c+l+Math.max(0,nci)-cash,preferred};
 }
 
 export function deriveFiscalQuality(facts,asOf) {
@@ -229,6 +230,14 @@ export function deriveFiscalQuality(facts,asOf) {
       nonneg(tax?.val)&&tax.val<=pretax.val) {
       const roic=100*oi.val*(1-tax.val/pretax.val)/((ending.capital+opening.capital)/2);
       if(number(roic))result.roic=roic;
+    }
+    // Add only missing metrics, never replace an already-derived value.
+    if(result.ebitda===null||result.roic===null){
+      const recovered=reviewedRecovery(rows,oi,QUALITY_INPUTS,ending,opening);
+      if(recovered){
+        if(result.ebitda===null){result.ebitda=recovered.ebitda;result.fiscalEvAdjustment=recovered.adjustment;}
+        if(result.roic===null&&recovered.roic!==null)result.roic=recovered.roic;
+      }
     }
     if(result.ebitda!==null||result.roic!==null)result.capitalFiscalYearEnd=oi.end;
   }
