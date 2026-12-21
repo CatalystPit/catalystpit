@@ -99,6 +99,8 @@ const CHECKS = [
     label: 'Filed debt and financing lease scope; reject ambiguous amounts', script: 'test-fiscal-debt-evidence.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-recovery-evidence',
     label: 'Exact filing recovery, stale anchors, source mutations and preferred claims', script: 'test-fiscal-recovery.mjs', pure: true },
+  { group: 2, kind: 'fixture', fast: true, name: 'screener-disjoint-recovery',
+    label: 'Reviewed disjoint term and lease scope; inclusive totals and exact source guards', script: 'test-fiscal-disjoint-recovery.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-recovery-writes',
     label: 'Only additive reviewed updates; atomic transaction and changed snapshot refusal', script: 'test-write-reviewed-debt.mjs', pure: true },
   { group: 2, kind: 'fixture', fast: true, name: 'screener-annual-metrics',
@@ -339,5 +341,6 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
 

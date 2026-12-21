@@ -1,10 +1,14 @@
-// Whole-universe read-only candidate gate: no writes, no changes to existing values.
+// Exact production baseline reconciliation; apply only on the authorized main push.
+import {readFileSync} from 'node:fs';
+import {writeReviewedUpdates} from './lib/write-reviewed-debt.mjs';
 import {deriveFiscalQuality,fiscalEvEbitda,operatingCompany,fiscalTickerBatches} from '../src/lib/sec/fiscal-quality.mjs';
 import {deriveFiscalQuality as oldDerive} from '../src/lib/sec/fiscal-quality-baseline.tmp.mjs';
 import {DISJOINT_REVIEWED_PACKETS as evidence} from '../src/lib/sec/fiscal-disjoint-packets.mjs';
 import {lastCompletedSession} from '../src/lib/market/market-session.mjs';
 import {CAP_REFERENCE_TICKERS} from '../src/lib/market/market-cap-reference.mjs';
-if(!process.env.DATABASE_URL_READONLY||process.argv.includes('--apply'))throw Error('read-only projection only');
+const apply=process.argv.includes('--apply');
+if(apply&&(!process.env.DATABASE_URL||process.env.ISSUE41_APPLY!=='reviewed-disjoint-v1'||process.env.GITHUB_REF!=='refs/heads/main'||process.env.GITHUB_EVENT_NAME!=='push'||JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,'utf8')).before!=='dc61fcf672ab3cd92f9ada4016ad75f0618c8e15'))throw Error('Apply requires the approved exact main release push');
+if(!apply&&!process.env.DATABASE_URL_READONLY)throw Error('READONLY required');
 async function reconcile(q){
 const asOf=lastCompletedSession(),P='fiscal:quality:';
 const stocks=await q.query(`select s.ticker,s.asset_type,s.sic_code,s.price,s.market_cap,s.ev_ebitda,s.roic,s.eps_growth_3y,s.eps_growth_5y,
@@ -89,9 +93,9 @@ for(const s of stocks){
 }
 console.log('RECOVERY_TOTAL '+JSON.stringify({asOf,securities:stocks.length,sourceFacts,before,after,changes,baselineMismatches,sourceMismatches,unexpected,errors}));
 if(baselineMismatches||sourceMismatches||unexpected||changes.length!==evidence.length||after.ev-before.ev!==evidence.filter(p=>!p.kind.endsWith('-roic')).length||after.roic-before.roic!==evidence.filter(p=>p.kind!=='da').length||updates.length!==evidence.length||JSON.stringify(changes.map(c=>c.ticker).sort())!==JSON.stringify(evidence.map(p=>p.ticker).sort()))throw Error('whole-universe recovery gate failed');
-
+if(apply)return await writeReviewedUpdates(q,updates,close,dateEq);
 }
 const {default:postgres}=await import('postgres');
-const db=postgres(process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
-try{await db.begin('isolation level serializable read only',tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));}
+const db=postgres(apply?process.env.DATABASE_URL:process.env.DATABASE_URL_READONLY,{max:1,ssl:'require',connect_timeout:15,prepare:false});
+try{const written=await db.begin(apply?'isolation level serializable':'isolation level serializable read only',tx=>reconcile({query:(s,args=[])=>tx.unsafe(s,args)}));if(apply)console.log('RECOVERY_COMMITTED '+JSON.stringify({written}));}
 finally{await db.end({timeout:5});}
