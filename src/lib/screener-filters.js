@@ -265,7 +265,7 @@ for (const k of ['dividendYield', 'beta', 'volatility', 'changeFromOpen', 'gap',
 // because a "Stock" selection that hides almost every stock reads as an answer rather than as
 // missing data. It is back at 13,417 (74%), read from the listing venues' own symbol directory.
 const NO_SOURCE_YET = [
-  'epsGrowthThisYr', 'floatShares', 'shortFloat',
+  'epsGrowthThisYr', 'floatShares', 'shortFloat', 'daysToCover',
 ];
 for (const k of NO_SOURCE_YET) if (FILTERS[k]) FILTERS[k].available = false;
 

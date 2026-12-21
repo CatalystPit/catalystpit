@@ -42,6 +42,13 @@ export const PRO_AGGREGATE_FIELDS = Object.freeze([
 ]);
 
 const GATED = new Set(PRO_AGGREGATE_FIELDS);
+// Owner source policy: these fields cannot be provided by SEC filings or our current Tiingo plan.
+// Historical rows from another source are not authorized for screener publication.
+export const UNSOURCED_SCREENER_FIELDS = Object.freeze(['floatShares','shortFloat','daysToCover']);
+const UNSOURCED = new Set(UNSOURCED_SCREENER_FIELDS);
+export function stripUnsourcedScreenerFields(row) {
+  return Object.fromEntries(Object.entries(row).filter(([k]) => !UNSOURCED.has(k)));
+}
 
 /** Is this field part of the Pro aggregate? */
 export const isProAggregateField = (k) => GATED.has(String(k));
@@ -74,11 +81,10 @@ export function stripProAggregate(row) {
  */
 export function sanitizeFilters(active, { pro }) {
   const src = active && typeof active === 'object' ? active : {};
-  if (pro) return { filters: src, dropped: [] };
   const filters = {};
   const dropped = [];
   for (const k of Object.keys(src)) {
-    if (GATED.has(k)) dropped.push(k);
+    if (UNSOURCED.has(k) || (!pro && GATED.has(k))) dropped.push(k);
     else filters[k] = src[k];
   }
   return { filters, dropped };
@@ -96,6 +102,6 @@ export const NON_PRO_DEFAULT_SORT = 'marketCap';
 
 export function sanitizeSort(requested, { pro }) {
   const key = String(requested || '');
-  if (pro || !GATED.has(key)) return { sort: requested, refused: false };
+  if (!UNSOURCED.has(key) && (pro || !GATED.has(key))) return { sort: requested, refused: false };
   return { sort: NON_PRO_DEFAULT_SORT, refused: true };
 }

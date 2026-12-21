@@ -40,7 +40,8 @@ const KNOWN_UNSOURCED = new Set([
   // in screener-filters.js, where the per-filter reason is written out.
   'eps_growth_this_yr',// forward-looking; no estimate source
   'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
-  'short_float',       // divides by float, so null wherever float is
+  'short_float',       // no authorized short-interest/float data source
+  'days_to_cover',     // no authorized short-interest source
 ]);
 // Production reconciliation on 2026-12-20 compared 150,764 retained SEC facts
 // with 18,401 screener securities and found zero fiscal-quality mismatches.

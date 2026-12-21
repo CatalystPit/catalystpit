@@ -1503,7 +1503,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // Free float has no approved source. The SEC publishes shares OUTSTANDING, which is a different quantity
   // (it includes restricted and closely-held shares), so substituting it would understate every "% of
   // float" on a figure short sellers read closely. So float fails closed: null, not a near-neighbour.
-  // The FINRA numerator — short_int_shares, days to cover — is unaffected and still served.
+  // The existing breadth input is retained for security discovery and prioritization only; no short-interest measure is published.
   const flByT = new Map();
 
   // Canonical company names. Separate query, separate concern: nothing about it is scoped to a
@@ -1805,7 +1805,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   const staleSeen = [];
   const fiscalAsOf = lastCompletedSession();
   const rowsOut = tickers.map((t) => {
-    const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), s = siByT.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
+    const i = insByT.get(t), c = conByT.get(t), tk = tech.get(t), f = flByT.get(t), pg = poly?.map.get(t), m = metaByT.get(t), fd = fundByT.get(t), pv = prevTech.get(t);
     const floatShares = f?.floatShares ?? null;   // always null: see the ticker_float note above
     // ⚠️ THREE FIGURES, ONE DECISION PER SECURITY — see lib/market/volume-staleness.mjs. A missing bar
     // cleared volume, avg_vol and rel_vol together, which is right for a delisted shell and wrong for
@@ -1931,7 +1931,8 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
       // 114 tickers it covered, which were the largest names on the site. AAPL served 14,687,356,000
       // where the filing says 14,594,180,000.
       sharesOut: m?.sharesOut ?? null,
-      shortFloat: (s?.shares && floatShares) ? (s.shares / floatShares) * 100 : null, daysToCover: s?.dtc ?? null,
+      // SEC and Tiingo are the authorized screener metric sources. Do not serve legacy short-interest data.
+      shortFloat: null, daysToCover: null,
       // This run's candle-derived value if it has one, else whatever the technicals job last wrote.
       // pvt supplies the twenty-two columns outright where this run computes nothing.
       //
