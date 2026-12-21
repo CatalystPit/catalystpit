@@ -132,17 +132,25 @@ def source_facts(facts):
 def preferred_zero(xml,cik,end):
     """Explicit preferred shares outstanding/issued zero in the exact entity
     and instant context. A missing tag is never a zero preferred claim."""
-    root,ns=e.parse(xml);q=e.Q;validctx=set()
+    root,ns=e.parse(xml);q=e.Q;validctx=set();seen=set();duplicate=set()
     for ctx in root.findall(q(e.X,'context')):
+        cid=ctx.get('id')
+        if not cid or cid in seen:duplicate.add(cid)
+        seen.add(cid)
         ent=ctx.find(q(e.X,'entity'));p=ctx.find(q(e.X,'period'))
         if ent is None or p is None or ent.find(q(e.X,'segment')) is not None or ctx.find(q(e.X,'scenario')) is not None:continue
         ident=ent.find(q(e.X,'identifier'))
         if ident is not None and ident.get('scheme')=='http://www.sec.gov/CIK' and (ident.text or '').isdigit() and int(ident.text)==cik and len(p)==1 and p.findtext(q(e.X,'instant'))==end:
             validctx.add(ctx.get('id'))
-    units=set()
+    validctx-=duplicate
+    units=set();seen=set();duplicate=set()
     for u in root.findall(q(e.X,'unit')):
+        uid=u.get('id')
+        if not uid or uid in seen:duplicate.add(uid)
+        seen.add(uid)
         measure=u.findtext(q(e.X,'measure')) or '';prefix,sep,local=measure.partition(':')
         if len(u)==1 and sep and ns.get(prefix)==e.X and local=='shares':units.add(u.get('id'))
+    units-=duplicate
     candidates=[]
     for f in root:
         if GAAP.match(f.tag) and e.local(f.tag) in {'PreferredStockSharesOutstanding','PreferredStockSharesIssued'} and f.get('contextRef') in validctx and f.get('unitRef') in units:
@@ -157,6 +165,11 @@ def work(t):
         if not re.fullmatch(r'\d{10}-\d{2}-\d{6}',t['accn']) or not t['cik']>0:raise ValueError('invalid identity')
         base=f"https://www.sec.gov/Archives/edgar/data/{t['cik']}/{t['accn'].replace('-','')}/"
         docs={}
+        if 'files' not in t:
+            base,names,raws,method=b.select_files(t)
+            docs=dict(zip(names,raws))
+            order=[names[0],names[2],names[3],names[1]] if method=='instance_schema_linked_external' else list(names)
+            t={**t,'files':[(n,hashlib.sha256(docs[n]).hexdigest()) for n in order]}
         for n,h in t['files']:
             if n in docs:continue
             if not c.SAFE_FILE.fullmatch(n):raise ValueError('unsafe source name')
@@ -193,6 +206,12 @@ def main():
     inv=json.loads(Path(sys.argv[1]).read_text())
     live={(x['ticker'],x['cik'],x['accn'],x['start'],x['end']) for x in inv['targets']}
     targets=[t for t in seeds if (t['ticker'],t['cik'],t['accn'],t['start'],t['end']) in live and t['ticker']!='DMC']
+    if '--next' in sys.argv:
+        prior={(t['ticker'],t['accn']) for t in seeds}
+        # First unreviewed cohort by authorized capitalization, including
+        # ROIC-only names with no capitalization after the EV+ROIC cohort.
+        candidates=[{**t,'group':'marketwide-unreviewed'} for t in inv['targets'] if (t['ticker'],t['accn']) not in prior and t['ticker']!='DMC']
+        targets=sorted(candidates,key=lambda t:(-(t.get('marketCap') or 0),t['ticker']))[:100]
     print('SCALE_BEGIN '+json.dumps({'seed':len(seeds),'current_targets':len(targets),'excluded_changed_or_ineligible':len(seeds)-len(targets)}),flush=True)
     result=[]
     with pool.ThreadPoolExecutor(max_workers=5) as executor:

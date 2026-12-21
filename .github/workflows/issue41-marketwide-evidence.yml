@@ -31,10 +31,18 @@ jobs:
         with:
           name: issue41-marketwide-inventory
           path: /tmp/marketwide-inventory.json
-      - name: Extract full carrying-debt and D&A proof packets in bounded batch
+      - name: Project previously extracted source leads with no new source requests
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/issue41-scalable-projection.mjs scripts/research/issue41-scale-projection-leads-*.json
+      - name: Extract first 100 unreviewed high-cap filing source packets
         run: |
-          python scripts/issue41-scalable-source-proofs.py /tmp/marketwide-inventory.json /tmp/marketwide-source-proofs.json
+          python scripts/issue41-scalable-source-proofs.py /tmp/marketwide-inventory.json /tmp/marketwide-source-proofs.json --next
       - uses: actions/upload-artifact@v4
         with:
           name: issue41-marketwide-source-proofs
           path: /tmp/marketwide-source-proofs.json
+      - name: Independently project source leads against exact production filing anchors
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/issue41-scalable-projection.mjs /tmp/marketwide-source-proofs.json
