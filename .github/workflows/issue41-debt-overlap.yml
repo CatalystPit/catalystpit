@@ -1,0 +1,22 @@
+name: Issue 41 published debt overlap risk (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-debt-overlap.yml','scripts/audit-issue41-debt-overlap.mjs']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify stored input overlap risk across all published metrics
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/audit-issue41-debt-overlap.mjs
