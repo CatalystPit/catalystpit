@@ -1,0 +1,23 @@
+name: Issue 41 reviewed PKOH projection (read only)
+on:
+  push:
+    branches: [research/issue-41-coverage-evidence]
+    paths: ['.github/workflows/issue41-pkoh-projection.yml','scripts/project-issue41-pkoh.mjs','scripts/test-issue41-pkoh.mjs','scripts/research/issue41-pkoh-proof.json']
+permissions:
+  contents: read
+jobs:
+  projection:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: node scripts/test-issue41-pkoh.mjs
+      - run: npm ci
+      - name: Compare independently reconciled filing against live screener inputs (no writes)
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/project-issue41-pkoh.mjs
