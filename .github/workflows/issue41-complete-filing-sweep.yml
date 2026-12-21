@@ -5,6 +5,7 @@ on:
     paths: ['.github/workflows/issue41-complete-filing-sweep.yml']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: issue41-complete-filing-sweep
   cancel-in-progress: false
@@ -19,19 +20,39 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Restore already downloaded filing evidence
+        uses: actions/download-artifact@v4
+        with:
+          name: issue41-sweep-01-01
+          path: /tmp/prior-sweep
+          run-id: 50808714530
+          github-token: ${{ github.token }}
       - name: Reconcile current production baseline and prepare deduplicated queue
         env:
           DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
         run: |
           python scripts/test-issue41-scalable-source-proofs.py
           node scripts/issue41-marketwide-inventory.mjs /tmp/inventory.json
-          python scripts/build-issue41-review-queue.py /tmp/inventory.json /tmp/remaining.json scripts/research/issue41-previous-source-identities.json
+          python scripts/build-issue41-review-queue.py /tmp/inventory.json /tmp/remaining.json scripts/research/issue41-previous-source-identities.json /tmp/prior-sweep/batch-0.json
       - uses: actions/upload-artifact@v4
         with:
           name: issue41-sweep-inventory
           path: |
             /tmp/inventory.json
             /tmp/remaining.json
+      - name: Project already downloaded first 100 without new SEC requests
+        continue-on-error: true
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+          ISSUE41_PROJECTION_OUTPUT: /tmp/prior-sweep/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/prior-sweep/batch-0.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-sweep-restored-first-100
+          path: /tmp/prior-sweep/
+          if-no-files-found: error
+          retention-days: 14
       - name: Extract SEC filing blocks 01-01
         run: |
           mkdir -p /tmp/issue41-sweep-01-01
@@ -39,8 +60,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-01-01/batch-"$batch".json
           done
       - name: Project only exact source candidates 01-01
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-01-01/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-01-01/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -57,8 +79,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-02-04/batch-"$batch".json
           done
       - name: Project only exact source candidates 02-04
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-02-04/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-02-04/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -75,8 +98,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-05-07/batch-"$batch".json
           done
       - name: Project only exact source candidates 05-07
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-05-07/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-05-07/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -93,8 +117,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-08-10/batch-"$batch".json
           done
       - name: Project only exact source candidates 08-10
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-08-10/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-08-10/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -111,8 +136,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-11-13/batch-"$batch".json
           done
       - name: Project only exact source candidates 11-13
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-11-13/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-11-13/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -129,8 +155,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-14-16/batch-"$batch".json
           done
       - name: Project only exact source candidates 14-16
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-14-16/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-14-16/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -147,8 +174,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-17-19/batch-"$batch".json
           done
       - name: Project only exact source candidates 17-19
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-17-19/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-17-19/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -165,8 +193,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-20-22/batch-"$batch".json
           done
       - name: Project only exact source candidates 20-22
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-20-22/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-20-22/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -183,8 +212,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-23-25/batch-"$batch".json
           done
       - name: Project only exact source candidates 23-25
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-23-25/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-23-25/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -201,8 +231,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-26-28/batch-"$batch".json
           done
       - name: Project only exact source candidates 26-28
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-26-28/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-26-28/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -219,8 +250,9 @@ jobs:
             python scripts/issue41-run-filing-batch.py /tmp/remaining.json "$batch" /tmp/issue41-sweep-29-30/batch-"$batch".json
           done
       - name: Project only exact source candidates 29-30
+        continue-on-error: true
         env:
-          DATABASE_URL_READONLY: ${ secrets.DATABASE_URL_READONLY }
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
           ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-sweep-29-30/projection.json
         run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-sweep-29-30/batch-*.json
       - uses: actions/upload-artifact@v4
@@ -230,3 +262,9 @@ jobs:
           path: /tmp/issue41-sweep-29-30/
           if-no-files-found: ignore
           retention-days: 14
+      - name: Require all projections and report every failure
+        run: |
+          test -s /tmp/prior-sweep/projection.json
+          for dir in /tmp/issue41-sweep-*; do
+            test -s "$dir/projection.json" || { echo "Missing projection: $dir"; exit 1; }
+          done
