@@ -39,10 +39,12 @@ const KNOWN_UNSOURCED = new Set([
   // The entries below are the ones the SEC pipeline genuinely cannot fill; each is also switched off
   // in screener-filters.js, where the per-filter reason is written out.
   'eps_growth_this_yr',// forward-looking; no estimate source
-  'float_shares',      // free float is not an SEC-published fact, and is not shares outstanding
-  'short_float',       // no authorized short-interest/float data source
-  'days_to_cover',     // no authorized short-interest source
 ]);
+// These are deliberately excluded by the owner's SEC/existing-Tiingo source policy,
+// not temporary coverage gaps. Historic values can exist until a rebuild; their
+// presence must NEVER cause them to be re-offered. The independent source-policy
+// test checks filters, saved URLs, sort keys, columns, API and CSV serialization.
+const POLICY_EXCLUDED = new Set(['float_shares','short_float','days_to_cover']);
 // Production reconciliation on 2026-12-20 compared 150,764 retained SEC facts
 // with 18,401 screener securities and found zero fiscal-quality mismatches.
 // 13 of the initial 78 EV/EBITDA ratios rely on the nonproduction D&A tag;
@@ -93,6 +95,9 @@ const hidden = Object.entries(FILTERS).filter(([, f]) => !f.available && f.col).
 console.log(`  filters offered as functional: ${offered.length} · deliberately hidden: ${hidden.length}`);
 ok('the registry was read', offered.length > 20, offered.length + ' offered');
 const keys = offered;
+const policyOffered = offered.map(snake).filter(c => POLICY_EXCLUDED.has(c));
+ok('no source-policy-excluded metric is offered, including populated legacy columns',
+  policyOffered.length === 0, policyOffered.join(', '));
 
 if (!process.env.DATABASE_URL) { console.log('\n(live sections skipped — no DATABASE_URL)'); }
 else {
@@ -139,7 +144,7 @@ else {
   for (const c of dead) console.log('    DEAD: ' + c + ' is offered as a filter and is null for every row');
   ok('every offered filter has at least some data', dead.length === 0, dead.join(', '));
 
-  section('3. the tracked gaps are still hidden, and still empty');
+  section('3. temporary tracked gaps remain hidden and empty; excluded legacy data stays unpublished');
   // Queried DIRECTLY, not via the offered-filter list. Once these were hidden they left `backed`,
   // which silently made this section report zero — the guard has to outlive the hiding.
   const tracked = [...KNOWN_UNSOURCED].filter((c) => cols.has(c));
@@ -148,7 +153,13 @@ else {
   for (const c of tracked) console.log('    ' + c.padEnd(18) + n(tr[c]) + ' rows populated');
   ok('none has been quietly wired without being un-hidden', tracked.every((c) => tr[c] === 0),
     tracked.filter((c) => tr[c] > 0).join(', ') + ' now has data — re-offer it or drop it from the list');
-  // And none of them may be offered to a user while still empty.
+  const policyCols = [...POLICY_EXCLUDED].filter(c => cols.has(c));
+  if (policyCols.length) {
+    const [legacy] = await sql.query('select ' + policyCols.map(c =>
+      `count(*) filter (where "${c}" is not null)::int "${c}"`).join(', ') + ' from screener_stocks');
+    for (const c of policyCols) console.log('    ' + c.padEnd(18) + n(legacy[c]) + ' retained legacy rows; never offered');
+  }
+  // And none of the temporary gaps may be offered to a user while still empty.
   const offeredButEmpty = tracked.filter((c) => backed.includes(c));
   ok('none of them is offered as a filter', offeredButEmpty.length === 0, offeredButEmpty.join(', '));
 
