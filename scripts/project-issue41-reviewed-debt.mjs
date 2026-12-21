@@ -29,7 +29,7 @@ export function projectReviewedDebt(p,rows,asOf){
     ensure(n.parts.length&&n.parts.every(nn)&&n.adjustments.every(x=>Number.isFinite(x)&&x<=0)&&n.parts.reduce((a,b)=>a+b,0)+n.adjustments.reduce((a,b)=>a+b,0)===n.total&&n.total===n.current+n.noncurrent&&nn(n.leases)&&n.leases<=n.total,'reviewed note arithmetic failed');
     for(const k of ['current','noncurrent']){const f=p.proofs[period+'.'+k];ensure(f?.value===n[k]&&f.contexts.length&&['exact','within_reported_rounding'].includes(f.check.status),'carrying component proof missing')}
     const current=get('debtCurrent',period),mat=get('debtMaturing',period,true),long=get('debtNoncurrent',period),incl=get('debtInclusive',period),short=get('shortBorrowing',period);
-    ensure((current==null||current===n.current)&&mat===n.current&&(long==null||long===n.noncurrent)&&(incl==null||incl===n.total)&&(short==null||short===0),'debt component conflict');
+    ensure((current==null||current===n.current)&&mat===n.current&&(long==null||long===n.noncurrent)&&(incl==null||incl===n.total||(long!==null&&nn(n.grossReference)&&incl===n.grossReference&&typeof p.review.grossReferenceScope==='string'&&p.review.grossReferenceScope.length>20))&&(short==null||short===0),'debt component conflict');
     ensure(long!==null||incl!==null,'existing noncurrent balance gate unavailable');
     const lc=get('financeLeaseCurrent',period),ll=get('financeLeaseNoncurrent',period);
     ensure((lc==null||nn(lc)&&lc<=n.leases)&&(ll==null||nn(ll)&&ll<=n.leases)&&(lc==null||ll==null||lc+ll===n.leases),'finance lease scope conflict');

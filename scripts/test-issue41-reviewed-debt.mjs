@@ -12,4 +12,14 @@ for(const mutate of [x=>x.review.closing.adjustments[0]=0,x=>x.review.opening.pa
  const x=structuredClone(p);mutate(x);assert.throws(()=>projectReviewedDebt(x,facts,asOf));
 }
 assert.throws(()=>projectReviewedDebt(p,facts.filter(x=>x.concept!==P+'debtMaturing'),asOf));
-console.log('Reviewed debt note projections: 7 negative mutation tests passed.');
+// A separately reported gross schedule never substitutes for actual carrying
+// debt. It is acceptable only when its exact original gross scope is reviewed
+// and independent noncurrent carrying debt exists.
+const gross=row('debtInclusive',320,'closing');const pp=structuredClone(p);
+pp.exactStandardFacts.push({period:'closing',tag:gross.tag,value:320,contexts:[['ctx','gross','INF']]});
+assert.throws(()=>projectReviewedDebt(pp,[...facts,gross],asOf));
+pp.review.closing.grossReference=320;pp.review.grossReferenceScope='Independently reviewed gross principal before carrying adjustments.';
+assert.equal(projectReviewedDebt(pp,[...facts,gross],asOf).closing.debt,300);
+pp.review.closing.grossReference=319;assert.throws(()=>projectReviewedDebt(pp,[...facts,gross],asOf));
+
+console.log('Reviewed debt note projections: 9 negative mutation tests passed.');
