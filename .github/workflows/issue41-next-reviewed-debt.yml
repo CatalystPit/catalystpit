@@ -4,6 +4,8 @@ on:
     branches: [research/issue-41-next-reviewed-notes]
     paths:
       - 'scripts/research/issue41-next-reviewed-debt.json'
+      - 'scripts/project-next-reviewed-note.mjs'
+      - '.github/workflows/issue41-next-reviewed-debt.yml'
 permissions:
   contents: read
 jobs:
@@ -13,6 +15,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python scripts/verify-issue41-reviewed-debt.py scripts/research/issue41-next-reviewed-debt.json /tmp/issue41-next-proof.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Project source-verified candidates against read-only live facts
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+        run: node scripts/project-next-reviewed-note.mjs /tmp/issue41-next-proof.json
       - uses: actions/upload-artifact@v4
         with:
           name: next-reviewed-note-source-evidence
