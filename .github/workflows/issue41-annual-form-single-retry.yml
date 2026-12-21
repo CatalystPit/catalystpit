@@ -1,0 +1,54 @@
+name: Issue 41 one transient annual-form retry (read only)
+on:
+  push:
+    branches: [research/issue-41-annual-form-scope]
+    paths: ['.github/workflows/issue41-annual-form-single-retry.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: issue41-annual-form-retry
+  cancel-in-progress: false
+jobs:
+  exact-single-retry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Verify replacement guard
+        run: python scripts/test-issue41-annual-form-retry-finalize.py
+      - name: Download retained 367-of-368 artifact
+        run: |
+          mkdir -p /tmp/issue41-prior /tmp/issue41-final
+          gh run download 50822056950 --repo CatalystPit/catalystpit --name issue41-annual-form-retry --dir /tmp/issue41-prior
+      - name: Retry only DAC exact identity after transient 502
+        run: python scripts/issue41-run-filing-batch.py scripts/research/issue41-annual-form-single-retry-queue.json 0 /tmp/issue41-final/retry.json
+      - name: Prove exact 368-identity completion
+        run: |
+          python scripts/finalize-issue41-annual-form-retry.py \
+            scripts/research/issue41-annual-form-retry-queue.json \
+            scripts/research/issue41-annual-form-single-retry-queue.json \
+            /tmp/issue41-final/final-rows.json \
+            /tmp/issue41-prior/batch-*.json --retry /tmp/issue41-final/retry.json
+          python scripts/summarize-issue41-annual-form-retry.py \
+            scripts/research/issue41-annual-form-retry-queue.json \
+            /tmp/issue41-final/combined.json /tmp/issue41-final/final-rows.json
+      - name: Project exact candidates read only
+        env:
+          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
+          ISSUE41_PROJECTION_OUTPUT: /tmp/issue41-final/projection.json
+        run: node scripts/issue41-scalable-projection.mjs /tmp/issue41-final/final-rows.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: issue41-annual-form-retry-final
+          path: /tmp/issue41-final/
+          if-no-files-found: error
+          retention-days: 30
