@@ -103,6 +103,18 @@ copies disagreed. Each row below was a real defect, found in production, after r
 
 ---
 
+## Workspace earnings, concentration and historical price research
+
+| metric | authority and missing-data rule |
+|---|---|
+| Earnings timing | `earnings-next.mjs` computes reporting estimates; `research/earnings-research.mjs` only renders the source basis. A passed estimate is due, not observed; actual Item 2.02 filings are separate. Unknown dates are unavailable. |
+| EPS and historical revenue | `sec/statement-history.mjs` exact-period, accession-linked amounts. Basic and diluted EPS remain distinct and are never differenced. Broad revenue and contract revenue are distinct concepts; missing cells are withheld. |
+| Portfolio concentration / dollar gain leaders | `portfolio/portfolio-math.mjs:portfolioInsights` uses the existing valuePortfolio rows, only priced holdings; missing holdings are counted and partial coverage labelled. |
+| Hypothetical current-holdings price return | `portfolio/portfolio-math.mjs:portfolioBackcast` sums current shares at validated split-adjusted closes via valuePortfolio, normalizes to the first common date; SPY normalized on the same dates. All holdings and SPY are mandatory; missing or invalid history suppresses the chart. No transactions, dividends, cashflows, realized or actual performance. `/api/portfolio/history` reads archived licensed data only. |
+| Watchlist snapshot columns | `market/workspace-reference.js` exact-symbol join of the same screener snapshot; no alternate valuation calculations, price or entitlement override. Missing data stays null. Preferences are browser-local and account/list scoped. |
+
+Regression: `scripts/verify-earnings-portfolio-watchlist.mjs` plus `verify-render.mjs`.
+
 ## Not yet consolidated
 
 Stated here so the gaps are visible rather than discovered:
@@ -119,3 +131,4 @@ Stated here so the gaps are visible rather than discovered:
 2. If the metric is listed, **import the authority**. Do not restate its SQL, its threshold or its sign rule — not even "just this once, inline".
 3. If you add a metric, add a row here, name a regression test, and say what it does with missing data.
 4. If you find two implementations of one metric, that is a defect whether or not they currently agree. They will not keep agreeing.
+

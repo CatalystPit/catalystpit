@@ -10,8 +10,7 @@ import { valuePortfolio, allocationBy, freshnessLabel, portfolioLimitFor } from 
 // settled close, and getting a second implementation subtly wrong is a licensing breach rather than
 // a bug. See lib/market/priced-rows.js.
 import { withPrices } from '../../../lib/market/priced-rows';
-import { db } from '../../../lib/db';
-import { sql } from 'drizzle-orm';
+import { withWorkspaceReference } from '../../../lib/market/workspace-reference';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;
@@ -23,35 +22,6 @@ export const maxDuration = 30;
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
 
 const unauthorized = () => Response.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
-
-/**
- * Sector and company name for the holdings, so a portfolio can show allocation and link to
- * research without a second request.
- *
- * Reads the same screener_stocks/screener_meta pair every other surface reads, so a holding's
- * sector is the one the heatmap and the screener agree on.
- */
-async function withReference(rows) {
-  if (!rows.length) return rows;
-  const list = rows.map((r) => r.ticker);
-  const arr = `{${list.join(',')}}`;
-  const res = await db.execute(sql`
-    select s.ticker,
-           coalesce(s.company, i.name, m.name) as company,
-           coalesce(s.sector, m.sector) as sector,
-           coalesce(s.industry, m.industry) as industry
-      from screener_stocks s
-      left join screener_meta m on m.ticker = s.ticker
-      left join security_identity i on i.ticker = s.ticker
-     where s.ticker = any(${arr}::text[])`).catch(() => ({ rows: [] }));
-  const by = new Map((res.rows ?? res).map((r) => [r.ticker, r]));
-  return rows.map((r) => ({
-    ...r,
-    company: by.get(r.ticker)?.company ?? null,
-    sector: by.get(r.ticker)?.sector ?? null,
-    industry: by.get(r.ticker)?.industry ?? null,
-  }));
-}
 
 /**
  * GET — the caller's portfolios, and one of them valued.
@@ -75,7 +45,7 @@ export async function GET(request) {
     const positions = await listPositions(userId, portfolio.id);
     // Prices first, then reference data: both are keyed on ticker and neither depends on the other.
     const priced = positions.length ? await withPrices(positions) : [];
-    const enriched = await withReference(priced);
+    const enriched = await withWorkspaceReference(priced);
     const priceByTicker = new Map(enriched.map((r) => [r.ticker, r.price]));
     const { rows, totals } = valuePortfolio(positions, priceByTicker);
 
@@ -162,3 +132,4 @@ export async function DELETE(request) {
     return Response.json({ error: 'unavailable' }, { status: 500, headers: NO_STORE });
   }
 }
+

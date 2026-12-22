@@ -107,9 +107,17 @@ const TARGETS = [
     check('valuation and comparison controls render without inventing values',html.includes('Load valuation history')&&html.includes('Load industry comparison'));
   }},
   { file:'src/components/WatchlistSection.jsx', props:{}, assert:(html,check)=>{
-    check('watchlist management renders',html.includes('Select watchlist')&&html.includes('Create list')&&html.includes('Sort watchlist'));
+    check('watchlist management renders',html.includes('Select watchlist')&&html.includes('Create list')&&html.includes('Sort watchlist')&&html.includes('Customize columns')&&html.includes('Sort direction'));
   }},
   { file:'src/components/PortfolioClient.jsx', props:{} },
+  { file:'src/components/WatchlistPriceAlerts.jsx',props:{rows:[{ticker:'AAPL'}]},assert:(html,check)=>check('threshold alert control renders',html.includes('Price &amp; change alerts')) },
+  { file:'src/components/PortfolioAnalytics.jsx',props:{portfolioId:1,rows:[{ticker:'AAPL',marketValue:200,unrealizedPL:50,weightPct:100}]},assert:(html,check)=>{
+    check('hypothetical portfolio analytics rendered',html.includes('Hypothetical price performance vs. SPY')&&html.includes('Top dollar gainers')&&html.includes('Analyze history')&&html.includes('Not your actual portfolio return'));
+  }},
+  { file:'src/app/earnings-calendar/EarningsResearch.jsx',props:{rows:[{ticker:'AAPL',company:'Apple',filedAt:'2026-12-21T22:00:00Z',filingUrl:'https://www.sec.gov/Archives/edgar/data/320193/example'}]},assert:(html,check)=>{
+    check('earnings research and disclosure rendered',html.includes('Reported earnings calendar')&&html.includes('Research earnings')&&html.includes('Confirmed future earnings dates')&&html.includes('View filing'));
+  }},
+
   // The ticker page's analysis cards. Each fetches on mount, so SSR renders the loading state —
   // what is asserted is that they evaluate and render at all.
   { file: 'src/components/MarketStructure.jsx', props: { symbol: 'MSFT' } },
@@ -565,3 +573,4 @@ console.log('\nmounting the drawing rail and picking tools from its flyout');
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+

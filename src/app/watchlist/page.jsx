@@ -15,7 +15,7 @@ export default function WatchlistPage() {
 
       {/* PAGE HEADER */}
       <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: '20px 24px' }}>
-        <div style={{ maxWidth: 880, margin: '0 auto' }}>
+        <div style={{ maxWidth: 1380, margin: '0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <Dot /><span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: C.muted, letterSpacing: '1px' }}>YOUR WATCHLIST</span>
           </div>
@@ -27,7 +27,7 @@ export default function WatchlistPage() {
       </div>
 
       {/* CONTENT */}
-      <div style={{ maxWidth: 880, margin: '0 auto', padding: '24px 24px 48px' }}>
+      <div style={{ maxWidth: 1380, margin: '0 auto', padding: '24px 24px 48px' }}>
         <WatchlistSection />
       </div>
 
@@ -35,3 +35,4 @@ export default function WatchlistPage() {
     </div>
   );
 }
+

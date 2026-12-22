@@ -46,8 +46,7 @@ export default function EarningsEightKView({ rows, days = 14 }) {
 
         <p style={{ margin: '0 0 12px', fontSize: 12.5, color: C.dim, maxWidth: 760, lineHeight: 1.5 }}>
           A company files Item 2.02 when it releases quarterly results. These are reports already
-          filed with the SEC, not forecasts — each row links to the filing itself on EDGAR. For dates
-          still ahead, see the <a href="/earnings-calendar" style={{ color: C.green }}>earnings calendar</a>.
+          filed with the SEC, not forecasts — each row links to the filing itself on EDGAR. For historical results and ticker-specific estimates, see the <a href="/earnings-calendar" style={{ color: C.green }}>earnings calendar</a>.
         </p>
 
         {failed ? (
@@ -68,7 +67,7 @@ export default function EarningsEightKView({ rows, days = 14 }) {
                   <tr>
                     <th style={TH}>Ticker</th>
                     <th style={TH}>Company</th>
-                    <th style={TH}>Period reported</th>
+                    <th style={TH}>Report date</th>
                     <th style={TH}>Filed</th>
                     <th style={TH}>Filing</th>
                   </tr>
@@ -116,3 +115,4 @@ export default function EarningsEightKView({ rows, days = 14 }) {
     </main>
   );
 }
+

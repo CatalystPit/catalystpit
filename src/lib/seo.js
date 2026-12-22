@@ -99,6 +99,7 @@ export const INDEXABLE_ROUTES = [
   // room is every material item code; this one is "who reported results", which is the question
   // people actually search. It sits beside it for the same reason the two /insiders sub-paths do.
   { path: '/filings/earnings-8k', priority: 0.7, changeFrequency: 'daily' },
+  { path: '/earnings-calendar', priority: 0.8, changeFrequency: 'daily' },
   // ⚠️ THE DISCOVERY BOARD'S OWN ROOM. Fifteen ranked tables over the nightly screener snapshot —
   // gainers, losers, unusual volume, new highs and lows, overbought and oversold, insider and
   // congressional buying, institutional accumulation. Daily, because that snapshot rebuilds once a
@@ -167,3 +168,4 @@ export function pageMeta({ title, description, path, ogType = 'website', robots 
     ...(robots ? { robots } : {}),
   };
 }
+

@@ -66,6 +66,7 @@ export const ROOM_SUMMARY = {
   '/research/hershey-trust-share-conversion-december-2026': 'Research note on the Hershey Trust share conversion of December 2026, with the filings it is built from.',
   '/research/berkshire-delta-december-2026': 'Research note on Berkshire Hathaway\'s disclosed Delta position in December 2026, with the Form 4 and 13F filings behind it.',
   '/filings/earnings-8k': 'Companies that filed quarterly results with the SEC in the last 14 days, from Form 8-K Item 2.02 (Results of Operations and Financial Condition), with the period reported, the filing date and a link to the filing on EDGAR. Reports already filed, not an estimated calendar.',
+  '/earnings-calendar': 'Recent SEC Form 8-K Item 2.02 earnings releases grouped by Eastern filing day, filterable by ticker or company. Look up up to 12 quarters and 10 years of reported revenue, basic and diluted EPS and net income with original SEC filing links; ticker-specific reporting dates are labeled estimates, not a confirmed future calendar. Analyst consensus is not available.',
   '/market-discovery': 'Fifteen ranked tables over the latest completed session: top gainers and losers, most active, unusual volume, new 52-week highs and lows, overbought and oversold by RSI, insider buying and cluster purchases, congressional buying, institutional accumulation, multiple-catalyst securities, reported earnings and upcoming ex-dividend dates. Every ranking is drawn from common stock above $1 averaging 100,000+ shares a day.',
   '/politicians': 'Members of the US House and Senate who have filed stock trade disclosures, with the securities each one disclosed.',
   '/institutions': 'Institutional managers filing SEC 13F reports, with the positions each disclosed at the most recent quarter end.',
@@ -278,3 +279,4 @@ export function llmsFullTxt({ counts = {}, generatedAt = null } = {}) {
   if (generatedAt) parts.push(`---\n\nThis directory was assembled ${generatedAt}. It describes the\nsite's structure; see each page for the date of the data on it.`);
   return `${parts.join('\n\n')}\n`;
 }
+

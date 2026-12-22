@@ -1160,7 +1160,7 @@ export function TopNav({ active }) {
    * Because this list is non-empty, the More control now always exists, so its width is always
    * reserved by the overflow maths. See the alwaysMore argument to useNavOverflow.
    */
-  const MENU_ONLY = ["Charts", "Compare", "Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
+  const MENU_ONLY = ["Charts", "Compare", "Earnings", "Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
   const [menuOpen, setMenuOpen] = useState(false);
   const burgerRef = useRef(null);
   const openSearch = () => {
@@ -1232,6 +1232,7 @@ export function TopNav({ active }) {
   const linkColor = (l) => active === l ? "#FFFFFF" : "rgba(255,255,255,0.75)";
   // Most links map to /<lowercased>; multi-word names get an explicit path.
   const hrefFor = (l) => (l === "Pit Consensus" ? "/consensus"
+    : l === "Earnings" ? "/earnings-calendar"
     : l === "Market Discovery" ? "/market-discovery"
     : l === "Fear & Greed" ? "/fear-greed"
       : l === "Pit Scan" ? "/scan"
@@ -2226,3 +2227,4 @@ export function Footer() {
     </div>
   );
 }
+

@@ -53,7 +53,7 @@ function StatementTable({title,section,cik,currency}) {
   </section>;
 }
 function Trend({periods,currency}) {
-  const entries=[['income','revenue'],['income','contractRevenue'],['income','gross'],['income','operating'],['income','net'],['cashflow','cfo'],['cashflow','fcf'],['balance','assets'],['balance','equity'],['ratios','operatingMargin'],['ratios','netMargin'],['ratios','operatingContractRatio'],['ratios','netContractRatio'],['analysis','historicalCurrentRatio'],['analysis','cashCurrentLiabilities'],['analysis','classifiedLongTermDebtEquity'],['analysis','netEndingAssets'],['analysis','netEndingEquity'],['analysis','fcfRevenue'],['analysis','fcfContractRevenue']]
+  const entries=[['income','revenue'],['income','contractRevenue'],['income','epsDiluted'],['income','epsBasic'],['income','gross'],['income','operating'],['income','net'],['cashflow','cfo'],['cashflow','fcf'],['balance','assets'],['balance','equity'],['ratios','operatingMargin'],['ratios','netMargin'],['ratios','operatingContractRatio'],['ratios','netContractRatio'],['analysis','historicalCurrentRatio'],['analysis','cashCurrentLiabilities'],['analysis','classifiedLongTermDebtEquity'],['analysis','netEndingAssets'],['analysis','netEndingEquity'],['analysis','fcfRevenue'],['analysis','fcfContractRevenue']]
     .map(([group,key])=>({group,row:periods[group]?.rows?.find(r=>r.key===key),columns:periods[group]?.columns})).filter(o=>o.row);
   const [chosen,setChosen]=useState('');
   const selected=selectStatementTrend(entries,chosen);
@@ -64,7 +64,7 @@ function Trend({periods,currency}) {
   const latest=points.at(-1);
   return <div style={{padding:12,border:'1px solid '+C.border,borderRadius:8,marginTop:12}}>
     <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8}}>
-      <div><div style={{fontWeight:700,fontSize:13,color:C.ink}}>Financial trends</div><div style={{fontSize:11,color:C.muted,marginTop:3}}>{latest?.end}: <strong style={{color:C.ink}}>{format(latest?.value,row)}{row.percent||row.multiple?'':' '+currency}</strong></div></div>
+      <div><div style={{fontWeight:700,fontSize:13,color:C.ink}}>Financial trends</div><div style={{fontSize:11,color:C.muted,marginTop:3}}>{latest?.end}: <strong style={{color:C.ink}}>{format(latest?.value,row)}{row.percent||row.multiple?'':row.perShare?' '+currency+'/share':' '+currency}</strong></div></div>
       <label style={{fontSize:12,color:C.muted}}>Metric{' '}<select value={row.key} onChange={e=>setChosen(e.target.value)} style={{maxWidth:'100%',border:'1px solid '+C.border,borderRadius:5,padding:'6px 8px',color:C.ink,background:C.white}}>{entries.map(o=><option key={o.row.key} value={o.row.key}>{o.row.label}</option>)}</select></label>
     </div>
     <div role="region" tabIndex={0} aria-label={row.label+' historical trend; scroll for all periods'} style={{overflowX:'auto',marginTop:10}}>
@@ -84,8 +84,8 @@ function Trend({periods,currency}) {
     </div>
   </div>;
 }
-export default function FinancialStatementView({data,mode}) {
-  const base=data[mode]||{},periods={...base,analysis:extraFinancialRatios(base,mode)},currency=data.currency||'Reported currency';
+export default function FinancialStatementView({data,mode,earningsOnly=false}) {
+  const base=data[mode]||{},periods=earningsOnly?{income:base.income&&{...base.income,rows:(base.income.rows||[]).filter(r=>['revenue','contractRevenue','net','epsBasic','epsDiluted'].includes(r.key))}}:{...base,analysis:extraFinancialRatios(base,mode)},currency=data.currency||'Reported currency';
   const has=Object.values(periods).some(s=>s?.rows?.length);
   return <div style={{minWidth:0,maxWidth:'100%'}}>
     <div style={{fontSize:12,color:C.muted,marginTop:10,lineHeight:1.5}}>{mode==='annual'?'Up to 10 fiscal years':'Up to 12 fiscal quarters'} · {currency} · Exact period-end dates. Select an underlined figure to inspect its filing or calculation.</div>
@@ -101,3 +101,4 @@ export default function FinancialStatementView({data,mode}) {
     <p style={{fontSize:11,color:C.dim,lineHeight:1.6,marginTop:16}}>SEC EDGAR CompanyFacts · {data.taxonomy==='ifrs-full'?'IFRS':'US GAAP'}. Amounts use the reporting currency, not converted USD. Customer-contract revenue is shown separately from broad reported revenue; explicit ratios using contract revenue are not standardized company-wide margins. Historical values may reflect later restatements. Quarterly totals are reported discrete quarters or differences of compatible cumulative periods; EPS is never differenced. Free cash flow is defined here as operating cash flow minus cash PP&E purchases. Missing or ambiguous evidence is withheld. Not every filed line item is available in standardized XBRL.</p>
   </div>;
 }
+

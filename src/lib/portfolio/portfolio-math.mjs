@@ -229,3 +229,43 @@ export function freshnessLabel(rows) {
   }
   return { level: 'realtime', label: 'Real-time prices' };
 }
+
+
+// Portfolio concentration and open-position gain/loss leaders. Only the priced subset has weights
+// and P/L. No use of percentage returns as dollar contributions.
+export function portfolioInsights(rows) {
+  const list=Array.isArray(rows)?rows:[];
+  const priced=list.filter(r=>Number.isFinite(r.marketValue)&&Number.isFinite(r.unrealizedPL));
+  const weights=priced.filter(r=>Number.isFinite(r.weightPct)).sort((a,b)=>b.weightPct-a.weightPct);
+  return {priced:priced.length,missing:list.length-priced.length,
+    winners:priced.filter(r=>r.unrealizedPL>0).length,losers:priced.filter(r=>r.unrealizedPL<0).length,
+    flat:priced.filter(r=>r.unrealizedPL===0).length,
+    largest:weights[0]||null,topFive:weights.length?weights.slice(0,5).reduce((n,r)=>n+r.weightPct,0):null,
+    gainers:priced.filter(r=>r.unrealizedPL>0).sort((a,b)=>b.unrealizedPL-a.unrealizedPL).slice(0,5),
+    decliners:priced.filter(r=>r.unrealizedPL<0).sort((a,b)=>a.unrealizedPL-b.unrealizedPL).slice(0,5)};
+}
+
+// Hypothetical price-only history of CURRENT shares, not actual performance. Every holding plus
+// SPY must have validated data. All lines have identical observed dates; no forward filling,
+// dropping holdings, dividends, transactions, cost-basis normalization or claimed realized P/L.
+export function portfolioBackcast(positions,histories,benchmark='SPY') {
+  const empty=(reason,missing=[])=>({available:false,reason,missing,points:[]});
+  if(!positions.length)return empty('No open positions');
+  if(positions.some(p=>!p.ticker||!Number.isFinite(p.shares)||p.shares<=0)||new Set(positions.map(p=>p.ticker)).size!==positions.length)
+    return empty('Invalid position quantities');
+  const symbols=[...new Set([...positions.map(p=>p.ticker),benchmark])];
+  const by=new Map(histories.map(h=>[h.symbol,h]));
+  const missing=symbols.filter(t=>!by.get(t)?.available);
+  if(missing.length)return empty('Verified daily history unavailable for one or more securities',missing);
+  const maps=new Map(symbols.map(t=>[t,new Map(by.get(t).bars.map(b=>[b.time,b.close]))]));
+  const dates=[...maps.get(benchmark).keys()].filter(d=>symbols.every(t=>Number.isFinite(maps.get(t).get(d))&&maps.get(t).get(d)>0)).sort();
+  if(dates.length<2)return empty('Insufficient common completed trading sessions');
+  const values=dates.map(time=>({time,value:valuePortfolio(positions,new Map(positions.map(p=>[p.ticker,maps.get(p.ticker).get(time)]))).totals.marketValue,
+    benchmark:maps.get(benchmark).get(time)}));
+  const first=values[0];
+  if(!(first.value>0&&first.benchmark>0))return empty('Invalid initial valuation');
+  const points=values.map(p=>({time:p.time,portfolio:(p.value/first.value-1)*100,benchmark:(p.benchmark/first.benchmark-1)*100}));
+  if(points.some(p=>!Number.isFinite(p.portfolio)||!Number.isFinite(p.benchmark)))return empty('Invalid price history');
+  const last=points.at(-1);
+  return {available:true,points,from:dates[0],to:dates.at(-1),sessions:dates.length,portfolioChange:last.portfolio,benchmarkChange:last.benchmark};
+}
