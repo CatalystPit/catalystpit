@@ -195,14 +195,22 @@ export default function RootLayout({ children }) {
             .cp-nav-burger { display: none; }
             .cp-nav-menu   { display: none; }
             .cp-nav-auth-menu { display: none; }
-            .cp-nav-quick-login, .cp-nav-mobile-theme { display: none; }
+            .cp-nav-quick-login, .cp-nav-mobile-theme, .cp-nav-mobile-search { display: none; }
             .cp-nav-theme { display: flex; }
             .cp-nav-search-input::placeholder { color: #6B7280; }
             @media (max-width: 860px) {
               .cp-nav-links  { display: none; }
               .cp-nav-search { display: none; }
               .cp-nav-burger { display: inline-flex; }
-              .cp-nav-menu   { display: flex; }
+               .cp-nav-menu   { display: flex; }
+              .cp-nav-mobile-search { display: inline-flex; width: 40px; height: 44px; }
+              .cp-nav-burger { height: 44px !important; }
+              .cp-nav-notifications { position: static !important; }
+              .cp-nav-notifications > button { width: 40px; height: 44px; align-items:center; justify-content:center; }
+              .cp-notification-panel { top:100% !important; right:8px !important; width:min(320px, calc(100vw - 16px)) !important; max-height:min(420px, calc(100dvh - 60px)) !important; }
+              .cp-nav-logo { white-space:nowrap; flex-shrink:0; }
+              .cp-nav-menu > button { flex-shrink:0; }
+              .cp-nav-menu a { flex-shrink:0; }
             }
             /* PHONE WIDTHS. Log In / Start Free leave the bar and reappear in the menu. Measured
                before this rule: the hamburger sat at x384-420 regardless of viewport, so at 320/360/
@@ -216,7 +224,13 @@ export default function RootLayout({ children }) {
               .cp-nav-theme { display: none; }
               .cp-nav-mobile-theme { display: block; }
               .cp-topnav { padding: 0 12px !important; }
-              .cp-nav-controls { margin-left: 8px !important; }
+               .cp-nav-controls { margin-left: 6px !important; gap:6px !important; }
+              .cp-nav-quick-login { min-height:44px !important; }
+            }
+            @media (max-width: 359px) {
+              .cp-nav-logo span { font-size: 25px !important; }
+              .cp-nav-mobile-search { width: 32px; }
+              .cp-nav-controls { gap:4px !important; }
             }
             .tk-keystats { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 32px; }
             @media (max-width: 899px) { .tk-keystats { grid-template-columns: repeat(2, 1fr); } }
@@ -255,6 +269,15 @@ export default function RootLayout({ children }) {
                the shared label/badge classes rather than applied to every element, so table density
                and numeric columns are untouched. */
             @media (max-width: 600px) {
+              .cp-body-grid { padding:12px; }
+              .cp-screen-toolbar > :is(input,select,button,a) { min-height:40px; max-width:100%; }
+              .cp-screen-filter-row { flex-wrap:wrap; gap:4px !important; }
+              .cp-screen-filter-row > span:first-child { font-size:12px !important; white-space:normal !important; max-width:100% !important; flex-basis:100% !important; }
+              .cp-screen-filter { padding:5px 0; }
+              .cp-screen-filter select, .cp-screen-filter input { min-height:38px; font-size:14px !important; }
+              .cp-corp-holding-row { flex-wrap:wrap; }
+              .cp-corp-holding-issuer { flex-basis:100% !important; white-space:normal !important; overflow-wrap:anywhere; }
+              .cp-mobile-tape button[aria-label="Collapse tape"] { min-width:44px; min-height:44px; }
               .cp-microlabel { font-size: 11px !important; letter-spacing: 0.4px !important; }
               /* Wider fade + more left padding so the badge never sits on a live price. */
               .cp-tape-delayed { padding-left: 56px !important;

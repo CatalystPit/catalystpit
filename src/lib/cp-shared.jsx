@@ -7,6 +7,7 @@ import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
 import AccountMenu from '../components/AccountMenu';
 import { selectTerminalSymbol, onTerminalRoute } from './terminalSymbolBus';
 import { fitCount } from './nav-overflow.mjs';
+import { OPEN_MOBILE_TAPE_EVENT } from './dock-shell.mjs';
 import { featureEnabled } from './feature-availability.mjs';
 import { tickerLogoUrl, logoConfigured, LOGO_ATTRIBUTION_REQUIRED } from './logo-source.mjs';
 
@@ -757,7 +758,7 @@ export function SymbolSearch({ mobile = false, onNavigate }) {
     // clipped off the end of the bar. It now gives ground first, down to 132px — still wide enough
     // to type a symbol and read it back — and only then do links move into More.
     <form onSubmit={submit} style={{ position: "relative", display: "flex", alignItems: "center",
-      height: 32,
+      height: mobile ? 44 : 32,
       ...(mobile ? { width: "100%" } : { flex: "0 1 210px", minWidth: 132, maxWidth: 210 }),
       background: "#FFFFFF", borderRadius: 999,
       border: `1px solid ${focused ? "#1E5C38" : "rgba(0,0,0,0.08)"}` }}>
@@ -776,7 +777,7 @@ export function SymbolSearch({ mobile = false, onNavigate }) {
         aria-label="Search ticker symbol" placeholder={mobile ? "Ticker, company, or /ES…" : "Search ticker…"}
         className="cp-nav-search-input"
         style={{ width: "100%", height: "100%", background: "transparent", border: "none", outline: "none",
-          color: "#1A1A1A", fontFamily: "'DM Sans',sans-serif", fontSize: 14, letterSpacing: "0.5px",
+          color: "#1A1A1A", fontFamily: "'DM Sans',sans-serif", fontSize: mobile ? 16 : 14, letterSpacing: "0.5px",
           padding: "0 14px 0 36px", borderRadius: 999, minWidth: 0 }} />
 
       {showDrop && (
@@ -971,7 +972,7 @@ export function NotificationBell() {
     : '/feed';
 
   return (
-    <div style={{ position: 'relative', display: 'inline-flex' }}>
+    <div className="cp-nav-notifications" style={{ position: 'relative', display: 'inline-flex' }}>
       <button onClick={toggle} aria-label="Notifications"
         style={{ position: 'relative', background: 'transparent', border: 'none', cursor: 'pointer', color: '#fff', padding: '4px 6px', lineHeight: 0, display: 'inline-flex' }}>
         <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -988,7 +989,7 @@ export function NotificationBell() {
       {open && (
         <>
           <div onClick={() => setOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 200 }} />
-          <div style={{ position: 'absolute', top: '135%', right: 0, width: 320, maxHeight: 420, overflowY: 'auto',
+          <div className="cp-notification-panel" style={{ position: 'absolute', top: '135%', right: 0, width: 320, maxHeight: 420, overflowY: 'auto',
             background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, boxShadow: '0 8px 24px rgba(0,0,0,0.18)', zIndex: 201 }}>
             {alerts.length > 0 && (
               <>
@@ -1161,6 +1162,20 @@ export function TopNav({ active }) {
    */
   const MENU_ONLY = ["Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
   const [menuOpen, setMenuOpen] = useState(false);
+  const burgerRef = useRef(null);
+  const openSearch = () => {
+    setMenuOpen(true);
+    requestAnimationFrame(() => document.querySelector('#cp-mobile-menu input[aria-label="Search ticker symbol"]')?.focus());
+  };
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = e => { if (e.key === 'Escape') { setMenuOpen(false); burgerRef.current?.focus(); } };
+    const mq = window.matchMedia('(max-width: 860px)');
+    const onResize = () => { if (!mq.matches) setMenuOpen(false); };
+    document.addEventListener('keydown', onKey);
+    mq.addEventListener('change', onResize);
+    return () => { document.removeEventListener('keydown', onKey); mq.removeEventListener('change', onResize); };
+  }, [menuOpen]);
   const [moreOpen, setMoreOpen] = useState(false);
   // Where the fixed-position panel goes, measured from the button when it opens. Fixed coordinates
   // are viewport coordinates, so they cannot be expressed in CSS relative to the trigger.
@@ -1243,7 +1258,7 @@ export function TopNav({ active }) {
       justifyContent:"space-between", padding:"0 24px", position:"sticky", top:0, zIndex:100,
       fontFamily:"'DM Sans',sans-serif",
       borderBottom:"1px solid rgba(255,255,255,0.15)"}}>
-      <a href="/" style={{textDecoration:"none"}}><Logo dark/></a>
+      <a className="cp-nav-logo" href="/" style={{textDecoration:"none"}}><Logo dark/></a>
 
       {/* Desktop links — hidden ≤860px via .cp-nav-links, and beyond that width the count is
           decided by the CONTAINER, so opening a dock moves items into More instead of clipping.
@@ -1361,6 +1376,7 @@ export function TopNav({ active }) {
             it was 100/60/30px PAST the right edge and the menu could not be opened at all — and at
             320 "Start Free" itself rendered as "Star". Dropping them below 430 is what gives the
             burger its space back; nothing is lost, because the menu carries both. */}
+        <SignedIn><NotificationBell/></SignedIn>
         <span className="cp-nav-auth" style={{display:"contents"}}>
         {!isSignedIn && <>
           <TickerAuthLink href="/sign-in" style={{background:"transparent", border:"1px solid rgba(255,255,255,0.4)",
@@ -1382,7 +1398,6 @@ export function TopNav({ active }) {
         </>}
         <SignedIn>
           {/* Watchlist lives in the right-edge WatchlistDock now (desktop); still in the mobile menu. */}
-          <NotificationBell/>
           {/* ⚠️ THE NATIVE MENU REPLACES CLERK'S PREBUILT DROPDOWN, NOT CLERK. Authentication, the
               session, sign-out and account security remain Clerk's; /account is still Clerk's own
               hosted UserProfile. What goes is the generic white card carrying "Secured by Clerk"
@@ -1392,9 +1407,13 @@ export function TopNav({ active }) {
         </SignedIn>
         </span>
 
+        <button type="button" className="cp-nav-mobile-search" onClick={openSearch} aria-label="Open ticker search"
+          style={{background:"transparent", color:"#fff", border:"none", padding:0, flexShrink:0, alignItems:"center", justifyContent:"center"}}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="M15 15l5 5"/></svg>
+        </button>
         {/* Hamburger — shown ≤860px via .cp-nav-burger. 44x38 rather than 36x30: it is the ONLY way
             to reach navigation on a phone, so it is the last control that should be hard to hit. */}
-        <button className="cp-nav-burger" onClick={() => setMenuOpen(o => !o)} aria-label="Menu"
+        <button ref={burgerRef} className="cp-nav-burger" onClick={() => setMenuOpen(o => !o)} aria-label="Menu"
           aria-expanded={menuOpen} aria-controls="cp-mobile-menu"
           style={{background:"transparent", border:"1px solid rgba(255,255,255,0.4)", color:"#fff",
             borderRadius:5, width:44, height:38, alignItems:"center", justifyContent:"center",
@@ -1409,7 +1428,7 @@ export function TopNav({ active }) {
           flexDirection:"column", background:C.navBg, borderBottom:"1px solid rgba(255,255,255,0.15)",
           boxShadow:"0 8px 16px rgba(0,0,0,0.25)",
           // The menu can outgrow a short landscape phone, so it scrolls rather than running off.
-          maxHeight:"calc(100vh - 50px)", overflowY:"auto"}}>
+          maxHeight:"calc(100dvh - 50px - env(safe-area-inset-bottom, 0px))", overflowY:"auto", overscrollBehavior:"contain"}}>
           <div style={{padding:"11px 24px", borderBottom:"1px solid rgba(255,255,255,0.1)"}}>
             <SymbolSearch mobile onNavigate={() => setMenuOpen(false)} />
           </div>
@@ -1433,6 +1452,11 @@ export function TopNav({ active }) {
               </TickerAuthLink>
             </div>
           </>}
+          <button type="button" className="cp-mobile-tape-launch" onClick={() => { setMenuOpen(false); window.dispatchEvent(new Event(OPEN_MOBILE_TAPE_EVENT)); }}
+            style={{minHeight:44, textAlign:"left", fontSize:14, color:"#fff", background:"transparent", border:0,
+              borderBottom:"1px solid rgba(255,255,255,0.1)", padding:"11px 24px", cursor:"pointer"}}>
+            Tape (via X)
+          </button>
           {[...links, ...MENU_ONLY].map(l => (
             <a key={l} href={hrefFor(l)} onClick={() => setMenuOpen(false)}
               style={{fontSize:14, color:linkColor(l), fontWeight: active === l ? 600 : 400,

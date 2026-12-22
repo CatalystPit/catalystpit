@@ -51,6 +51,7 @@ export const DOCK_PANEL_W = 330;
 export const DOCK_MOBILE_Q = '(max-width: 860px)';
 
 export const TAPE_PREF_KEY = 'cp_tape_open';
+export const OPEN_MOBILE_TAPE_EVENT = 'cp:open-mobile-tape';
 export const PIT_PREF_KEY = 'cp_pit_open';
 export const WATCH_PREF_KEY = 'cp_watch_open';
 

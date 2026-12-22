@@ -223,7 +223,7 @@ export default function PrivacyClient() {
 const subhead = { fontFamily: "'DM Sans',sans-serif", fontSize: 15, fontWeight: 600, color: C.ink, margin: "20px 0 10px" };
 const list = { margin: "12px 0", paddingLeft: 24, fontSize: 14, lineHeight: 1.7, color: C.text };
 const listInner = { margin: "8px 0", paddingLeft: 22, fontSize: 14, lineHeight: 1.6, color: C.muted };
-const linkStyle = { color: C.green, textDecoration: "none", fontWeight: 500 };
+const linkStyle = { color: C.green, textDecoration: "none", fontWeight: 500, overflowWrap: "anywhere" };
 
 function Section({ title, children }) {
   return (

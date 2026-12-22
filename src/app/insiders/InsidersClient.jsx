@@ -256,7 +256,7 @@ function MarketPulse({ data, window, onWindow }) {
         <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700, color: C.dim, letterSpacing: '0.8px' }}>INSIDER MARKET PULSE <span style={{ fontWeight: 400, color: C.muted }}>· open-market only</span></div>
         <WindowToggle value={window} onChange={onWindow} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(148px, 1fr))', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(148px, 100%), 1fr))', gap: 10 }}>
         {cards.map((c, i) => (
           <div key={i} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px' }}>
             <div style={{ fontSize: 9, color: C.dim, letterSpacing: '0.5px', marginBottom: 4 }}>{c.l}</div>
@@ -650,7 +650,7 @@ function NotableActivity({ data, window, onWindow, onPick }) {
         <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700, color: C.dim, letterSpacing: '0.8px' }}>NOTABLE INSIDER ACTIVITY</div>
         <WindowToggle value={window} onChange={onWindow} />
       </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 10 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(210px, 100%), 1fr))', gap: 10 }}>
         {items.map((it, i) => (
           <button key={i} onClick={() => onPick(it.x.ticker)} className="card-hov" style={{ textAlign: 'left', background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px', cursor: 'pointer' }}>
             <div style={{ fontSize: 9, color: C.dim, letterSpacing: '0.5px', marginBottom: 5 }}>{it.l}</div>
@@ -865,7 +865,7 @@ function InsiderDirectory({ d }) {
     </li>
   );
   const List = ({ heading, blurb, rows, note }) => (
-    <div style={{ flex: '1 1 320px', minWidth: 280 }}>
+    <div style={{ flex: '1 1 320px', minWidth: 'min(280px, 100%)' }}>
       <h3 style={{ fontSize: 12, fontWeight: 700, color: C.ink, margin: '0 0 2px', letterSpacing: '0.2px' }}>{heading}</h3>
       <div style={{ fontSize: 11, color: C.muted, fontWeight: 300, marginBottom: 6 }}>{blurb}</div>
       <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -1451,7 +1451,7 @@ export default function InsidersClient({ initialData = null, directory = null })
           ))}
         </div>
 
-        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(150px, 1fr))",gap:10}}>
+        <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(min(150px, 100%), 1fr))",gap:10}}>
           {CATEGORIES.map(cat => {
             const active = !searching && activeView === cat.key;
             return (
