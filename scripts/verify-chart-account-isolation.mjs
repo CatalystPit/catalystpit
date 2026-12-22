@@ -250,11 +250,11 @@ sec('⚠️ EVERY CHART STORE GOES THROUGH THE SCOPE');
   // ⚠️ THE SECOND HALF OF THE BUG. Loaders keyed on mount alone kept serving the previous
   // account's state through React even once the keys were namespaced.
   for (const loader of ['loadToolDefaults', 'loadVisibility']) {
-    const re = new RegExp(loader + '\\(\\)\\); \\}, \\[scope\\]');
+    const re = new RegExp(loader + (loader === 'loadToolDefaults' ? '\\(preferenceSlot\\)' : '\\(\\)') + '\\); \\}, \\[scope\\]');
     check(`${loader} reloads when the account changes`, re.test(chart));
   }
   check('indicators and view reload on the account, not on mount',
-    /setActive\(loadIndicators\(\)\);\s*\n\s*setView\(loadView\(\)\);\s*\n\s*\}, \[scope\]\)/.test(chart));
+    /setActive\(loadIndicators\(preferenceSlot\)\);\s*\n\s*setView\(loadView\(preferenceSlot\)\);\s*\n\s*\}, \[scope\]\)/.test(chart));
   check('drawings depend on BOTH the symbol and the account', /\}, \[sym, scope\]\)/.test(chart));
   check('⚠️ no loader is keyed on mount alone any more',
     !/loadIndicators\(\)\); setView\(loadView\(\)\); \}, \[\]\)/.test(chart));

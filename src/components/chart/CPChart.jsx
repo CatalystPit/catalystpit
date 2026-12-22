@@ -6,7 +6,7 @@ import { useTheme, useRealtimeQuotes, isRealtimeQuote } from '../../lib/cp-share
 import {
   DEFAULT_TIMEFRAME, timeframe, timeframesByGroup, unavailableReason, isIntraday,
   supportsExtendedHours, barsUrl, normalizeBars, refreshIntervalMs, diffBars, isValidSymbol, initialBarsFor,
-  sessionKeyFor,
+  sessionKeyFor, isPublicDailyBarsUrl,
 } from '../../lib/chart/chart-source.mjs';
 import { chartOptions, palette, indicatorColor, CHART_ATTRIBUTION, CHART_ATTRIBUTION_HREF } from '../../lib/chart/chart-theme.mjs';
 import { createSessionShading } from '../../lib/chart/session-shading.mjs';
@@ -31,14 +31,17 @@ const PAYLOAD_MAX = 8;
 const payloadCache = new Map();   // url -> { at, json }
 
 async function fetchPayload(url, { fresh = false } = {}) {
-  if (!fresh) {
+  // Daily history is identical for every access tier. Intraday history is not: never reuse a
+  // prior authenticated payload after a sign-out or entitlement change.
+  const publicDaily = isPublicDailyBarsUrl(url);
+  if (publicDaily && !fresh) {
     const hit = payloadCache.get(url);
     if (hit && Date.now() - hit.at < PAYLOAD_TTL_MS) return hit.json;
   }
-  const r = await fetch(url);
+  const r = await fetch(url, { cache: 'no-store' });
   const json = await r.json();
   // A failed or empty payload is not worth remembering; caching it would pin the error for a while.
-  if (json && !json.error) {
+  if (publicDaily && r.ok && json && !json.error) {
     payloadCache.set(url, { at: Date.now(), json });
     if (payloadCache.size > PAYLOAD_MAX) payloadCache.delete(payloadCache.keys().next().value);
   }
@@ -205,9 +208,14 @@ export default function CPChart({
   // reader's own saved settings are used exactly as before.
   initialShared = null,
   onDailyResearch = null, // optional ticker-page snapshot, same completed 1D bars
+  preferenceSlot = null, // immutable per mounted workspace panel; original ticker preference keys otherwise
+  refreshEnabled = true, // only the selected workspace panel polls; regular ticker behavior unchanged
+  onTimeframeChange = null,
+
 }) {
   const theme = useTheme();
   const [tf, setTf] = useState(initialTimeframe);
+  useEffect(() => { onTimeframeChange?.(tf); }, [tf, onTimeframeChange]);
 
   /**
    * THE SYMBOL THIS PANEL IS SHOWING.
@@ -288,6 +296,9 @@ export default function CPChart({
   // defaults; the moment it resolves, everything reloads under the right namespace.
   const { isLoaded: authLoaded, user } = useUser();
   const [scope, setScope] = useState(() => currentChartScope());
+  const requestScope = !authLoaded ? null : (user?.id ? 'u:' + user.id : 'anon');
+  const requestScopeRef = useRef(requestScope);
+  requestScopeRef.current = requestScope;
   useEffect(() => {
     const { scope: next, changed } = setChartScope(user?.id ?? null, { resolved: authLoaded });
     if (changed || next !== scope) setScope(next);
@@ -295,7 +306,7 @@ export default function CPChart({
 
   const [toolDefaults, setToolDefaults] = useState({});
   // ⚠️ KEYED ON SCOPE, NOT ON MOUNT. Same for every loader below it.
-  useEffect(() => { setToolDefaults(loadToolDefaults()); }, [scope]);
+  useEffect(() => { setToolDefaults(loadToolDefaults(preferenceSlot)); }, [scope]);
   // Saved selections are read once on mount rather than at module scope: localStorage does not exist
   // during server rendering, and reading it in the initial state would make the first client render
   // disagree with the server's.
@@ -472,8 +483,8 @@ export default function CPChart({
   // though the component never unmounted.
   useEffect(() => {
     if (!scope) { setActive(DEFAULT_ACTIVE.map((d) => ({ ...d }))); setView({ ...DEFAULT_VIEW }); return; }
-    setActive(loadIndicators());
-    setView(loadView());
+    setActive(loadIndicators(preferenceSlot));
+    setView(loadView(preferenceSlot));
   }, [scope]);
 
   // DRAWINGS ARE PER SYMBOL: reloaded whenever the symbol changes, and the selection is dropped
@@ -482,7 +493,7 @@ export default function CPChart({
   // symbol; changing either has to reload, and an account change must not leave the outgoing
   // user's shapes on screen.
   useEffect(() => {
-    setDrawings(scope ? loadDrawings(sym) : []);
+    setDrawings(scope ? loadDrawings(sym, preferenceSlot) : []);
     setSelectedIds([]);
     setActiveTool(null);
     // THE HISTORY IS PER SYMBOL. Undoing into a stack of another symbol's drawings would paste them
@@ -514,7 +525,7 @@ export default function CPChart({
   const drawingsDirty = useRef(false);
   useEffect(() => {
     if (!drawingsDirty.current) return;
-    saveDrawings(sym, drawings);
+    saveDrawings(sym, drawings, preferenceSlot);
   }, [drawings, sym]);
 
   /**
@@ -747,7 +758,7 @@ export default function CPChart({
   const viewDirty = useRef(false);
   useEffect(() => {
     if (!viewDirty.current) return;
-    saveView(view);
+    saveView(view, preferenceSlot);
   }, [view]);
   const patchView = useCallback((next) => { viewDirty.current = true; setView((v) => ({ ...v, ...next })); }, []);
 
@@ -797,7 +808,7 @@ export default function CPChart({
       if (activeTool) {
         setToolDefaults((prevMap) => {
           const map = rememberToolDefaults(prevMap, { type: activeTool, style: next });
-          saveToolDefaults(map);
+          saveToolDefaults(map, preferenceSlot);
           return map;
         });
       }
@@ -928,7 +939,7 @@ export default function CPChart({
   const persisted = useRef(false);
   useEffect(() => {
     if (!persisted.current) { if (active.length) persisted.current = true; return; }
-    saveIndicators(active);
+    saveIndicators(active, preferenceSlot);
   }, [active]);
 
   // ── draw the cached bars in the currently selected shape ──
@@ -1656,9 +1667,34 @@ export default function CPChart({
    *  about answering for the SAME security — the race the comment below describes. */
   const forSymEarly = (s) => s;
   const loadSequence = useRef(0);
+  // No authenticated series can survive an account transition in a still-mounted chart.
+  const clearForAccountChange = useRef(draw);
+  clearForAccountChange.current = draw;
+  useEffect(() => {
+    ++loadSequence.current;
+    if (barsRef.current.length || compareBarsRef.current.size) {
+      barsRef.current = []; barsSymRef.current = null; barIndexRef.current = new Map();
+      compareBarsRef.current = new Map(); setCompareRows([]);
+      setTail(null); setCursor(null); setMeta(null); setGate(null); setStatus('loading');
+      clearForAccountChange.current();
+    }
+  }, [requestScope]);
 
   // ── load bars for the current symbol + timeframe ──
   const load = useCallback(async ({ incremental = false } = {}) => {
+    if (scope !== requestScope) return;
+    // Completed-session candles are public for every tier. If Clerk is unreachable, retain
+    // public research without reading account preferences or requesting entitled intraday data.
+    if (!requestScope && isIntraday(tf)) {
+      ++loadSequence.current;
+      barsRef.current = []; barsSymRef.current = null; barIndexRef.current = new Map();
+      compareBarsRef.current = new Map(); setCompareRows([]);
+      setTail(null); setCursor(null); setMeta(null);
+      setGate({reason: 'Account status is unavailable. Daily history remains available.', allowed: ['1D']});
+      setStatus('gated'); onDailyResearch?.(null); draw();
+      return;
+    }
+    const forScope = requestScope;
     const sequence = ++loadSequence.current;
     if (!incremental) onDailyResearch?.(null);
     if (!isValidSymbol(sym)) { setStatus('error'); return; }
@@ -1676,11 +1712,13 @@ export default function CPChart({
     // describes — twenty seconds intraday — so this can only short-circuit a series that is still
     // current. Anything older falls through to the fetch below exactly as before. A refresh is
     // still issued either way; what the cache removes is the BLANK, not the update.
-    const cached = !incremental ? getBars(cacheKey) : null;
+    // Normalized bars must follow the same boundary as the payload cache: only public daily
+    // history may be reused, and a live overlay must never mutate the shared cache.
+    const cached = !incremental && !isIntraday(tf) ? getBars(cacheKey) : null;
     if (cached) {
       setMeta(cached.meta);
       kindRef.current = cached.meta.kind;
-      barsRef.current = cached.bars;
+      barsRef.current = cached.bars.map(b => ({ ...b }));
       barsSymRef.current = forSymEarly(sym);
       barIndexRef.current = new Map(cached.bars.map((b, i) => [b.time, i]));
       shadingRef.current?.setBars(cached.bars);
@@ -1702,7 +1740,7 @@ export default function CPChart({
     const forSym = sym;
     try {
       const json = await fetchPayload(url, { fresh: incremental });
-      if (sequence !== loadSequence.current || forSym !== symRef.current || tf !== tfRef.current) return; // never publish another symbol/interval
+      if (sequence !== loadSequence.current || forScope !== requestScopeRef.current || forSym !== symRef.current || tf !== tfRef.current) return; // never publish another symbol/interval
       // THE ENTITLEMENT REFUSAL, READ RATHER THAN SWALLOWED. See the note on `gate` above.
       if (json?.error === 'sign_in_required') {
         setGate({ reason: json.reason ?? null, allowed: Array.isArray(json.allowedIntervals) ? json.allowedIntervals : [] });
@@ -1735,7 +1773,7 @@ export default function CPChart({
       barIndexRef.current = new Map(bars.map((b, i) => [b.time, i]));
       // Bounded and short-lived — see chart-bar-cache for why both of those matter in a tab that
       // stays open all day.
-      putBars(cacheKey, bars, m);
+      if (m.kind === 'daily') putBars(cacheKey, bars.map(b => ({ ...b })), m);
       // ⚠️ THE INCREMENTAL PATH MUST FEED THE PRIMITIVE TOO. An append that only went to the price
       // series would leave the shading describing the previous refresh's bars, so the band would
       // stop short of the live edge and creep further behind on every poll.
@@ -1762,11 +1800,11 @@ export default function CPChart({
       if (onDailyResearch && tf === '1D') onDailyResearch(buildDailyResearch(bars, m, sym));
       if (onSymbolResolved) onSymbolResolved(sym);
     } catch {
-      if (sequence !== loadSequence.current || forSym !== symRef.current || tf !== tfRef.current) return;
+      if (sequence !== loadSequence.current || forScope !== requestScopeRef.current || forSym !== symRef.current || tf !== tfRef.current) return;
       setStatus('error');
       onDailyResearch?.(null);
     }
-  }, [sym, tf, extended, draw, onSymbolResolved, onDailyResearch]);
+  }, [sym, tf, extended, draw, onSymbolResolved, onDailyResearch, scope, requestScope]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1781,6 +1819,7 @@ export default function CPChart({
   // ⚠️ AND A FAILED SYMBOL IS NOT A FAILED CHART. Each fetch settles independently; one 404 costs
   // its own line and its own legend row, with the reason, and leaves the base series untouched.
   useEffect(() => {
+    if (scope !== requestScope || (!requestScope && isIntraday(tf))) return undefined;
     if (!compare.length) {
       if (compareBarsRef.current.size) { compareBarsRef.current = new Map(); draw(); }
       setCompareRows([]);
@@ -1799,12 +1838,12 @@ export default function CPChart({
         } catch { next.set(cs, []); }
       }));
       // The base may have changed while these were in flight; a comparison belongs to one base.
-      if (!alive || forSym !== symRef.current) return;
+      if (!alive || requestScope !== requestScopeRef.current || forSym !== symRef.current) return;
       compareBarsRef.current = next;
       draw();
     })();
     return () => { alive = false; };
-  }, [compare, sym, tf, extended, draw]);
+  }, [compare, sym, tf, extended, draw, scope, requestScope]);
 
   // The indicator set, its settings, or the theme changed: recompute and redraw. Bars are already in
   // memory, so this never refetches.
@@ -1833,10 +1872,10 @@ export default function CPChart({
   // entitlement (measured at 0.17%–0.40% of the tape), so the bar keeps whatever volume its
   // source gave it. A live candle whose price is current and whose volume is not is honest; one
   // with a volume number assembled from venue prints is not.
-  const { quotes: liveQuotes, stale: liveStale } = useRealtimeQuotes(sym ? [sym] : []);
+  const { quotes: liveQuotes, stale: liveStale } = useRealtimeQuotes(refreshEnabled && requestScope && scope === requestScope && sym && (!preferenceSlot || isIntraday(tf)) ? [sym] : []);
   const liveQuote = liveQuotes?.[String(sym || '').toUpperCase()];
   // Realtime is the SERVER's verdict, never inferred from the number moving.
-  const liveIsRealtime = isRealtimeQuote(liveQuote) && !liveStale;
+  const liveIsRealtime = refreshEnabled && requestScope && scope === requestScope && (!preferenceSlot || isIntraday(tf)) && isRealtimeQuote(liveQuote) && !liveStale;
   const livePrice = liveIsRealtime && Number.isFinite(Number(liveQuote?.price)) ? Number(liveQuote.price) : null;
 
   useEffect(() => {
@@ -1877,6 +1916,7 @@ export default function CPChart({
 
   // ── polling refresh. There is no stream to subscribe to; see REALTIME in chart-source.mjs ──
   useEffect(() => {
+    if (!refreshEnabled) return undefined;
     const ms = refreshIntervalMs(tf);
     if (!ms) return undefined;
     const id = setInterval(() => {
@@ -1884,7 +1924,7 @@ export default function CPChart({
       load({ incremental: true });
     }, ms);
     return () => clearInterval(id);
-  }, [tf, load]);
+  }, [tf, load, refreshEnabled]);
 
   // ── ⚠️ THE SOCIAL SHARE CARD, DEFINED HERE AND NOT BESIDE exportPng ───────────────────────────
   //
@@ -2803,7 +2843,7 @@ export default function CPChart({
         onChange={(next) => {
           updateDrawings((ds) => ds.map((d) => (d.id === next.id ? next : d)), `settings:${next.id}`);
           // The settings a user just chose become that tool's defaults, so the next one starts here.
-          setToolDefaults((prev) => { const map = rememberToolDefaults(prev, next); saveToolDefaults(map); return map; });
+          setToolDefaults((prev) => { const map = rememberToolDefaults(prev, next); saveToolDefaults(map, preferenceSlot); return map; });
         }}
       />
 

@@ -74,6 +74,13 @@ export default {};
 const TARGETS = [
   { file: 'src/components/chart/CPChart.jsx', props: { symbol: 'SPY', initialTimeframe: '1D', transparent: true } },
   { file: 'src/components/chart/TickerPriceChart.jsx', props: { symbol: 'SPY' } },
+  { file: 'src/app/charts/ChartsWorkspace.jsx', props: {}, assert:(html,check)=>{
+    check('Chart workspace exposes bounded layouts and saved-template controls',html.includes('Chart workspace')&&html.includes('2 charts')&&html.includes('4 charts')&&html.includes('Save layout'));
+  }},
+  { file: 'src/app/compare/StockComparison.jsx', props: {}, assert:(html,check)=>{
+    check('Comparison has a usable entry form without fabricated initial results',html.includes('Stock comparison')&&html.includes('Compare stocks')&&html.includes('Ticker symbols to compare'));
+  }},
+
   { file: 'src/components/research/DailyTechnicalResearch.jsx', props: { symbol: 'AAPL', snapshot: {
       symbol: 'AAPL', available: true, asOf: '2024-09-27', stale: false, close: 100, bars: 252,
       sma: { 20: {value: 95,distance: 5.263}, 50: null, 200: null }, rsi: 52,

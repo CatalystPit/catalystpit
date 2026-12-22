@@ -342,6 +342,11 @@ export function barsUrl(symbol, timeframeId, { session = 'regular', range = null
   return `/api/chart-daily?${q}`;
 }
 
+// Keep the chart's public/entitled cache boundary at the same adapter that owns endpoint URLs.
+export function isPublicDailyBarsUrl(url) {
+  return typeof url === 'string' && url.startsWith('/api/chart-daily?');
+}
+
 // Number(null) is 0 and Number('') is 0, both finite — so a bare Number() check turns a MISSING
 // price into a real one at zero, and a missing volume into "no volume traded". Absence is checked
 // before conversion for exactly that reason.

@@ -18,7 +18,8 @@ const VERSION = 1;
 // Clerk has not resolved an identity yet, and null means NO STORAGE: reads fall back to defaults
 // and writes are dropped. There is deliberately no path back to the unscoped key — see
 // chart-scope.mjs for why a fallback is the original account-leak bug in disguise.
-const k = () => chartScopeKey(KEY);
+const k = (slot = null) => slot == null ? chartScopeKey(KEY)
+  : /^workspace-[1-4]$/.test(slot) ? chartScopeKey(KEY + ':' + slot) : null;
 
 export const MAX_PER_SYMBOL = 120;
 export const MAX_SYMBOLS = 40;
@@ -26,10 +27,10 @@ export const MAX_SYMBOLS = 40;
 const isBrowser = () => typeof window !== 'undefined' && !!window.localStorage;
 const norm = (s) => String(s || '').toUpperCase().trim();
 
-function readAll() {
+function readAll(slot = null) {
   if (!isBrowser()) return { v: VERSION, symbols: {}, order: [] };
   try {
-    const key = k();
+    const key = k(slot);
     if (!key) return { v: VERSION, symbols: {}, order: [] };
     const parsed = JSON.parse(window.localStorage.getItem(key) || 'null');
     if (!parsed || parsed.v !== VERSION || typeof parsed.symbols !== 'object' || parsed.symbols === null) {
@@ -41,9 +42,9 @@ function readAll() {
   }
 }
 
-function writeAll(state) {
+function writeAll(state, slot = null) {
   if (!isBrowser()) return;
-  const key = k();
+  const key = k(slot);
   if (!key) return;   // identity unknown — dropping the write beats writing it to the wrong account
   try {
     window.localStorage.setItem(key, JSON.stringify(state));
@@ -60,10 +61,10 @@ function writeAll(state) {
 }
 
 /** Every drawing saved for one symbol, validated against the live tool registry. */
-export function loadDrawings(symbol) {
+export function loadDrawings(symbol, slot = null) {
   const sym = norm(symbol);
   if (!sym) return [];
-  const all = readAll();
+  const all = readAll(slot);
   const raw = Array.isArray(all.symbols[sym]) ? all.symbols[sym] : [];
   const out = [];
   for (const d of raw) {
@@ -74,10 +75,10 @@ export function loadDrawings(symbol) {
 }
 
 /** Replace the saved set for one symbol. An empty list removes the symbol rather than storing [].  */
-export function saveDrawings(symbol, drawings) {
+export function saveDrawings(symbol, drawings, slot = null) {
   const sym = norm(symbol);
   if (!sym || !isBrowser()) return;
-  const all = readAll();
+  const all = readAll(slot);
   const clean = [];
   for (const d of Array.isArray(drawings) ? drawings : []) {
     const c = coerceDrawing(d, clean);
@@ -96,7 +97,7 @@ export function saveDrawings(symbol, drawings) {
     const drop = all.order.shift();
     delete all.symbols[drop];
   }
-  writeAll(all);
+  writeAll(all, slot);
 }
 
 /** Forget one symbol's drawings — what "clear all" persists. */
