@@ -15,6 +15,7 @@ import { ensureDefaultList } from '../../../lib/watchlists';
 // copy slightly wrong is not a duplication smell but a licensing breach: these three levels are
 // the difference between a real-time print, a 15-minute delayed snapshot and a settled close.
 import { withPrices } from '../../../lib/market/priced-rows';
+import { withWorkspaceReference } from '../../../lib/market/workspace-reference';
 
 export const runtime = 'nodejs';
 export const maxDuration = 30;          // withPrices may fan out a bounded set of quote calls
@@ -103,7 +104,7 @@ export async function GET(request) {
     if (listId === null) return missingList();
     const list = await getList(userId, listId);
     const wantPrices = sp.get('prices') === '1';
-    const payload = wantPrices ? await withLastForm4(await withPrices(list)) : list;
+    const payload = wantPrices ? await withWorkspaceReference(await withLastForm4(await withPrices(list)),{snapshot:true}) : list;
     console.log(`[watchlist_api] GET user=${userId} count=${list.length}${wantPrices ? ' +prices' : ''}`);
     return Response.json(payload, { headers: NO_STORE });
   } catch (e) {
@@ -228,3 +229,4 @@ export async function DELETE(request) {
     return Response.json({ error: 'unavailable' }, { status: 500, headers: NO_STORE });
   }
 }
+

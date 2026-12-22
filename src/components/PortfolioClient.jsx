@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState, useRef } from 'react';
+import {useAuth} from '@clerk/nextjs';
 import { C } from '../lib/cp-shared';
 import { money, pct, signedMoney, allocationBy } from '../lib/portfolio/portfolio-math.mjs';
 
@@ -19,6 +20,7 @@ import { money, pct, signedMoney, allocationBy } from '../lib/portfolio/portfoli
 
 import { sortNullable } from '../lib/research/research-workspace.mjs';
 import LocalResearchNotes from './LocalResearchNotes';
+import PortfolioAnalytics from './PortfolioAnalytics';
 
 const Tile = ({ label, value, sub, tone }) => (
   <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px', minWidth: 0 }}>
@@ -31,6 +33,10 @@ const Tile = ({ label, value, sub, tone }) => (
 const toneFor = (n) => (n == null ? C.ink : n > 0 ? C.green : n < 0 ? '#c0392b' : C.ink);
 
 export default function PortfolioClient() {
+  const {userId}=useAuth();
+  return <PortfolioAccount key={userId||"unresolved"}/>;
+}
+function PortfolioAccount() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -230,6 +236,7 @@ export default function PortfolioClient() {
         </div>
       </form>
 
+      {!loading&&selected&&rows.length>0&&<PortfolioAnalytics key={selected+':'+rows.map(r=>r.ticker+':'+r.shares).join(',')} rows={rows} portfolioId={selected}/>}
       {selected&&<LocalResearchNotes key={selected} scope="portfolio" id={selected}/>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
         <input aria-label="Filter holdings" placeholder="Filter holdings" value={query} onChange={e=>setQuery(e.target.value)} style={control}/>
@@ -354,3 +361,4 @@ export default function PortfolioClient() {
     </div>
   );
 }
+

@@ -186,7 +186,7 @@ console.log('— 9. formatting is where absence becomes visible —');
 console.log('— 10. the tier gate, and the freshness sentence —');
 {
   ok('a free reader gets a real portfolio', portfolioLimitFor('free') === MAX_PORTFOLIOS_FREE && MAX_PORTFOLIOS_FREE >= 1);
-  ok('Pro gets several', portfolioLimitFor('pro') === MAX_PORTFOLIOS_PRO && MAX_PORTFOLIOS_PRO > MAX_PORTFOLIOS_FREE);
+  ok('Pro has the same portfolio capacity as free (ad-free only)', portfolioLimitFor('pro') === MAX_PORTFOLIOS_PRO && MAX_PORTFOLIOS_PRO === MAX_PORTFOLIOS_FREE);
   ok('elite is at least Pro', portfolioLimitFor('elite') >= MAX_PORTFOLIOS_PRO);
   ok('an unknown tier is treated as free', portfolioLimitFor(undefined) === MAX_PORTFOLIOS_FREE);
 
@@ -207,3 +207,4 @@ console.log('— 10. the tier gate, and the freshness sentence —');
 
 console.log(`\n${pass} passed, ${fail} failed${MUT ? `  (mutation: ${MUT})` : ''}`);
 process.exit(fail ? 1 : 0);
+

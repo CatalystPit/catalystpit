@@ -143,6 +143,8 @@ const CHECKS = [
     label: 'Exact off-board identities, safe sign-in destinations and preview authentication navigation', script: 'verify-market-identity-auth.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'research-workspace',
     label: 'Exact ratio inputs, archived observation arithmetic, list ownership, portfolio grouping and news filters', script: 'verify-research-workspace.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'earnings-portfolio-watchlist',
+    label: 'Reporting-date truth, account-scoped watchlist preferences and complete hypothetical portfolio history', script: 'verify-earnings-portfolio-watchlist.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'ticker-research-history',
     label: 'exact-period statements, source links, technical calculations and SEC cache guards', script: 'verify-ticker-research-history.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'charting-and-comparison',
@@ -357,6 +359,7 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
 
 
