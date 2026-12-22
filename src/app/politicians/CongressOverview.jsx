@@ -123,7 +123,7 @@ export default function CongressOverview({ onSelectTicker, selectedTicker, initi
 
   return (
     <div style={{ display: 'grid', gap: 12, marginBottom: 18,
-      gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))' }}>
+      gridTemplateColumns: 'repeat(auto-fit, minmax(min(310px, 100%), 1fr))' }}>
 
       {/* ── Best 30-Day Record ─────────────────────────────────────────── */}
       <div style={panel}>

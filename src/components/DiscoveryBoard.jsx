@@ -81,7 +81,7 @@ function Panel({ title, href, rows, cols, note, id, empty = 'No rows today.' }) 
   // ⚠️ scrollMarginTop KEEPS THE HEADING CLEAR OF THE STICKY NAV: without it an in-page jump scrolls
   // the title under TopNav and the reader lands on an unlabelled table.
   return (
-    <section id={id} style={{ scrollMarginTop: 76, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+    <section id={id} style={{ scrollMarginTop: 76, background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
       <header style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '7px 10px', borderBottom: `1px solid ${C.border}`, background: C.surface }}>
         <h2 style={{ margin: 0, fontSize: 13, fontWeight: 800, color: C.ink, letterSpacing: '-0.2px' }}>{title}</h2>
         <a href={href} style={{ marginLeft: 'auto', fontSize: 11, fontWeight: 700, color: C.green, textDecoration: 'none' }}>All →</a>
@@ -323,7 +323,7 @@ export default function DiscoveryBoard({ data, earnings = [], dividends = [], br
           ))}
         </nav>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 12, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: 12, alignItems: 'start' }}>
           {panels.map((p) => <Panel key={p.title} {...p} />)}
 
           <Panel

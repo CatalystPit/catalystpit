@@ -1499,8 +1499,8 @@ function TickerResearch({ symbol, ssr, insidersPage = false }) {
     padding: '0 10px 6px 0', borderBottom: `1px solid ${C.border}`, whiteSpace: 'nowrap' };
   const td = { fontSize: 13, color: C.ink, padding: '6px 10px 6px 0', borderBottom: `1px solid ${C.border}`,
     whiteSpace: 'nowrap' };
-  const row = { display: 'flex', gap: 12, padding: '5px 0', fontSize: 13, borderBottom: `1px solid ${C.border}` };
-  const dim = { color: C.muted, minWidth: 230 };
+  const row = { display: 'grid', gridTemplateColumns: 'minmax(0, min(230px, 48%)) minmax(0, 1fr)', gap: 12, padding: '5px 0', fontSize: 13, overflowWrap: 'anywhere', borderBottom: `1px solid ${C.border}` };
+  const dim = { color: C.muted, minWidth: 0 };
   // A signed percentage is coloured, and nothing else on this page is: the colour carries the sign,
   // which is already in the text, so a reader who cannot see it loses nothing.
   const sign = (v) => ({ color: v > 0 ? C.green : v < 0 ? C.red : C.ink, fontWeight: 600 });

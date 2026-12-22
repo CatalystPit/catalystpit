@@ -9,14 +9,14 @@
 //   (transform, so it floats OVER content and never reflows the page). Open/closed persists in
 //   localStorage. Once opened, XTape stays MOUNTED (slid off-screen when collapsed) so it keeps
 //   updating live.
-// Mobile (≤860px): a floating round button opens a full-screen sheet; XTape mounts lazily on first
+// Mobile (≤860px): the navigation menu opens a modal sheet; XTape mounts lazily on first
 //   open (don't auto-load the embed for mobile visitors who never open it).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import XTape from './XTape';
 import { C } from '../lib/cp-shared';
-import { DOCK_MOBILE_Q, DOCK_PANEL_W, TAPE_PREF_KEY, setShellVar } from '../lib/dock-shell.mjs';
+import { DOCK_MOBILE_Q, DOCK_PANEL_W, TAPE_PREF_KEY, OPEN_MOBILE_TAPE_EVENT, setShellVar } from '../lib/dock-shell.mjs';
 
 // ⚠️ IMPORTED, NOT DECLARED. The root layout resolves this dock's reserved width before first paint
 // so the shell's margin is painted rather than animated into place (lib/dock-shell.mjs explains the
@@ -36,25 +36,29 @@ export default function XTapeDock() {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // has XTape ever been mounted this session
   const [vh, setVh] = useState(700);
+  const dialogRef = useRef(null);
 
   useEffect(() => {
     setReady(true);
     const mq = window.matchMedia(MOBILE_Q);
-    const applyMq = () => setMobile(mq.matches);
+    const applyMq = () => {
+      setMobile(mq.matches);
+      let saved = null;
+      try { saved = localStorage.getItem(PREF_KEY); } catch { /* private mode */ }
+      // A desktop preference must never open a modal on a phone or overwrite that preference.
+      const isOpen = !mq.matches && (saved == null || saved === '1');
+      setOpen(isOpen);
+      if (isOpen) setMounted(true);
+    };
     applyMq();
     mq.addEventListener('change', applyMq);
-
-    // Restore preference; default open on desktop, closed on mobile.
-    let saved = null;
-    try { saved = localStorage.getItem(PREF_KEY); } catch { /* private mode */ }
-    const isOpen = saved == null ? !mq.matches : saved === '1';
-    setOpen(isOpen);
-    if (isOpen && !mq.matches) setMounted(true); // desktop + open → mount immediately; mobile stays lazy
+    const openFromMenu = () => { if (mq.matches) { setOpen(true); setMounted(true); } };
+    window.addEventListener(OPEN_MOBILE_TAPE_EVENT, openFromMenu);
 
     const setH = () => setVh(Math.max(360, window.innerHeight - 120));
     setH();
     window.addEventListener('resize', setH);
-    return () => { mq.removeEventListener('change', applyMq); window.removeEventListener('resize', setH); };
+    return () => { mq.removeEventListener('change', applyMq); window.removeEventListener('resize', setH); window.removeEventListener(OPEN_MOBILE_TAPE_EVENT, openFromMenu); };
   }, []);
 
   // Drive the app-shell push: reserve the panel's width on desktop when open, 0 otherwise
@@ -77,37 +81,38 @@ export default function XTapeDock() {
     const v = typeof next === 'boolean' ? next : !open;
     setOpen(v);
     if (v) setMounted(true);
-    try { localStorage.setItem(PREF_KEY, v ? '1' : '0'); } catch { /* ignore */ }
+    if (!mobile) { try { localStorage.setItem(PREF_KEY, v ? '1' : '0'); } catch { /* ignore */ } }
   };
 
-  if (!ready) return null;
-  if (onTerminal) return null;   // Terminal renders the Tape as a movable workspace panel
+  useEffect(() => {
+    if (!ready || !mobile || !open || onTerminal) return;
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    dialog.showModal();
+    const oldOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      if (dialog.open) dialog.close();
+      document.body.style.overflow = oldOverflow;
+      document.querySelector('.cp-nav-burger')?.focus();
+    };
+  }, [ready, mobile, open, onTerminal]);
 
-  // ── MOBILE: floating button + full-screen sheet (lazy mount) ──
+  if (!ready || onTerminal) return null;
+
+  // The reader opens the Tape deliberately from navigation; nothing floats over page content.
   if (mobile) {
-    return (
-      <>
-        <button onClick={() => toggle(true)} aria-label="Open the Tape"
-          style={{ position: 'fixed', left: 16, bottom: 'calc(16px + env(safe-area-inset-bottom, 0px))', zIndex: 60, width: 52, height: 52,
-            borderRadius: '50%', background: C.green, color: '#fff', border: 'none', cursor: 'pointer',
-            fontSize: 22, boxShadow: '0 4px 14px rgba(0,0,0,0.25)', display: open ? 'none' : 'flex',
-            alignItems: 'center', justifyContent: 'center' }}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
-            <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24h-6.66l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-          </svg>
-        </button>
-        {open && (
-          <div onClick={() => toggle(false)}
-            style={{ position: 'fixed', inset: 0, zIndex: 70, background: 'rgba(0,0,0,0.45)' }}>
-            <div onClick={(e) => e.stopPropagation()}
-              style={{ position: 'absolute', top: 0, left: 0, bottom: 0, width: 'min(92vw, 360px)',
-                background: C.bg, overflowY: 'auto', boxShadow: '8px 0 24px rgba(0,0,0,0.2)' }}>
-              <XTape height={vh} onClose={() => toggle(false)} />
-            </div>
-          </div>
-        )}
-      </>
-    );
+    return open ? (
+      <dialog ref={dialogRef} className="cp-mobile-tape" aria-label="Tape via X"
+        onCancel={(e) => { e.preventDefault(); toggle(false); }}
+        style={{ position: 'fixed', inset: 0, width: '100%', maxWidth: '420px',
+          height: '100dvh', maxHeight: '100dvh', margin: 0, padding: 'env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px)',
+          border: 0, background: C.bg, color: C.ink, overflowY: 'auto' }}
+        onClick={(e) => { if (e.target === e.currentTarget) toggle(false); }}>
+        <style>{'.cp-mobile-tape::backdrop{background:rgba(0,0,0,0.45)}'}</style>
+        <div><XTape height={vh} onClose={() => toggle(false)} /></div>
+      </dialog>
+    ) : null;
   }
 
   // ── DESKTOP: slim edge tab + sliding panel (kept mounted once opened) ──

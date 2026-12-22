@@ -285,12 +285,12 @@ function FilterControl({ def, val, onChange }) {
   const sel = { flex: '1 1 auto', minWidth: 0, height: 23, borderRadius: 4, padding: '0 3px', fontSize: 11, fontFamily: "'DM Sans',sans-serif", cursor: disabled ? 'default' : 'pointer', outline: 'none', border: `1px solid ${active ? C.green : C.border}`, background: active ? C.greenLight : C.white, color: active ? C.green : C.text, fontWeight: active ? 600 : 400 };
   const inp = { width: 58, height: 22, borderRadius: 4, border: `1px solid ${C.border}`, padding: '0 5px', fontSize: 11, outline: 'none' };
   return (
-    <div style={{ opacity: disabled ? 0.5 : 1, display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+    <div className="cp-screen-filter" style={{ opacity: disabled ? 0.5 : 1, display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0 }}>
+      <div className="cp-screen-filter-row" style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
         <span title={def.label} style={{ fontSize: 10.5, color: def.pit ? C.green : C.muted, fontWeight: def.pit ? 700 : 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', flex: '0 1 auto', maxWidth: '52%' }}>
           {def.pit && '◆'}{def.label}
         </span>
-        <select disabled={disabled} value={selVal} onChange={pick} style={sel}>
+        <select aria-label={def.label} disabled={disabled} value={selVal} onChange={pick} style={sel}>
           <option value="">Any</option>
           {opts.map((o, i) => <option key={i} value={i}>{o.label}</option>)}
           {isRange && <option value="custom">Custom…</option>}
@@ -299,9 +299,9 @@ function FilterControl({ def, val, onChange }) {
       </div>
       {showInputs && (
         <div style={{ display: 'flex', gap: 4, alignItems: 'center', paddingLeft: 2 }}>
-          <input type="number" placeholder="min" value={val?.min ?? ''} onChange={(e) => onChange({ ...(val || {}), min: e.target.value })} style={inp} />
+          <input aria-label={def.label + " minimum"} type="number" placeholder="min" value={val?.min ?? ''} onChange={(e) => onChange({ ...(val || {}), min: e.target.value })} style={inp} />
           <span style={{ color: C.dim, fontSize: 10 }}>–</span>
-          <input type="number" placeholder="max" value={val?.max ?? ''} onChange={(e) => onChange({ ...(val || {}), max: e.target.value })} style={inp} />
+          <input aria-label={def.label + " maximum"} type="number" placeholder="max" value={val?.max ?? ''} onChange={(e) => onChange({ ...(val || {}), max: e.target.value })} style={inp} />
         </div>
       )}
     </div>
@@ -593,7 +593,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
 
       {/* HEADER CONTROLS */}
       <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: '7px 20px' }}>
-        <div style={{ maxWidth: 1760, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div className="cp-screen-toolbar" style={{ maxWidth: 1760, margin: '0 auto', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {/* ⚠️ THIS WAS A <span> AND THE PAGE HAD NO h1 AT ALL. Measured on the build output: h1 = 0
               on an indexable page in our own sitemap, which had also been serving four words. Same
               text, same type treatment, same place in the layout — it is now the heading it already
@@ -608,7 +608,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               color: C.dim, border: `1px solid ${C.border2}`, borderRadius: 3, padding: '1px 6px', marginRight: 4 }}>
             COMPLETED SESSION
           </span>
-          <select onChange={(e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ''; }} style={selStyle} defaultValue="">
+          <select aria-label="Screener preset" onChange={(e) => { if (e.target.value) applyPreset(e.target.value); e.target.value = ''; }} style={selStyle} defaultValue="">
             <option value="">Presets…</option>
             {Object.keys(PRESETS).map((p) => <option key={p} value={p}>{p}</option>)}
           </select>
@@ -627,7 +627,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
           <a href={`/api/screener?${qs}&format=csv`} download style={{ ...selStyle, display: 'inline-flex', alignItems: 'center', textDecoration: 'none', color: C.ink }}
             title="Download these results as CSV (up to 1,000 rows)">{total > 1000 ? 'Export first 1,000' : 'Export CSV'}</a>
           <span style={{ fontSize: 10, color: C.dim }}>ORDER</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} style={selStyle}>
+          <select aria-label="Sort screener" value={sort} onChange={(e) => setSort(e.target.value)} style={selStyle}>
             <option value="ticker">Ticker</option>
             {Object.keys(COL).filter((k) => COL[k].sort).map((k) => <option key={k} value={COL[k].sort}>{COL[k].label}</option>)}
           </select>
@@ -705,7 +705,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               return (
                 <div key={cat} style={{ marginBottom: 8 }}>
                   {activeCat === 'All' && <div style={{ fontSize: 9.5, fontWeight: 700, color: C.dim, letterSpacing: '1px', margin: '2px 0 4px' }}>· {cat.toUpperCase()} ·</div>}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '4px 16px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(210px, 100%), 1fr))', gap: '4px 16px' }}>
                     {fs.map(([key, def]) => <FilterControl key={key} fkey={key} def={def} val={filters[key]} onChange={(v) => setFilter(key, v)} />)}
                   </div>
                 </div>
@@ -789,7 +789,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
                 rankLabel={COL[rank]?.label || 'Ticker'} formatRank={COL[rank]?.fmt || String}
                 onExplain={canExplain ? setEvidenceTicker : undefined} />
             : (
-          <div style={{ overflowX: 'auto' }}>
+          <div className="cp-screen-results" role="region" aria-label="Screener results; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: C.surface, borderBottom: `1px solid ${C.border}` }}>

@@ -144,20 +144,7 @@ function SessionPerformance({ perf }) {
         <span style={{fontSize:11,color:C.muted,alignSelf:'center'}}>Scroll table for all columns</span>
       </div>
       <div className="cp-market-scroll" role="region" aria-label="Sector performance; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <caption style={{ captionSide: 'bottom', textAlign: 'left', padding: '8px 16px 12px', fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
-            {/* ⚠️ THE METHODOLOGY IS VISIBLE, because a weighted return and a median return
-                disagreeing is the interesting case and a reader cannot judge it without knowing
-                which is which. Returns are between two completed regular-session closes from our
-                own licensed daily bars; nothing here is a last sale or a quote. */}
-            Capitalization-weighted and median returns across the {m.count.toLocaleString('en-US')} largest
-            US-listed securities, grouped by sector, measured between the two completed session closes
-            {perf.baselineDate ? <> ending <DateText value={perf.asOf} format={fmtDay} /> (baseline <DateText value={perf.baselineDate} format={fmtDay} />)</> : null}.
-            {' '}The weighted figure matches how the market itself moved; the median shows what a typical
-            constituent did. Where the two disagree, a few large names are carrying the sector.
-            {' '}<a href="/heatmap" style={{ color: C.green }}>The full sector board</a> carries every
-            constituent and the per-sector leaders.
-          </caption>
+        <table aria-describedby="cp-sector-methodology" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
               <TH>Sector</TH>
@@ -224,6 +211,19 @@ function SessionPerformance({ perf }) {
           </tfoot>
         </table>
       </div>
+      <div id="cp-sector-methodology" style={{textAlign: "left", padding: "8px 16px 12px", fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5}}>
+            {/* ⚠️ THE METHODOLOGY IS VISIBLE, because a weighted return and a median return
+                disagreeing is the interesting case and a reader cannot judge it without knowing
+                which is which. Returns are between two completed regular-session closes from our
+                own licensed daily bars; nothing here is a last sale or a quote. */}
+            Capitalization-weighted and median returns across the {m.count.toLocaleString('en-US')} largest
+            US-listed securities, grouped by sector, measured between the two completed session closes
+            {perf.baselineDate ? <> ending <DateText value={perf.asOf} format={fmtDay} /> (baseline <DateText value={perf.baselineDate} format={fmtDay} />)</> : null}.
+            {' '}The weighted figure matches how the market itself moved; the median shows what a typical
+            constituent did. Where the two disagree, a few large names are carrying the sector.
+            {' '}<a href="/heatmap" style={{ color: C.green }}>The full sector board</a> carries every
+            constituent and the per-sector leaders.
+      </div>
     </section>
   );
 }
@@ -277,16 +277,7 @@ function CatalystMoves({ moves, perf }) {
         <span style={{fontSize:11,color:C.muted,alignSelf:'center'}}>{visible.length} matches · scroll for all columns</span>
       </div>
       <div className="cp-market-scroll" role="region" aria-label="Catalyst moves; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-          <caption style={{ captionSide: 'bottom', textAlign: 'left', padding: '8px 16px 12px', fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
-            Each row is one company on today&apos;s catalyst board beside its completed-session return.
-            Congressional rows are dated by DISCLOSURE, not by the trade — a member&apos;s transaction is
-            not public, and not actionable, until it is filed, often 30 to 45 days later. Form 4 rows
-            are dated by filing. A company outside the measured top-500 universe reads
-            &ldquo;not in universe&rdquo;; one inside it whose session produced no eligible baseline
-            close reads &ldquo;no baseline&rdquo;. Neither is shown as a zero, and the two are not
-            the same fact.
-          </caption>
+        <table aria-describedby="cp-catalyst-methodology" style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr>
               <TH>Ticker</TH>
@@ -342,6 +333,15 @@ function CatalystMoves({ moves, perf }) {
             ))}
           </tbody>
         </table>
+      </div>
+      <div id="cp-catalyst-methodology" style={{textAlign: "left", padding: "8px 16px 12px", fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5}}>
+            Each row is one company on today&apos;s catalyst board beside its completed-session return.
+            Congressional rows are dated by DISCLOSURE, not by the trade — a member&apos;s transaction is
+            not public, and not actionable, until it is filed, often 30 to 45 days later. Form 4 rows
+            are dated by filing. A company outside the measured top-500 universe reads
+            &ldquo;not in universe&rdquo;; one inside it whose session produced no eligible baseline
+            close reads &ldquo;no baseline&rdquo;. Neither is shown as a zero, and the two are not
+            the same fact.
       </div>
     </section>
   );

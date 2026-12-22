@@ -324,7 +324,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
         {error ? (
           <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '40px 16px', textAlign: 'center', color: C.red, fontSize: 13 }}>Failed to load: {error}</div>
         ) : loading ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 14 }}>
             {Array(8).fill(0).map((_, i) => (
               <div key={i} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16 }}>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 14 }}>
@@ -340,7 +340,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
         ) : view === 'leaderboard' ? (
           <LeaderboardTable members={members} />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 14 }}>
             {members.map((m) => <MemberCard key={m.slug} m={m} />)}
           </div>
         )}
@@ -348,7 +348,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
         {/* Locked members — blurred teaser with the Pro unlock card overlaid on top. */}
         {!loading && !error && lockedCount > 0 && (
           <div style={{ position: 'relative', marginTop: 14, overflow: 'hidden' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 14 }}>
               {Array.from({ length: 6 }).map((_, i) => <LockedMemberCard key={`lock-${i}`} />)}
             </div>
             <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(245,246,243,0.6)', padding: 16 }}>

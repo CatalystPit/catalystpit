@@ -576,7 +576,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
         {largest.length > 0 && (
           <div style={{ marginBottom: 26 }}>
             <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700, color: C.dim, letterSpacing: '0.8px', marginBottom: 10 }}>LARGEST MANAGERS</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {largest.map((f) => <FundCard key={`lg-${f.slug}`} f={f} onClick={() => router.push(`/institutions/${f.slug}`)} />)}
             </div>
           </div>
@@ -589,7 +589,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
               CORPORATE PORTFOLIOS <span style={{ fontWeight: 400, color: C.muted }}>· public companies&apos; own 13F holdings</span>
             </div>
             <div style={{ fontSize: 11, color: C.muted, fontWeight: 300, marginBottom: 10 }}>Operating companies, insurers &amp; holding companies that disclose an equity portfolio (NVIDIA, Amazon, Berkshire-style insurers…).</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(240px, 100%), 1fr))', gap: 12 }}>
               {corporate.map((f) => <CorporateCard key={`cp-${f.slug}`} f={f} onClick={() => router.push(`/institutions/${f.slug}`)} />)}
             </div>
           </div>
@@ -608,7 +608,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
             <div style={{ fontSize: 11, color: C.muted, fontWeight: 300, marginBottom: 10 }}>New and increased positions as disclosed in each filer&rsquo;s most recent 13F. Holdings describe the quarter reported, not today; the date on each row is when it was disclosed.</div>
             <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
               {corpActivity.slice(0, 40).map((e, i) => (
-                <div key={i} className="card-hov" onClick={() => router.push(`/institutions/${e.filerSlug}`)}
+                <div key={i} className="card-hov cp-corp-holding-row" onClick={() => router.push(`/institutions/${e.filerSlug}`)}
                   style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '11px 14px', borderTop: i ? `1px solid ${C.surface}` : 'none', cursor: 'pointer' }}>
                   <TickerLogo symbol={e.filerTicker} size={22} />
                   <span style={{ fontFamily: "'DM Sans',sans-serif", fontWeight: 700, fontSize: 13, color: C.ink, minWidth: 46 }}>{e.filerTicker}</span>
@@ -616,7 +616,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
                   <span style={{ color: C.dim, fontSize: 13 }}>→</span>
                   {e.ticker && <TickerLogo symbol={e.ticker} size={18} />}
                   <span style={{ fontFamily: "'DM Sans',sans-serif", fontWeight: 700, fontSize: 13, color: C.green }}>{e.ticker || '—'}</span>
-                  <span style={{ fontSize: 12, color: C.muted, fontWeight: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{e.issuer}</span>
+                  <span className="cp-corp-holding-issuer" style={{ fontSize: 12, color: C.muted, fontWeight: 300, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, minWidth: 0 }}>{e.issuer}</span>
                   <span className="cp-num" style={{ marginLeft: 'auto', fontFamily: "'DM Sans',sans-serif", fontWeight: 700, fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{fmtB(e.value)}</span>
                   <span style={{ fontSize: 10, color: C.dim, minWidth: 62, textAlign: 'right', whiteSpace: 'nowrap' }}><DateText value={e.filedDate} format={fmtQ} /></span>
                 </div>
@@ -627,13 +627,13 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
 
         {/* Featured curated funds, grouped by category */}
         {featured === null ? (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
             {Array(9).fill(0).map((_, i) => <div key={i} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 16 }}><Skel w="60%" h={16} mb={8} /><Skel w="40%" h={12} mb={0} /></div>)}
           </div>
         ) : cats.map((cat) => (
           <div key={cat} style={{ marginBottom: 26 }}>
             <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, fontWeight: 700, color: C.dim, letterSpacing: '0.8px', marginBottom: 10 }}>{(cat || 'Featured').toUpperCase()}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {featured.filter((f) => f.category === cat).map((f) => (
                 <FundCard key={f.slug} f={f} onClick={() => router.push(`/institutions/${f.slug}`)} />
               ))}
@@ -653,7 +653,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
           </div>
 
           {dirLoading ? (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
               {Array(8).fill(0).map((_, i) => <div key={i} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 16 }}><Skel w="60%" h={16} mb={8} /><Skel w="40%" h={12} mb={0} /></div>)}
             </div>
           ) : dir.items.length === 0 ? (
@@ -662,7 +662,7 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
             </div>
           ) : (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))', gap: 12 }}>
                 {dir.items.map((f) => <FundCard key={f.slug} f={f} onClick={() => router.push(`/institutions/${f.slug}`)} />)}
               </div>
               {pages > 1 && (
