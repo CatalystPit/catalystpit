@@ -2,7 +2,7 @@ import { liveAuthHref } from '../lib/auth-return.mjs';
 
 export default function PreviewAuthNotice({ mode, back }) {
   const title = back.startsWith('/watchlist') ? 'Watchlist' : back.startsWith('/portfolio') ? 'Portfolio' : 'Account access';
-  return <section style={{width:'100%', maxWidth:420, border:'1px solid #D6DED3', borderRadius:10,
+  return <section style={{width:'100%', maxWidth:420, minWidth:0, boxSizing:'border-box', overflowWrap:'anywhere', border:'1px solid #D6DED3', borderRadius:10,
     padding:24, background:'#fff', textAlign:'center', color:'#17251A'}}>
     <h1 style={{fontSize:21, margin:'0 0 12px'}}>{title}</h1>
     <p style={{fontSize:14, lineHeight:1.6, margin:'0 0 20px'}}>
