@@ -1,4 +1,8 @@
 import { SignIn } from '@clerk/nextjs';
+import { headers } from 'next/headers';
+import { safeAuthReturn, previewUsesLiveAuth } from '../../../lib/auth-return.mjs';
+import PreviewAuthNotice from '../../../components/PreviewAuthNotice';
+import AuthFormState from '../../../components/AuthFormState';
 import { Logo } from '../../../lib/cp-shared';
 
 export const metadata = {
@@ -13,8 +17,8 @@ export const metadata = {
 // be used to bounce someone to another site after they authenticate.
 export default async function SignInPage({ searchParams }) {
   const sp = (await searchParams) || {};
-  const raw = typeof sp.redirect_url === 'string' ? sp.redirect_url : null;
-  const back = raw && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/';
+  const back = safeAuthReturn(sp.redirect_url);
+  const previewLocked = previewUsesLiveAuth((await headers()).get('host'), process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
   return (
     <div style={{
       minHeight: '100vh',
@@ -46,7 +50,10 @@ export default async function SignInPage({ searchParams }) {
       </div>
 
       {/* Clerk's sign-in form */}
-      <SignIn fallbackRedirectUrl={back} signUpFallbackRedirectUrl={back} />
+      {previewLocked ? <PreviewAuthNotice mode="sign-in" back={back} /> : <>
+        <AuthFormState />
+        <SignIn fallbackRedirectUrl={back} signUpFallbackRedirectUrl={back} />
+      </>}
 
       {/* Footer link */}
       <a href="/" style={{

@@ -139,6 +139,8 @@ const CHECKS = [
     label: 'saved screens keep their ranking', script: 'verify-saved-screen-lifecycle.mjs' },
   { group: 3, kind: 'live', fast: false, name: 'near-zero-distance',
     label: 'exact-zero distance filters', script: 'verify-near-zero-distance.mjs' },
+  { group: 3, kind: 'fixture', fast: true, name: 'market-identity-auth',
+    label: 'Exact off-board identities, safe sign-in destinations and preview authentication navigation', script: 'verify-market-identity-auth.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'research-workspace',
     label: 'Exact ratio inputs, archived observation arithmetic, list ownership, portfolio grouping and news filters', script: 'verify-research-workspace.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'ticker-research-history',

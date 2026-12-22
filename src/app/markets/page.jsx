@@ -1,6 +1,6 @@
 import MarketsClient from './MarketsClient';
 import { pageMeta } from '../../lib/seo';
-import { readMarketsRoom, readMarketPerformanceRoom } from '../../lib/rooms-server.mjs';
+import { readMarketsRoom, readMarketPerformanceRoom, readMarketsCatalystIdentities } from '../../lib/rooms-server.mjs';
 
 // ⚠️ 88 CHARACTERS, SO THE SERP SHOWED ABOUT TWO THIRDS OF IT — and the two thirds it showed
 // described only half of what this page now is. The room gained completed-session breadth and
@@ -56,7 +56,9 @@ export default async function MarketsPage() {
   let initialMoves = null;
   if (initialSnap && returns) {
     const { catalystMoves, movesNarrative } = await import('../../lib/markets/catalyst-moves.mjs');
-    const join = catalystMoves(initialSnap, returns, { limit: 14 });
+    const baseJoin = catalystMoves(initialSnap, returns, { limit: 14 });
+    const { enrichCatalystIdentities } = await import('../../lib/markets/catalyst-identities.mjs');
+    const join = enrichCatalystIdentities(baseJoin, await readMarketsCatalystIdentities(baseJoin.rows));
     // A join with nothing in it is null rather than an empty table: "no catalyst names moved" and
     // "we had no board to measure them against" are different statements, and only one of them is
     // about the market.

@@ -409,6 +409,32 @@ export async function readMarketPerformanceRoom() {
   } catch { return null; }
 }
 
+// Exact identity lookup for the displayed, incomplete catalyst rows only. One indexed,
+ // cached batch; no provider calls and no price, cap, or universe changes.
+const cachedCatalystIdentities = unstable_cache(async (symbols) => {
+  const { db } = await import('./db');
+  const { sql } = await import('drizzle-orm');
+  const { resolveCatalystIdentity } = await import('./markets/catalyst-identities.mjs');
+  const result = await db.execute(sql`
+    select t.ticker, i.name as master_name, i.source as master_source,
+           s.company as stock_company, s.sector as stock_sector, s.sic_code as stock_sic,
+           m.name as meta_name, m.sector as meta_sector, m.sic_code as meta_sic, m.source as meta_source
+    from (values ${sql.join(symbols.map(t => sql`(${t}::text)`), sql`, `)}) as t(ticker)
+    left join security_identity i on i.ticker = t.ticker
+    left join screener_stocks s on s.ticker = t.ticker
+    left join screener_meta m on m.ticker = t.ticker
+  `);
+  return (result.rows ?? result).map(resolveCatalystIdentity).filter(Boolean);
+}, ['markets-catalyst-identities-v1'], { revalidate: ROOM_CACHE_SECONDS });
+
+export async function readMarketsCatalystIdentities(rows) {
+  try {
+    const { catalystIdentitySymbols } = await import('./markets/catalyst-identities.mjs');
+    const symbols = catalystIdentitySymbols(rows);
+    return symbols.length ? await cachedCatalystIdentities(symbols) : [];
+  } catch { return []; }
+}
+
 // ── /fear-greed ────────────────────────────────────────────────────────────
 //
 // ⚠️ FIRST-PARTY RESEARCH WITH NO PRICE IN IT. The index is a 0-100 score computed daily from

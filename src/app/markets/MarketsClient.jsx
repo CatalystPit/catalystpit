@@ -307,8 +307,8 @@ function CatalystMoves({ moves, perf }) {
                     <TickerLink symbol={r.ticker} className="cp-tkr" style={{ fontWeight: 700, color: C.green, textDecoration: 'none' }} />
                   </span>
                 </TD>
-                <TD wide style={{ color: C.muted }}>{r.company || <span style={{ color: C.dim }}>&mdash;</span>}</TD>
-                <TD wide style={{ color: C.muted, whiteSpace: 'nowrap' }}>{r.sector || <span style={{ color: C.dim }}>&mdash;</span>}</TD>
+                <TD wide style={{ color: C.muted }}>{r.company || <span style={{ color: C.dim }}>Name unavailable</span>}</TD>
+                <TD wide style={{ color: C.muted, whiteSpace: 'nowrap' }}>{r.sector || <span style={{ color: C.dim }}>Unclassified</span>}</TD>
                 <TD style={{ whiteSpace: 'nowrap' }}>
                   <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, fontWeight: 600, letterSpacing: '0.5px', background: C.surface, color: C.muted, marginRight: 6 }}>
                     {KIND_LABEL[r.kind] || 'EVIDENCE'}

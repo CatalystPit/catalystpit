@@ -1,11 +1,18 @@
 import { SignUp } from '@clerk/nextjs';
+import { headers } from 'next/headers';
+import { safeAuthReturn, previewUsesLiveAuth } from '../../../lib/auth-return.mjs';
+import PreviewAuthNotice from '../../../components/PreviewAuthNotice';
+import AuthFormState from '../../../components/AuthFormState';
 import { Logo } from '../../../lib/cp-shared';
 
 export const metadata = {
   title: 'Sign Up · CatalystPit',
 };
 
-export default function SignUpPage() {
+export default async function SignUpPage({ searchParams }) {
+  const sp = (await searchParams) || {};
+  const back = safeAuthReturn(sp.redirect_url);
+  const previewLocked = previewUsesLiveAuth((await headers()).get('host'), process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
   return (
     <div style={{
       minHeight: '100vh',
@@ -37,7 +44,10 @@ export default function SignUpPage() {
       </div>
 
       {/* Clerk's sign-up form */}
-      <SignUp />
+      {previewLocked ? <PreviewAuthNotice mode="sign-up" back={back} /> : <>
+        <AuthFormState />
+        <SignUp fallbackRedirectUrl={back} signInFallbackRedirectUrl={back} />
+      </>}
 
       {/* Footer link */}
       <a href="/" style={{
