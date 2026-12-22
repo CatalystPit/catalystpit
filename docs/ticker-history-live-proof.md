@@ -1,0 +1,1 @@
+One-time source proof for PR #50 commit 52b078e8921c34684266bf9d5a7544dcd3e835a5. The separate branch and workflow are not part of the release candidate. No production writes, new providers, recurring jobs or credentials. Stop SEC requests on 403/429.
