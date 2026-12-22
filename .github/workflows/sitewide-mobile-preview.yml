@@ -1,0 +1,30 @@
+name: Sitewide mobile candidate (one-time)
+on:
+  push:
+    branches: [qa/sitewide-mobile-candidate]
+permissions:
+  contents: read
+jobs:
+  layouts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/qa/sitewide-mobile-layout.mjs
+        env:
+          BASE_URL: https://catalystpit-git-feature-sitewi-655cd4-bcoghill88-7673s-projects.vercel.app
+          STRICT: "1"
+  auth-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/qa/sitewide-auth-mobile.mjs

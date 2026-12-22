@@ -38,6 +38,11 @@ try{
         results.push(await s.eval('('+measure.toString()+')()'));
       }
       checked++;
+      if(strict){
+        await s.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+        const dark=await s.eval(`(()=>{const el=document.documentElement;const prev=el.getAttribute('data-theme');el.setAttribute('data-theme','dark');const result=(${measure.toString()})(); if(prev===null)el.removeAttribute('data-theme');else el.setAttribute('data-theme',prev);return {...result,theme:'dark'};})()`);
+        results.push(dark);
+      }
       const issues=results.filter(r=>r.doc>r.width+2||r.navOverlaps.length||r.offenders.length);
       if(strict && route==='/'){
         // Test real interaction; never count synthetic clicks through another element as a pass.
@@ -70,7 +75,7 @@ try{
         console.log(JSON.stringify({interaction:'320px populated financial statements',pass:true}));
       }
       if(issues.length)failures++;
-      console.log(JSON.stringify({route,title:state.title,widths:results.map(r=>[r.width,r.doc]),issues:issues.map(r=>({width:r.width,offenders:r.offenders,navOverlaps:r.navOverlaps})),http:s.failures.filter(f=>/^(500|502|503|504) /.test(f)).slice(0,3)}));
+      console.log(JSON.stringify({route,title:state.title,widths:results.map(r=>[r.width,r.doc,r.theme||'light']),issues:issues.map(r=>({width:r.width,theme:r.theme,offenders:r.offenders,navOverlaps:r.navOverlaps})),http:s.failures.filter(f=>/^(500|502|503|504) /.test(f)).slice(0,3)}));
       if(route==='/institutions'||route==='/politicians'||route==='/research'||route==='/insiders'||route==='/screener'){
         const href=await s.eval(`[...document.querySelectorAll('a[href]')].map(a=>a.getAttribute('href')).find(h=>h.startsWith(${JSON.stringify(route==='/screener'?'/research/screens/':route+'/')})&&h.split('/').length===${route==='/insiders'?5:(route==='/research'||route==='/screener')?4:3}&&!h.includes('?')&&!['/insiders/cluster-buys','/insiders/ceo-cfo-buying'].includes(h))||null`);
         if(href&&!routes.includes(href))routes.push(href);
