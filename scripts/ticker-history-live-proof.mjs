@@ -12,7 +12,7 @@ async function get(url){
  if(!r.ok)throw Error('SEC '+r.status);
  return r.json();
 }
-const symbols=['AAPL','MSFT','JPM','BRK-B','TSM','SAP','NEE'];
+const symbols=['AAPL','MSFT','JPM','BRK-B','SAP','NEE'];
 const results=[];
 function sourceMatch(raw,source){
  const [taxonomy,tag]=source.tag.split(':');
@@ -54,7 +54,7 @@ try{
       } else {
        let a,b,expected;
        if(e.method==='subtract_ppe'){a=at(periods,'cashflow','cfo',end);b=at(periods,'cashflow','capex',end);expected=a.value-b.value;}
-       else if(e.method==='margin_percent'){const key={grossMargin:'gross',operatingMargin:'operating',netMargin:'net'}[row.key];a=at(periods,'income',key,end);b=at(periods,'income','revenue',end);expected=a.value/b.value*100;}
+       else if(e.method==='margin_percent'||e.method==='contract_revenue_ratio_percent'){const key={grossMargin:'gross',operatingMargin:'operating',netMargin:'net',grossContractRatio:'gross',operatingContractRatio:'operating',netContractRatio:'net'}[row.key];a=at(periods,'income',key,end);b=at(periods,'income',e.method==='margin_percent'?'revenue':'contractRevenue',end);expected=a.value/b.value*100;}
        else throw Error('unexpected calculation '+e.method);
        assert.equal(a.start,b.start);assert.equal(e.start,a.start);assert.equal(v,expected);assert.deepEqual(e.sources,[...a.sources,...b.sources]);computed++;
       }

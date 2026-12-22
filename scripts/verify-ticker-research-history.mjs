@@ -29,7 +29,7 @@ const apple={
   PaymentsToAcquirePropertyPlantAndEquipment:tag([a(FY,9447),q(Q3,6539,3),q(Q2,4388,2)]),
 };
 const ah=buildStatementHistory(wrap(apple));
-check('Apple 2024 reported revenue',get(ah,'annual','income','revenue',FY),391035e6);
+check('Apple 2024 reported revenue',get(ah,'annual','income','contractRevenue',FY),391035e6);
 check('Apple 2024 reported net income',get(ah,'annual','income','net',FY),93736e6);
 check('Apple 2024 total assets',get(ah,'annual','balance','assets',FY),364980e6);
 check('Apple 2024 free cash flow = 118254 − 9447 million',get(ah,'annual','cashflow','fcf',FY),108807e6);
@@ -38,13 +38,13 @@ check('Apple Q3 operating cash flow = 91443 − 62585 million',get(ah,'quarterly
 check('Apple Q4 free cash flow = 26811 − 2908 million',get(ah,'quarterly','cashflow','fcf',FY),23903e6);
 check('Q4 cash flow proof has both exact accessions',evidence(ah,'quarterly','cashflow','cfo',FY).sources.map(s=>s.accn),['0000320193-24-000123','0000320193-24-000081']);
 check('Missing Q1 blocks Q2 cash flow even though 6-month cumulative is available',get(ah,'quarterly','cashflow','cfo',Q2),null);
-near('Apple operating margin independent division',get(ah,'annual','ratios','operatingMargin',FY),123216/391035*100);
+near('Apple operating income / contract revenue independent division',get(ah,'annual','ratios','operatingContractRatio',FY),123216/391035*100);
 check('SEC index points to exact source accession',secFilingIndex(320193,'0000320193-24-000123'),'https://www.sec.gov/Archives/edgar/data/320193/000032019324000123/0000320193-24-000123-index.htm');
 check('Malformed accession refused',secFilingIndex(320193,'https://other.invalid'),null);
 const end='2024-12-31',s='2024-01-01',annual=mk(s,end,100),rev=tag([annual]);
 const base={RevenueFromContractWithCustomerExcludingAssessedTax:rev};
 const h=(more)=>buildStatementHistory(wrap({...base,...more}));
-check('Same-period annual amendment supersedes old value',get(h({RevenueFromContractWithCustomerExcludingAssessedTax:tag([annual,mk(s,end,120,{form:'10-K/A',filed:'2025-02-01',accn:'0000320193-25-000001'})])}),'annual','income','revenue',end),120);
+check('Same-period annual amendment supersedes old value',get(h({RevenueFromContractWithCustomerExcludingAssessedTax:tag([annual,mk(s,end,120,{form:'10-K/A',filed:'2025-02-01',accn:'0000320193-25-000001'})])}),'annual','income','contractRevenue',end),120);
 check('Conflicting latest filing date refuses the row',get(h({NetIncomeLoss:tag([mk(s,end,10),mk(s,end,9)])}),'annual','income','net',end),null);
 check('EPS must not be differenced',get(h({EarningsPerShareDiluted:tag([mk(s,end,4),mk(s,'2024-09-30',3,{form:'10-Q',filed:'2024-11-01'})],'USD/shares')}),'quarterly','income','epsDiluted',end),null);
 check('Nine-month YTD is not an isolated quarter',get(h({NetIncomeLoss:tag([mk(s,'2024-09-30',9,{form:'10-Q',filed:'2024-11-01'})])}),'quarterly','income','net','2024-09-30'),null);
@@ -54,9 +54,13 @@ check('Explicit zero is retained',get(h({NetIncomeLoss:tag([mk(s,end,0)])}),'ann
 check('No implied zero when cash PP&E purchases absent',get(h({NetCashProvidedByUsedInOperatingActivities:tag([mk(s,end,12)])}),'annual','cashflow','fcf',end),null);
 check('Negative cash PP&E payment cannot create FCF',get(h({NetCashProvidedByUsedInOperatingActivities:tag([mk(s,end,12)]),PaymentsToAcquirePropertyPlantAndEquipment:tag([mk(s,end,-3)])}),'annual','cashflow','fcf',end),null);
 check('Debt components are not summed or imputed',get(h({LongTermDebt:tag([mk(null,end,22)])}),'annual','balance','noncurrentDebt',end),null);
-check('Conflicting fallback values are withheld',get(h({Revenues:tag([mk(s,end,99)])}),'annual','income','revenue',end),null);
-check('Cross-period margin blocked',get(h({NetIncomeLoss:tag([mk('2024-01-02',end,15)])}),'annual','ratios','netMargin',end),null);
-check('Noncalendar 53-week year is accepted',get(ah,'annual','income','revenue','2023-09-30'),383285e6);
+check('Broad revenue and customer-contract revenue are distinct scopes',get(h({Revenues:tag([mk(s,end,99)])}),'annual','income','revenue',end),99);
+check('Contract revenue is not replaced by broad revenue',get(h({Revenues:tag([mk(s,end,99)])}),'annual','income','contractRevenue',end),100);
+check('Contract-revenue-only company does not show standardized net margin',get(h({NetIncomeLoss:tag([mk(s,end,15)])}),'annual','ratios','netMargin',end),null);
+check('Literal scoped net income / contract revenue ratio',get(h({NetIncomeLoss:tag([mk(s,end,15)])}),'annual','ratios','netContractRatio',end),15);
+check('The conventional ratio uses only explicit broad revenue',get(h({Revenues:tag([mk(s,end,200)]),NetIncomeLoss:tag([mk(s,end,15)])}),'annual','ratios','netMargin',end),7.5);
+check('Cross-period margin blocked',get(h({NetIncomeLoss:tag([mk('2024-01-02',end,15)])}),'annual','ratios','netContractRatio',end),null);
+check('Noncalendar 53-week year is accepted',get(ah,'annual','income','contractRevenue','2023-09-30'),383285e6);
 const fx=buildStatementHistory(wrap({Revenue:tag([mk(s,end,100,{form:'20-F'})],'EUR'),ProfitLossAttributableToOwnersOfParent:tag([mk(s,end,12,{form:'20-F'})],'EUR')},'ifrs-full'));
 check('IFRS reporting currency kept',fx.currency,'EUR');
 check('IFRS 20-F reported revenue',get(fx,'annual','income','revenue',end),100);
@@ -109,7 +113,7 @@ try {
   };
   const {GET}=await import('../src/app/api/financials/route.js');
   let r=await GET(new Request('https://fixture.invalid/api/financials?ticker=AAPL'));
-  let body=await r.json(); check('API returns exact source-backed financials',get(body,'annual','income','revenue',FY),391035e6);
+  let body=await r.json(); check('API returns exact source-backed financials',get(body,'annual','income','contractRevenue',FY),391035e6);
   check('API fetched one SEC payload',requests,1);
   r=await GET(new Request('https://fixture.invalid/api/financials?ticker=AAPL&refresh=1'));
   body=await r.json();check('Public refresh cannot bypass cache',body.cached,true);check('No duplicate SEC request',requests,1);
