@@ -11,7 +11,7 @@ function format(v,row) {
   if (row.perShare) return new Intl.NumberFormat('en-US',{minimumFractionDigits:2,maximumSignificantDigits:6}).format(v);
   return compact.format(v);
 }
-const methodNames={cumulative_difference:'Difference of exact cumulative periods',subtract_ppe:'Operating cash flow less cash PP&E purchases',margin_percent:'Same-period income divided by revenue × 100'};
+const methodNames={cumulative_difference:'Difference of exact cumulative periods',subtract_ppe:'Operating cash flow less cash PP&E purchases',margin_percent:'Same-period income divided by reported revenue × 100',contract_revenue_ratio_percent:'Same-period income divided by customer-contract revenue × 100 (not necessarily total revenue)'};
 function EvidenceValue({row,i,cik}) {
   const value=row.values[i],e=row.evidence?.[i];
   if (!Number.isFinite(value)) return <span style={{color:C.hint}}>—</span>;
@@ -50,7 +50,7 @@ function StatementTable({title,section,cik,currency}) {
   </section>;
 }
 function Trend({periods,currency}) {
-  const entries=[['income','revenue'],['income','gross'],['income','operating'],['income','net'],['cashflow','cfo'],['cashflow','fcf'],['balance','assets'],['balance','equity'],['ratios','operatingMargin'],['ratios','netMargin']]
+  const entries=[['income','revenue'],['income','contractRevenue'],['income','gross'],['income','operating'],['income','net'],['cashflow','cfo'],['cashflow','fcf'],['balance','assets'],['balance','equity'],['ratios','operatingMargin'],['ratios','netMargin'],['ratios','operatingContractRatio'],['ratios','netContractRatio']]
     .map(([group,key])=>({group,row:periods[group]?.rows?.find(r=>r.key===key),columns:periods[group]?.columns})).filter(o=>o.row);
   const [chosen,setChosen]=useState('');
   const selected=entries.find(o=>o.row.key===chosen)||entries[0];
@@ -94,6 +94,6 @@ export default function FinancialStatementView({data,mode}) {
       <StatementTable title="Balance sheet" section={periods.balance} cik={data.cik} currency={currency}/>
       <StatementTable title="Cash flow" section={periods.cashflow} cik={data.cik} currency={currency}/>
     </>}
-    <p style={{fontSize:11,color:C.dim,lineHeight:1.6,marginTop:16}}>SEC EDGAR CompanyFacts · {data.taxonomy==='ifrs-full'?'IFRS':'US GAAP'}. Amounts use the reporting currency, not converted USD. Historical values may reflect later restatements. Quarterly totals are reported discrete quarters or differences of compatible cumulative periods; EPS is never differenced. Free cash flow is defined here as operating cash flow minus cash PP&E purchases. Missing or ambiguous evidence is withheld. Not every filed line item is available in standardized XBRL.</p>
+    <p style={{fontSize:11,color:C.dim,lineHeight:1.6,marginTop:16}}>SEC EDGAR CompanyFacts · {data.taxonomy==='ifrs-full'?'IFRS':'US GAAP'}. Amounts use the reporting currency, not converted USD. Customer-contract revenue is shown separately from broad reported revenue; explicit ratios using contract revenue are not standardized company-wide margins. Historical values may reflect later restatements. Quarterly totals are reported discrete quarters or differences of compatible cumulative periods; EPS is never differenced. Free cash flow is defined here as operating cash flow minus cash PP&E purchases. Missing or ambiguous evidence is withheld. Not every filed line item is available in standardized XBRL.</p>
   </div>;
 }

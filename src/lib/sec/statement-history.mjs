@@ -16,7 +16,8 @@ const valid = f => f && date(f.end) && date(f.filed) && f.end <= f.filed &&
 const direct = f => ({ value: f.val, start: f.start || null, end: f.end, sources: [f], method: 'reported' });
 const d = (key, label, gaap, ifrs = [], options = {}) => ({ key, label, gaap, ifrs, ...options });
 const INCOME = [
-  d('revenue','Revenue',['RevenueFromContractWithCustomerExcludingAssessedTax','Revenues'],['Revenue']),
+  d('revenue','Reported revenue',['Revenues'],['Revenue']),
+  d('contractRevenue','Revenue from customer contracts',['RevenueFromContractWithCustomerExcludingAssessedTax']),
   d('cost','Cost of revenue',['CostOfGoodsAndServicesSold','CostOfRevenue'],['CostOfSales']),
   d('gross','Gross profit',['GrossProfit'],['GrossProfit']),
   d('rd','Research & development',['ResearchAndDevelopmentExpense'],['ResearchAndDevelopmentExpense']),
@@ -76,7 +77,7 @@ function exactRows(gaap, tags, unit, instant, taxonomy) {
 }
 
 function selectCurrency(facts, taxonomy) {
-  const core = definitions.filter(r=>['revenue','assets','net','cfo'].includes(r.key));
+  const core = definitions.filter(r=>['revenue','contractRevenue','assets','net','cfo'].includes(r.key));
   const annualCandidates = [], interimCandidates = [];
   for (const row of core) for (const tag of row[taxonomy==='us-gaap'?'gaap':'ifrs']) {
     for (const [unit, xs] of Object.entries(facts[tag]?.units || {})) {
@@ -182,7 +183,7 @@ export function buildStatementHistory(companyfacts) {
   const annualEnds=new Set(),quarterEnds=new Set();
   // Anchor periods on actual consolidated core disclosures, never the filing-relative fy/fp
   // label of a comparative fact. Annual balance snapshots only at proven annual duration ends.
-  for (const {def,tags} of sourceRows) if (['revenue','net','cfo','operating'].includes(def.key)) {
+  for (const {def,tags} of sourceRows) if (['revenue','contractRevenue','net','cfo','operating'].includes(def.key)) {
     for (const {rows} of tags) for (const f of rows) {
       const days=spanDays(f.start,f.end);
       if (annualForm(f.form)&&isAnnualSpan(days)) annualEnds.add(f.end);
@@ -196,7 +197,14 @@ export function buildStatementHistory(companyfacts) {
     const rows=sourceRows.map(({def,tags})=>resolveRow(def,tags,mode,annualEnds,quarterEnds));
     const fcf=derivedRow('fcf','Free cash flow (CFO − PP&E purchases)',rows,'cfo','capex','subtract_ppe',(a,b)=>b>=0?a-b:null);
     const margin=(key,label,a)=>derivedRow(key,label,rows,a,'revenue','margin_percent',(n,r)=>r>0?n/r*100:null,true);
-    const ratios=[margin('grossMargin','Gross margin','gross'),margin('operatingMargin','Operating margin','operating'),margin('netMargin','Net margin (parent)','net')];
+    // A contract-revenue tag is not automatically total company revenue (notably banks).
+    // Conventional margin rows only use the broad reported-revenue tag. Where the filer
+    // instead reports customer-contract revenue, show the literal ratio with its scope named.
+    const contractRatio=(key,label,a)=>derivedRow(key,label,rows,a,'contractRevenue','contract_revenue_ratio_percent',(n,r)=>r>0?n/r*100:null,true);
+    const ratios=[margin('grossMargin','Gross margin','gross'),margin('operatingMargin','Operating margin','operating'),margin('netMargin','Net margin (parent)','net'),
+      contractRatio('grossContractRatio','Gross profit / contract revenue','gross'),
+      contractRatio('operatingContractRatio','Operating income / contract revenue','operating'),
+      contractRatio('netContractRatio','Parent net income / contract revenue','net')];
     result[mode]={
       income:buildSection(rows,INCOME,limit,ends),
       balance:buildSection(rows,BALANCE,limit,ends),
