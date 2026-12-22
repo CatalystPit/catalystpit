@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {parseBlsCalendar,parseBeaCalendar,fedMeetings,calendarWindow} from '../src/lib/research/economic-calendar.mjs';
-import {estimateCalendar} from '../src/lib/research/earnings-calendar.mjs';
+import {blsSnapshot} from '../src/lib/research/bls-snapshot.mjs';
+import {estimateCalendar,estimateFromSubmission} from '../src/lib/research/earnings-calendar.mjs';
 import {portfolioBackcast,portfolioHistoryRisk,validateActivity,activitySummary} from '../src/lib/portfolio/portfolio-math.mjs';
 import {CUSTOM_ALERT_TYPES,validThreshold,evaluateCustomAlert} from '../src/lib/alerts/custom-alert-rules.mjs';
 import {watchAlertInput} from '../src/lib/research/watchlist-layout.mjs';
@@ -17,3 +18,11 @@ assert.equal(validThreshold('rsi_above',101),null);assert.equal(validThreshold('
 const now=Date.parse('2026-12-22T20:00Z'),rule={symbol:'ABC',type:'rsi_above',threshold:70,createdAt:'2026-12-20T00:00Z',config:JSON.stringify({armedAt:'2026-12-22T10:00Z'})},ctx={now,completedThrough:'2026-12-21',technical:{ABC:{date:'2026-12-21',rsi:75,volume:1200}},earnings:{ABC:'2026-12-22T12:00Z'},evidence:{ABC:[{family:'insider',publicTime:'2026-12-22T13:00Z',title:'Insider activity',detail:'New filing'}]}};
 assert.match(evaluateCustomAlert(rule,ctx),/75.00/);assert.equal(evaluateCustomAlert({...rule,threshold:80},ctx),null);assert.equal(evaluateCustomAlert(rule,{...ctx,completedThrough:'2026-12-22'}),null);assert.match(evaluateCustomAlert({...rule,type:'eod_volume_above',threshold:1000},ctx),/1,200/);assert.match(evaluateCustomAlert({...rule,type:'earnings_filed'},ctx),/Item 2.02/);assert.match(evaluateCustomAlert({...rule,type:'insider_evidence'},ctx),/New filing/);assert.equal(evaluateCustomAlert({...rule,type:'congress_evidence'},ctx),null);assert.equal(evaluateCustomAlert({...rule,type:'insider_evidence',config:JSON.stringify({armedAt:'2026-12-22T14:00Z'})},ctx),null);assert.equal(evaluateCustomAlert({...rule,type:'earnings_filed'}, {...ctx,earnings:{ABC:'2026-12-23T00:00Z'}}),null);
 console.log('PASS — official schedule parsing and timezone, honest earnings cohort, transaction validation and observed portfolio risk, customizable alert thresholds and public-time/re-arm gates');
+
+const fallback=blsSnapshot();assert.ok(fallback.some(r=>r.day==='2027-01-13'&&r.title.startsWith('CPI')&&r.time==='08:30'));assert.ok(fallback.every(r=>r.status.includes('2026-12-22')&&r.url.startsWith('https://www.bls.gov/schedule/')));
+const dates=['2025-10-28','2026-01-28','2026-04-28','2026-07-28','2026-10-28'];
+const submission={cik:'1',tickers:['ABC'],filings:{recent:{form:dates.map(()=> '8-K'),items:dates.map(()=> '2.02,9.01'),filingDate:dates,reportDate:dates}}};
+const request={ticker:'ABC',company:'Example',cik:'0000000001',submission,now:Date.parse('2026-12-22T12:00:00Z')};
+assert.equal(estimateFromSubmission(request).next.observations,5);
+assert.equal(estimateFromSubmission({...request,cik:'2'}),null);assert.equal(estimateFromSubmission({...request,ticker:'XYZ'}),null);
+console.log('PASS — dated BLS fallback and exact-issuer SEC submissions recovery');

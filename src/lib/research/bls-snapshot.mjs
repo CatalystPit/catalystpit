@@ -1,0 +1,43 @@
+// Selected published BLS releases, verified 2026-12-22. A dated fallback, not a live feed.
+// Official sources: https://www.bls.gov/schedule/2026/12_sched_list.htm and
+// https://www.bls.gov/schedule/2027/{01,02,03}_sched_list.htm. Explicit coverage through March 2027.
+const facts = [
+['2026-12-30','10:00','Metro employment and unemployment — Nov 2026','Labor'],
+['2027-01-05','10:00','JOLTS — Nov 2026','Labor'],
+['2027-01-08','08:30','Employment Situation — Dec 2026','Labor'],
+['2027-01-13','08:30','CPI — Dec 2026','Inflation'],
+['2027-01-13','08:30','Real earnings — Dec 2026','Labor'],
+['2027-01-14','08:30','PPI — Dec 2026','Inflation'],
+['2027-01-15','08:30','Import/export price indexes — Dec 2026','Inflation'],
+['2027-01-20','10:00','Weekly earnings — Q4 2026','Labor'],
+['2027-01-22','10:00','Occupational requirements — 2026','Labor'],
+['2027-01-26','10:00','State employment and unemployment — Dec 2026','Labor'],
+['2027-01-27','10:00','Business employment dynamics — Q2 2026','Labor'],
+['2027-01-29','08:30','Employment Cost Index — Q4 2026','Labor'],
+['2027-02-02','10:00','JOLTS — Dec 2026','Labor'],
+['2027-02-02','10:00','Union membership — 2026','Labor'],
+['2027-02-03','10:00','Metro employment and unemployment — Dec 2026','Labor'],
+['2027-02-04','08:30','Productivity and costs (preliminary) — Q4 2026','Labor'],
+['2027-02-05','08:30','Employment Situation — Jan 2027','Labor'],
+['2027-02-11','08:30','CPI — Jan 2027','Inflation'],
+['2027-02-11','08:30','Real earnings — Jan 2027','Labor'],
+['2027-02-12','08:30','PPI — Jan 2027','Inflation'],
+['2027-02-17','08:30','Import/export price indexes — Jan 2027','Inflation'],
+['2027-02-19','10:00','Major work stoppages — 2026','Labor'],
+['2027-03-03','10:00','County employment and wages — Q3 2026','Labor'],
+['2027-03-04','08:30','Productivity and costs (revised) — Q4 2026','Labor'],
+['2027-03-05','08:30','Employment Situation — Feb 2027','Labor'],
+['2027-03-09','10:00','JOLTS — Jan 2027','Labor'],
+['2027-03-09','10:00','Disability labor force characteristics — 2026','Labor'],
+['2027-03-10','08:30','CPI — Feb 2027','Inflation'],
+['2027-03-10','08:30','Real earnings — Feb 2027','Labor'],
+['2027-03-11','10:00','Employer compensation costs — Dec 2026','Labor'],
+['2027-03-12','08:30','PPI — Feb 2027','Inflation'],
+['2027-03-15','10:00','State employment and unemployment — Jan 2027','Labor'],
+['2027-03-17','08:30','Import/export price indexes — Feb 2027','Inflation'],
+['2027-03-19','10:00','Metro employment and unemployment — Jan 2027','Labor'],
+['2027-03-26','10:00','State employment and unemployment — Feb 2027','Labor'],
+['2027-03-30','10:00','JOLTS — Feb 2027','Labor'],
+];
+export const BLS_SNAPSHOT_VERIFIED='2026-12-22';
+export function blsSnapshot(){return facts.map(([day,time,title,category])=>({day,time,title,category,source:'BLS',url:'https://www.bls.gov/schedule/'+day.slice(0,4)+'/'+day.slice(5,7)+'_sched_list.htm',status:'Published snapshot · checked '+BLS_SNAPSHOT_VERIFIED}));}
