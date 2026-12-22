@@ -11,7 +11,7 @@ fs.writeFileSync(cl, 'export const useAuth=()=>({isLoaded:true,isSignedIn:true,u
 fs.writeFileSync(next, 'export const useRouter=()=>({push(){},replace(){},refresh(){},prefetch(){}});export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useParams=()=>({});export default function Stub(){return null;}');
 const entry=path.join(tmp,'entry.jsx'), out=path.join(tmp,'client.js');
 fs.writeFileSync(entry, 'import React from "react";import {createRoot} from "react-dom/client";import Watchlist from '+JSON.stringify(path.join(root,'src/components/WatchlistSection.jsx'))+';import Portfolio from '+JSON.stringify(path.join(root,'src/components/PortfolioClient.jsx'))+';import {BrandStyles,TopNav} from '+JSON.stringify(path.join(root,'src/lib/cp-shared.jsx'))+';const watch=location.pathname==="/watchlist";createRoot(document.querySelector("#app")).render(<><BrandStyles/><TopNav active={watch?"Watchlist":"Portfolio"}/><main style={{fontFamily:"DM Sans, sans-serif",maxWidth:watch?880:1000,margin:"0 auto",padding:"24px 24px 48px"}}>{watch?<Watchlist/>:<Portfolio/>}</main></>);');
-await build({entryPoints:[entry],outfile:out,bundle:true,platform:'browser',format:'iife',jsx:'automatic',alias:{'@clerk/nextjs':cl,'next/navigation':next,'next/image':next,'next/link':next},define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_LOGO_TOKEN':'""'},logLevel:'warning'});
+await build({entryPoints:[entry],outfile:out,bundle:true,platform:'browser',format:'iife',jsx:'automatic',alias:{'@clerk/nextjs':cl,'next/navigation':next,'next/image':next,'next/link':next},define:{'process.env.NODE_ENV':'"development"','process.env.NEXT_PUBLIC_LOGO_TOKEN':'""'},logLevel:'warning'});
 // Deliberately synthetic holdings/quotes. No account, production API, DB, or provider in this test.
 const symbols=['INTC','AAPL','NBIS','NVDA','ABCDEFGHIJKLMNO'];
 const rows=symbols.map((ticker,i)=>({ticker,price:i===2?null:1234.56,changePct:i%2?-12.34:5.67,freshness:'Previous completed session',changeBasis:'Previous close',lastForm4:{action:i%2?'SELL':'BUY',date:'2026-12-16'},added_at:'2026-09-14'}));
@@ -22,6 +22,7 @@ const css=fs.readFileSync(path.join(root,'src/app/layout.jsx'),'utf8').match(/<s
 const server=createServer((req,res)=>{const p=new URL(req.url,'http://localhost').pathname;if(p==='/client.js'){res.writeHead(200,{'content-type':'text/javascript'});res.end(fs.readFileSync(out));return;}if(p==='/watchlist'||p==='/portfolio'){res.writeHead(200,{'content-type':'text/html','content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'"});res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}'+css+'</style></head><body><div id="app"></div><script src="/client.js"></script></body></html>');return;}if(p.startsWith('/api/')){res.writeHead(req.method==='GET'&&p in payload?200:404,{'content-type':'application/json'});res.end(JSON.stringify(payload[p]??{}));return;}res.writeHead(204);res.end();});
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const base='http://127.0.0.1:'+server.address().port,s=await browser({headless:true});
+await s.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__fixtureErrors=[];window.addEventListener('error',e=>window.__fixtureErrors.push((e.message||'load error')+' '+(e.error?.stack||'')));window.addEventListener('unhandledrejection',e=>window.__fixtureErrors.push(String(e.reason?.stack||e.reason)));`});
 const violations=[];
 const sizes=[320,360,390,430,600,700,701,768,1024,1440];
 async function checkWatch(w){
@@ -64,4 +65,4 @@ try{
  }
  assert.deepEqual(violations,[]);
  console.log('PASS: populated actual Watchlist and Portfolio components at 10 widths, plus filing-date interaction. Synthetic data; no account access.');
-} finally {await s.close();await new Promise(r=>server.close(r));}
+} catch(e){console.error(JSON.stringify({message:String(e),state:await s.eval('({body:document.body.innerText.slice(0,1500),errors:window.__fixtureErrors,rows:document.querySelectorAll(".cp-watch-row").length})'),console:s.console.slice(-15),http:s.failures.slice(-15)}));throw e;} finally {await s.close();await new Promise(r=>server.close(r));}
