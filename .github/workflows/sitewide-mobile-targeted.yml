@@ -1,0 +1,30 @@
+name: Mobile candidate targeted outstanding checks (one-time)
+on:
+  push:
+    branches: [qa/sitewide-mobile-targeted]
+permissions:
+  contents: read
+jobs:
+  ticker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/qa/sitewide-mobile-layout.mjs
+        env:
+          BASE_URL: https://catalystpit-git-feature-sitewi-655cd4-bcoghill88-7673s-projects.vercel.app
+          STRICT: "1"
+  fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node scripts/qa/sitewide-auth-mobile.mjs
