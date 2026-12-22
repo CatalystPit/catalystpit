@@ -11,7 +11,7 @@ export default function WorkspaceHeatmap({rows,mode}){
   const tiles=useMemo(()=>privateMapRows(rows,mode),[rows,mode]);
   const active=rows.find(r=>r.ticker===selected);
   return <section style={researchCard} aria-label={mode+' heatmap'}>
-    <button type="button" style={researchButton} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{open?'Hide':'Show'} {mode} heatmap</button>
+    <button type="button" style={researchButton} aria-expanded={open} onClick={()=>setOpen(v=>!v)}>{(open?'Hide':'Show')+' '+mode+' heatmap'}</button>
     {open&&<><p style={{fontSize:12,color:C.muted}}>Color shows each security's displayed price change; freshness and change basis may differ per row. {mode==='portfolio'?'Area is current priced holding value; unpriced holdings are excluded.':'Equal-size securities in the selected list.'} Gray = unavailable.</p>
     <HeatmapCanvas rows={tiles} weightMode={mode==='portfolio'?'cap':'equal'} autoHeight minHeight={300} maxHeight={900} onPick={setSelected}/>
     <p style={{fontSize:12,color:C.muted}}>{tiles.length} of {rows.length} securities mapped · {tiles.filter(r=>r.pct!==null).length} with measured changes.</p>
