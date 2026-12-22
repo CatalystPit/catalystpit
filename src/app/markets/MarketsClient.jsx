@@ -145,6 +145,7 @@ function SessionPerformance({ perf }) {
       </div>
       <div className="cp-market-scroll" role="region" aria-label="Sector performance; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
         <table aria-describedby="cp-sector-methodology" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <caption style={{textAlign:"left",padding:"0 16px 8px",fontSize:11,color:C.muted}}>Returns and breadth by sector</caption>
           <thead>
             <tr>
               <TH>Sector</TH>
@@ -278,6 +279,7 @@ function CatalystMoves({ moves, perf }) {
       </div>
       <div className="cp-market-scroll" role="region" aria-label="Catalyst moves; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
         <table aria-describedby="cp-catalyst-methodology" style={{ width: '100%', borderCollapse: 'collapse' }}>
+          <caption style={{textAlign:"left",padding:"0 16px 8px",fontSize:11,color:C.muted}}>Disclosures and completed-session returns</caption>
           <thead>
             <tr>
               <TH>Ticker</TH>
