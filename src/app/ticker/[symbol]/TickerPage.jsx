@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { SignedIn, SignedOut } from '@clerk/nextjs';
 import { C, Skel, Dot, CARD_COLORS, timeAgo, minsSince, TopNav, Footer, BrandStyles, TickerLogo, startCheckout } from '../../../lib/cp-shared';
 import TickerPriceChart from '../../../components/chart/TickerPriceChart';
+import FinancialStatementView from '../../../components/research/FinancialStatementView';
 import { resolveFutures } from '../../../lib/futures';
 import { featureEnabled, tickerTabEnabled } from '../../../lib/feature-availability.mjs';
 
@@ -264,7 +265,7 @@ function NextEarningsLine({ next }) {
 }
 
 // ── HERO (always visible, above tabs): identity + key stats + TradingView chart ──
-function Hero({ data, earnings, consensus }) {
+function Hero({ data, earnings, consensus, onTab }) {
   const m = data.metric || {};
   // ⚠️ THE SERVER DECIDES THIS NOW. It is the only place that holds the Item 2.02 announcement
   // history and the licensed-calendar check; re-deriving it here from filing dates is what produced
@@ -312,7 +313,9 @@ function Hero({ data, earnings, consensus }) {
       <div style={{ marginTop: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, padding: '20px 22px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, color: C.ink }}>Key statistics</span>
-          <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim }}>Live price &amp; interactive chart below</span>
+          <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim }}>Price &amp; interactive chart below</span>
+          <button type="button" onClick={() => { onTab('financials'); document.getElementById('ticker-research-tabs')?.scrollIntoView({block:'start'}); }}
+            style={{marginLeft:'auto',background:'transparent',border:'none',color:C.green,fontSize:12,fontWeight:600,cursor:'pointer'}}>Financial history →</button>
         </div>
         <div className="tk-hero-grid" style={{ marginTop: 16 }}>
           <StatCell label="52-WEEK RANGE"  value={(m.low52 != null && m.high52 != null) ? `${usd(m.low52)} – ${usd(m.high52)}` : '—'} />
@@ -705,46 +708,6 @@ function ShortInterestTab({ symbol, short }) {
 // ── Financials tab — /api/financials?ticker= (SEC EDGAR XBRL companyfacts) ──
 // Universal-core + conditional rows: the route omits any line item whose tag doesn't resolve for
 // the filer, so a bank renders without broken empty rows. Self-fetches on mount. Annual/Quarterly toggle.
-function FinancialValue({ v, perShare }) {
-  if (v == null || isNaN(v)) return <span style={{ color: C.hint }}>—</span>;
-  const neg = v < 0;
-  const text = perShare ? fmtEps(v) : fmtBig(v);
-  return <span style={{ color: neg ? C.red : C.ink }}>{text}</span>;
-}
-
-function FinancialSection({ title, data }) {
-  if (!data || !data.rows?.length) return null;
-  return (
-    <div style={{ marginTop: 18 }}>
-      <div style={{ fontSize: 12, fontWeight: 700, color: C.ink, letterSpacing: '0.3px', marginBottom: 8 }}>{title}</div>
-      <div style={{ overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 520 }}>
-          <thead>
-            <tr style={{ borderBottom: `1px solid ${C.border}` }}>
-              <th style={{ padding: '8px 10px 8px 4px', textAlign: 'left', fontFamily: "'DM Sans',sans-serif", fontSize: 9, color: C.dim, letterSpacing: '0.6px', fontWeight: 400, whiteSpace: 'nowrap' }}>LINE ITEM</th>
-              {data.columns.map((c, i) => (
-                <th key={i} className="cp-num" style={{ padding: '8px 4px 8px 10px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 9, color: C.dim, letterSpacing: '0.6px', fontWeight: 400, whiteSpace: 'nowrap' }}>{c.toUpperCase()}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.rows.map((r, ri) => (
-              <tr key={ri} style={{ borderBottom: ri < data.rows.length - 1 ? `1px solid ${C.surface}` : 'none' }}>
-                <td style={{ padding: '10px 10px 10px 4px', fontSize: 13, color: C.text, whiteSpace: 'nowrap' }}>{r.label}</td>
-                {r.values.map((v, vi) => (
-                  <td key={vi} className="cp-num" style={{ padding: '10px 4px 10px 10px', textAlign: 'right', fontFamily: "'DM Sans',sans-serif", fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap' }}>
-                    <FinancialValue v={v} perShare={r.perShare} />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
-}
-
 function FinancialsTab({ symbol }) {
   const [state, setState] = useState({ loading: true, error: false, data: null });
   const [mode, setMode] = useState('annual');
@@ -771,13 +734,12 @@ function FinancialsTab({ symbol }) {
       <Section title="Financials">
         <div style={{ padding: '32px 16px', textAlign: 'center' }}>
           <div style={{ fontSize: 14, color: C.ink, fontWeight: 600, marginBottom: 4 }}>Financial statements not available</div>
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 300 }}>No SEC XBRL filings on file for {symbol}.</div>
+          <div style={{ fontSize: 12, color: C.muted, fontWeight: 300 }}>No verified standardized statement facts available for {symbol}.</div>
         </div>
       </Section>
     );
   }
 
-  const periods = data[mode] || {};
   const Toggle = (
     <div style={{ display: 'flex', gap: 0, border: `1px solid ${C.border}`, borderRadius: 6, overflow: 'hidden' }}>
       {['annual', 'quarterly'].map((m) => (
@@ -792,12 +754,7 @@ function FinancialsTab({ symbol }) {
 
   return (
     <Section title="Financials" badge="SEC EDGAR" action={Toggle}>
-      <FinancialSection title="Income Statement" data={periods.income} />
-      <FinancialSection title="Balance Sheet" data={periods.balance} />
-      <FinancialSection title="Cash Flow" data={periods.cashflow} />
-      <div style={{ marginTop: 16, fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
-        Reported figures from SEC EDGAR XBRL filings (10-K / 10-Q). Line items vary by filer; rows a company doesn&apos;t report are omitted. Quarterly cash flow derived from year-to-date filings.
-      </div>
+      <FinancialStatementView data={data} mode={mode} />
     </Section>
   );
 }
@@ -1207,8 +1164,8 @@ function TabContent({ tab, data, insider, gov, earnings, short, onTab }) {
 function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus }) {
   return (
     <>
-      <Hero data={data} earnings={earnings} consensus={consensus} />
-      <TabBar active={tab} onSelect={onTab} />
+      <Hero data={data} earnings={earnings} consensus={consensus} onTab={onTab} />
+      <div id="ticker-research-tabs" style={{scrollMarginTop:80}}><TabBar active={tab} onSelect={onTab} /></div>
       <TabContent tab={tab} data={data} insider={insider} gov={gov} earnings={earnings} short={short} onTab={onTab} />
     </>
   );

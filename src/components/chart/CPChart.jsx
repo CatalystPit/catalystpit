@@ -1,5 +1,6 @@
 'use client';
 import TickerAuthLink from '../TickerAuthLink';
+import { buildDailyResearch } from '../../lib/chart/daily-research.mjs';
 import { Fragment, useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { useTheme, useRealtimeQuotes, isRealtimeQuote } from '../../lib/cp-shared';
 import {
@@ -203,6 +204,7 @@ export default function CPChart({
   // chartType }. Absent (the Terminal case, and an ordinary visit) nothing changes and the
   // reader's own saved settings are used exactly as before.
   initialShared = null,
+  onDailyResearch = null, // optional ticker-page snapshot, same completed 1D bars
 }) {
   const theme = useTheme();
   const [tf, setTf] = useState(initialTimeframe);
@@ -1653,9 +1655,12 @@ export default function CPChart({
   /** The symbol a load is for. Trivial, but it keeps the cache branch and the fetch branch honest
    *  about answering for the SAME security — the race the comment below describes. */
   const forSymEarly = (s) => s;
+  const loadSequence = useRef(0);
 
   // ── load bars for the current symbol + timeframe ──
   const load = useCallback(async ({ incremental = false } = {}) => {
+    const sequence = ++loadSequence.current;
+    if (!incremental) onDailyResearch?.(null);
     if (!isValidSymbol(sym)) { setStatus('error'); return; }
     const url = barsUrl(sym, tf, { session: extended ? 'extended' : 'regular' });
     if (!url) { setStatus('error'); return; }
@@ -1687,6 +1692,7 @@ export default function CPChart({
       chartRef.current?.applyOptions({ timeScale: { timeVisible: cached.meta.kind === 'intraday' } });
       draw();
       setStatus('ready');
+      if (onDailyResearch && tf === '1D') onDailyResearch(buildDailyResearch(cached.bars, cached.meta, sym));
     } else if (!incremental) setStatus('loading');
     // ⚠️ WHICH SYMBOL THIS REQUEST IS FOR, CAPTURED BEFORE THE AWAIT. Switching quickly —
     // SPY → AAPL → NVDA — leaves several requests in flight, and they resolve in whatever order
@@ -1696,13 +1702,14 @@ export default function CPChart({
     const forSym = sym;
     try {
       const json = await fetchPayload(url, { fresh: incremental });
-      if (forSym !== symRef.current) return;              // a newer symbol won; discard this answer
+      if (sequence !== loadSequence.current || forSym !== symRef.current || tf !== tfRef.current) return; // never publish another symbol/interval
       // THE ENTITLEMENT REFUSAL, READ RATHER THAN SWALLOWED. See the note on `gate` above.
       if (json?.error === 'sign_in_required') {
         setGate({ reason: json.reason ?? null, allowed: Array.isArray(json.allowedIntervals) ? json.allowedIntervals : [] });
         barsRef.current = [];
         barsSymRef.current = forSym;
         setStatus('gated');
+        onDailyResearch?.(null);
         return;
       }
       setGate(null);
@@ -1713,6 +1720,7 @@ export default function CPChart({
         barsRef.current = [];
         barsSymRef.current = forSym;
         setStatus(json?.error ? 'error' : 'empty');
+        onDailyResearch?.(null);
         return;
       }
       // INCREMENTAL WHERE POSSIBLE. A full setData() resets the user's zoom and pan, so a refresh
@@ -1751,11 +1759,14 @@ export default function CPChart({
         draw();
       }
       setStatus('ready');
+      if (onDailyResearch && tf === '1D') onDailyResearch(buildDailyResearch(bars, m, sym));
       if (onSymbolResolved) onSymbolResolved(sym);
     } catch {
+      if (sequence !== loadSequence.current || forSym !== symRef.current || tf !== tfRef.current) return;
       setStatus('error');
+      onDailyResearch?.(null);
     }
-  }, [sym, tf, extended, draw, onSymbolResolved]);
+  }, [sym, tf, extended, draw, onSymbolResolved, onDailyResearch]);
 
   useEffect(() => { load(); }, [load]);
 

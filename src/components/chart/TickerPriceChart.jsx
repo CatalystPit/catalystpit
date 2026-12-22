@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import { C, Dot } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import CPChart from './CPChart';
+import DailyTechnicalResearch from '../research/DailyTechnicalResearch';
 import { useTickerEvidence } from '../../lib/chart/use-ticker-evidence';
 import { parseChartShareParams } from '../../lib/chart/chart-share.mjs';
 // The two whitelists a shared link is validated against, imported from the registries themselves
@@ -39,6 +40,7 @@ const TIMEFRAME_IDS = TIMEFRAMES.map((t) => t.id);
 export default function TickerPriceChart({ symbol, company = null }) {
   const router = useRouter();
   const evidence = useTickerEvidence(symbol);
+  const [dailyResearch, setDailyResearch] = useState(null);
 
   /**
    * ── ⚠️ A SHARED CHART LINK IS READ HERE, ONCE, FROM window.location ───────
@@ -89,8 +91,10 @@ export default function TickerPriceChart({ symbol, company = null }) {
           // when the page does not have one.
           company={company}
           initialShared={shared}
+          onDailyResearch={setDailyResearch}
           onSymbolPick={(s) => router.push(`/ticker/${encodeURIComponent(s)}`)} />
       </div>
+      <DailyTechnicalResearch snapshot={dailyResearch} symbol={symbol} />
     </div>
   );
 }
