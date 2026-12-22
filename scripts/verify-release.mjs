@@ -230,7 +230,8 @@ const CHECKS = [
   { group: 6, kind: 'preview', fast: false, name: 'insiders-api',
     label: 'every /api/insiders view answers at every supported window',
     script: 'verify-insiders-api.mjs', needsEnv: 'PREVIEW_URL' },
-  { group: 6, kind: 'live', fast: false, name: 'render',
+  // Render the critical interactive controls during the PR gate, including private workspace fixtures.
+  { group: 6, kind: 'live', fast: true, name: 'render',
     label: 'pages render their controls and states', script: 'verify-render.mjs' },
 
   // ── 7. BILLING AND ALERT DELIVERY (from PR #14) ───────────────────────────────────────────────
