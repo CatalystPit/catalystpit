@@ -1,0 +1,19 @@
+name: PR 51 one-time mobile preview check
+on:
+  push:
+    branches: [qa/pr51-mobile-preview]
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    env:
+      PREVIEW_URL: https://catalystpit-git-feature-resear-1968c5-bcoghill88-7673s-projects.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Read-only 390px preview interactions
+        run: node scripts/issue51-mobile-review.mjs
