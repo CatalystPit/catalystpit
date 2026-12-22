@@ -1,4 +1,5 @@
 'use client';
+import WorkspaceHeatmap from './WorkspaceHeatmap';
 import { useCallback, useEffect, useState, useRef } from 'react';
 import {useAuth} from '@clerk/nextjs';
 import { C } from '../lib/cp-shared';
@@ -236,6 +237,7 @@ function PortfolioAccount() {
         </div>
       </form>
 
+      {!loading&&selected&&rows.length>0&&<WorkspaceHeatmap key={'map:'+selected} mode="portfolio" rows={rows}/>}
       {!loading&&selected&&rows.length>0&&<PortfolioAnalytics key={selected+':'+rows.map(r=>r.ticker+':'+r.shares).join(',')} rows={rows} portfolioId={selected}/>}
       {selected&&<LocalResearchNotes key={selected} scope="portfolio" id={selected}/>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -361,4 +363,5 @@ function PortfolioAccount() {
     </div>
   );
 }
+
 

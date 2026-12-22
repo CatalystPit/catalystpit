@@ -545,6 +545,7 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
             Full session dates and methodology remain visible directly below the map. */}
         <header className="cp-hm-heading" {...NO_ADS}>
           <h1 style={{ fontSize: 20, fontWeight: 700, color: C.ink, margin: 0 }}>Market Heatmap</h1>
+          <a href="/heatmap/research" style={{fontSize:12,fontWeight:700,color:C.green}}>ETF &amp; factor maps →</a>
           {fresh && <div className="cp-hm-fresh" aria-label="Data freshness" style={{color: fresh.tone === 'green' ? C.green : C.muted}}>
             <strong>{fresh.label}</strong>{updatedAt ? <> · {updatedAt}</> : data?.asOf ? <> · <time dateTime={data.asOf}>{longDay(data.asOf)}</time></> : null}
           </div>}
@@ -784,3 +785,4 @@ export default function MarketHeatmapClient({ initial, initialMovers = null }) {
     </div>
   );
 }
+

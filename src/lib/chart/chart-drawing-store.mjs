@@ -19,7 +19,7 @@ const VERSION = 1;
 // and writes are dropped. There is deliberately no path back to the unscoped key — see
 // chart-scope.mjs for why a fallback is the original account-leak bug in disguise.
 const k = (slot = null) => slot == null ? chartScopeKey(KEY)
-  : /^workspace-[1-4]$/.test(slot) ? chartScopeKey(KEY + ':' + slot) : null;
+  : /^workspace-(?:[1-9]|1[0-2])$/.test(slot) ? chartScopeKey(KEY + ':' + slot) : null;
 
 export const MAX_PER_SYMBOL = 120;
 export const MAX_SYMBOLS = 40;
@@ -105,3 +105,4 @@ export function clearDrawings(symbol) { saveDrawings(symbol, []); }
 
 export const DRAWINGS_STORAGE_KEY = KEY;
 export const DRAWINGS_STORAGE_VERSION = VERSION;
+

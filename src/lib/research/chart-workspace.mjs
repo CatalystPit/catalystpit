@@ -1,11 +1,11 @@
 // Bounded device-local workspaces. No account, quote, filing or drawing data is stored here.
 import { isValidSymbol, isServable } from '../chart/chart-source.mjs';
 
-export const MAX_PANELS = 4;
+export const MAX_PANELS = 12;
 export const MAX_TEMPLATES = 8;
-export const MAX_COMPARE_SYMBOLS = 6;
-export const WORKSPACE_LAYOUTS = [1, 2, 4];
-export const DEFAULT_SYMBOLS = ['SPY', 'AAPL', 'MSFT', 'NVDA'];
+export const MAX_COMPARE_SYMBOLS = 25;
+export const WORKSPACE_LAYOUTS = [1, 2, 4, 6, 8, 12];
+export const DEFAULT_SYMBOLS = ['SPY', 'AAPL', 'MSFT', 'NVDA', 'QQQ', 'AMZN', 'GOOGL', 'META', 'TSLA', 'IWM', 'DIA', 'VTI'];
 export const COMPARISON_RANGES = ['1M', '3M', '6M', 'YTD', '1Y', '5Y'];
 export const validRange = value => COMPARISON_RANGES.includes(value) ? value : '1Y';
 export function parseSymbols(raw, max = MAX_COMPARE_SYMBOLS) {
@@ -53,7 +53,7 @@ export function workspaceFromSearch(search) {
   if (!q.has('symbols')) return null;
   const symbols = parseSymbols(q.get('symbols'), MAX_PANELS);
   if (!symbols) return null;
-  const layout = symbols.length > 2 ? 4 : symbols.length > 1 ? 2 : 1;
+  const layout = WORKSPACE_LAYOUTS.find(n=>n>=symbols.length) ?? MAX_PANELS;
   const tfs = (q.get('tf') || '').split(',');
   return cleanWorkspace({ layout, panels: symbols.map((symbol, i) => ({symbol, tf:tfs[i]})) });
 }
@@ -65,3 +65,4 @@ export function comparisonLink(symbols, range = '1Y') {
   const valid = parseSymbols(symbols, MAX_COMPARE_SYMBOLS);
   return valid ? '/compare?' + new URLSearchParams({ symbols: valid.join(','), range: validRange(range) }) : '/compare';
 }
+

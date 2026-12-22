@@ -24,7 +24,7 @@ import { sanitizePaneShares } from './chart-panes.mjs';
 // Standalone workspace panels have independent saved settings; the original ticker keys remain
 // byte-for-byte unchanged. Refuse a malformed namespace rather than falling back to the ticker.
 const sk = (base, slot = null) => slot == null ? chartScopeKey(base)
-  : /^workspace-[1-4]$/.test(slot) ? chartScopeKey(base + ':' + slot) : null;
+  : /^workspace-(?:[1-9]|1[0-2])$/.test(slot) ? chartScopeKey(base + ':' + slot) : null;
 
 const KEY = 'cp_chart_indicators';
 
@@ -324,3 +324,4 @@ export function rememberToolDefaults(map, drawing) {
   if (!Object.keys(kept).length) return map || {};
   return { ...(map || {}), [drawing.type]: kept };
 }
+

@@ -10,7 +10,7 @@ import { SCREEN_COLUMNS } from '../../lib/screener-layout.mjs';
 const card={background:C.white,border:'1px solid '+C.border,borderRadius:10,padding:16,minWidth:0};
 const button={font:'inherit',minHeight:42,padding:'8px 12px',border:'1px solid '+C.border,borderRadius:6,background:C.white,color:C.ink,fontSize:13,fontWeight:600,cursor:'pointer'};
 const primary={...button,background:C.green,color:'#fff',borderColor:C.green};
-const shades=['#258450','#407BD0','#C47931','#A468BC','#D04F57','#128D91'];
+const shades=Array.from({length:25},(_,i)=>'hsl('+Math.round((i*137.508)%360)+' 62% '+(i%2?45:38)+'%)');
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
 const pct=v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%':'—';
 
@@ -149,12 +149,12 @@ export default function StockComparison(){
     <BrandStyles/><TopNav active="Compare"/>
     <main className="cp-compare-main">
       <header className="cp-compare-heading"><div><h1>Stock comparison</h1>
-        <p>Compare valuation, financial health, historical price performance and relationships across up to {MAX_COMPARE_SYMBOLS} stocks.</p></div>
+        <p>Compare valuation, financial health, historical price performance and relationships across up to {MAX_COMPARE_SYMBOLS} stocks. Groups above six use archived daily history without refreshing the data provider; annual statements are limited to the first six.</p></div>
         <a href="/screener" style={{...button,textDecoration:'none'}}>Find stocks</a>
       </header>
       <form onSubmit={run} style={card} className="cp-compare-form">
         <label className="cp-compare-input-label">Ticker symbols
-          <input aria-label="Ticker symbols to compare" value={draft} maxLength={90} onChange={e=>setDraft(e.target.value)} placeholder="AAPL, MSFT, NVDA" />
+          <input aria-label="Ticker symbols to compare" value={draft} maxLength={400} onChange={e=>setDraft(e.target.value)} placeholder="AAPL, MSFT, NVDA" />
         </label>
         <label>Price history
           <select aria-label="Comparison price history" value={range} onChange={e=>setRange(e.target.value)}>{COMPARISON_RANGES.map(r=><option key={r}>{r}</option>)}</select>
@@ -166,7 +166,7 @@ export default function StockComparison(){
       {result&&<>
         <div className="cp-compare-heading">
           <h2 style={{overflowWrap:'anywhere'}}>{result.symbols.join(' · ')} <small style={{color:C.muted}}> / {result.range}</small></h2>
-          <a href={workspaceLink(result.symbols.slice(0,4))} style={{...button,textDecoration:'none'}}>Open first {Math.min(4,result.symbols.length)} in charts</a>
+          <a href={workspaceLink(result.symbols.slice(0,12))} style={{...button,textDecoration:'none'}}>Open first {Math.min(12,result.symbols.length)} in charts</a>
         </div>
         <section style={card} {...NO_ADS}>
           <h2>Aligned price performance</h2>
@@ -215,3 +215,4 @@ export default function StockComparison(){
     `}</style>
   </div>;
 }
+
