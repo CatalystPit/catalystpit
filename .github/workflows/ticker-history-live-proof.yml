@@ -1,0 +1,22 @@
+name: One-time ticker statement source proof
+on:
+  push:
+    branches: ['research/ticker-history-live-proof']
+permissions:
+  contents: read
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/ticker-history-live-proof.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ticker-history-live-proof
+          path: ticker-history-live-proof.json
+          retention-days: 3
