@@ -84,12 +84,17 @@ const TARGETS = [
     } },
   { file: 'src/components/research/FinancialStatementView.jsx', props: { mode: 'annual', data: {
       cik: '0000320193', currency: 'USD', taxonomy: 'us-gaap', meta: {}, annual: {
-        income: {columns:['2024-09-28','2023-09-30'],rows:[{key:'revenue',label:'Revenue',values:[391035000000,null],evidence:[
-          {method:'reported',value:391035000000,start:'2023-10-01',end:'2024-09-28',sources:[{unit:'USD',tag:'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax',accn:'0000320193-24-000123',filed:'2024-11-01',start:'2023-10-01',end:'2024-09-28',val:391035000000}]},null]}]},
+        income: {columns:['2024-09-28','2023-09-30','2018-09-29'],rows:[
+          {key:'revenue',label:'Reported revenue',values:[null,null,265595000000],evidence:[null,null,
+            {method:'reported',sources:[{unit:'USD',tag:'us-gaap:Revenues',accn:'0000320193-18-000145',filed:'2018-11-05',start:'2017-10-01',end:'2018-09-29',val:265595000000}]}]},
+          {key:'contractRevenue',label:'Revenue from customer contracts',values:[391035000000,383285000000,null],evidence:[
+            {method:'reported',value:391035000000,start:'2023-10-01',end:'2024-09-28',sources:[{unit:'USD',tag:'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax',accn:'0000320193-24-000123',filed:'2024-11-01',start:'2023-10-01',end:'2024-09-28',val:391035000000}]},
+            {method:'reported',sources:[{unit:'USD',tag:'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax',accn:'0000320193-24-000123',filed:'2024-11-01',start:'2022-09-25',end:'2023-09-30',val:383285000000}]},null]}]},
       },
     } }, assert: (html, check) => {
       check('source-specific financial statement link renders', html.includes('0000320193-24-000123-index.htm'));
       check('true period dates and unavailable value render',html.includes('2024-09-28')&&html.includes('—'));
+      check('more complete revenue scope is the rendered default',html.includes('aria-label="Revenue from customer contracts historical trend; scroll for all periods"')&&html.includes('<option value="contractRevenue" selected="">'));
     } },
   // The ticker page's analysis cards. Each fetches on mount, so SSR renders the loading state —
   // what is asserted is that they evaluate and render at all.

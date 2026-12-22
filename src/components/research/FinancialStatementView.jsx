@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { C } from '../../lib/cp-shared';
 import { secFilingIndex as filing } from '../../lib/sec/statement-links.mjs';
+import { selectStatementTrend } from '../../lib/sec/statement-trends.mjs';
 
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
 const exact=new Intl.NumberFormat('en-US',{maximumSignificantDigits:15});
@@ -53,7 +54,7 @@ function Trend({periods,currency}) {
   const entries=[['income','revenue'],['income','contractRevenue'],['income','gross'],['income','operating'],['income','net'],['cashflow','cfo'],['cashflow','fcf'],['balance','assets'],['balance','equity'],['ratios','operatingMargin'],['ratios','netMargin'],['ratios','operatingContractRatio'],['ratios','netContractRatio']]
     .map(([group,key])=>({group,row:periods[group]?.rows?.find(r=>r.key===key),columns:periods[group]?.columns})).filter(o=>o.row);
   const [chosen,setChosen]=useState('');
-  const selected=entries.find(o=>o.row.key===chosen)||entries[0];
+  const selected=selectStatementTrend(entries,chosen);
   if (!selected) return null;
   const {row,columns}=selected;
   const points=columns.map((end,i)=>({end,value:row.values[i]})).reverse();

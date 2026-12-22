@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { buildStatementHistory } from '../src/lib/sec/statement-history.mjs';
 import { secFilingIndex } from '../src/lib/sec/statement-links.mjs';
 import { buildDailyResearch } from '../src/lib/chart/daily-research.mjs';
+import { selectStatementTrend } from '../src/lib/sec/statement-trends.mjs';
 let count=0;
 function check(name,actual,expected) {assert.deepEqual(actual,expected,name); count++; console.log('PASS '+name);}
 function near(name,actual,expected,tolerance=1e-8) {assert.ok(Number.isFinite(actual)&&Math.abs(actual-expected)<=tolerance,name+': '+actual+' != '+expected);count++;console.log('PASS '+name);}
@@ -69,6 +70,24 @@ const periods=Array.from({length:13},(_,i)=>mk((2012+i)+'-01-01',(2012+i)+'-12-3
 const full=buildStatementHistory(wrap({RevenueFromContractWithCustomerExcludingAssessedTax:tag(periods)}));
 check('Ten annual periods maximum',full.annual.income.columns.length,10);
 check('Ten annual periods newest first',full.annual.income.columns[0],'2024-12-31');
+// Display-only regression: Apple's annual view has separate revenue scopes, with
+// eight blanks in the broad scope; never join the two series to fill gaps.
+const trendDates=Array.from({length:10},(_,i)=>(2026-i)+'-12-31');
+const trend=(key,values)=>({group:'income',row:{key,label:key==='revenue'?'Reported revenue':key==='contractRevenue'?'Revenue from customer contracts':key,values},columns:trendDates});
+const broadTrend=trend('revenue',[null,null,null,null,null,null,null,null,265.6,229.23]);
+const contractTrend=trend('contractRevenue',[478.83,416.16,391.04,383.29,394.33,365.82,274.52,260.17,265.6,229.23]);
+const trends=[broadTrend,contractTrend,trend('gross',Array(10).fill(1))];
+check('Sparse broad revenue defaults to complete contract revenue with its own label',selectStatementTrend(trends),contractTrend);
+check('Explicit broad revenue selection is preserved',selectStatementTrend(trends,'revenue'),broadTrend);
+check('Explicit alternative metric selection is preserved',selectStatementTrend(trends,'gross'),trends[2]);
+check('Default never combines differently scoped revenue series',selectStatementTrend(trends).row.values,contractTrend.row.values);
+check('Equal coverage prefers broad reported revenue',selectStatementTrend([trend('revenue',Array(10).fill(0)),contractTrend]).row.key,'revenue');
+check('Broad revenue with greater coverage stays default',selectStatementTrend([trend('revenue',[0,1]),trend('contractRevenue',[1,null])]).row.key,'revenue');
+check('Zeros count; null, NaN and infinities do not',selectStatementTrend([trend('revenue',[0,0,null]),trend('contractRevenue',[1,NaN,Infinity])]).row.key,'revenue');
+check('Contract-only history defaults to contract revenue',selectStatementTrend([contractTrend]).row.key,'contractRevenue');
+check('No revenue falls back to first populated supported metric',selectStatementTrend([trend('revenue',[null]),trends[2]]).row.key,'gross');
+check('Unavailable prior manual selection falls back to scoped default',selectStatementTrend(trends,'unavailable').row.key,'contractRevenue');
+check('Empty trends have no selection',selectStatementTrend([]),undefined);
 const diff=mk(s,'2024-09-30',75,{form:'10-Q',filed:'2024-11-01',accn:'0000320193-24-000081'});
 check('Changed prior cumulative leg blocks cross-filing Q4',get(h({NetCashProvidedByUsedInOperatingActivities:tag([mk(s,end,100),diff,{...diff,val:76,filed:'2024-11-15',accn:'0000320193-24-000082'}])}),'quarterly','cashflow','cfo',end),null);
 check('Wrong filing identity format rejected',get(h({NetIncomeLoss:tag([mk(s,end,12,{accn:'not-a-filing'})])}),'annual','income','net',end),null);
