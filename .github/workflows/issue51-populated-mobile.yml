@@ -1,0 +1,17 @@
+name: PR 51 populated mobile layout fixture (one-time)
+on:
+  push:
+    branches: [qa/pr51-populated-mobile]
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: node scripts/issue51-populated-mobile.mjs
