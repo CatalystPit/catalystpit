@@ -1,4 +1,4 @@
-name: PR 51 identity and login review (one-time)
+name: PR 51 remaining login review (one-time)
 on:
   push:
     branches: [qa/pr51-auth-market-fix]
@@ -7,7 +7,7 @@ permissions:
 jobs:
   review:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 5
     env:
       PREVIEW_URL: https://catalystpit-git-feature-resear-1968c5-bcoghill88-7673s-projects.vercel.app
     steps:
@@ -15,8 +15,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: npm ci --ignore-scripts
-      - name: Verify exact identities and signed-out navigation, read only
-        env:
-          DATABASE_URL_READONLY: ${{ secrets.DATABASE_URL_READONLY }}
-        run: node scripts/issue51-auth-market-review.mjs
+      - run: node scripts/issue51-auth-market-review.mjs
