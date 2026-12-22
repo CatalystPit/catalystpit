@@ -148,14 +148,14 @@ L('\n=== THE COMPONENT IS WIRED THE WAY THIS MODEL ASSUMES ===');
   ok('…and that is cleared the moment the symbol changes', /barsSymRef\.current = null/.test(code));
   ok('the realtime overlay checks it before merging',
     mut('unguarded') ? false : /if \(barsSymRef\.current !== symRef\.current\) return;/.test(code));
-  ok('a stale response is discarded', /if \(forSym !== symRef\.current\) return;/.test(code));
+  ok('a stale response is discarded', /if \(sequence !== loadSequence\.current \|\| forScope !== requestScopeRef\.current \|\| forSym !== symRef\.current \|\| tf !== tfRef\.current\) return;/.test(code));
   ok('an incremental diff never crosses securities', /incremental && sameSymbol \? diffBars/.test(code));
   ok('the price scale is re-enabled on a symbol change',
     mut('keepsscale') ? false : /priceScale\('right'\)\.applyOptions\(\{ autoScale: true \}\)/.test(code));
   // Drawings, history and evidence were already per-symbol; this only confirms they still are.
   //
   // ⚠️ THE CLAIM WAS STILL TRUE AND THE PATTERN HAD GONE STALE. This read
-  // `/setDrawings\(loadDrawings\(sym\)\)/` and went red when persistence became per ACCOUNT as
+  // `/setDrawings\(loadDrawings\(sym, preferenceSlot\)\)/` and went red when persistence became per ACCOUNT as
   // well as per symbol: the call is now `setDrawings(scope ? loadDrawings(sym) : [])`. A red
   // assertion whose claim holds is worse than no assertion, because the next person reads the
   // failure as the behaviour being broken and "fixes" the code to match the regex.
@@ -165,9 +165,9 @@ L('\n=== THE COMPONENT IS WIRED THE WAY THIS MODEL ASSUMES ===');
   // the STRONGER promise, and the one that would be lost if someone dropped the scope guard to
   // make the original regex match again.
   ok('drawings are loaded for the symbol on screen',
-    mut('anysymbol') ? false : /setDrawings\([^)]*loadDrawings\(sym\)/.test(code));
+    mut('anysymbol') ? false : /setDrawings\([^)]*loadDrawings\(sym, preferenceSlot\)/.test(code));
   ok('…and not loaded at all without a resolved account',
-    mut('unscopeddrawings') ? false : /setDrawings\(scope \?[^)]*loadDrawings\(sym\)[^)]*: \[\]\)/.test(code),
+    mut('unscopeddrawings') ? false : /setDrawings\(scope \?[^)]*loadDrawings\(sym, preferenceSlot\)[^)]*: \[\]\)/.test(code),
     'per symbol AND per account: see chart-scope.mjs');
   ok('undo history remains per symbol', /historyRef\.current = emptyHistory\(\)/.test(code));
 }

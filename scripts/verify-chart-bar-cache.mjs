@@ -90,17 +90,18 @@ L('IT REFUSES WHAT IT CANNOT USEFULLY HOLD');
 L('⚠️ THE CHART USES IT WITHOUT TRUSTING IT');
 {
   const chart = readFileSync(new URL('../src/components/chart/CPChart.jsx', import.meta.url), 'utf8');
-  ok('the chart reads the cache before it fetches', /const cached = !incremental \? getBars\(cacheKey\) : null;/.test(chart));
-  ok('…and stores what it fetched', /putBars\(cacheKey, bars, m\);/.test(chart));
+  ok('the chart reads the cache before it fetches', /const cached = !incremental && !isIntraday\(tf\) \? getBars\(cacheKey\) : null;/.test(chart));
+  ok('…and stores what it fetched', /if \(m.kind === 'daily'\) putBars\(cacheKey, bars.map\(b => \(\{ \.\.\.b \}\)\), m\);/.test(chart));
   // ⚠️ THE CACHE REMOVES THE BLANK, NOT THE UPDATE. A hit must still be followed by the request, or
   // the chart would stop refreshing for as long as the entry lived.
   ok('⚠️ a cache hit does not skip the refresh',
     !/if \(cached\) \{[\s\S]{0,900}return;/.test(chart));
   ok('⚠️ a cache hit shows candles instead of the loading state',
-    /setStatus\('ready'\);\s*\n\s*\} else if \(!incremental\) setStatus\('loading'\);/.test(chart));
-  ok('an incremental refresh never reads the cache', /!incremental \? getBars/.test(chart));
+    /setStatus\('ready'\);\s*if \(onDailyResearch && tf === '1D'\) onDailyResearch\(buildDailyResearch\(cached.bars, cached.meta, sym\)\);\s*\} else if \(!incremental\) setStatus\('loading'\);/.test(chart));
+  ok('an incremental refresh never reads the cache', /!incremental && !isIntraday\(tf\) \? getBars/.test(chart));
+  ok('cached series is copied before a live quote may mutate it', /barsRef.current = cached.bars.map\(b => \(\{ \.\.\.b \}\)\);/.test(chart));
   // The symbol race guard is what stops a slow answer for the previous symbol landing on this one.
-  ok('the newer symbol still wins', /if \(forSym !== symRef\.current\) return;/.test(chart));
+  ok('the newer symbol still wins', /if \(sequence !== loadSequence\.current \|\| forScope !== requestScopeRef\.current \|\| forSym !== symRef\.current \|\| tf !== tfRef\.current\) return;/.test(chart));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

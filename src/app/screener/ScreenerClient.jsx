@@ -2,6 +2,7 @@
 import { screenQuery, readScreen, lastValidPage, SCREEN_PARAMS } from '../../lib/screener-state.mjs';
 import { SCREEN_COLUMNS, SCREEN_SORT_KEYS, SCREEN_VIEWS, MAX_CUSTOM_COLUMNS, DEFAULT_CUSTOM_COLUMNS, customColumns, resultColumns, parseTickerSearch } from '../../lib/screener-layout.mjs';
 import ChartGrid from './ChartGrid';
+import { comparisonLink, workspaceLink, parseSymbols } from '../../lib/research/chart-workspace.mjs';
 import ScreenEvidence, { EvidenceButton } from './ScreenEvidence';
 import { evidenceCriteria } from '../../lib/screener-evidence.mjs';
 import ErrorState from '../../components/ErrorState';
@@ -541,6 +542,8 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
 
   const rows = data?.rows || [];
   const total = data?.total || 0;
+  // Only the currently displayed, validated result rows are transferred; a prefix isn't an identity.
+  const researchSymbols = rows.map(r=>r.ticker).filter(t=>parseSymbols([t],1)).slice(0,6);
 
   // Freshen the VISIBLE page's price/change/volume via the entitlement-aware quotes API (Pro=real-time,
   // Free=delayed). Provider-agnostic (Polygon now, Twelve Data later). Runs once per page/filter change.
@@ -646,6 +649,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
           )}
           <input value={ticker} aria-label="Ticker prefix or comma-separated ticker list" onChange={(e) => { setPage(0); setTicker(e.target.value.toUpperCase()); }} placeholder="AAPL, MSFT…" title="One ticker: prefix search. Multiple tickers: exact matches." style={{ ...inputStyle, width: 155, maxWidth: '100%' }} />
           <button onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
+          {!loading && !data?.error && !tickerError && researchSymbols.length>=2 && <>
+            <a href={comparisonLink(researchSymbols)} style={{...selStyle,textDecoration:'none',cursor:'pointer'}}>Compare first {researchSymbols.length}</a>
+            <a href={workspaceLink(researchSymbols.slice(0,4))} style={{...selStyle,textDecoration:'none',cursor:'pointer'}}>Chart first {Math.min(4,researchSymbols.length)}</a>
+          </>}
           <button onClick={clearAll} style={{ background: 'transparent', border: 'none', color: C.muted, cursor: 'pointer', fontSize: 12, textDecoration: 'underline' }}>Reset</button>
           <button type="button" style={{ ...selStyle, cursor: 'pointer' }} onClick={copyLink}>Copy link</button>
           <button disabled={saving || !!tickerError} onClick={saveScreener} style={{ background: C.green, color: '#fff', border: 'none', borderRadius: 5, padding: '6px 14px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Save</button>

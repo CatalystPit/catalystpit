@@ -1105,7 +1105,7 @@ function useNavOverflow(count, alwaysMore = false) {
 
 export function TopNav({ active }) {
   const { isSignedIn } = useAuth();
-  // Nav lists only dense rooms (A5). Screener restored in C3; Crypto/Charts still out.
+  // Nav lists only dense rooms (A5). Screener restored in C3; Crypto remains hidden; the chart and compare workspaces are in More.
   // Logo is the home link. Watchlist (signed-in), Log In/Start Free render separately below.
   // ── ⚠️ THE ORDER HERE IS THE PRIORITY ORDER, AND OVERFLOW READS IT ────────
   //
@@ -1160,7 +1160,7 @@ export function TopNav({ active }) {
    * Because this list is non-empty, the More control now always exists, so its width is always
    * reserved by the overflow maths. See the alwaysMore argument to useNavOverflow.
    */
-  const MENU_ONLY = ["Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
+  const MENU_ONLY = ["Charts", "Compare", "Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
   const [menuOpen, setMenuOpen] = useState(false);
   const burgerRef = useRef(null);
   const openSearch = () => {

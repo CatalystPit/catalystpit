@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { C, Dot } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
+import { workspaceLink, comparisonLink } from '../../lib/research/chart-workspace.mjs';
 import CPChart from './CPChart';
 import DailyTechnicalResearch from '../research/DailyTechnicalResearch';
 import { useTickerEvidence } from '../../lib/chart/use-ticker-evidence';
@@ -72,10 +73,12 @@ export default function TickerPriceChart({ symbol, company = null }) {
     // between them is read as part of the price history. See lib/adsense.mjs.
     <div {...NO_ADS} style={{ marginTop: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
       <div style={{ padding: '10px 16px', borderBottom: `1px solid ${C.border}`, background: C.surface,
-        display: 'flex', alignItems: 'center', gap: 7 }}>
+        display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
         <Dot /><span style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>Price chart</span>
+        <a href={workspaceLink([symbol])} style={{fontSize:12,color:C.green,fontWeight:600,marginLeft:'auto'}}>Chart workspace</a>
+        <a href={comparisonLink([symbol])} style={{fontSize:12,color:C.green,fontWeight:600}}>Compare</a>
         {evidence?.length > 0 && (
-          <span style={{ fontSize: 10, color: C.muted, marginLeft: 'auto' }}>
+          <span style={{ fontSize: 10, color: C.muted }}>
             {evidence.length} evidence event{evidence.length === 1 ? '' : 's'} · click to inspect · zoom for full labels
           </span>
         )}

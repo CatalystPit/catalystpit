@@ -21,7 +21,10 @@ import { sanitizePaneShares } from './chart-panes.mjs';
 // while Clerk has not resolved an identity, and null means NO STORAGE: reads fall back to their
 // own defaults and writes are dropped rather than landing in whichever account we guessed. There
 // is no path back to the unscoped key — see chart-scope.mjs.
-const sk = (base) => chartScopeKey(base);
+// Standalone workspace panels have independent saved settings; the original ticker keys remain
+// byte-for-byte unchanged. Refuse a malformed namespace rather than falling back to the ticker.
+const sk = (base, slot = null) => slot == null ? chartScopeKey(base)
+  : /^workspace-[1-4]$/.test(slot) ? chartScopeKey(base + ':' + slot) : null;
 
 const KEY = 'cp_chart_indicators';
 
@@ -108,10 +111,10 @@ function enforce(list) {
 }
 
 /** Load the saved set, or the default. Never throws, never returns junk. */
-export function loadIndicators() {
+export function loadIndicators(slot = null) {
   if (!isBrowser()) return DEFAULT_ACTIVE.map((e) => ({ ...e }));
   try {
-    const key = sk(KEY);
+    const key = sk(KEY, slot);
     if (!key) return DEFAULT_ACTIVE.map((d) => ({ ...d }));
     const parsed = JSON.parse(window.localStorage.getItem(key) || 'null');
     if (!parsed) return DEFAULT_ACTIVE.map((e) => ({ ...e }));
@@ -129,13 +132,13 @@ export function loadIndicators() {
 }
 
 /** Persist the active set. A storage failure (private mode, quota) is not the chart's problem. */
-export function saveIndicators(items) {
+export function saveIndicators(items, slot = null) {
   if (!isBrowser()) return;
   try {
     const clean = enforce((Array.isArray(items) ? items : [])
       .map((raw, i, arr) => coerceInstance(raw, arr.slice(0, i)))
       .filter(Boolean));
-    const key = sk(KEY);
+    const key = sk(KEY, slot);
     if (!key) return;
     window.localStorage.setItem(key, JSON.stringify({ v: VERSION, items: clean }));
   } catch { /* ignore */ }
@@ -192,10 +195,10 @@ function sanitizeCompare(list) {
   return out;
 }
 
-export function loadView() {
+export function loadView(slot = null) {
   if (!isBrowser()) return { ...DEFAULT_VIEW };
   try {
-    const key = sk(VIEW_KEY);
+    const key = sk(VIEW_KEY, slot);
     if (!key) return { ...DEFAULT_VIEW };
     const parsed = JSON.parse(window.localStorage.getItem(key) || 'null');
     if (!parsed || parsed.v !== VIEW_VERSION) return { ...DEFAULT_VIEW };
@@ -227,10 +230,10 @@ export function loadView() {
   }
 }
 
-export function saveView(view) {
+export function saveView(view, slot = null) {
   if (!isBrowser()) return;
   try {
-    const key = sk(VIEW_KEY);
+    const key = sk(VIEW_KEY, slot);
     if (!key) return;
     window.localStorage.setItem(key, JSON.stringify({ v: VIEW_VERSION, view: { ...DEFAULT_VIEW, ...view } }));
   } catch { /* ignore */ }
@@ -284,10 +287,10 @@ export function saveFavorites(ids) {
 export const TOOL_DEFAULTS_KEY = 'cp_chart_tool_defaults';
 const REMEMBERED = ['style', 'extendLeft', 'extendRight', 'levels', 'fill'];
 
-export function loadToolDefaults() {
+export function loadToolDefaults(slot = null) {
   if (!isBrowser()) return {};
   try {
-    const key = sk(TOOL_DEFAULTS_KEY);
+    const key = sk(TOOL_DEFAULTS_KEY, slot);
     if (!key) return {};
     const raw = JSON.parse(window.localStorage.getItem(key) || 'null');
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
@@ -304,10 +307,10 @@ export function loadToolDefaults() {
   }
 }
 
-export function saveToolDefaults(map) {
+export function saveToolDefaults(map, slot = null) {
   if (!isBrowser()) return;
   try {
-    const key = sk(TOOL_DEFAULTS_KEY);
+    const key = sk(TOOL_DEFAULTS_KEY, slot);
     if (!key) return;
     window.localStorage.setItem(key, JSON.stringify(map || {}));
   } catch { /* ignore */ }
