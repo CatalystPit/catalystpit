@@ -3,11 +3,12 @@ import {useState,useRef,useEffect} from 'react';
 import {C} from '../../lib/cp-shared';
 import {isIngestableSymbol} from '../../lib/ticker-symbol.mjs';
 import {earningsTiming,filingDay,earningsFilings} from '../../lib/research/earnings-research.mjs';
+import MarketCalendars from './MarketCalendars';
 import FinancialStatementView from '../../components/research/FinancialStatementView';
 const panel={background:C.white,border:'1px solid '+C.border,borderRadius:8,padding:16,minWidth:0};
 const control={background:C.white,border:'1px solid '+C.border,borderRadius:6,color:C.ink,padding:'9px 12px',fontSize:13,maxWidth:'100%',minHeight:44,boxSizing:'border-box'};
 const cell={padding:'9px 10px',textAlign:'left',fontSize:12,borderBottom:'1px solid '+C.border};
-export default function EarningsResearch({rows}){
+export default function EarningsResearch({rows,economic,estimates=null}){
   const [query,setQuery]=useState(''),[day,setDay]=useState('all'),[ticker,setTicker]=useState('');
   const [result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[mode,setMode]=useState('quarterly');
   const request=useRef(null),researchPanel=useRef(null);
@@ -27,7 +28,7 @@ export default function EarningsResearch({rows}){
   }
   const timing=earningsTiming(result?.earnings?.next);
   return <main style={{maxWidth:1380,margin:'auto',padding:'20px 16px 40px',display:'grid',gap:16,minWidth:0}}>
-    <header><h1 style={{fontSize:28,color:C.ink,margin:'0 0 6px'}}>Earnings research</h1><p style={{fontSize:13,color:C.muted,margin:0}}>Recent earnings releases, historical results and ticker-specific reporting estimates.</p></header>
+    <header><h1 style={{fontSize:28,color:C.ink,margin:'0 0 6px'}}>Economic & earnings calendars</h1><p style={{fontSize:13,color:C.muted,margin:0}}>Economic releases, estimated earnings dates, SEC-reported results and ticker research.</p></header>
     <section ref={researchPanel} style={panel} aria-label="Ticker earnings research">
       <h2 style={{fontSize:18,margin:'0 0 10px'}}>Research a stock</h2>
       <form style={{display:'flex',flexWrap:'wrap',gap:8}} onSubmit={e=>{e.preventDefault();research(ticker);}}>
@@ -48,6 +49,7 @@ export default function EarningsResearch({rows}){
       </div>}
       <p style={{fontSize:12,color:C.muted,lineHeight:1.5,margin:'12px 0 0'}}>Confirmed future earnings dates and analyst EPS/revenue consensus are not available from our current licensed sources. Estimates are not announcements; reported numbers come from SEC filings.</p>
     </section>
+    <MarketCalendars economic={economic} estimates={estimates} onResearch={symbol=>{research(symbol);researchPanel.current?.scrollIntoView({block:"start"});}}/>
     <section style={panel} aria-label="Reported earnings calendar">
       <h2 style={{fontSize:18,margin:'0 0 6px'}}>Reported earnings calendar</h2>
       <p style={{fontSize:12,color:C.muted,margin:'0 0 12px'}}>Latest 100 Item 2.02 filings within 14 days · filing dates in Eastern time · not upcoming events.</p>
@@ -67,3 +69,4 @@ export default function EarningsResearch({rows}){
     </section>
   </main>;
 }
+

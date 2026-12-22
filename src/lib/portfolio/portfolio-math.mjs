@@ -267,5 +267,29 @@ export function portfolioBackcast(positions,histories,benchmark='SPY') {
   const points=values.map(p=>({time:p.time,portfolio:(p.value/first.value-1)*100,benchmark:(p.benchmark/first.benchmark-1)*100}));
   if(points.some(p=>!Number.isFinite(p.portfolio)||!Number.isFinite(p.benchmark)))return empty('Invalid price history');
   const last=points.at(-1);
-  return {available:true,points,from:dates[0],to:dates.at(-1),sessions:dates.length,portfolioChange:last.portfolio,benchmarkChange:last.benchmark};
+  return {available:true,points,from:dates[0],to:dates.at(-1),sessions:dates.length,portfolioChange:last.portfolio,benchmarkChange:last.benchmark,benchmark,risk:portfolioHistoryRisk(points)};
+}
+
+
+// Price-only, observed high-to-trough decline, not a risk forecast or actual account performance.
+export function portfolioHistoryRisk(points){
+  if(!Array.isArray(points)||points.length<2||points.some(p=>![p.portfolio,p.benchmark].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>-100)))return null;
+  function drawdown(key){let peak=1,worst=0;for(const p of points){const level=1+p[key]/100;peak=Math.max(peak,level);worst=Math.min(worst,(level/peak-1)*100);}return worst;}
+  return {portfolioDrawdown:drawdown('portfolio'),benchmarkDrawdown:drawdown('benchmark'),relativeReturn:points.at(-1).portfolio-points.at(-1).benchmark};
+}
+// Contributions recorded by the user only: no inferred historical transactions or income.
+export function validateActivity(input,position=null,today=new Date().toISOString().slice(0,10)){
+  const {kind,ticker,date,requestId}=input||{};
+  if(!['buy','sale','dividend'].includes(kind)||typeof ticker!=='string'||!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(ticker)||typeof requestId!=='string'||!/^[0-9a-f-]{36}$/i.test(requestId))return {ok:false,error:'Invalid transaction details'};
+  if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date+'T00:00:00Z').toISOString().slice(0,10)!==date||date>today)return {ok:false,error:'Enter a valid date, not in the future'};
+  if(kind==='dividend'){const amount=num(input.amount);return amount!==null&&amount>0&&amount<=1e15?{ok:true,kind,ticker,date,requestId,amount}:{ok:false,error:'Enter the total cash dividend received'};}
+  if(kind==='buy'){const v=validatePosition({shares:input.shares,avgCost:input.price});if(!v.ok||v.avgCost<=0)return {ok:false,error:'Enter positive shares and purchase price'};return {ok:true,kind,ticker,date,requestId,shares:v.shares,price:v.avgCost,amount:valuePosition({ticker,shares:v.shares,avgCost:v.avgCost},v.avgCost).marketValue};}
+  if(!position||position.ticker!==ticker)return {ok:false,error:'Select a currently held position'};
+  const v=validatePosition({shares:input.shares,avgCost:input.price});if(!v.ok||v.avgCost<=0||v.shares>position.shares)return {ok:false,error:'Enter a positive sale price and shares no greater than your holding'};
+  const valued=valuePosition({ticker,shares:v.shares,avgCost:position.avgCost},v.avgCost);
+  return {ok:true,kind,ticker,date,requestId,shares:v.shares,price:v.avgCost,amount:valued.marketValue,costBasis:valued.costBasis,realized:valued.unrealizedPL};
+}
+export function activitySummary(rows){
+  const sales=(rows||[]).filter(r=>r.kind==='sale'&&Number.isFinite(r.realized));const dividends=(rows||[]).filter(r=>r.kind==='dividend'&&Number.isFinite(r.amount));
+  return {buys:(rows||[]).filter(r=>r.kind==='buy').length,sales:sales.length,dividends:dividends.length,realized:sales.length?sales.reduce((t,r)=>t+r.realized,0):null,dividendCash:dividends.length?dividends.reduce((t,r)=>t+r.amount,0):null};
 }

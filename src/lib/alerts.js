@@ -4,6 +4,8 @@ import { alerts, screenerStocks, eightkFilings, pitNotifications } from './schem
 import { getQuotes } from './market-data';
 import { ensureNotifTables } from './notifications';
 import { buildConds } from './screener-filters';
+import { CUSTOM_ALERT_TYPES, CUSTOM_KEYS, EVIDENCE_FAMILY, validThreshold, armedSince, evaluateCustomAlert } from './alerts/custom-alert-rules.mjs';
+import { loadCustomAlertData } from './alerts/custom-alert-data';
 import { userError } from './user-error.mjs';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -35,6 +37,7 @@ export const ALERT_TYPES = [
     unavailable: 'Needs consolidated live volume' },
   { key: 'news',         label: 'Fresh news (8-K)', unit: '',  needsThreshold: false, creatable: true },
   { key: 'halt',         label: 'Trading halt',    unit: '',  needsThreshold: false, creatable: true },
+  ...CUSTOM_ALERT_TYPES,
 ];
 
 // What a user may create TODAY. This is what /api/alerts serves as `types`, so the picker cannot
@@ -72,9 +75,10 @@ export async function createAlert(userId, { symbol, type, threshold, note }) {
     throw userError(`${meta?.label || type} alerts are unavailable — ${meta?.unavailable || 'not supported by the current data feed'}`);
   }
   const meta = ALERT_TYPES.find((t) => t.key === type);
-  const thr = meta.needsThreshold ? Number(threshold) : null;
-  if (meta.needsThreshold && !Number.isFinite(thr)) throw userError('threshold required');
-  await db.insert(alerts).values({ userId, symbol: sym, type, threshold: thr, note: note ? String(note).slice(0, 140) : null });
+  const thr = meta.needsThreshold ? validThreshold(type,threshold) : null;
+  if (meta.needsThreshold && thr===null) throw userError('threshold required');
+  const current=await listAlerts(userId);if(current.length>=200)throw userError('Limit of 200 alert rules reached');
+  await db.insert(alerts).values({ userId, symbol: sym, type, threshold: thr, note: note ? String(note).slice(0, 140) : null, config: JSON.stringify({armedAt:new Date().toISOString()}) });
   return listAlerts(userId);
 }
 
@@ -89,7 +93,10 @@ export async function deleteAlert(userId, id) {
 }
 export async function setAlertActive(userId, id, active) {
   await ensureAlertTables();
-  await db.update(alerts).set({ active: !!active, ...(active ? { lastTriggeredAt: null } : {}) }).where(and(eq(alerts.userId, userId), eq(alerts.id, id)));
+  // Preserve saved-scan config. Changing the arm token invalidates any concurrently evaluated rule.
+  await db.execute(sql`update alerts set active=${!!active}, last_triggered_at=case when ${!!active} then null else last_triggered_at end,
+    config=case when type='scan_new' then config else ${JSON.stringify({armedAt:new Date().toISOString()})} end
+    where user_id=${userId} and id=${id}`);
   return listAlerts(userId);
 }
 
@@ -124,16 +131,20 @@ const fmtNum = (n) => (n == null ? '' : Math.abs(n) >= 1e6 ? `${(n / 1e6).toFixe
 
 // Return a trigger message if the rule fires now, else null.
 function evalOne(a, ctx) {
+  if(CUSTOM_KEYS.has(a.type))return evaluateCustomAlert(a,ctx);
   const q = ctx.quotes[a.symbol] || null;
+  const settled=ctx.technical?.[a.symbol];
+  const change=q?.changePct??settled?.changePct;
+  const basis=q?.changePct==null&&settled?.changePct!=null?' · completed session '+settled.date:'';
   switch (a.type) {
     case 'price_above':  return q?.price != null && q.price >= a.threshold ? `${a.symbol} crossed above $${a.threshold} (now $${q.price.toFixed(2)})` : null;
     case 'price_below':  return q?.price != null && q.price <= a.threshold ? `${a.symbol} fell below $${a.threshold} (now $${q.price.toFixed(2)})` : null;
-    case 'change_above': return q?.changePct != null && q.changePct >= a.threshold ? `${a.symbol} up ${q.changePct.toFixed(1)}% (≥ ${a.threshold}%)` : null;
-    case 'change_below': return q?.changePct != null && q.changePct <= a.threshold ? `${a.symbol} down ${q.changePct.toFixed(1)}% (≤ ${a.threshold}%)` : null;
+    case 'change_above': return change != null && change >= a.threshold ? `${a.symbol} change ${change.toFixed(1)}% (≥ ${a.threshold}%)${basis}` : null;
+    case 'change_below': return change != null && change <= a.threshold ? `${a.symbol} change ${change.toFixed(1)}% (≤ ${a.threshold}%)${basis}` : null;
     case 'volume_above': return q?.volume != null && q.volume >= a.threshold ? `${a.symbol} volume ${fmtNum(q.volume)} (≥ ${fmtNum(a.threshold)})` : null;
     case 'rvol_above': { const rv = ctx.rvol[a.symbol]; return rv != null && rv >= a.threshold ? `${a.symbol} rel-volume ${rv.toFixed(1)}× (≥ ${a.threshold}×)` : null; }
     case 'halt':       return ctx.halted.has(a.symbol) ? `${a.symbol} is HALTED` : null;
-    case 'news': { const t = ctx.news[a.symbol]; return (t && new Date(t) > new Date(a.createdAt)) ? `${a.symbol} filed a new 8-K` : null; }
+    case 'news': { const t = ctx.news[a.symbol]; return (t && new Date(t) > new Date(armedSince(a))) ? `${a.symbol} filed a new 8-K` : null; }
     default: return null;
   }
 }
@@ -168,6 +179,16 @@ async function fire(a, message, next = null) {
   return (result.rows ?? result).length > 0;
 }
 
+// The existing 15-minute evidence worker shares its already-resolved canonical events with these
+// custom one-shot rules. The five-minute price engine does not repeat the expensive evidence query.
+export async function activeCustomEvidenceRules(){
+  await ensureAlertTables();
+  return db.select().from(alerts).where(and(eq(alerts.active,true),inArray(alerts.type,Object.keys(EVIDENCE_FAMILY)))).orderBy(asc(alerts.id)).limit(5000);
+}
+export async function fireCustomEvidenceRule(rule,events,now){
+  const message=evaluateCustomAlert(rule,{now,evidence:{[rule.symbol]:events}});
+  return message?fire(rule,message):false;
+}
 export async function evaluateAlerts() {
   await ensureAlertTables();
   let after = 0, checked = 0, fired = 0, failed = 0;
@@ -211,10 +232,11 @@ async function evaluatePage(rows) {
     })(),
   ]);
 
-  const ctx = { quotes, rvol, halted, news };
-  let fired = 0, failed = 0;
+  const custom=rows.some(a=>CUSTOM_KEYS.has(a.type)&&!Object.hasOwn(EVIDENCE_FAMILY,a.type)||['change_above','change_below'].includes(a.type))?await loadCustomAlertData(rows):{failed:0};
+  const ctx = { quotes, rvol, halted, news, ...custom };
+  let fired = 0, failed = custom.failed;
   for (const a of rows) {
-    if (a.type === 'scan_new') continue;   // handled below (needs the screener query + seen diff)
+    if (a.type === 'scan_new'||Object.hasOwn(EVIDENCE_FAMILY,a.type)) continue;   // handled below (needs the screener query + seen diff)
     let msg = null;
     try { msg = evalOne(a, ctx); } catch { msg = null; }
     // The counter is DELIVERIES, not triggers — the heartbeat note reports it as alerts sent.
@@ -243,3 +265,4 @@ async function evaluatePage(rows) {
   }
   return { fired, failed };
 }
+

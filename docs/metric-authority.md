@@ -145,3 +145,17 @@ Stated here so the gaps are visible rather than discovered:
 4. If you find two implementations of one metric, that is a defect whether or not they currently agree. They will not keep agreeing.
 
 
+
+
+## Calendar, recorded portfolio activity and custom alerts (roadmap 3/9/10)
+
+| Metric or fact | Authority / unavailable rule |
+|---|---|
+| Published US economic schedule | `research/economic-calendar.mjs` parses official BLS ICS and BEA release tables, preserves Eastern timestamps and labels Fed meeting dates tentative (official schedule verified Dec 22, 2026). A failed source is displayed as unavailable, not an empty schedule. No forecast, consensus or actual value inferred. |
+| Estimated upcoming earnings cohort | `research/earnings-calendar.mjs:estimateCalendar` calls `earnings-next.mjs:resolveNextEarnings` on distinct issuer-specific archived Item 2.02 dates, no mixed CIKs or insufficient histories. These are estimates only. The source is the top-500 equity universe, not market-wide coverage. |
+| Hypothetical portfolio drawdown / relative return | `portfolio/portfolio-math.mjs:portfolioHistoryRisk` uses only the common observations produced by `portfolioBackcast`; no claim of actual account risk or performance, no missing holdings dropped. Relative return is percentage-point difference. |
+| Recorded purchases, realized gains and dividend cash | `portfolio/portfolio-math.mjs:validateActivity` reuses `valuePosition` and `mergePosition` for average-cost holdings; only transactions explicitly recorded in the private journal are counted. Gross gain excludes fees/taxes; no historical activity inferred. Journal write and holding mutation are one atomic SQL statement, with owner and exact pre-mutation state required. |
+| Completed-session RSI / volume alerts | `alerts/custom-alert-data.js` uses `rsiLatest` with the existing 253-close screener rebuild window and verified Tiingo bars. Volume requires the existing published screener volume to match the latest licensed actual bar and price. Missing/degraded data never fires; no intraday volume claim. |
+| Custom public-event alerts | `alerts/custom-alert-rules.mjs` matches SEC Item 2.02 or canonical `alertsFor` evidence on public time after the arm watermark. Evidence rules reuse the existing evidence worker and shared batch context; no alternative 13F/insider/congress predicate. In-app delivery uses existing atomic claim/insert. |
+
+Regression: `scripts/verify-calendar-portfolio-alerts.mjs` and `scripts/verify-portfolio-activity-postgres.mjs` (disposable PGlite, never production).

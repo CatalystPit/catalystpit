@@ -62,7 +62,7 @@ export const APPROVED_DATA_HOSTS = Object.freeze([
   'www.nasdaqtrader.com',
   'disclosures-clerk.house.gov', 'efdsearch.senate.gov',
   'marketdata.theocc.com',
-  'www.federalreserve.gov', 'www.ecb.europa.eu',
+  'www.federalreserve.gov', 'www.bls.gov', 'www.bea.gov', 'www.ecb.europa.eu',
   'www.eia.gov', 'www.cftc.gov', 'www.ftc.gov', 'www.fda.gov', 'www.justice.gov',
 ]);
 
@@ -211,3 +211,4 @@ export const LICENSED_META_SOURCES = Object.freeze(['sec+tiingo']);
  * is false for null, for '', for 'polygon' and for anything added later that nobody has approved.
  */
 export const servableMetaSource = (s) => !!s && LICENSED_META_SOURCES.includes(String(s));
+

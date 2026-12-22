@@ -33,6 +33,7 @@ import { tickerEvidence } from '../evidence/resolve.js';
 import { loadBuildContext, chunkTickers, CHUNK } from '../consensus/build-context.mjs';
 import { alertsFor, LOOKBACK_DAYS } from './evidence-alerts.mjs';
 import { activeSubscriptions, insertAlerts, pruneAlerts } from './evidence-alert-store.js';
+import {activeCustomEvidenceRules,fireCustomEvidenceRule} from '../alerts.js';
 import { resolveAccessByIds } from '../entitlements.js';
 
 // The tiers Evidence Alerts are sold to. Named once, matching /api/evidence-alerts.
@@ -52,13 +53,13 @@ export async function runEvidenceAlerts({
   resolveAccess = resolveAccessByIds,
 } = {}) {
   const startedAt = Date.now();
-  const allSubs = await activeSubscriptions();
+  const [allSubs,allRules] = await Promise.all([activeSubscriptions(),activeCustomEvidenceRules()]);
   // ⚠️ THE SAME SHAPE AS A REAL RUN. This omitted `failed` and `ms`, and the cron interpolates both
   // into the heartbeat note — so every quarter-hour with no subscribers recorded
   // "0 tickers · 0 subs · 0 new · undefined failed · undefinedms", which reads as a broken job
   // rather than an idle one. It is currently the ONLY path taken in production, because
   // evidence_alert_subs is empty.
-  if (!allSubs.length) {
+  if (!allSubs.length&&!allRules.length) {
     return { tickers: 0, subscriptions: 0, skippedNotPro: 0, unresolved: 0, overflow: 0, chunks: 0, created: 0, failed: 0, pruned: 0, ms: Date.now() - startedAt };
   }
 
@@ -77,11 +78,12 @@ export async function runEvidenceAlerts({
   // ⚠️ AND enabled_at IS DELIBERATELY NOT MOVED ON REACTIVATION. The watermark means "I asked to hear
   // about things from this moment". Sliding it to the reactivation date would silently discard evidence
   // published during the lapse; leaving it is bounded anyway by the run's own lookback floor.
-  const { access, unresolved } = await resolveAccess(allSubs.map((s) => s.userId));
+  const { access, unresolved } = await resolveAccess([...new Set([...allSubs,...allRules].map(s=>s.userId))]);
   // Every member with a subscription is eligible; the tier filter is retired along with the
   // research tier. What remains is an IDENTITY check — a subscription whose user cannot be resolved
   // is skipped, because delivering to an account we cannot confirm is not a thing to guess at.
   const subs = allSubs.filter((s) => access.has(s.userId));
+  const customRules=allRules.filter(r=>access.has(r.userId));
   // ⚠️ THE NAME IS NOW LEGACY AND IS KEPT ON PURPOSE. skippedNotPro counted TIER refusals; with the
   // research tier retired it counts subscriptions whose identity could not be resolved, which is a
   // different thing wearing an old label. It is not renamed because the field is a contract: the
@@ -90,7 +92,7 @@ export async function runEvidenceAlerts({
   //
   // Read it as "subscriptions skipped", and note it overlaps `unresolved` by construction now.
   const skippedNotPro = allSubs.length - subs.length;
-  if (!subs.length) {
+  if (!subs.length&&!customRules.length) {
     return { tickers: 0, subscriptions: 0, skippedNotPro, unresolved, overflow: 0, chunks: 0, created: 0, failed: 0, pruned: 0, ms: Date.now() - startedAt };
   }
 
@@ -100,7 +102,9 @@ export async function runEvidenceAlerts({
     if (!waiting.has(s.ticker)) waiting.set(s.ticker, []);
     waiting.get(s.ticker).push(s);
   }
-  const all = [...waiting.keys()];
+  const customWaiting=new Map();
+  for(const r of customRules){if(!customWaiting.has(r.symbol))customWaiting.set(r.symbol,[]);customWaiting.get(r.symbol).push(r);}
+  const all = [...new Set([...waiting.keys(),...customWaiting.keys()])];
   const tickers = all.slice(0, MAX_TICKERS_PER_RUN);
 
   // ⚠️ THE FLOOR IS A CATCH-UP MARGIN, NOT A WINDOW. Each subscriber is still gated on their own
@@ -108,7 +112,7 @@ export async function runEvidenceAlerts({
   // worker may be down before a legitimately new item stops being considered.
   const floor = new Date(now - LOOKBACK_DAYS * 86400000).toISOString();
 
-  let created = 0, chunks = 0, failed = 0;
+  let created = 0, customDelivered=0, chunks = 0, failed = 0;
   for (const group of chunkTickers(tickers, CHUNK)) {
     if (Date.now() - startedAt > budgetMs) break;
     chunks++;
@@ -144,6 +148,8 @@ export async function runEvidenceAlerts({
           rows.push({ ...a, userId: s.userId });
         }
       }
+      const rules=customWaiting.get(ticker)||[];
+      if(rules.length){const events=alertsFor(evidence,floor,{now});for(const rule of rules)try{if(await fireCustomEvidenceRule(rule,events,now))customDelivered++;}catch{failed++;}}
       if (rows.length) {
         try { created += await deliver(rows); } catch { failed++; }
       }
@@ -161,8 +167,10 @@ export async function runEvidenceAlerts({
     overflow: all.length - tickers.length,
     chunks,
     created,
+    customDelivered,
     failed,
     pruned,
     ms: Date.now() - startedAt,
   };
 }
+

@@ -147,6 +147,10 @@ const CHECKS = [
     label: 'Reporting-date truth, account-scoped watchlist preferences and complete hypothetical portfolio history', script: 'verify-earnings-portfolio-watchlist.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'ticker-research-history',
     label: 'exact-period statements, source links, technical calculations and SEC cache guards', script: 'verify-ticker-research-history.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'calendar-portfolio-alerts',
+    label: 'Official schedules, estimated earnings, recorded portfolio math and customizable alerts', script: 'verify-calendar-portfolio-alerts.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'portfolio-activity-postgres',
+    label: 'Private ledger and holding atomicity in disposable Postgres', script: 'verify-portfolio-activity-postgres.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'market-research-expansion',
     label: 'Exact SEC series holdings, FINRA rankings, factor maps, licensed chart discovery and bounded archive comparisons', script: 'verify-market-research-expansion.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'charting-and-comparison',
@@ -362,6 +366,7 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
 
 

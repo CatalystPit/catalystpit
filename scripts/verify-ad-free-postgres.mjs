@@ -4,6 +4,7 @@ import {drizzle} from 'drizzle-orm/pglite';
 import * as orm from 'drizzle-orm';
 import * as tables from '../src/lib/schema.js';
 import * as crypto from 'node:crypto';
+import * as customRules from '../src/lib/alerts/custom-alert-rules.mjs';
 import * as queue from '../src/lib/alerts/watchlist-queue.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ insert into insider_trades(ticker,accession,action,filing_date,inserted_at)
 create table watchlist(user_id text,ticker text);
 insert into watchlist values('test','ABC'),('test','ABC');
 `);
-const scans=fixture('lib/alerts.js','evaluateAlerts,createScanAlert,ensureAlertTables',{...deps,ensureNotifTables:async()=>{},buildConds:()=>[]});
+const scans=fixture('lib/alerts.js','evaluateAlerts,createScanAlert,ensureAlertTables',{...deps,...customRules,ensureNotifTables:async()=>{},buildConds:()=>[]});
 await scans.ensureAlertTables();
 await pg.exec(`insert into alerts(user_id,type) select 'test','other' from generate_series(1,2000)n`);
 await scans.createScanAlert('test',{name:'scan',filters:{}});
@@ -51,3 +52,4 @@ await pg.exec('delete from watchlist');
 assert.equal(await worker.deliver({userId:'test',ids:[32]}),false);
 console.log('Postgres PASS 2001 rules, 201 scan matches, rollback/retry, microsecond pagination, 31 receipts, replay, unsubscribe');
 await pg.close();
+

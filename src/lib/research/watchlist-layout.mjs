@@ -1,3 +1,4 @@
+import {CUSTOM_KEYS,validThreshold} from '../alerts/custom-alert-rules.mjs';
 import {sortNullable} from './research-workspace.mjs';
 export const WATCH_COLUMNS=[
   ['price','Price'],['changePct','Change %'],['company','Company'],['sector','Sector'],['industry','Industry'],
@@ -24,8 +25,8 @@ export function watchRows(rows,query,prefs){
 // it cannot accept or a blank threshold which Number('') would silently convert to zero.
 export function watchAlertInput(symbol,type,threshold,types) {
   const meta=(types||[]).find(t=>t.key===type);
-  if(!/^[A-Z]{1,6}$/.test(symbol)||!meta?.needsThreshold||!['price_above','price_below','change_above','change_below'].includes(type))return null;
-  if(typeof threshold!=='string'||!threshold.trim())return null;
-  const n=Number(threshold);if(!Number.isFinite(n)||(type.startsWith('price_')&&n<=0))return null;
+  if(!/^[A-Z]{1,6}$/.test(symbol)||!meta||meta.creatable===false||!(['price_above','price_below','change_above','change_below','news','halt'].includes(type)||CUSTOM_KEYS.has(type)))return null;
+  if(!meta.needsThreshold)return {symbol,type,threshold:null};
+  const n=validThreshold(type,threshold);if(n===null)return null;
   return {symbol,type,threshold:n};
 }

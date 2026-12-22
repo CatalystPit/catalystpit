@@ -22,6 +22,7 @@ import { money, pct, signedMoney, allocationBy } from '../lib/portfolio/portfoli
 import { sortNullable } from '../lib/research/research-workspace.mjs';
 import LocalResearchNotes from './LocalResearchNotes';
 import PortfolioAnalytics from './PortfolioAnalytics';
+import PortfolioActivity from './PortfolioActivity';
 
 const Tile = ({ label, value, sub, tone }) => (
   <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px', minWidth: 0 }}>
@@ -238,6 +239,7 @@ function PortfolioAccount() {
       </form>
 
       {!loading&&selected&&rows.length>0&&<WorkspaceHeatmap key={'map:'+selected} mode="portfolio" rows={rows}/>}
+      {!loading&&selected&&<PortfolioActivity key={'activity:'+selected} portfolioId={selected} rows={rows} onChange={()=>load(selected)}/>}
       {!loading&&selected&&rows.length>0&&<PortfolioAnalytics key={selected+':'+rows.map(r=>r.ticker+':'+r.shares).join(',')} rows={rows} portfolioId={selected}/>}
       {selected&&<LocalResearchNotes key={selected} scope="portfolio" id={selected}/>}
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -363,5 +365,6 @@ function PortfolioAccount() {
     </div>
   );
 }
+
 
 
