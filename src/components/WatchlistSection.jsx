@@ -60,9 +60,9 @@ export default function WatchlistSection(){
   const visible=(rows||[]).filter(r=>r.ticker.includes(query.trim().toUpperCase()));
   const ordered=sort==='manual'?visible:sortNullable(visible,sort,sort==='ticker'?'asc':'desc');
   const base='/api/watchlist';
-  return <section aria-label="Watchlist workspace" className="cp-watch-workspace" style={{display:'grid',gap:12,minWidth:0}}>
-    <style>{'.cp-watch-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(115px,1fr) minmax(110px,1fr) minmax(105px,1fr) auto;gap:10px;align-items:center;padding:12px;border-bottom:1px solid '+C.border+'}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:36px;box-sizing:border-box;max-width:100%}@media(max-width:700px){.cp-watch-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:44px}.cp-watch-actions{grid-column:1/-1}.cp-watch-controls{flex-wrap:wrap}}'}</style>
-    <div style={{background:C.white,border:'1px solid '+C.border,borderRadius:8,padding:12,display:'grid',gap:10}}>
+  return <section aria-label="Watchlist workspace" className="cp-watch-workspace" style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:12,minWidth:0}}>
+    <style>{'.cp-watch-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(115px,1fr) minmax(110px,1fr) minmax(105px,1fr) auto;gap:10px;align-items:center;padding:12px;border-bottom:1px solid '+C.border+';min-width:0}.cp-watch-row>*{min-width:0;overflow-wrap:anywhere}.cp-watch-symbol{min-width:0;overflow-wrap:anywhere;word-break:break-word}.cp-watch-row>a>*:first-child{flex-shrink:0}.cp-watch-controls>label{min-width:0;max-width:100%;display:grid;gap:4px}.cp-watch-controls>label select{width:100%;min-width:0}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:36px;box-sizing:border-box;min-width:0;max-width:100%}@media(max-width:700px){.cp-watch-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:44px}.cp-watch-actions{grid-column:1/-1}.cp-watch-controls{flex-wrap:wrap}}'}</style>
+    <div style={{background:C.white,border:'1px solid '+C.border,borderRadius:8,padding:12,display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:10}}>
       <div className="cp-watch-controls" style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
         <label style={label}>WATCHLIST <select aria-label="Select watchlist" style={control} value={selected??''} disabled={busy||!lists} onChange={e=>{setError('');setRows(null);setSelected(Number(e.target.value));}}>
           {(lists?.lists||[]).map(l=><option key={l.id} value={l.id}>{l.name} ({l.count})</option>)}
@@ -88,7 +88,7 @@ export default function WatchlistSection(){
       {!rows&&!error&&<p style={{color:C.muted}}>Loading watchlist…</p>}
       {rows&&ordered.length===0&&<p style={{color:C.muted}}>{rows.length?'No matching tickers.':'No tickers in this list yet.'}</p>}
       {ordered.map(r=><div key={r.ticker} className="cp-watch-row">
-        <a href={'/ticker/'+encodeURIComponent(r.ticker)} style={{display:'flex',alignItems:'center',gap:6,color:C.green,fontWeight:700,textDecoration:'none'}}><TickerLogo symbol={r.ticker} size={22}/>{r.ticker}</a>
+        <a href={'/ticker/'+encodeURIComponent(r.ticker)} style={{display:'flex',alignItems:'center',gap:6,color:C.green,fontWeight:700,textDecoration:'none'}}><TickerLogo symbol={r.ticker} size={22}/><span className="cp-watch-symbol">{r.ticker}</span></a>
         <div><div style={label}>PRICE · {r.price==null?'Unavailable':r.freshness||'basis unavailable'}</div><strong>{r.price==null?'—':'$'+fmt(r.price)}</strong> <span style={{color:r.changePct>0?C.green:r.changePct<0?C.red:C.muted,fontSize:12}}>{r.changePct==null?'—':fmt(r.changePct)+'%'}</span><div style={label}>{r.changeBasis||''}</div></div>
         <div><div style={label}>LAST FORM 4</div>{r.lastForm4?(r.lastForm4.action+' · '+day(r.lastForm4.date)):'—'}</div>
         <div><div style={label}>EST. FILING DATE</div>{earnings[r.ticker]?earnings[r.ticker]==='loading'?'Loading…':earnings[r.ticker]==='unavailable'?'—':day(earnings[r.ticker]):<button style={control} onClick={()=>showEarnings(r.ticker)}>Check</button>}</div>
