@@ -50,7 +50,9 @@ export function comparisonHistory(symbol, range, payload) {
     payload.meta.rejected !== 0) return reject('Price continuity or source validation not established');
   const bars=[];
   for (const b of payload.candles) {
-    if(b.ticker!==symbol || !date(b.date) || !isTradingDay(b.date) ||
+    // The daily route validates the stored row's ticker and licensed source, then strips both
+    // from public candles. Match the verified envelope and reject any conflicting optional identity.
+    if(!b || (b.ticker!==undefined && b.ticker!==symbol) || !date(b.date) || !isTradingDay(b.date) ||
       ![b.open,b.high,b.low,b.close].every(v=>finite(v)&&v>0) ||
       b.low>Math.min(b.open,b.close) || b.high<Math.max(b.open,b.close) ||
       (bars.length&&b.date<=bars.at(-1).time)) return reject('Invalid or conflicting daily candle identity');

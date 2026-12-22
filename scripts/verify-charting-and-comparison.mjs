@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {validatedChartDailyRows,CANDLE_SOURCE} from '../src/lib/market/candles.mjs';
 import {readFileSync} from 'node:fs';
 import {isTradingDay} from '../src/lib/market/market-session.mjs';
 import {cleanWorkspace,cleanTemplates,storeTemplate,workspaceKey,workspaceFromSearch,parseSymbols,workspaceLink,comparisonLink} from '../src/lib/research/chart-workspace.mjs';
@@ -69,7 +70,11 @@ await test('exact ticker results do not alias prefix, duplicate or turn null int
 await test('strict source identification, date and price continuity guards',()=>{
   assert.equal(read(a).available,true);assert.equal(comparisonHistory('AMZN','3M',a).available,false);
   assert.equal(comparisonHistory('AAPL','1Y',a).available,false);
-  const copy=()=>structuredClone(a);
+  // Exercise the actual server serializer, not just a synthetic per-candle ticker.
+  const actual=validatedChartDailyRows(a.candles.map(b=>({...b,source:CANDLE_SOURCE.TIINGO})), {ticker:'AAPL',endDate:sessions.at(-1)});
+  assert.equal(actual.rejected,0);assert.equal(actual.bars[0].ticker,undefined);
+  assert.equal(read({...a,candles:actual.bars}).available,true);
+    const copy=()=>structuredClone(a);
   let c=copy();c.meta.source='unknown';assert.equal(read(c).available,false);
   c=copy();c.meta.priceContinuity.possibleBreaks=1;assert.equal(read(c).available,false);
   c=copy();c.meta.rejected=1;assert.equal(read(c).available,false);
