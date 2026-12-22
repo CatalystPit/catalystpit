@@ -5,6 +5,7 @@ import { C, Dot, Skel, TopNav, Footer, BrandStyles, fetchKey, toArr, TickerLogo 
 import ErrorState from '../../components/ErrorState';
 import TickerLink from '../../components/TickerLink';
 import DateText from '../../lib/date-text.mjs';
+import { breadthSummary, sortNullable } from '../../lib/research/research-workspace.mjs';
 import { capShort } from '../../lib/heatmap/sector-summary.mjs';
 
 // C4 — Markets = "names with catalysts today" from the pit_snapshot, now beside what the market
@@ -98,9 +99,13 @@ const TD = ({ children, align = 'left', wide = false, style = {} }) => (
  * now. Same reasoning as /heatmap's hardcoded `freshness: 'eod'`.
  */
 function SessionPerformance({ perf }) {
+  const [sectorSort,setSectorSort]=useState('default');
+  const [sectorQuery,setSectorQuery]=useState('');
   const m = perf?.market;
   if (!m || !m.measured) return null;
-  const sectors = (perf.sectors || []).filter((s) => s.measured > 0);
+  const allSectors=(perf.sectors||[]).filter(s=>s.measured>0&&s.sector.toLowerCase().includes(sectorQuery.trim().toLowerCase()));
+  const sectors=sectorSort==='default'?allSectors:sortNullable(allSectors,sectorSort,sectorSort==='sector'?'asc':'desc');
+  const breadth=breadthSummary(m);
   const capTotal = m.marketCap || 0;
 
   return (
@@ -124,7 +129,21 @@ function SessionPerformance({ perf }) {
         </p>
       )}
 
-      <div style={{ overflowX: 'auto' }}>
+      {breadth&&<div style={{padding:'12px 16px',borderBottom:'1px solid '+C.border}}>
+        <div style={{display:'flex',gap:12,flexWrap:'wrap',fontSize:12,color:C.muted}}>
+          <strong style={{color:C.green}}>{breadth.advancing} advancing</strong><strong style={{color:C.red}}>{breadth.declining} declining</strong><span>{breadth.unchanged} unchanged</span>
+          <span>{breadth.measured} of {m.count} measured</span>
+        </div>
+        <div role="img" aria-label={breadth.advancing+' advancing, '+breadth.declining+' declining, '+breadth.unchanged+' unchanged'} style={{display:'flex',height:10,borderRadius:5,overflow:'hidden',marginTop:8,background:C.surface}}>
+          <div style={{width:breadth.advancePct+'%',background:C.green}}/><div style={{width:breadth.unchangedPct+'%',background:C.muted}}/><div style={{width:breadth.declinePct+'%',background:C.red}}/>
+        </div>
+      </div>}
+      <div className="cp-market-controls" style={{display:'flex',gap:8,flexWrap:'wrap',padding:'12px 16px'}}>
+        <input aria-label="Filter sectors" placeholder="Find sector" value={sectorQuery} onChange={e=>setSectorQuery(e.target.value)}/>
+        <select aria-label="Sort sector returns" value={sectorSort} onChange={e=>setSectorSort(e.target.value)}><option value="default">Market cap order</option><option value="pctCapWeighted">Weighted return</option><option value="pctMedian">Median return</option><option value="advancing">Advancing count</option><option value="sector">Sector A–Z</option></select>
+        <span style={{fontSize:11,color:C.muted,alignSelf:'center'}}>Scroll table for all columns</span>
+      </div>
+      <div className="cp-market-scroll" role="region" aria-label="Sector performance; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <caption style={{ captionSide: 'bottom', textAlign: 'left', padding: '8px 16px 12px', fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
             {/* ⚠️ THE METHODOLOGY IS VISIBLE, because a weighted return and a median return
@@ -230,7 +249,10 @@ const KIND_LABEL = {
  * carries its own date, and neither claims the first caused the second.
  */
 function CatalystMoves({ moves, perf }) {
+  const [kind,setKind]=useState('all');
+  const [query,setQuery]=useState('');
   if (!moves?.rows?.length) return null;
+  const visible=moves.rows.filter(r=>(kind==='all'||r.kind===kind)&&[r.ticker,r.company,r.what,r.sector].some(v=>String(v||'').toLowerCase().includes(query.trim().toLowerCase())));
   return (
     <section aria-labelledby="cp-mkt-moves" style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
       <div style={{ padding: '10px 16px', borderBottom: `1px solid ${C.border}`, background: C.surface, display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
@@ -249,7 +271,12 @@ function CatalystMoves({ moves, perf }) {
         </p>
       )}
 
-      <div style={{ overflowX: 'auto' }}>
+      <div className="cp-market-controls" style={{display:'flex',gap:8,flexWrap:'wrap',padding:'12px 16px'}}>
+        <input aria-label="Find catalyst" placeholder="Ticker, company or event" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select aria-label="Catalyst type" value={kind} onChange={e=>setKind(e.target.value)}><option value="all">All evidence</option>{Object.entries(KIND_LABEL).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+        <span style={{fontSize:11,color:C.muted,alignSelf:'center'}}>{visible.length} matches · scroll for all columns</span>
+      </div>
+      <div className="cp-market-scroll" role="region" aria-label="Catalyst moves; scroll for all columns" tabIndex={0} style={{ overflowX: 'auto' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <caption style={{ captionSide: 'bottom', textAlign: 'left', padding: '8px 16px 12px', fontSize: 11, color: C.dim, fontWeight: 300, lineHeight: 1.5 }}>
             Each row is one company on today&apos;s catalyst board beside its completed-session return.
@@ -272,7 +299,7 @@ function CatalystMoves({ moves, perf }) {
             </tr>
           </thead>
           <tbody>
-            {moves.rows.map((r) => (
+            {visible.map((r) => (
               <tr key={r.ticker}>
                 <TD style={{ whiteSpace: 'nowrap' }}>
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
@@ -286,7 +313,7 @@ function CatalystMoves({ moves, perf }) {
                   <span style={{ fontSize: 9, padding: '2px 6px', borderRadius: 3, fontWeight: 600, letterSpacing: '0.5px', background: C.surface, color: C.muted, marginRight: 6 }}>
                     {KIND_LABEL[r.kind] || 'EVIDENCE'}
                   </span>
-                  {r.what}
+                  {r.what} <a href={'/news?ticker='+encodeURIComponent(r.ticker)} style={{fontSize:11,color:C.green}}>News</a>
                   {r.detail ? <span style={{ color: C.muted }}>{' '}· {r.detail}</span> : null}
                   {/* ⚠️ A COUNT OF SOURCES, NEVER A SCORE DERIVED FROM THEM. Two independent
                       disclosures naming the same company is a fact; turning it into a number out
@@ -388,7 +415,7 @@ export default function MarketsClient({ initialSnap = null, initialPerf = null, 
           every cell stays in the served HTML and a 390px screen shows the five that fit. The tables
           also scroll horizontally inside their own container rather than forcing the page sideways.
           Same breakpoint and same reasoning as .cp-hm-wide on /heatmap. */}
-      <style>{'@media (max-width: 900px) { .cp-mk-wide { display: none; } }'}</style>
+      <style>{'.cp-market-scroll table{min-width:820px}.cp-market-scroll th:first-child,.cp-market-scroll td:first-child{position:sticky;left:0;background:'+C.white+';z-index:1}.cp-market-controls input,.cp-market-controls select{min-height:38px;max-width:100%;box-sizing:border-box;border:1px solid '+C.border+';border-radius:6px;padding:8px;background:'+C.white+';color:'+C.ink+'}@media(max-width:600px){.cp-market-controls input,.cp-market-controls select{min-height:44px;flex:1 1 130px}}'}</style>
       <TopNav active="Markets" />
 
       <div style={{ background: C.white, borderBottom: `1px solid ${C.border}`, padding: '20px 24px' }}>

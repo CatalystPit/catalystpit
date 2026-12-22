@@ -81,7 +81,8 @@ export default function TickerPriceChart({ symbol, company = null }) {
         )}
       </div>
       {/* A real height: the chart autosizes to its host, and a host with no height renders nothing. */}
-      <div style={{ padding: 14, height: 'clamp(460px, 62vh, 700px)', display: 'flex', flexDirection: 'column' }}>
+      <div className="cp-ticker-chart-host" style={{ padding: 14, height: 'clamp(460px, 62vh, 700px)', display: 'flex', flexDirection: 'column',minWidth:0 }}>
+        <style>{'@media(max-width:600px){.cp-ticker-chart-host{height:clamp(400px,62dvh,570px)!important;padding:6px!important;min-width:0}}'}</style>
         {/* HERE the page owns the symbol, so picking one in the chart navigates to that ticker's
             page rather than leaving this chart on a symbol the rest of the page is not about. In a
             Terminal panel the chart owns it instead and nothing navigates — see CPChart. */}
@@ -98,4 +99,5 @@ export default function TickerPriceChart({ symbol, company = null }) {
     </div>
   );
 }
+
 

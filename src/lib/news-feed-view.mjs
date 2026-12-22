@@ -19,10 +19,13 @@ import { decodeNewsText } from './news-display.mjs';
  * what the input is for. A Trending chip passes the whole symbol, so it lands on an exact match.
  */
 export function filterArticles(articles, {
-  category = 'ALL', ticker = '', hiddenSources = new Set(), impactOnly = false, impactOf = null,
+  category = 'ALL', ticker = '', hiddenSources = new Set(), impactOnly = false, impactOf = null, text = '', publishedSince = null, publishedUntil = null, order = 'ranked',
 } = {}) {
   const q = String(ticker || '').trim().toUpperCase();
-  return (articles || []).filter((a) => {
+  const phrase=String(text||'').trim().toLowerCase();
+  const filtered=(articles || []).filter((a) => {
+    if(phrase && ![a.headline,a.summary].some(v=>String(v||'').toLowerCase().includes(phrase)))return false;
+    if(publishedSince!==null){const d=a.published?Date.parse(a.published):NaN;if(!Number.isFinite(d)||d<publishedSince||(publishedUntil!==null&&d>publishedUntil))return false;}
     if (category !== 'ALL' && a.tag !== category) return false;
     if (q && (!a.sym || !String(a.sym).toUpperCase().includes(q))) return false;
     if (a.source && hiddenSources.has(a.source)) return false;
@@ -30,6 +33,8 @@ export function filterArticles(articles, {
       && impactOf({ title: a.headline, category: a.tag, source: a.source, ticker: a.sym }) === 'routine') return false;
     return true;
   });
+  if(order==='latest')return filtered.sort((a,b)=>{const x=a.published?Date.parse(a.published):NaN,y=b.published?Date.parse(b.published):NaN;return (Number.isFinite(y)?y:-Infinity)-(Number.isFinite(x)?x:-Infinity)||0;});
+  return filtered;
 }
 
 /**

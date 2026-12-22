@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { SignedIn, SignedOut } from '@clerk/nextjs';
 import { C, Skel, Dot, CARD_COLORS, timeAgo, minsSince, TopNav, Footer, BrandStyles, TickerLogo, startCheckout } from '../../../lib/cp-shared';
 import TickerPriceChart from '../../../components/chart/TickerPriceChart';
+import ValuationAndPeers from '../../../components/research/ValuationAndPeers';
 import FinancialStatementView from '../../../components/research/FinancialStatementView';
 import { resolveFutures } from '../../../lib/futures';
 import { featureEnabled, tickerTabEnabled } from '../../../lib/feature-availability.mjs';
@@ -155,13 +156,13 @@ function StatCell({ label, value }) {
 // White card with a header bar (Dot + title) — shared shell for hero chart + tab sections.
 function Section({ title, badge, action, children }) {
   return (
-    <div style={{ marginTop: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
-      <div style={{ padding: '10px 16px', borderBottom: `1px solid ${C.border}`, background: C.surface, display: 'flex', alignItems: 'center', gap: 7 }}>
+    <div className="cp-ticker-panel" style={{ marginTop: 14, background: C.white, border: `1px solid ${C.border}`, borderRadius: 10, overflow: 'hidden' }}>
+      <div className="cp-ticker-panel-head" style={{ padding: '10px 16px', borderBottom: `1px solid ${C.border}`, background: C.surface, display: 'flex', alignItems: 'center', gap: 7 }}>
         <Dot /><span style={{ fontSize: 13, fontWeight: 600, color: C.ink }}>{title}</span>
         {badge && <span style={{ fontSize: 9, background: '#FFF6E8', color: '#7A5018', padding: '2px 7px', borderRadius: 3, fontFamily: "'DM Sans',sans-serif", fontWeight: 500 }}>{badge}</span>}
         {action && <span style={{ marginLeft: 'auto' }}>{action}</span>}
       </div>
-      <div style={{ padding: 14 }}>{children}</div>
+      <div className="cp-ticker-panel-body" style={{ padding: 14,minWidth:0 }}>{children}</div>
     </div>
   );
 }
@@ -413,7 +414,7 @@ export function TabBar({ active, onSelect }) {
         {VISIBLE_TABS.map((t) => {
           const on = active === t.id;
           return (
-            <button key={t.id} onClick={() => onSelect(t.id)}
+            <button key={t.id} aria-pressed={on} onClick={() => onSelect(t.id)}
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '10px 14px',
                 fontFamily: "'DM Sans',sans-serif", fontSize: 13, whiteSpace: 'nowrap',
                 color: on ? C.ink : C.muted, fontWeight: on ? 700 : 400,
@@ -708,7 +709,7 @@ function ShortInterestTab({ symbol, short }) {
 // ── Financials tab — /api/financials?ticker= (SEC EDGAR XBRL companyfacts) ──
 // Universal-core + conditional rows: the route omits any line item whose tag doesn't resolve for
 // the filer, so a bank renders without broken empty rows. Self-fetches on mount. Annual/Quarterly toggle.
-function FinancialsTab({ symbol }) {
+function FinancialsTab({ symbol, peers, industry }) {
   const [state, setState] = useState({ loading: true, error: false, data: null });
   const [mode, setMode] = useState('annual');
   useEffect(() => {
@@ -728,7 +729,7 @@ function FinancialsTab({ symbol }) {
 
   const { loading, error, data } = state;
   if (loading) return <Section title="Financials"><div>{Array(6).fill(0).map((_, i) => <Skel key={i} h={18} mb={10} />)}</div></Section>;
-  if (error) return <Section title="Financials"><div style={{ padding: '16px 4px', textAlign: 'center', color: C.muted, fontSize: 13 }}>Couldn&apos;t load financials right now.</div></Section>;
+  if (error) return <Section title="Financials"><div style={{ padding: '16px 4px', textAlign: 'center', color: C.muted, fontSize: 13 }}>Couldn&apos;t load financials right now.</div><ValuationAndPeers symbol={symbol} peers={peers} industry={industry}/></Section>;
   if (!data || !data.available) {
     return (
       <Section title="Financials">
@@ -736,6 +737,7 @@ function FinancialsTab({ symbol }) {
           <div style={{ fontSize: 14, color: C.ink, fontWeight: 600, marginBottom: 4 }}>Financial statements not available</div>
           <div style={{ fontSize: 12, color: C.muted, fontWeight: 300 }}>No verified standardized statement facts available for {symbol}.</div>
         </div>
+        <ValuationAndPeers key={symbol} symbol={symbol} peers={peers} industry={industry} />
       </Section>
     );
   }
@@ -743,7 +745,7 @@ function FinancialsTab({ symbol }) {
   const Toggle = (
     <div style={{ display: 'flex', gap: 0, border: `1px solid ${C.border}`, borderRadius: 6, overflow: 'hidden' }}>
       {['annual', 'quarterly'].map((m) => (
-        <button key={m} onClick={() => setMode(m)}
+        <button key={m} aria-pressed={mode===m} onClick={() => setMode(m)}
           style={{ background: mode === m ? C.green : C.white, color: mode === m ? '#fff' : C.muted, border: 'none',
             padding: '5px 12px', fontSize: 11, fontFamily: "'DM Sans',sans-serif", fontWeight: 600, cursor: 'pointer', textTransform: 'capitalize' }}>
           {m}
@@ -755,6 +757,7 @@ function FinancialsTab({ symbol }) {
   return (
     <Section title="Financials" badge="SEC EDGAR" action={Toggle}>
       <FinancialStatementView data={data} mode={mode} />
+      <ValuationAndPeers key={symbol} symbol={symbol} peers={peers} industry={industry} />
     </Section>
   );
 }
@@ -1142,7 +1145,7 @@ function InstitutionsTab({ symbol }) {
   );
 }
 
-function TabContent({ tab, data, insider, gov, earnings, short, onTab }) {
+function TabContent({ tab, data, insider, gov, earnings, short, onTab, peers, industry }) {
   if (tab === 'overview') return <OverviewTab data={data} insider={insider} gov={gov} onTab={onTab} />;
   if (tab === 'news') return <NewsTab data={data} />;
   if (tab === 'press') return <PressReleasesTab symbol={data.symbol} />;
@@ -1152,7 +1155,7 @@ function TabContent({ tab, data, insider, gov, earnings, short, onTab }) {
   if (tab === 'government') return <GovernmentTab symbol={data.symbol} gov={gov} />;
   if (tab === 'institutions') return <InstitutionsTab symbol={data.symbol} />;
   if (tab === 'short') return <ShortInterestTab symbol={data.symbol} short={short} />;
-  if (tab === 'financials') return <FinancialsTab symbol={data.symbol} />;
+  if (tab === 'financials') return <FinancialsTab symbol={data.symbol} peers={peers} industry={industry} />;
   if (PLACEHOLDERS[tab]) {
     const t = TABS.find((x) => x.id === tab);
     return <TabPlaceholder label={t.label} copy={PLACEHOLDERS[tab]} />;
@@ -1161,12 +1164,12 @@ function TabContent({ tab, data, insider, gov, earnings, short, onTab }) {
   return <BuildingStub label={t.label} />;
 }
 
-function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus }) {
+function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus, peers, industry }) {
   return (
     <>
       <Hero data={data} earnings={earnings} consensus={consensus} onTab={onTab} />
       <div id="ticker-research-tabs" style={{scrollMarginTop:80}}><TabBar active={tab} onSelect={onTab} /></div>
-      <TabContent tab={tab} data={data} insider={insider} gov={gov} earnings={earnings} short={short} onTab={onTab} />
+      <TabContent tab={tab} data={data} insider={insider} gov={gov} earnings={earnings} short={short} onTab={onTab} peers={peers} industry={industry} />
     </>
   );
 }
@@ -1880,7 +1883,7 @@ function TickerBody({ symbol, ssr }) {
     exchange: data.exchange || ssr.identity.exchange,
     industry: data.industry || ssr.identity.industry,
   } : data;
-  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} consensus={consensus} />;
+  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} consensus={consensus} peers={ssr?.peers||[]} industry={ssr?.identity?.industry||merged.industry} />;
 }
 
 /**
@@ -1998,7 +2001,8 @@ export default function TickerPage({ symbol, ssr = null, insidersPage = false })
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
       <BrandStyles />
       <TopNav />
-      <div style={{ maxWidth: 1440, margin: '0 auto', padding: '24px 24px 40px' }}>
+      <div className="cp-ticker-workspace" style={{ maxWidth: 1440, margin: '0 auto', padding: '24px 24px 40px' }}>
+        <style>{'@media(max-width:600px){.cp-ticker-workspace{padding:12px 10px 30px!important;min-width:0}.cp-ticker-workspace .cp-ticker-panel-head{flex-wrap:wrap;padding:10px 12px!important}.cp-ticker-workspace .cp-ticker-panel-body{padding:10px!important}.cp-ticker-workspace #ticker-research-tabs button,.cp-ticker-workspace .cp-ticker-panel-head button{min-height:44px}.cp-ticker-workspace select{max-width:100%;min-height:44px}.cp-ticker-workspace [role=region]{max-width:100%;box-sizing:border-box}}'}</style>
         {fut ? (
           <FuturesView fut={fut} />
         ) : (
