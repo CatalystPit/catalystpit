@@ -74,6 +74,23 @@ export default {};
 const TARGETS = [
   { file: 'src/components/chart/CPChart.jsx', props: { symbol: 'SPY', initialTimeframe: '1D', transparent: true } },
   { file: 'src/components/chart/TickerPriceChart.jsx', props: { symbol: 'SPY' } },
+  { file: 'src/components/research/DailyTechnicalResearch.jsx', props: { symbol: 'AAPL', snapshot: {
+      symbol: 'AAPL', available: true, asOf: '2024-09-27', stale: false, close: 100, bars: 252,
+      sma: { 20: {value: 95,distance: 5.263}, 50: null, 200: null }, rsi: 52,
+      macd: {line: 1,signal: 0.5,histogram: 0.5}, atr: 2, relativeVolume: 1.5, highLow: {high: 110,low: 75},
+    } }, assert: (html, check) => {
+      check('daily technical analysis renders completed date and RSI', html.includes('2024-09-27') && html.includes('RSI (14)'));
+      check('unavailable averages are explicitly missing', html.includes('Insufficient history'));
+    } },
+  { file: 'src/components/research/FinancialStatementView.jsx', props: { mode: 'annual', data: {
+      cik: '0000320193', currency: 'USD', taxonomy: 'us-gaap', meta: {}, annual: {
+        income: {columns:['2024-09-28','2023-09-30'],rows:[{key:'revenue',label:'Revenue',values:[391035000000,null],evidence:[
+          {method:'reported',value:391035000000,start:'2023-10-01',end:'2024-09-28',sources:[{unit:'USD',tag:'us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax',accn:'0000320193-24-000123',filed:'2024-11-01',start:'2023-10-01',end:'2024-09-28',val:391035000000}]},null]}]},
+      },
+    } }, assert: (html, check) => {
+      check('source-specific financial statement link renders', html.includes('0000320193-24-000123-index.htm'));
+      check('true period dates and unavailable value render',html.includes('2024-09-28')&&html.includes('—'));
+    } },
   // The ticker page's analysis cards. Each fetches on mount, so SSR renders the loading state —
   // what is asserted is that they evaluate and render at all.
   { file: 'src/components/MarketStructure.jsx', props: { symbol: 'MSFT' } },
