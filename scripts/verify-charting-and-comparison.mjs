@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {barsUrl,isPublicDailyBarsUrl} from '../src/lib/chart/chart-source.mjs';
 import {validatedChartDailyRows,CANDLE_SOURCE} from '../src/lib/market/candles.mjs';
 import {readFileSync} from 'node:fs';
 import {isTradingDay} from '../src/lib/market/market-session.mjs';
@@ -141,6 +142,8 @@ await test('cancelling an old request stops subsequent ticker loads',async()=>{
 });
 await test('new host uses existing chart/polling and no intraday payload cache across accounts',()=>{
   const chart=readFileSync('src/components/chart/CPChart.jsx','utf8');
+  assert.equal(isPublicDailyBarsUrl(barsUrl('AAPL','1D')),true);assert.equal(isPublicDailyBarsUrl(barsUrl('AAPL','5m')),false);
+  assert.equal(isPublicDailyBarsUrl(null),false);assert.equal(isPublicDailyBarsUrl('/api/chart-daily-other?ticker=AAPL'),false);
   assert.match(chart,/publicDaily\s*&&\s*!fresh/);assert.match(chart,/if \(publicDaily && r.ok/);
   assert.match(chart,/if \(!refreshEnabled\) return undefined/);
   assert.match(chart,/!incremental && !isIntraday\(tf\) \? getBars/);

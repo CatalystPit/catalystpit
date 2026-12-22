@@ -1605,7 +1605,7 @@ section('20. the chart header: symbol first, one compact row, overflow before wr
   ok('...seeded and re-synced from the prop, so link groups still win',
     /useEffect\(\(\) => \{ setSym\(symbol\); \}, \[symbol\]\);/.test(cmp));
   ok('the data path uses the panel symbol', /barsUrl\(sym, tf,/.test(cmp));
-  ok('...and so do the drawings, which are per symbol', /loadDrawings\(sym\)/.test(cmp) && /saveDrawings\(sym, drawings\)/.test(cmp));
+  ok('...and so do the drawings, which are per symbol', /loadDrawings\(sym, preferenceSlot\)/.test(cmp) && /saveDrawings\(sym, drawings, preferenceSlot\)/.test(cmp));
   // WHO OWNS THE SYMBOL is a prop, not a hard-coded choice: unset, the chart owns it and a pick
   // writes local state only (the Terminal panel); provided, the host owns it (the ticker page, where
   // the symbol is the whole page and a pick must take the page with it).
@@ -3114,11 +3114,11 @@ section('33. the indicator legend collapses without collapsing the indicators');
   // per symbol. It used to read once at mount, which is why a second account signing in on the
   // same browser inherited the first one's view.
   ok('the view is loaded per account, not per symbol',
-    /setActive\(loadIndicators\(\)\);\s*\n\s*setView\(loadView\(\)\);\s*\n\s*\}, \[scope\]\)/.test(cmp));
+    /setActive\(loadIndicators\(preferenceSlot\)\);\s*\n\s*setView\(loadView\(preferenceSlot\)\);\s*\n\s*\}, \[scope\]\)/.test(cmp));
   ok('...and never on the symbol, which would reset it on every ticker change',
-    !/setView\(loadView\(\)\)[\s\S]{0,80}\}, \[sym/.test(cmp));
+    !/setView\(loadView\(preferenceSlot\)\)[\s\S]{0,80}\}, \[sym/.test(cmp));
   ok('...so changing symbol or timeframe cannot reset it',
-    (cmp.match(/setView\(loadView\(\)\)/g) || []).length === 1);
+    (cmp.match(/setView\(loadView\(preferenceSlot\)\)/g) || []).length === 1);
 
   // ── 34: the toolbar button is a different thing and is untouched ────────────────────────────
   ok('the Indicators button still opens the browser', /setBrowserOpen\(true\)/.test(cmp));

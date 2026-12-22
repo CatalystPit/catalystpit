@@ -6,7 +6,7 @@ import { useTheme, useRealtimeQuotes, isRealtimeQuote } from '../../lib/cp-share
 import {
   DEFAULT_TIMEFRAME, timeframe, timeframesByGroup, unavailableReason, isIntraday,
   supportsExtendedHours, barsUrl, normalizeBars, refreshIntervalMs, diffBars, isValidSymbol, initialBarsFor,
-  sessionKeyFor,
+  sessionKeyFor, isPublicDailyBarsUrl,
 } from '../../lib/chart/chart-source.mjs';
 import { chartOptions, palette, indicatorColor, CHART_ATTRIBUTION, CHART_ATTRIBUTION_HREF } from '../../lib/chart/chart-theme.mjs';
 import { createSessionShading } from '../../lib/chart/session-shading.mjs';
@@ -33,7 +33,7 @@ const payloadCache = new Map();   // url -> { at, json }
 async function fetchPayload(url, { fresh = false } = {}) {
   // Daily history is identical for every access tier. Intraday history is not: never reuse a
   // prior authenticated payload after a sign-out or entitlement change.
-  const publicDaily = url.startsWith('/api/chart-daily?');
+  const publicDaily = isPublicDailyBarsUrl(url);
   if (publicDaily && !fresh) {
     const hit = payloadCache.get(url);
     if (hit && Date.now() - hit.at < PAYLOAD_TTL_MS) return hit.json;
