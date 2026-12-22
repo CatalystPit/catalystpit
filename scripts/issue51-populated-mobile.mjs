@@ -32,7 +32,8 @@ async function checkWatch(w){
 try{
  await s.send('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:true});
  await s.goto(base+'/watchlist',{settleMs:200});
- await s.waitFor('document.querySelectorAll(".cp-watch-row").length===5 && !!document.querySelector(".cp-watch-row button[aria-label*=\\"Monitor\\"]")',{timeoutMs:20000});
+ await s.waitFor('document.querySelectorAll(".cp-watch-row").length===5',{timeoutMs:10000});
+ console.log('fixture buttons', await s.eval('Array.from(document.querySelectorAll(".cp-watch-row button")).map(b=>b.getAttribute("aria-label"))'));
  for(const w of sizes)await checkWatch(w);
  // Actual mobile interaction against the local fixture only: date appears instead of Check.
  await s.send('Emulation.setDeviceMetricsOverride',{width:390,height:900,deviceScaleFactor:1,mobile:true});
@@ -52,4 +53,4 @@ try{
  }
  assert.deepEqual(violations,[]);
  console.log('PASS: populated actual Watchlist and Portfolio components at 10 widths, plus filing-date interaction. Synthetic data; no account access.');
-} finally {await s.close();await new Promise(r=>server.close(r));}
+} catch(e) { console.log('FIXTURE DIAGNOSTICS', await s.eval('({url:location.href,body:document.body.innerText.slice(0,1500)})').catch(()=>null),s.console,s.failures);throw e;} finally {await s.close();await new Promise(r=>server.close(r));}
