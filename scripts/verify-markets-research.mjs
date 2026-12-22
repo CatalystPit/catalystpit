@@ -249,8 +249,9 @@ ok('…and no date is rendered by a bare formatter call',
 // decide the className themselves. The first version of this assertion counted the string and
 // demanded more than six, which failed against entirely correct markup: it was testing how the
 // component was factored rather than what it renders.
-ok('the wide columns are hidden by a media query, so the cells stay in the served markup',
-  /@media \(max-width: 900px\) \{ \.cp-mk-wide \{ display: none; \} \}/.test(client)
+ok('wide columns stay available on mobile through local table scrolling',
+  /cp-market-scroll table\{min-width:820px\}/.test(client) && /overflowX: 'auto'/.test(client)
+  && !/\.cp-mk-wide\s*\{\s*display:\s*none/.test(client)
   && /className=\{wide \? 'cp-mk-wide' : undefined\}/.test(client)
   && (client.match(/ wide(=\{true\})?[\s/>]/g) || []).length >= 10,
   String((client.match(/ wide(=\{true\})?[\s/>]/g) || []).length) + ' wide cells');

@@ -1103,6 +1103,7 @@ function useNavOverflow(count, alwaysMore = false) {
 }
 
 export function TopNav({ active }) {
+  const { isSignedIn } = useAuth();
   // Nav lists only dense rooms (A5). Screener restored in C3; Crypto/Charts still out.
   // Logo is the home link. Watchlist (signed-in), Log In/Start Free render separately below.
   // ── ⚠️ THE ORDER HERE IS THE PRIORITY ORDER, AND OVERFLOW READS IT ────────
@@ -1158,7 +1159,7 @@ export function TopNav({ active }) {
    * Because this list is non-empty, the More control now always exists, so its width is always
    * reserved by the overflow maths. See the alwaysMore argument to useNavOverflow.
    */
-  const MENU_ONLY = ["Market Discovery", "Dividends", "Fear & Greed", "Heatmap"];
+  const MENU_ONLY = ["Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   // Where the fixed-position panel goes, measured from the button when it opens. Fixed coordinates
@@ -1348,16 +1349,20 @@ export function TopNav({ active }) {
           It now shrinks — but only by squeezing the search box, which has its own floor. The
           controls that cannot usefully get smaller (theme, auth, avatar, burger) keep
           flexShrink:0 individually, so an account button is never the thing that gets crushed. */}
-      <div style={{display:"flex", gap:8, alignItems:"center", marginLeft:20, minWidth:0}}>
-        <span className="cp-nav-search" style={{display:"flex", minWidth:0, flexShrink:1}}><SymbolSearch /></span>
-        <ThemeToggle style={{color:"rgba(255,255,255,0.85)", flexShrink:0}} />
+      <div className="cp-nav-controls" style={{display:"flex", gap:8, alignItems:"center", marginLeft:20, minWidth:0}}>
+        <span className="cp-nav-search" style={{minWidth:0, flexShrink:1}}><SymbolSearch /></span>
+        <span className="cp-nav-theme"><ThemeToggle style={{color:"rgba(255,255,255,0.85)", flexShrink:0}} /></span>
+        {!isSignedIn && <TickerAuthLink className="cp-nav-quick-login" href="/sign-in"
+          style={{color:"#fff", border:"1px solid rgba(255,255,255,0.4)", borderRadius:5,
+            minHeight:38, padding:"0 9px", whiteSpace:"nowrap", textDecoration:"none",
+            alignItems:"center", justifyContent:"center", fontSize:13, flexShrink:0}}>Log In</TickerAuthLink>}
         {/* Log In / Start Free are hidden ≤430px via .cp-nav-auth and reappear inside the menu.
             Measured: with both buttons in this row the hamburger sat at x384-420, so at 320/360/390
             it was 100/60/30px PAST the right edge and the menu could not be opened at all — and at
             320 "Start Free" itself rendered as "Star". Dropping them below 430 is what gives the
             burger its space back; nothing is lost, because the menu carries both. */}
         <span className="cp-nav-auth" style={{display:"contents"}}>
-        <SignedOut>
+        {!isSignedIn && <>
           <TickerAuthLink href="/sign-in" style={{background:"transparent", border:"1px solid rgba(255,255,255,0.4)",
             color:"rgba(255,255,255,0.9)", height:32, padding:"0 16px", borderRadius:5, fontSize:13,
             cursor:"pointer", textDecoration:"none", display:"inline-flex", alignItems:"center",
@@ -1374,7 +1379,7 @@ export function TopNav({ active }) {
             onMouseLeave={e => e.currentTarget.style.background = "#FFFFFF"}>
             Start Free
           </TickerAuthLink>
-        </SignedOut>
+        </>}
         <SignedIn>
           {/* Watchlist lives in the right-edge WatchlistDock now (desktop); still in the mobile menu. */}
           <NotificationBell/>
@@ -1408,36 +1413,10 @@ export function TopNav({ active }) {
           <div style={{padding:"11px 24px", borderBottom:"1px solid rgba(255,255,255,0.1)"}}>
             <SymbolSearch mobile onNavigate={() => setMenuOpen(false)} />
           </div>
-          {[...links, ...MENU_ONLY].map(l => (
-            <a key={l} href={hrefFor(l)} onClick={() => setMenuOpen(false)}
-              style={{fontSize:14, color:linkColor(l), fontWeight: active === l ? 600 : 400,
-                textDecoration:"none", padding:"11px 24px",
-                borderLeft: active === l ? "3px solid #5AB87A" : "3px solid transparent"}}>
-              {l}
-            </a>
-          ))}
-          <SignedIn>
-            <a href="/watchlist" onClick={() => setMenuOpen(false)}
-              style={{fontSize:14, color:linkColor("Watchlist"), fontWeight: active === "Watchlist" ? 600 : 400,
-                textDecoration:"none", padding:"11px 24px",
-                borderLeft: active === "Watchlist" ? "3px solid #5AB87A" : "3px solid transparent"}}>
-              Watchlist
-            </a>
-            {/* Portfolio sits beside Watchlist and under the same SignedIn gate, for the same
-                reason: both are per-account surfaces that mean nothing to a signed-out visitor,
-                and offering either one in the public bar would be an invitation to a sign-in wall. */}
-            <a href="/portfolio" onClick={() => setMenuOpen(false)}
-              style={{fontSize:14, color:linkColor("Portfolio"), fontWeight: active === "Portfolio" ? 600 : 400,
-                textDecoration:"none", padding:"11px 24px",
-                borderLeft: active === "Portfolio" ? "3px solid #5AB87A" : "3px solid transparent"}}>
-              Portfolio
-            </a>
-          </SignedIn>
-
           {/* The auth pair, for the widths where the bar no longer shows it. `.cp-nav-auth-menu`
               is display:none above 430px, so a tablet that still shows the buttons in the bar does
               not get a duplicate pair here. Full-width rows, 44px tall. */}
-          <SignedOut>
+          {!isSignedIn && <>
             <div className="cp-nav-auth-menu" style={{gap:10, padding:"12px 24px 14px",
               borderTop:"1px solid rgba(255,255,255,0.1)"}}>
               <TickerAuthLink href="/sign-in" onClick={() => setMenuOpen(false)}
@@ -1453,7 +1432,24 @@ export function TopNav({ active }) {
                 Start Free
               </TickerAuthLink>
             </div>
-          </SignedOut>
+          </>}
+          {[...links, ...MENU_ONLY].map(l => (
+            <a key={l} href={hrefFor(l)} onClick={() => setMenuOpen(false)}
+              style={{fontSize:14, color:linkColor(l), fontWeight: active === l ? 600 : 400,
+                textDecoration:"none", padding:"11px 24px",
+                borderLeft: active === l ? "3px solid #5AB87A" : "3px solid transparent"}}>
+              {l}
+            </a>
+          ))}
+          <SignedIn>
+            <a href="/account" onClick={() => setMenuOpen(false)}
+              style={{fontSize:14, color:"#fff", textDecoration:"none", padding:"11px 24px"}}>Account</a>
+          </SignedIn>
+          <div className="cp-nav-mobile-theme" style={{padding:"11px 24px", color:"#fff"}}>
+            <ThemeToggle style={{color:"#fff"}} />
+          </div>
+
+
         </div>
       )}
     </div>

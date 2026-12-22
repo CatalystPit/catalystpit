@@ -195,6 +195,8 @@ export default function RootLayout({ children }) {
             .cp-nav-burger { display: none; }
             .cp-nav-menu   { display: none; }
             .cp-nav-auth-menu { display: none; }
+            .cp-nav-quick-login, .cp-nav-mobile-theme { display: none; }
+            .cp-nav-theme { display: flex; }
             .cp-nav-search-input::placeholder { color: #6B7280; }
             @media (max-width: 860px) {
               .cp-nav-links  { display: none; }
@@ -207,9 +209,14 @@ export default function RootLayout({ children }) {
                390 it was 100/60/30px past the right edge and the menu could not be opened at all —
                and at 320 the "Start Free" label itself was clipped to "Star". 430px keeps both
                buttons in the bar, which is where they still fit. */
-            @media (max-width: 430px) {
+            @media (max-width: 600px) {
               .cp-nav-auth      { display: none !important; }
               .cp-nav-auth-menu { display: flex; }
+              .cp-nav-quick-login { display: inline-flex; }
+              .cp-nav-theme { display: none; }
+              .cp-nav-mobile-theme { display: block; }
+              .cp-topnav { padding: 0 12px !important; }
+              .cp-nav-controls { margin-left: 8px !important; }
             }
             .tk-keystats { display: grid; grid-template-columns: repeat(3, 1fr); column-gap: 32px; }
             @media (max-width: 899px) { .tk-keystats { grid-template-columns: repeat(2, 1fr); } }

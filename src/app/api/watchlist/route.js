@@ -1,9 +1,10 @@
 import { auth } from '@clerk/nextjs/server';
 import { db } from '../../../lib/db';
-import { watchlist, insiderTrades } from '../../../lib/schema';
+import { watchlist, watchlistLists, insiderTrades } from '../../../lib/schema';
 import { isIngestableSymbol } from '../../../lib/ticker-symbol.mjs';
 import { and, eq, desc, inArray, sql } from 'drizzle-orm';
 import { resolveUserTier, WATCHLIST_LIMIT } from '../../../lib/entitlements';
+import { validOwnedListId, validReorder } from '../../../lib/research/research-workspace.mjs';
 import { ensureDefaultList } from '../../../lib/watchlists';
 // ⚠️ THE PRICING TIERS LIVE IN ONE MODULE NOW, shared with the portfolio.
 //
@@ -62,6 +63,13 @@ async function getList(userId, listId) {
     .orderBy(sql`position asc nulls last`, desc(watchlist.addedAt));   // user drag-order first, then recency
 }
 
+async function resolveListId(userId, raw, def) {
+  if (raw == null || raw === '') return def.id;
+  const owned = await db.select({ id: watchlistLists.id }).from(watchlistLists).where(eq(watchlistLists.userId, userId));
+  return validOwnedListId(raw, def.id, owned.map(r => r.id));
+}
+const missingList = () => Response.json({error:'List not found'}, {status:404, headers:NO_STORE});
+
 // Attach the latest open-market Form 4 (P/S code + filing date) per ticker — one
 // DISTINCT ON query for the whole list. { action, code, date } | null (no filings).
 async function withLastForm4(list) {
@@ -91,7 +99,8 @@ export async function GET(request) {
 
     const def = await ensureDefaultList(userId);
     const sp = new URL(request.url).searchParams;
-    const listId = sp.get('listId') ? parseInt(sp.get('listId'), 10) : def.id;
+    const listId = await resolveListId(userId, sp.get('listId'), def);
+    if (listId === null) return missingList();
     const list = await getList(userId, listId);
     const wantPrices = sp.get('prices') === '1';
     const payload = wantPrices ? await withLastForm4(await withPrices(list)) : list;
@@ -121,7 +130,8 @@ export async function POST(request) {
     if (!v.ok) return Response.json({ error: v.error }, { status: 400, headers: NO_STORE });
 
     const def = await ensureDefaultList(userId);
-    const listId = body?.listId ? parseInt(body.listId, 10) : def.id;
+    const listId = await resolveListId(userId, body?.listId, def);
+    if (listId === null) return missingList();
 
     // Per-list ticker cap (per tier). Adding an already-present ticker is a no-op and never
     // blocked; only a NEW ticker that would exceed the cap is rejected.
@@ -159,9 +169,11 @@ export async function PATCH(request) {
     const { userId } = await auth();
     if (!userId) return Response.json({ error: 'unauthorized' }, { status: 401, headers: NO_STORE });
     const body = await request.json().catch(() => ({}));
-    const order = Array.isArray(body?.order) ? body.order.map((t) => String(t).toUpperCase()).filter((t) => TICKER_RE.test(t)) : [];
+    const order = body?.order;
     const def = await ensureDefaultList(userId);
-    const listId = body?.listId ? parseInt(body.listId, 10) : def.id;
+    const listId = await resolveListId(userId, body?.listId, def);
+    if (listId === null) return missingList();
+    if (!validReorder(order, await getList(userId, listId))) return Response.json({error:"List changed; reload before reordering"}, {status:409,headers:NO_STORE});
     if (order.length) {
       const cases = order.map((t, i) => sql`WHEN ${t} THEN ${i}`);
       await db.execute(sql`UPDATE watchlist SET position = CASE ticker ${sql.join(cases, sql` `)} ELSE position END
@@ -196,17 +208,18 @@ export async function DELETE(request) {
       }
     }
 
+    const def = await ensureDefaultList(userId);
+    const listId = await resolveListId(userId, sp.get('listId'), def);
+    if (listId === null) return missingList();
     // Only run a delete when we have a well-formed ticker. Missing/empty/junk
     // input simply matches nothing — return the list unchanged.
     const v = normalizeTicker(raw);
     if (v.ok) {
       await db
         .delete(watchlist)
-        .where(and(eq(watchlist.userId, userId), eq(watchlist.ticker, v.ticker)));
+        .where(and(eq(watchlist.userId, userId), eq(watchlist.ticker, v.ticker), ...(sp.has("listId") ? [eq(watchlist.listId, listId)] : [])));
     }
 
-    const def = await ensureDefaultList(userId);
-    const listId = sp.get('listId') ? parseInt(sp.get('listId'), 10) : def.id;
     const list = await getList(userId, listId);
     console.log(`[watchlist_api] DELETE user=${userId} ticker=${v.ok ? v.ticker : '(none)'} count=${list.length}`);
     return Response.json(list, { headers: NO_STORE });

@@ -96,6 +96,13 @@ const TARGETS = [
       check('true period dates and unavailable value render',html.includes('2024-09-28')&&html.includes('—'));
       check('more complete revenue scope is the rendered default',html.includes('aria-label="Revenue from customer contracts historical trend; scroll for all periods"')&&html.includes('<option value="contractRevenue" selected="">'));
     } },
+  { file: 'src/components/research/ValuationAndPeers.jsx', props: {symbol:'AAPL',industry:'Technology hardware',peers:[{symbol:'DELL'}]}, assert: (html,check)=> {
+    check('valuation and comparison controls render without inventing values',html.includes('Load valuation history')&&html.includes('Load industry comparison'));
+  }},
+  { file:'src/components/WatchlistSection.jsx', props:{}, assert:(html,check)=>{
+    check('watchlist management renders',html.includes('Select watchlist')&&html.includes('Create list')&&html.includes('Sort watchlist'));
+  }},
+  { file:'src/components/PortfolioClient.jsx', props:{} },
   // The ticker page's analysis cards. Each fetches on mount, so SSR renders the loading state —
   // what is asserted is that they evaluate and render at all.
   { file: 'src/components/MarketStructure.jsx', props: { symbol: 'MSFT' } },

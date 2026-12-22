@@ -146,6 +146,12 @@ export default function NewsFeed({ initialData = null }) {
   const [showWire,setShowWire] = useState(false);
   const [activeCategory, setActiveCategory] = useState('ALL');
   const [tickerQuery, setTickerQuery] = useState('');
+  const [textQuery,setTextQuery]=useState('');
+  const [range,setRange]=useState('all');
+  const [filterClock,setFilterClock]=useState(null);
+  const [order,setOrder]=useState('ranked');
+  const [section,setSection]=useState('all');
+  useEffect(()=>{const t=new URLSearchParams(window.location.search).get('ticker');if(isRenderableTicker(t))setTickerQuery(t);},[]);
   const [impactOnly, setImpactOnly] = useState(false);   // show only HIGH/NOTABLE catalysts
   // Sources the user has chosen to hide (press-release wires + outlets). Persisted so it sticks.
   const [hiddenSources, setHiddenSources] = useState(() => new Set());
@@ -207,8 +213,9 @@ export default function NewsFeed({ initialData = null }) {
   // ONE filter implementation, shared by the typed search and the Trending chips — see
   // news-feed-view.mjs. Both set `tickerQuery`, so they cannot disagree.
   const filtered = useMemo(() => filterArticles(articles, {
-    category: activeCategory, ticker: tickerQuery, hiddenSources, impactOnly, impactOf,
-  }), [articles, activeCategory, tickerQuery, hiddenSources, impactOnly]);
+    category: activeCategory, ticker: tickerQuery, hiddenSources, impactOnly, impactOf, text:textQuery, order,
+    publishedSince:range==='all'||filterClock===null?null:filterClock-Number(range)*3600000,publishedUntil:filterClock,
+  }), [articles, activeCategory, tickerQuery, hiddenSources, impactOnly,textQuery,range,filterClock,order]);
 
   // Trending tickers — unique syms from the unfiltered set (so chips don't disappear when filtering)
   const trendingTickers = useMemo(() => {
@@ -219,13 +226,15 @@ export default function NewsFeed({ initialData = null }) {
     return Array.from(seen).slice(0, 10);
   }, [articles]);
 
-  const { reporting, filings } = useMemo(() => newsSections(filtered), [filtered]);
-  useEffect(() => { setReportLimit(15); setFilingLimit(8); }, [activeCategory,tickerQuery,impactOnly,hiddenSources]);
+  const sections = useMemo(() => newsSections(filtered), [filtered]);
+  const reporting=section==='filings'?[]:sections.reporting,filings=section==='headlines'?[]:sections.filings;
+  const visibleCount=reporting.length+filings.length;
+  useEffect(() => { setReportLimit(15); setFilingLimit(8); }, [activeCategory,tickerQuery,impactOnly,hiddenSources,textQuery,range,order,section]);
   const resetFilters = () => {
-    setActiveCategory('ALL'); setTickerQuery(''); setImpactOnly(false); setHiddenSources(new Set());
+    setTextQuery('');setRange('all');setFilterClock(null);setOrder('ranked');setSection('all');setActiveCategory('ALL'); setTickerQuery(''); setImpactOnly(false); setHiddenSources(new Set());
     try { localStorage.setItem('cp_news_hidden_sources','[]'); } catch { /* ignore */ }
   };
-  const filteredView = activeCategory !== 'ALL' || Boolean(tickerQuery) || impactOnly || hiddenSources.size>0;
+  const filteredView = activeCategory !== 'ALL' || Boolean(tickerQuery) || impactOnly || hiddenSources.size>0 || !!textQuery.trim() || range!=='all' || order!=='ranked' || section!=='all';
 
   const timeStr = lastUp
     ? lastUp.toLocaleTimeString("en-US", {hour:"2-digit", minute:"2-digit", timeZone:"America/New_York"})
@@ -303,8 +312,8 @@ export default function NewsFeed({ initialData = null }) {
             Market news
           </h1>
           <span className="cp-num" style={{fontFamily:"'DM Sans',sans-serif", fontSize:11, color:C.muted}}>
-            {loading ? 'loading…' : `${filtered.length} ${filtered.length === 1 ? 'story' : 'stories'}`}
-            {filtered.length !== articles.length && articles.length > 0 && (
+            {loading ? 'loading…' : `${visibleCount} ${visibleCount === 1 ? 'story' : 'stories'}`}
+            {visibleCount !== articles.length && articles.length > 0 && (
               <span style={{color:C.muted}}> of {articles.length}</span>
             )}
           </span>
@@ -397,6 +406,13 @@ export default function NewsFeed({ initialData = null }) {
       )}
 
       <main className="cp-news-shell">
+        <div className="cp-news-research-controls" style={{display:'flex',gap:8,flexWrap:'wrap',margin:'0 0 12px'}}>
+          <style>{'.cp-news-research-controls input,.cp-news-research-controls select{min-height:40px;border:1px solid '+C.border+';border-radius:6px;background:'+C.white+';color:'+C.ink+';padding:7px 10px;font-size:13px;max-width:100%;box-sizing:border-box}@media(max-width:600px){.cp-news-research-controls input,.cp-news-research-controls select{min-height:44px;flex:1 1 42%}}'}</style>
+          <input aria-label="Search headlines and summaries" placeholder="Search headlines or summaries" value={textQuery} onChange={e=>setTextQuery(e.target.value)} style={{flex:'1 1 210px',minWidth:0}}/>
+          <select aria-label="Published time" value={range} onChange={e=>{setRange(e.target.value);setFilterClock(e.target.value==='all'?null:Date.now());}}><option value="all">Any published time</option><option value="24">Past 24 hours</option><option value="168">Past 7 days</option></select>
+          <select aria-label="News type" value={section} onChange={e=>setSection(e.target.value)}><option value="all">Headlines and filings</option><option value="headlines">Headlines only</option><option value="filings">SEC filings only</option></select>
+          <select aria-label="News order" value={order} onChange={e=>setOrder(e.target.value)}><option value="ranked">Editorial order</option><option value="latest">Newest published</option></select>
+        </div>
         <TickerSearchCard query={tickerQuery} onQueryChange={setTickerQuery} trending={trendingTickers} bindTicker={bindTicker}/>
         {!loading && reporting.length > 0 && filings.length > 0 && <nav aria-label="News sections" style={{display:'flex',gap:16,flexWrap:'wrap',margin:'2px 0 16px',fontSize:13,fontWeight:600}}>
           <a href="#cp-news-headlines" style={{color:C.green}}>Headlines ({reporting.length})</a>
@@ -410,7 +426,7 @@ export default function NewsFeed({ initialData = null }) {
                 <Skel h={150} mb={12}/>
                 {Array.from({length:5},(_,i)=><Skel key={i} h={75} mb={12}/>)}
               </div>
-            ) : filtered.length === 0 ? (
+            ) : visibleCount === 0 ? (
               <div style={{background:C.white,border:`1px solid ${C.border}`,borderRadius:8,padding:"36px 20px",textAlign:"center"}}>
                 <strong style={{fontSize:16,color:C.ink}}>{loadError ? "News unavailable" : tickerQuery ? `No recent news found for ${tickerQuery}.` : "No stories match those filters."}</strong>
                 <div style={{marginTop:14}}><button className="cp-news-more" onClick={loadError ? loadData : resetFilters}>{loadError ? "Retry" : "Clear filters"}</button></div>

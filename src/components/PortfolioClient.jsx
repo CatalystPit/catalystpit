@@ -1,7 +1,7 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { C } from '../lib/cp-shared';
-import { money, pct, signedMoney } from '../lib/portfolio/portfolio-math.mjs';
+import { money, pct, signedMoney, allocationBy } from '../lib/portfolio/portfolio-math.mjs';
 
 
 /**
@@ -16,6 +16,9 @@ import { money, pct, signedMoney } from '../lib/portfolio/portfolio-math.mjs';
  * could not be priced, and the value tile then carries the count rather than quietly presenting the
  * sum of the rest as the portfolio's worth.
  */
+
+import { sortNullable } from '../lib/research/research-workspace.mjs';
+import LocalResearchNotes from './LocalResearchNotes';
 
 const Tile = ({ label, value, sub, tone }) => (
   <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '12px 14px', minWidth: 0 }}>
@@ -38,23 +41,32 @@ export default function PortfolioClient() {
   const [edit, setEdit] = useState({ shares: '', avgCost: '' });
   const [selected, setSelected] = useState(null);   // portfolio id
 
+  const [name,setName] = useState('');
+  const [query,setQuery] = useState('');
+  const [sort,setSort] = useState('marketValue');
+  const [group,setGroup] = useState('sector');
+  const seq = useRef(0);
+  const control = {border:'1px solid '+C.border,background:C.white,color:C.ink,borderRadius:6,padding:'8px 10px',fontSize:13};
   const load = useCallback(async (id = null) => {
-    setLoading(true);
+    const version=++seq.current;
+    setLoading(true); setEditing(null);
     try {
       const r = await fetch(`/api/portfolio${id ? `?id=${id}` : ''}`, { cache: 'no-store' });
+      if (version!==seq.current) return;
       if (r.status === 401) { setError('signin'); setData(null); return; }
       const j = await r.json().catch(() => null);
+      if (version!==seq.current) return;
       if (!r.ok || !j) { setError('unavailable'); setData(null); return; }
       setData(j); setError(null); setSelected(j.portfolio?.id ?? null);
-    } catch { setError('unavailable'); setData(null); }
-    finally { setLoading(false); }
+    } catch { if(version===seq.current){setError('unavailable'); setData(null);} }
+    finally { if(version===seq.current)setLoading(false); }
   }, []);
 
   useEffect(() => { load(); }, [load]);
 
   async function addPosition(e) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || loading || !selected) return;
     setBusy(true); setFormError(null);
     try {
       const r = await fetch('/api/portfolio/positions', {
@@ -70,7 +82,7 @@ export default function PortfolioClient() {
   }
 
   async function saveEdit(id) {
-    setBusy(true);
+    if(busy||loading)return; setBusy(true);setFormError(null);
     try {
       const r = await fetch('/api/portfolio/positions', {
         method: 'PATCH', headers: { 'Content-Type': 'application/json' },
@@ -80,17 +92,32 @@ export default function PortfolioClient() {
       if (!r.ok) { setFormError(j?.message || 'That could not be saved.'); return; }
       setEditing(null);
       await load(selected);
-    } finally { setBusy(false); }
+    } catch {setFormError('That could not be saved.');} finally { setBusy(false); }
   }
 
   async function removePosition(id, ticker) {
+    if(busy||loading)return;
     // eslint-disable-next-line no-alert
     if (!window.confirm(`Remove ${ticker} from this portfolio?`)) return;
     setBusy(true);
     try {
-      await fetch(`/api/portfolio/positions?id=${id}`, { method: 'DELETE' });
+      const r=await fetch(`/api/portfolio/positions?id=${id}`, { method: 'DELETE' });
+      if(!r.ok)throw Error('remove');
       await load(selected);
-    } finally { setBusy(false); }
+    } catch {setFormError('That holding could not be removed.');} finally { setBusy(false); }
+  }
+
+  async function editPortfolio(method) {
+    if(busy||loading||!selected)return;
+    if(method==='DELETE'&&!window.confirm('Delete this portfolio and all its holdings?'))return;
+    setBusy(true);setFormError(null);
+    try {
+      const r=await fetch('/api/portfolio'+(method==='DELETE'?'?id='+selected:''),{
+        method,headers:{'Content-Type':'application/json'},...(method==='DELETE'?{}:{body:JSON.stringify({id:selected,name})})});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok){setFormError(j.message||j.error||'Portfolio could not be saved.');return;}
+      setName('');await load(method==='POST'?j.portfolio?.id:method==='DELETE'?null:selected);
+    }catch{setFormError('Portfolio could not be saved.');}finally{setBusy(false);}
   }
 
   if (error === 'signin') {
@@ -119,15 +146,25 @@ export default function PortfolioClient() {
   }
 
   const { rows = [], totals = {}, allocation = {}, freshness = {}, portfolios = [], portfolio = {}, tier, portfolioLimit } = data || {};
+  const visible=sortNullable(rows.filter(r=>[r.ticker,r.company,r.sector,r.industry].some(v=>String(v||'').toLowerCase().includes(query.trim().toLowerCase()))),sort,sort==='ticker'?'asc':'desc');
+  const grouped=group==='sector'?allocation:allocationBy(rows,'industry');
   const partial = totals.complete === false && totals.positions > 0;
 
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="cp-portfolio-workspace" style={{ display: 'grid', gap: 16,minWidth:0 }}>
+      <style>{'.cp-portfolio-workspace input,.cp-portfolio-workspace button,.cp-portfolio-workspace select{box-sizing:border-box;max-width:100%}.cp-portfolio-scroll th:first-child,.cp-portfolio-scroll td:first-child{position:sticky;left:0;background:'+C.white+';z-index:1}@media(max-width:600px){.cp-portfolio-workspace input,.cp-portfolio-workspace button,.cp-portfolio-workspace select{min-height:44px}.cp-allocation-row{flex-wrap:wrap}.cp-portfolio-scroll td:first-child{max-width:100px}.cp-portfolio-scroll td:first-child div{max-width:100px}}'}</style>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+        <input aria-label="Portfolio name" placeholder="Portfolio name" maxLength={40} value={name} onChange={e=>setName(e.target.value)} style={control}/>
+        <button style={control} disabled={busy||loading||!name.trim()||portfolios.length>=portfolioLimit} onClick={()=>editPortfolio('POST')}>Create portfolio</button>
+        <button style={control} disabled={busy||loading||!name.trim()} onClick={()=>editPortfolio('PATCH')}>Rename</button>
+        {!portfolio.isDefault&&selected&&<button style={control} disabled={busy||loading} onClick={()=>editPortfolio('DELETE')}>Delete portfolio</button>}
+      </div>
+      {loading&&<div role="status" style={{fontSize:12,color:C.muted}}>Updating selected portfolio…</div>}
       {/* PORTFOLIO PICKER — only when there is a choice to make. */}
-      {portfolios.length > 1 && (
+      {portfolios.length > 0 && (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {portfolios.map((p) => (
-            <button key={p.id} type="button" onClick={() => load(p.id)}
+            <button key={p.id} type="button" disabled={busy||loading} aria-pressed={p.id===portfolio.id} onClick={() => load(p.id)}
               style={{ border: `1px solid ${p.id === portfolio.id ? C.green : C.border}`,
                 background: p.id === portfolio.id ? C.greenLight : C.white, color: C.ink,
                 borderRadius: 999, padding: '5px 12px', fontSize: 12, cursor: 'pointer' }}>
@@ -150,8 +187,8 @@ export default function PortfolioClient() {
           sub={partial ? `${money(totals.pricedCostBasis)} of it priced` : `${totals.positions} holding${totals.positions === 1 ? '' : 's'}`} />
         <Tile label="UNREALISED" value={signedMoney(totals.unrealizedPL)} tone={toneFor(totals.unrealizedPL)}
           sub={partial ? 'against the priced holdings only' : 'against cost basis'} />
-        <Tile label="RETURN" value={pct(totals.unrealizedPct)} tone={toneFor(totals.unrealizedPct)}
-          sub={totals.unrealizedPct == null ? 'no cost basis to measure against' : null} />
+        <Tile label="UNREALISED RETURN" value={pct(totals.unrealizedPct)} tone={toneFor(totals.unrealizedPct)}
+          sub={totals.unrealizedPct == null ? 'no cost basis to measure against' : 'not time-weighted performance'} />
       </div>
 
       {/* ⚠️ THE FRESHNESS LABEL IS NOT DECORATION. It is chosen by the weakest-priced row, so a
@@ -180,7 +217,7 @@ export default function PortfolioClient() {
               />
             </label>
           ))}
-          <button type="submit" disabled={busy || !form.ticker}
+          <button type="submit" disabled={busy || loading || !form.ticker}
             style={{ border: 'none', borderRadius: 5, padding: '8px 14px', fontSize: 13, fontWeight: 600,
               background: C.green, color: '#fff', cursor: busy ? 'default' : 'pointer', opacity: busy ? 0.6 : 1 }}>
             Add holding
@@ -193,6 +230,14 @@ export default function PortfolioClient() {
         </div>
       </form>
 
+      {selected&&<LocalResearchNotes key={selected} scope="portfolio" id={selected}/>}
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+        <input aria-label="Filter holdings" placeholder="Filter holdings" value={query} onChange={e=>setQuery(e.target.value)} style={control}/>
+        <select aria-label="Sort holdings" value={sort} onChange={e=>setSort(e.target.value)} style={control}>
+          <option value="marketValue">Market value</option><option value="ticker">Ticker A–Z</option><option value="unrealizedPct">Unrealised return</option><option value="unrealizedPL">Unrealised gain</option><option value="weightPct">Weight</option>
+        </select>
+      </div>
+      {rows.length>0&&visible.length===0&&<div style={{fontSize:12,color:C.muted}}>No matching holdings.</div>}
       {/* THE HOLDINGS. */}
       {rows.length === 0 ? (
         <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 20, textAlign: 'center' }}>
@@ -202,7 +247,7 @@ export default function PortfolioClient() {
           </div>
         </div>
       ) : (
-        <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflowX: 'auto' }}>
+        <div className="cp-portfolio-scroll" role="region" aria-label="Holdings; scroll for all columns" tabIndex={0} style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflowX: 'auto',maxWidth:'100%' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, minWidth: 720 }}>
             <thead>
               <tr style={{ background: C.surface, color: C.muted, fontSize: 10.5, letterSpacing: '0.5px' }}>
@@ -212,7 +257,7 @@ export default function PortfolioClient() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {visible.map((r) => (
                 <tr key={r.ticker} style={{ borderTop: `1px solid ${C.border}` }}>
                   <td style={{ padding: '8px 10px' }}>
                     <a href={`/ticker/${encodeURIComponent(r.ticker)}`}
@@ -262,9 +307,9 @@ export default function PortfolioClient() {
                         <a href={`/consensus?q=${encodeURIComponent(r.ticker)}`} style={{ fontSize: 11.5, color: C.green, textDecoration: 'none' }}>Consensus</a>
                       </td>
                       <td style={{ padding: '8px 10px', whiteSpace: 'nowrap' }}>
-                        <button type="button" onClick={() => { setEditing(r.id); setEdit({ shares: String(r.shares), avgCost: String(r.avgCost) }); }}
+                        <button type="button" disabled={busy||loading} onClick={() => { setEditing(r.id); setEdit({ shares: String(r.shares), avgCost: String(r.avgCost) }); }}
                           style={{ border: 'none', background: 'transparent', color: C.muted, fontSize: 11.5, cursor: 'pointer' }}>Edit</button>
-                        <button type="button" onClick={() => removePosition(r.id, r.ticker)}
+                        <button type="button" disabled={busy||loading} onClick={() => removePosition(r.id, r.ticker)}
                           style={{ border: 'none', background: 'transparent', color: C.muted, fontSize: 11.5, cursor: 'pointer' }}>Remove</button>
                       </td>
                     </>
@@ -277,15 +322,15 @@ export default function PortfolioClient() {
       )}
 
       {/* ALLOCATION. */}
-      {allocation.slices?.length > 0 && (
+      {grouped.slices?.length > 0 && (
         <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: 14 }}>
-          <div style={{ fontSize: 10.5, color: C.muted, letterSpacing: '0.6px', marginBottom: 10 }}>ALLOCATION BY SECTOR</div>
+          <div style={{ fontSize: 10.5, color: C.muted, letterSpacing: '0.6px', marginBottom: 10 }}>ALLOCATION OF PRICED HOLDINGS <select aria-label="Group allocation" style={control} value={group} onChange={e=>setGroup(e.target.value)}><option value="sector">By sector</option><option value="industry">By industry</option></select></div>
           <div style={{ display: 'grid', gap: 7 }}>
-            {allocation.slices.map((s) => (
-              <div key={s.label} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {grouped.slices.map((s) => (
+              <div key={s.label} className="cp-allocation-row" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <div style={{ fontSize: 12, color: C.ink, flex: '0 0 150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.label}</div>
                 <div style={{ flex: 1, height: 8, background: C.surface, borderRadius: 4, overflow: 'hidden', minWidth: 60 }}>
-                  <div style={{ width: `${Math.max(1, Math.min(100, s.pct || 0))}%`, height: '100%', background: C.green }} />
+                  <div style={{ width: `${Math.max(0, Math.min(100, s.pct || 0))}%`, height: '100%', background: C.green }} />
                 </div>
                 <div style={{ fontSize: 12, color: C.muted, flex: '0 0 110px', textAlign: 'right' }}>
                   {pct(s.pct, { digits: 1 })} · {money(s.value, { digits: 0 })}
@@ -293,11 +338,11 @@ export default function PortfolioClient() {
               </div>
             ))}
           </div>
-          {allocation.omittedPositions > 0 && (
+          {grouped.omittedPositions > 0 && (
             // ⚠️ AN OMITTED HOLDING IS NAMED, because a chart that silently drops one lies about
             // concentration, which is the one thing an allocation view exists to show.
             <div style={{ fontSize: 11, color: C.muted, marginTop: 10 }}>
-              {allocation.omittedPositions} holding{allocation.omittedPositions === 1 ? '' : 's'} not shown: no price, so no share of the total.
+              {grouped.omittedPositions} holding{grouped.omittedPositions === 1 ? '' : 's'} not shown: no price, so no share of the total.
             </div>
           )}
         </div>

@@ -69,6 +69,7 @@ export async function GET(request) {
     const chosen = sp.get('id')
       ? all.find((p) => p.id === Number(sp.get('id')))
       : (all.find((p) => p.isDefault) || all[0]);
+    if(sp.get('id') && !chosen) return Response.json({error:'not_found'}, {status:404,headers:NO_STORE});
     const portfolio = chosen || await ensureDefaultPortfolio(userId);
 
     const positions = await listPositions(userId, portfolio.id);

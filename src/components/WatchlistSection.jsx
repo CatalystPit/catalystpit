@@ -1,253 +1,106 @@
 'use client';
-import { useState, useEffect } from 'react';
-import { C, Skel, TickerLogo } from '../lib/cp-shared';
-
+import {useState,useEffect,useRef} from 'react';
+import {C,TickerLogo} from '../lib/cp-shared';
 import WatchlistChanges from './WatchlistChanges';
 import AlertToggle from './AlertToggle';
 import AlertSubsOrphans from './AlertSubsOrphans';
-
-const usd = (n) => (n == null || isNaN(n)) ? '—' : `$${Number(n).toFixed(2)}`;
-const pct = (n) => (n == null || isNaN(n)) ? null : `${n >= 0 ? '+' : ''}${Number(n).toFixed(2)}%`;
-
-// 'YYYY-MM-DD...' / ISO → "Apr 27, 2026". UTC-pinned so the date never drifts.
-const fmtAdded = (s) => {
-  if (!s) return '';
-  const d = new Date(s);
-  return isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-};
-
-const MiniLabel = ({ children }) => (
-  <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 8, color: C.dim, letterSpacing: '0.5px', marginBottom: 3 }}>{children}</div>
-);
-
-function Row({ item, onRemove, removing, onNotice }) {
-  const pending = item.price === undefined;   // price + last Form 4 resolve together (?prices=1)
-  const change = pct(item.changePct);
-  const up = (item.changePct ?? 0) >= 0;
-  const f4 = item.lastForm4;
-  return (
-    <div style={{
-      display: 'flex', alignItems: 'center', gap: 12, padding: '12px 16px',
-      borderBottom: `1px solid ${C.border}`, opacity: removing ? 0.45 : 1,
-      transition: 'opacity 0.15s',
-    }}>
-      <a href={`/ticker/${encodeURIComponent(item.ticker)}`} style={{
-        flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10,
-        textDecoration: 'none',
-      }}>
-        <TickerLogo symbol={item.ticker} size={22} />
-        <span className="cp-tkr" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 16, fontWeight: 700, color: C.green }}>
-          {item.ticker}
-        </span>
-        <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim }}>
-          Added {fmtAdded(item.added_at)}
-        </span>
-      </a>
-
-      {/* LAST FORM 4 (P/S code · filing date) */}
-      <div style={{ width: 116, textAlign: 'right', flexShrink: 0 }}>
-        <MiniLabel>LAST FORM 4</MiniLabel>
-        {pending ? <Skel w={76} h={12} mb={0} />
-          : f4 ? (
-            <span className="cp-num" style={{
-              fontFamily: "'DM Sans',sans-serif", fontSize: 10, fontWeight: 600, padding: '2px 7px', borderRadius: 4, whiteSpace: 'nowrap',
-              background: f4.action === 'BUY' ? C.greenLight : C.redLight,
-              color: f4.action === 'BUY' ? C.green : C.red,
-            }}>{(f4.code || (f4.action === 'BUY' ? 'P' : 'S'))} · {fmtAdded(f4.date)}</span>
-          ) : <span style={{ fontSize: 11, color: C.dim }}>—</span>}
-      </div>
-
-      {/* ESTIMATED NEXT EARNINGS (SEC filing-cadence projection, filled lazily).
-          ⚠️ THE WORD "EST" CARRIES THE WHOLE CLAIM, so it leads rather than trails. This is not a
-          company-confirmed date and is not even an earnings date in the strict sense — it projects
-          the next 10-Q/10-K FILING, which lands a median of 5 days after the announcement itself.
-          Measured accuracy: right to the day 24.6% of the time, within a week 53.3%. */}
-      <div style={{ width: 92, textAlign: 'right', flexShrink: 0 }}>
-        <MiniLabel>EST. EARNINGS</MiniLabel>
-        {item.nextEarnings === undefined ? <Skel w={58} h={12} mb={0} />
-          : item.nextEarnings ? <span className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.text, whiteSpace: 'nowrap' }}>{fmtAdded(item.nextEarnings)}</span>
-          : <span style={{ fontSize: 11, color: C.dim }}>—</span>}
-      </div>
-
-      {/* PRICE */}
-      <div style={{ width: 96, textAlign: 'right', flexShrink: 0 }}>
-        <MiniLabel>PRICE</MiniLabel>
-        {pending ? <Skel w={76} h={12} mb={0} /> : (
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 6 }}>
-            <span className="cp-num" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 600, color: C.ink, whiteSpace: 'nowrap' }}>{usd(item.price)}</span>
-            {change && (
-              <span className="cp-num" style={{
-                fontFamily: "'DM Sans',sans-serif", fontSize: 10, fontWeight: 600, whiteSpace: 'nowrap',
-                color: up ? C.green : C.red, background: up ? C.greenLight : C.redLight,
-                padding: '2px 6px', borderRadius: 4,
-              }}>{change}</span>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* ── ⚠️ WATCHING AND ASKING TO BE TOLD ARE DIFFERENT ACTIONS ───────────────────────────────
-          Evidence Alerts are explicit opt-in and Pro-gated, and adding a ticker here deliberately
-          does NOT subscribe anyone. But this is the page where a reader manages the tickers they
-          care about, and it was the one surface that offered no way to turn alerts on — the control
-          was already on the ticker page, the Terminal watchlist and Pit Scan, so /watchlist was the
-          gap. Same component, same shared subscription set, same server-side refusal: one request
-          answers every row, and a non-Pro click leaves the bell off because the server said no. */}
-      <AlertToggle symbol={item.ticker} variant="icon" onNotice={onNotice} />
-
-      <button
-        onClick={() => onRemove(item.ticker)}
-        disabled={removing}
-        title={`Remove ${item.ticker} from watchlist`}
-        aria-label={`Remove ${item.ticker} from watchlist`}
-        style={{
-          background: 'transparent', border: `1px solid ${C.border}`, color: C.muted,
-          borderRadius: 5, width: 28, height: 28, cursor: removing ? 'default' : 'pointer',
-          fontSize: 14, lineHeight: 1, flexShrink: 0, fontFamily: "'DM Sans',sans-serif",
-        }}
-        onMouseEnter={e => { if (!removing) { e.currentTarget.style.borderColor = C.red; e.currentTarget.style.color = C.red; } }}
-        onMouseLeave={e => { e.currentTarget.style.borderColor = C.border; e.currentTarget.style.color = C.muted; }}
-      >
-        ✕
-      </button>
-    </div>
-  );
+import LocalResearchNotes from './LocalResearchNotes';
+import {sortNullable,moveWatchlistTicker} from '../lib/research/research-workspace.mjs';
+import {isIngestableSymbol} from '../lib/ticker-symbol.mjs';
+const fmt=(n)=>typeof n==='number'&&Number.isFinite(n)?n.toFixed(2):'—';
+const day=(s)=>s&&typeof s==='string'?s.slice(0,10):'—';
+const control={border:'1px solid '+C.border,background:C.white,color:C.ink,borderRadius:6,padding:'8px 10px',fontSize:13};
+const label={fontSize:10,color:C.muted};
+async function json(url,options) {
+  const r=await fetch(url,{cache:'no-store',...options}),j=await r.json();
+  if(!r.ok)throw Error(j.error||'Request failed');return j;
 }
-
-export default function WatchlistSection() {
-  const [list, setList] = useState(null);   // null = loading; [] = empty; [...] = loaded
-  const [error, setError] = useState(false);
-  const [removing, setRemoving] = useState({});  // ticker -> true while its DELETE is in flight
-  // ⚠️ THE SERVER'S REFUSAL HAS TO BE READABLE. A non-Pro click on the bell is declined by
-  // /api/evidence-alerts with 403 pro_required; without somewhere to say so the control would
-  // simply not move, which looks like a broken button rather than an entitlement boundary.
-  const [notice, setNotice] = useState(null);
-  useEffect(() => { if (!notice) return; const t = setTimeout(() => setNotice(null), 4000); return () => clearTimeout(t); }, [notice]);
-
-  // Two-phase load: bare list first (rows render instantly with the price column
-  // in a loading state), then ?prices=1 to resolve each price. A row's price is
-  // `undefined` while pending, then number | null once resolved — so cold-cache
-  // latency reads as "loading prices" rather than a blank/"—" slot.
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      let tickers = [];
-      let proceed = false;
-      try {
-        const r = await fetch('/api/watchlist');            // phase 1: bare {ticker, added_at}
-        const bare = r.ok ? await r.json() : null;
-        if (alive) {
-          if (Array.isArray(bare)) { setList(bare); tickers = bare.map(x => x.ticker); proceed = bare.length > 0; }
-          else { setList([]); setError(true); }
-        }
-      } catch {
-        if (alive) { setList([]); setError(true); }
-      }
-      if (!alive || !proceed) return;
-
-      // phase 2: prices + last Form 4 (one enriched call)
-      try {
-        const r = await fetch('/api/watchlist?prices=1');
-        const priced = r.ok ? await r.json() : null;
-        if (alive && Array.isArray(priced)) setList(priced);
-        else if (alive) setList(prev => (prev || []).map(x => x.price === undefined ? { ...x, price: null } : x));
-      } catch {
-        // Phase-2 failure → resolve pending rows to "—" so they don't shimmer forever.
-        if (alive) setList(prev => (prev || []).map(x => x.price === undefined ? { ...x, price: null } : x));
-      }
-
-      // phase 3: next-earnings estimate per ticker (lazy; /api/earnings is KV-cached 24h)
-      await Promise.all(tickers.map(async (t) => {
-        let est = null;
-        try {
-          const er = await fetch(`/api/earnings?ticker=${encodeURIComponent(t)}`);
-          const ej = er.ok ? await er.json() : null;
-          // The server decides confirmed-vs-estimated and holds the announcement history; the
-          // watchlist shows the date it returns rather than re-deriving a worse one from filings.
-          est = ej?.next?.date || null;
-        } catch { est = null; }
-        if (alive) setList(prev => (prev || []).map(x => x.ticker === t ? { ...x, nextEarnings: est } : x));
-      }));
-    })();
-    return () => { alive = false; };
-  }, []);
-
-  async function remove(ticker) {
-    setRemoving(m => ({ ...m, [ticker]: true }));
-    try {
-      const r = await fetch('/api/watchlist', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ticker }),
-      });
-      if (r.ok) {
-        const updated = await r.json();   // DELETE returns the updated list (bare shape)
-        // Preserve prices from current state — the bare list has no price fields.
-        setList(prev => {
-          const priceBy = new Map((prev || []).map(x => [x.ticker, x]));
-          return Array.isArray(updated) ? updated.map(u => priceBy.get(u.ticker) ?? u) : prev;
-        });
-      } else {
-        setRemoving(m => { const n = { ...m }; delete n[ticker]; return n; });
-      }
-    } catch {
-      setRemoving(m => { const n = { ...m }; delete n[ticker]; return n; });
-    }
+export default function WatchlistSection(){
+  const [lists,setLists]=useState(null),[selected,setSelected]=useState(null),[rows,setRows]=useState(null);
+  const [error,setError]=useState(''),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+  const [name,setName]=useState(''),[ticker,setTicker]=useState(''),[query,setQuery]=useState(''),[sort,setSort]=useState('manual');
+  const [earnings,setEarnings]=useState({});const request=useRef(0);
+  const chosen=lists?.lists?.find(l=>l.id===selected);
+  async function getLists(preferred) {
+    const result=await json('/api/watchlist/lists');
+    if(!Array.isArray(result.lists))throw Error('List inventory unavailable');
+    setLists(result);const id=result.lists.some(l=>l.id===preferred)?preferred:result.defaultId;setSelected(id);return id;
   }
-
-  return (
-    <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, overflow: 'hidden' }}>
-      <div style={{
-        padding: '14px 16px', borderBottom: `1px solid ${C.border}`, background: C.surface,
-        display: 'flex', alignItems: 'center', gap: 8,
-      }}>
-        <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 14, fontWeight: 700, color: C.ink }}>
-          Watchlist
-        </span>
-        {Array.isArray(list) && list.length > 0 && (
-          <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.muted }}>
-            {list.length} {list.length === 1 ? 'ticker' : 'tickers'}
-          </span>
-        )}
+  async function load(id) {
+    const version=++request.current;setRows(null);setEarnings({});
+    try {
+      const r=await json('/api/watchlist?prices=1&listId='+id);
+      if(request.current===version)setRows(Array.isArray(r)?r:[]);
+    }catch(e){if(request.current===version){setError(e.message);setRows(null);}}
+  }
+  useEffect(()=>{getLists().catch(e=>setError(e.message));return()=>{request.current++;};},[]);
+  useEffect(()=>{if(selected!=null)load(selected);},[selected]);
+  async function mutate(url,method,body,refreshLists=false){
+    if(busy)return;setBusy(true);setError('');
+    try{
+      const result=await json(url,{method,headers:{'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+      if(refreshLists){
+        const next=method==='POST'&&url.endsWith('/lists')?result.lists?.find(l=>!lists?.lists?.some(old=>old.id===l.id))?.id:selected;
+        const id=await getLists(next);if(id===selected)await load(id);setName('');
+      }else {
+        // Reordering/removing keeps retained entitled prices, rather than re-requesting quotes.
+        if(method==='POST'){setTicker('');await load(selected);}
+        else if(Array.isArray(result))setRows(prev=>result.map(r=>prev?.find(p=>p.ticker===r.ticker)||r));
+        await getLists(selected);
+      }
+    }catch(e){setError(e.message);}finally{setBusy(false);}
+  }
+  async function showEarnings(t){
+    const version=request.current;setEarnings(p=>({...p,[t]:'loading'}));
+    try {
+      const j=await json('/api/earnings?ticker='+encodeURIComponent(t));
+      if(version===request.current)setEarnings(p=>({...p,[t]:j?.next?.date||'unavailable'}));
+    } catch {if(version===request.current)setEarnings(p=>({...p,[t]:'unavailable'}));}
+  }
+  const visible=(rows||[]).filter(r=>r.ticker.includes(query.trim().toUpperCase()));
+  const ordered=sort==='manual'?visible:sortNullable(visible,sort,sort==='ticker'?'asc':'desc');
+  const base='/api/watchlist';
+  return <section aria-label="Watchlist workspace" className="cp-watch-workspace" style={{display:'grid',gridTemplateColumns:'minmax(0,1fr)',gap:12,minWidth:0}}>
+    <style>{'.cp-watch-row{display:grid;grid-template-columns:minmax(90px,1fr) minmax(115px,1fr) minmax(110px,1fr) minmax(105px,1fr) auto;gap:10px;align-items:center;padding:12px;border-bottom:1px solid '+C.border+';min-width:0}.cp-watch-row>*{min-width:0;overflow-wrap:anywhere}.cp-watch-symbol{min-width:0;overflow-wrap:anywhere;word-break:break-word}.cp-watch-row>a>*:first-child{flex-shrink:0}.cp-watch-controls>label{min-width:0;max-width:100%;display:grid;gap:4px}.cp-watch-controls>label select{width:100%;min-width:0}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:36px;box-sizing:border-box;min-width:0;max-width:100%}@media(max-width:700px){.cp-watch-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.cp-watch-workspace button,.cp-watch-workspace select,.cp-watch-workspace input{min-height:44px}.cp-watch-actions{grid-column:1/-1}.cp-watch-controls{flex-wrap:wrap}}'}</style>
+    <div style={{background:C.white,border:'1px solid '+C.border,borderRadius:8,padding:12,display:'grid',gridTemplateColumns:'minmax(0,1fr)',minWidth:0,gap:10}}>
+      <div className="cp-watch-controls" style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+        <label style={label}>WATCHLIST <select aria-label="Select watchlist" style={control} value={selected??''} disabled={busy||!lists} onChange={e=>{setError('');setRows(null);setSelected(Number(e.target.value));}}>
+          {(lists?.lists||[]).map(l=><option key={l.id} value={l.id}>{l.name} ({l.count})</option>)}
+        </select></label>
+        <input style={control} aria-label="List name" placeholder="List name" maxLength={40} value={name} onChange={e=>setName(e.target.value)} />
+        <button style={control} disabled={busy||!lists||!name.trim()} onClick={()=>mutate(base+'/lists','POST',{name},true)}>Create list</button>
+        <button style={control} disabled={busy||!chosen||!name.trim()} onClick={()=>mutate(base+'/lists','PATCH',{id:selected,name},true)}>Rename</button>
+        {chosen&&!chosen.isDefault&&<button style={control} disabled={busy} onClick={()=>{if(window.confirm('Delete '+chosen.name+' and its tickers?'))mutate(base+'/lists?id='+selected,'DELETE',null,true);}}>Delete list</button>}
       </div>
-
-      {list === null ? (
-        <div style={{ padding: '28px 16px', textAlign: 'center', color: C.muted, fontSize: 13, fontFamily: "'DM Sans',sans-serif" }}>
-          Loading…
+      <form style={{display:'flex',gap:8,flexWrap:'wrap'}} onSubmit={e=>{e.preventDefault();const t=ticker.trim().toUpperCase();if(!isIngestableSymbol(t)){setError('Enter a valid ticker symbol.');return;}mutate(base,'POST',{ticker:t,listId:selected});}}>
+        <input style={control} aria-label="Ticker to add" placeholder="Ticker e.g. AAPL" value={ticker} onChange={e=>setTicker(e.target.value.toUpperCase())} maxLength={15}/>
+        <button style={control} disabled={busy||!selected||!rows||!ticker.trim()}>Add / move ticker</button>
+      </form>
+      <div style={{fontSize:11,color:C.muted}}>Each ticker belongs to one list. Adding it to another moves it. Alerts remain explicit opt-in.</div>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+        <input style={control} aria-label="Filter watchlist" placeholder="Filter ticker" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <select style={control} aria-label="Sort watchlist" value={sort} onChange={e=>setSort(e.target.value)}>
+          <option value="manual">Saved order</option><option value="ticker">Ticker A–Z</option><option value="price">Price high to low</option><option value="changePct">Change high to low</option>
+        </select>
+      </div>
+      {error&&<div role="alert" style={{color:C.red,fontSize:12}}>{error} <button style={control} disabled={busy} onClick={()=>{setError('');if(selected)load(selected);else getLists().catch(e=>setError(e.message));}}>Retry</button></div>}
+      {notice&&<div role="status" style={{color:C.muted,fontSize:12}}>{notice}</div>}
+      {!rows&&!error&&<p style={{color:C.muted}}>Loading watchlist…</p>}
+      {rows&&ordered.length===0&&<p style={{color:C.muted}}>{rows.length?'No matching tickers.':'No tickers in this list yet.'}</p>}
+      {ordered.map(r=><div key={r.ticker} className="cp-watch-row">
+        <a href={'/ticker/'+encodeURIComponent(r.ticker)} style={{display:'flex',alignItems:'center',gap:6,color:C.green,fontWeight:700,textDecoration:'none'}}><TickerLogo symbol={r.ticker} size={22}/><span className="cp-watch-symbol">{r.ticker}</span></a>
+        <div><div style={label}>PRICE · {r.price==null?'Unavailable':r.freshness||'basis unavailable'}</div><strong>{r.price==null?'—':'$'+fmt(r.price)}</strong> <span style={{color:r.changePct>0?C.green:r.changePct<0?C.red:C.muted,fontSize:12}}>{r.changePct==null?'—':fmt(r.changePct)+'%'}</span><div style={label}>{r.changeBasis||''}</div></div>
+        <div><div style={label}>LAST FORM 4</div>{r.lastForm4?(r.lastForm4.action+' · '+day(r.lastForm4.date)):'—'}</div>
+        <div><div style={label}>EST. FILING DATE</div>{earnings[r.ticker]?earnings[r.ticker]==='loading'?'Loading…':earnings[r.ticker]==='unavailable'?'—':day(earnings[r.ticker]):<button style={control} onClick={()=>showEarnings(r.ticker)}>Check</button>}</div>
+        <div className="cp-watch-actions" style={{display:'flex',gap:5,alignItems:'center',flexWrap:'wrap'}}>
+          <AlertToggle symbol={r.ticker} variant="icon" onNotice={setNotice}/>
+          {sort==='manual'&&!query.trim()&&[-1,1].map(offset=><button key={offset} style={control} aria-label={'Move '+r.ticker+(offset<0?' up':' down')} disabled={busy||!moveWatchlistTicker(rows,r.ticker,offset)} onClick={()=>mutate(base,'PATCH',{listId:selected,order:moveWatchlistTicker(rows,r.ticker,offset)})}>{offset<0?'↑':'↓'}</button>)}
+          <button style={control} aria-label={'Remove '+r.ticker} disabled={busy} onClick={()=>mutate(base+'?listId='+selected+'&ticker='+encodeURIComponent(r.ticker),'DELETE')}>Remove</button>
         </div>
-      ) : list.length === 0 ? (
-        <div style={{ padding: '36px 16px', textAlign: 'center', fontFamily: "'DM Sans',sans-serif" }}>
-          <div style={{ fontSize: 22, marginBottom: 8 }}>☆</div>
-          <div style={{ fontSize: 14, color: C.ink, fontWeight: 600, marginBottom: 4 }}>
-            No tickers in your watchlist yet
-          </div>
-          <div style={{ fontSize: 12, color: C.muted, fontWeight: 300 }}>
-            {error
-              ? 'Couldn’t load your watchlist. Refresh to try again.'
-              : 'Add tickers from any stock page using the ☆ Watchlist button.'}
-          </div>
-        </div>
-      ) : (
-        <div>
-          {notice && (
-            <div role="status" style={{ padding: '7px 16px', background: C.warnBg, color: C.warnFg,
-              borderBottom: `1px solid ${C.border}`, fontSize: 12, fontFamily: "'DM Sans',sans-serif" }}>
-              {notice}
-            </div>
-          )}
-          {list.map(item => (
-            <Row key={item.ticker} item={item} onRemove={remove} removing={!!removing[item.ticker]} onNotice={setNotice} />
-          ))}
-          {/* What became public on these names since the user last looked. Appended below the
-              rows rather than woven into them: the list answers "what do I hold", this answers
-              "what happened", and merging the two turns every row into a paragraph. */}
-          <WatchlistChanges enabled={list.length > 0} />
-        </div>
-      )}
-      {/* ⚠️ OUTSIDE THE EMPTY/LOADED BRANCH, DELIBERATELY. Placed inside the loaded branch this was
-          invisible to exactly the person who needs it most: someone whose watchlist is empty but who
-          still has alert subscriptions running. It self-hides when there are none. */}
-      <AlertSubsOrphans watched={Array.isArray(list) ? list.map((x) => x.ticker) : []} />
+      </div>)}
+      {chosen?.isDefault&&rows?.length>0&&<WatchlistChanges enabled/>}
+      {lists?.lists?.length===1&&rows&&<AlertSubsOrphans watched={rows.map(r=>r.ticker)}/>}
     </div>
-  );
+    {selected&&<LocalResearchNotes key={selected} scope="watchlist" id={selected}/>}
+  </section>;
 }
