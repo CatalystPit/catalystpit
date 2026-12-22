@@ -1682,7 +1682,18 @@ export default function CPChart({
 
   // ── load bars for the current symbol + timeframe ──
   const load = useCallback(async ({ incremental = false } = {}) => {
-    if (!requestScope || scope !== requestScope) return;
+    if (scope !== requestScope) return;
+    // Completed-session candles are public for every tier. If Clerk is unreachable, retain
+    // public research without reading account preferences or requesting entitled intraday data.
+    if (!requestScope && isIntraday(tf)) {
+      ++loadSequence.current;
+      barsRef.current = []; barsSymRef.current = null; barIndexRef.current = new Map();
+      compareBarsRef.current = new Map(); setCompareRows([]);
+      setTail(null); setCursor(null); setMeta(null);
+      setGate({reason: 'Account status is unavailable. Daily history remains available.', allowed: ['1D']});
+      setStatus('gated'); onDailyResearch?.(null); draw();
+      return;
+    }
     const forScope = requestScope;
     const sequence = ++loadSequence.current;
     if (!incremental) onDailyResearch?.(null);
@@ -1808,7 +1819,7 @@ export default function CPChart({
   // ⚠️ AND A FAILED SYMBOL IS NOT A FAILED CHART. Each fetch settles independently; one 404 costs
   // its own line and its own legend row, with the reason, and leaves the base series untouched.
   useEffect(() => {
-    if (!requestScope || scope !== requestScope) return undefined;
+    if (scope !== requestScope || (!requestScope && isIntraday(tf))) return undefined;
     if (!compare.length) {
       if (compareBarsRef.current.size) { compareBarsRef.current = new Map(); draw(); }
       setCompareRows([]);

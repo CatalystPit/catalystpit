@@ -49,7 +49,7 @@ function WorkspaceBody({storageKey}) {
 
   useEffect(()=>{
     let local=null;
-    try {local=JSON.parse(window.localStorage.getItem(storageKey)||'null');}
+    try {if(storageKey) local=JSON.parse(window.localStorage.getItem(storageKey)||'null');}
     catch {setStorageOK(false);}
     const linked=workspaceFromSearch(window.location.search);
     setWorkspace(linked||cleanWorkspace(local?.workspace));
@@ -58,7 +58,7 @@ function WorkspaceBody({storageKey}) {
   },[storageKey]);
   // This stores layout metadata only, never quotes, account holdings or any other personal data.
   useEffect(()=>{
-    if(!ready)return;
+    if(!ready||!storageKey)return;
     try {window.localStorage.setItem(storageKey,JSON.stringify({workspace,templates}));}
     catch {setStorageOK(false);}
   },[storageKey,ready,workspace,templates]);
@@ -71,7 +71,7 @@ function WorkspaceBody({storageKey}) {
   },[]);
   const changeLayout=l=>{setWorkspace(w=>({...w,layout:l}));setFocused(i=>Math.min(i,l-1));};
   const save=e=>{
-    e.preventDefault();
+    e.preventDefault();if(!storageKey)return;
     const next=storeTemplate(templates,name,workspace);
     if(!next){setNotice('Enter a name, or replace an existing layout (maximum '+MAX_TEMPLATES+').');return;}
     setTemplates(next);setSelected(name.trim().slice(0,48));setName('');setNotice('Layout saved on this device.');
@@ -93,7 +93,7 @@ function WorkspaceBody({storageKey}) {
       </div>
       <form onSubmit={save} className="cp-workspace-templates">
         <input aria-label="New layout name" placeholder="Layout name" maxLength={48} value={name} onChange={e=>setName(e.target.value)} />
-        <button type="submit" style={button} disabled={!ready||!name.trim()}>Save layout</button>
+        <button type="submit" style={button} disabled={!ready||!storageKey||!name.trim()}>Save layout</button>
         <select aria-label="Saved chart layouts" value={selected} onChange={e=>setSelected(e.target.value)}>
           <option value="">Saved layouts</option>{templates.map(t=><option key={t.name}>{t.name}</option>)}
         </select>
@@ -106,6 +106,7 @@ function WorkspaceBody({storageKey}) {
       <a href={comparisonLink(visible.map(p=>p.symbol))} style={{color:C.green,fontWeight:700,fontSize:13}}>Compare visible stocks →</a>
     </div>
     {notice&&<p role="status" style={{fontSize:12,color:C.muted,margin:'4px 0'}}>{notice}</p>}
+    {!storageKey&&<p role="status" style={{fontSize:12,color:C.muted}}>Account status is unavailable. Daily charts work, but layouts cannot be saved until your account is resolved.</p>}
     {!storageOK&&<p role="status" style={{fontSize:12,color:C.red}}>Device storage is unavailable. Your layout may not persist.</p>}
     {!ready?<div style={{...card,padding:36}} role="status">Loading chart workspace…</div>:
       <div className={'cp-workspace-grid cp-workspace-grid-'+workspace.layout}>
@@ -124,7 +125,7 @@ export default function ChartsWorkspace() {
         <div><h1>Chart workspace</h1><p>Technical analysis, drawing tools and source-linked catalysts in one place.</p></div>
         <a href="/screener" style={{...button,textDecoration:'none'}}>Stock screener</a>
       </header>
-      {key?<WorkspaceBody key={key} storageKey={key}/>:<section style={{...card,padding:20}} role="status">Preparing your chart workspace…</section>}
+      <WorkspaceBody key={key??'unresolved'} storageKey={key}/>
       <footer className="cp-workspace-source">Price history: licensed Tiingo data. Intraday access and freshness follow your existing account tier. Catalyst markers link to disclosed events; drawing or pattern tools are not forecasts.</footer>
     </main>
     <Footer/>

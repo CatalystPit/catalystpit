@@ -146,7 +146,9 @@ await test('new host uses existing chart/polling and no intraday payload cache a
   assert.match(chart,/!incremental && !isIntraday\(tf\) \? getBars/);
   assert.match(chart,/if \(m.kind === 'daily'\) putBars/);
   const host=readFileSync('src/app/charts/ChartsWorkspace.jsx','utf8');
-  assert.match(host,/refreshEnabled=\{focused\}/);assert.match(host,/key=\{key\} storageKey=\{key\}/);
+  assert.match(host,/refreshEnabled=\{focused\}/);assert.match(host,/key=\{key\?\?'unresolved'\} storageKey=\{key\}/);
+  assert.match(host,/if\(!ready\|\|!storageKey\)return/);assert.match(host,/if\(storageKey\) local=JSON.parse/);
+  assert.match(chart,/if \(!requestScope && isIntraday\(tf\)\)/);
   assert.match(host,/preferenceSlot=\{'workspace-'\+\(index\+1\)\}/);
   const compare=readFileSync('src/app/compare/StockComparison.jsx','utf8');
   assert.doesNotMatch(compare,/setInterval|\/api\/quotes|\/api\/chart-intraday/);
