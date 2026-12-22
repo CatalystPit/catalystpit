@@ -19,10 +19,13 @@ const a=source('AAPL',closes),b=source('MSFT',closes.map(v=>2*v));
 const read=(p)=>comparisonHistory(p.ticker,'3M',p);
 
 await test('layout, symbol, timeframe and share URLs are strictly bounded',()=>{
-  assert.equal(cleanWorkspace({layout:12}).layout,1);
+  assert.equal(cleanWorkspace({layout:13}).layout,1);
+  assert.equal(cleanWorkspace({layout:12}).layout,12);
+  assert.equal(cleanWorkspace({layout:12}).panels.length,12);
   assert.equal(cleanWorkspace({panels:[{symbol:'x%foo',tf:'not-served'}]}).panels[0].tf,'1D');
   assert.deepEqual(parseSymbols(' aapl , msft AAPL '),['AAPL','MSFT']);
-  assert.equal(parseSymbols('AAPL, A%'),null);assert.equal(parseSymbols('A,B,C,D,E,F,G'),null);
+  assert.equal(parseSymbols('AAPL, A%'),null);assert.equal(parseSymbols(Array.from({length:26},(_,i)=>'A'+i)),null);
+  assert.equal(parseSymbols(Array.from({length:25},(_,i)=>'A'+i)).length,25);
   assert.equal(workspaceFromSearch('?symbols=AAPL,MSFT&tf=1W,1D').layout,2);
   assert.equal(workspaceFromSearch('?symbols=AAPL,MSFT&tf=1W,1D').panels[0].tf,'1W');
   assert.equal(workspaceFromSearch('?symbols=%2A'),null);
@@ -157,3 +160,4 @@ await test('new host uses existing chart/polling and no intraday payload cache a
   assert.doesNotMatch(compare,/setInterval|\/api\/quotes|\/api\/chart-intraday/);
 });
 console.log(count+' comparison/workspace test groups passed');
+

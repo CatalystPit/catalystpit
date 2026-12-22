@@ -115,6 +115,18 @@ copies disagreed. Each row below was a real defect, found in production, after r
 
 Regression: `scripts/verify-earnings-portfolio-watchlist.mjs` plus `verify-render.mjs`.
 
+## ETF, short interest, chart discovery and research maps
+
+| Metric | Authority and missing-data rule |
+|---|---|
+| ETF net assets / holdings exposure | `research/nport.mjs` reads the actual publicly filed N-PORT series, checks SEC ticker→CIK/series/class identity and the XML series/registrant. Position weights are signed as filed, not normalized. Asset-category sums cover every weighted row; unknown weights excluded and coverage reported. No sponsor 13F substitution, live AUM, NAV or expense ratio estimates. |
+| Short-interest rankings | `research/universe-store.js:marketShortInterest` uses one common maximum FINRA settlement; published raw quantities, change and days to cover, no recomputation or legacy float. |
+| Candlestick and chart pattern tags | `chart/chart-patterns.mjs` extracted unchanged from screener-data.js; both the screener and discovery call this implementation. No tag when insufficient or missing data. |
+| Similar chart score | `research/chart-discovery.mjs:similarReturnScore` uses `stock-comparison.mjs:pearson` on overlapping consecutive completed-session returns, minimum 20 pairs, guarded OHLC and continuity. Not a prediction. |
+| Factor cohorts and private heatmaps | `research/market-research.mjs` uses existing snapshot market cap, 1-month performance and P/E. Private portfolio area uses existing marketValue, watchlist equal area; no price recalculation, new quote request or shared cache. Map colors share heatmap-layout.mjs. |
+
+Regression: `scripts/verify-market-research-expansion.mjs`, `verify-charting-and-comparison.mjs` and `verify-render.mjs`.
+
 ## Not yet consolidated
 
 Stated here so the gaps are visible rather than discovered:
@@ -131,4 +143,5 @@ Stated here so the gaps are visible rather than discovered:
 2. If the metric is listed, **import the authority**. Do not restate its SQL, its threshold or its sign rule — not even "just this once, inline".
 3. If you add a metric, add a row here, name a regression test, and say what it does with missing data.
 4. If you find two implementations of one metric, that is a defect whether or not they currently agree. They will not keep agreeing.
+
 

@@ -72,10 +72,15 @@ export default {};
 
 /** The client components a broken render would take a whole page down with. */
 const TARGETS = [
+  {file:'src/app/etfs/ETFResearch.jsx', props:{rows:[{ticker:'SPY',company:'SPDR S&P 500 ETF',volume:100000,price:500}],initialTicker:'SPY'},assert:(html,check)=>check('ETF fund research renders exact ticker and SEC filing controls',html.includes('ETF research')&&html.includes('SPY')&&html.includes('Research holdings')&&html.includes('Expense ratios'))},
+  {file:'src/app/short-interest/ShortInterestResearch.jsx',props:{initial:{rows:[{ticker:'AAA',issueName:'Example',shortShares:1000,daysToCover:2}],settlementDate:'2026-12-15',total:1}},assert:(html,check)=>check('short interest displays shared settlement and sourced quantities',html.includes('2026-12-15')&&html.includes('FINRA')&&html.includes('Days to cover'))},
+  {file:'src/app/heatmap/research/ResearchMaps.jsx',props:{initial:[{ticker:'SPY',company:'SPY',changePct:1,volume:100}]},assert:(html,check)=>check('ETF and factor maps expose real controls',html.includes('ETF map')&&html.includes('Equity factors')&&html.includes('Return period'))},
+  {file:'src/components/WorkspaceHeatmap.jsx',props:{rows:[{ticker:'AAA',marketValue:100,changePct:1}],mode:'portfolio'},assert:(html,check)=>check('private heatmap has explicit toggle',html.includes('Show portfolio heatmap'))},
+
   { file: 'src/components/chart/CPChart.jsx', props: { symbol: 'SPY', initialTimeframe: '1D', transparent: true } },
   { file: 'src/components/chart/TickerPriceChart.jsx', props: { symbol: 'SPY' } },
   { file: 'src/app/charts/ChartsWorkspace.jsx', props: {}, assert:(html,check)=>{
-    check('Chart workspace exposes bounded layouts and saved-template controls',html.includes('Chart workspace')&&html.includes('2 charts')&&html.includes('4 charts')&&html.includes('Save layout'));
+    check('Chart workspace exposes bounded layouts and saved-template controls',html.includes('Chart workspace')&&html.includes('2 charts')&&html.includes('4 charts')&&html.includes('12 charts')&&html.includes('Save layout'));
   }},
   { file: 'src/app/compare/StockComparison.jsx', props: {}, assert:(html,check)=>{
     check('Comparison has a usable entry form without fabricated initial results',html.includes('Stock comparison')&&html.includes('Compare stocks')&&html.includes('Ticker symbols to compare'));
@@ -573,4 +578,5 @@ console.log('\nmounting the drawing rail and picking tools from its flyout');
 fs.rmSync(TMP, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
+
 

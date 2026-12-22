@@ -5,6 +5,8 @@ import { useUser } from '@clerk/nextjs';
 import { C, BrandStyles, TopNav, Footer } from '../../lib/cp-shared';
 import { NO_ADS } from '../../lib/adsense.mjs';
 import CPChart from '../../components/chart/CPChart';
+import ExpandedChartGrid from './ExpandedChartGrid';
+import ChartDiscovery from './ChartDiscovery';
 import { useTickerEvidence } from '../../lib/chart/use-ticker-evidence';
 import { isValidSymbol, isServable } from '../../lib/chart/chart-source.mjs';
 import {
@@ -89,7 +91,7 @@ function WorkspaceBody({storageKey}) {
       <div className="cp-workspace-layouts" role="group" aria-label="Chart layout">
         <span style={{fontSize:12,fontWeight:700,color:C.muted}}>Layout</span>
         {WORKSPACE_LAYOUTS.map(n=><button key={n} type="button" aria-pressed={workspace.layout===n}
-          style={workspace.layout===n?action:button} onClick={()=>changeLayout(n)}>{n===1?'Single':n===2?'2 charts':'4 charts'}</button>)}
+          style={workspace.layout===n?action:button} onClick={()=>changeLayout(n)}>{n===1?'Single':n+' charts'}</button>)}
       </div>
       <form onSubmit={save} className="cp-workspace-templates">
         <input aria-label="New layout name" placeholder="Layout name" maxLength={48} value={name} onChange={e=>setName(e.target.value)} />
@@ -109,10 +111,13 @@ function WorkspaceBody({storageKey}) {
     {!storageKey&&<p role="status" style={{fontSize:12,color:C.muted}}>Account status is unavailable. Daily charts work, but layouts cannot be saved until your account is resolved.</p>}
     {!storageOK&&<p role="status" style={{fontSize:12,color:C.red}}>Device storage is unavailable. Your layout may not persist.</p>}
     {!ready?<div style={{...card,padding:36}} role="status">Loading chart workspace…</div>:
+      workspace.layout>4?<><ExpandedChartGrid panels={visible} focused={focused} onSelect={setFocused} onChange={updatePanel}/>
+        <Panel key={revision+':'+focused+':'+visible[focused].symbol} index={focused} panel={visible[focused]} focused setFocused={setFocused} updatePanel={updatePanel} layout={1} revision={revision}/></>:
       <div className={'cp-workspace-grid cp-workspace-grid-'+workspace.layout}>
         {visible.map((panel,index)=><Panel key={revision+':'+index+':'+panel.symbol} index={index} panel={panel}
           focused={focused===index} setFocused={setFocused} updatePanel={updatePanel} layout={workspace.layout} revision={revision}/>)}
       </div>}
+    {ready&&<ChartDiscovery key={workspace.panels[focused].symbol} symbol={workspace.panels[focused].symbol} onPick={symbol=>updatePanel(focused,{symbol})}/>}
   </>;
 }
 export default function ChartsWorkspace() {
@@ -142,6 +147,7 @@ export default function ChartsWorkspace() {
       .cp-workspace-row{padding:10px 0}
       .cp-workspace-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
       .cp-workspace-grid-2,.cp-workspace-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+      .cp-workspace-expanded{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8;margin-bottom:12px}
       .cp-workspace-panel-head{padding:8px;border-bottom:1px solid ${C.border}}
       .cp-workspace-chart-host{display:flex;flex-direction:column;min-width:0;min-height:0;padding:5px;height:clamp(480px,65vh,760px)}
       .cp-workspace-layout-2,.cp-workspace-layout-4{height:clamp(440px,52vh,620px)}
@@ -152,3 +158,4 @@ export default function ChartsWorkspace() {
     `}</style>
   </div>;
 }
+

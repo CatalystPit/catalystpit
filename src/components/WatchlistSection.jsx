@@ -1,4 +1,5 @@
 'use client';
+import WorkspaceHeatmap from './WorkspaceHeatmap';
 import {useState,useEffect,useRef} from 'react';
 import {useAuth} from '@clerk/nextjs';
 import {C,TickerLogo} from '../lib/cp-shared';
@@ -144,8 +145,10 @@ function WatchlistAccount({userId}){
       {chosen?.isDefault&&rows?.length>0&&<WatchlistChanges enabled/>}
       {lists?.lists?.length===1&&rows&&<AlertSubsOrphans watched={rows.map(r=>r.ticker)}/>}
     </div>
+    {selected&&rows?.length>0&&<WorkspaceHeatmap key={'map:'+selected} mode="watchlist" rows={rows}/>}
     {selected&&rows&&<WatchlistPriceAlerts rows={rows}/>}
     {selected&&<LocalResearchNotes key={selected} scope="watchlist" id={selected}/>}
   </section>;
 }
+
 

@@ -122,12 +122,25 @@ export function annualComparisonSnapshot(symbol,payload) {
 export async function loadComparison(symbols,range,{signal,fetcher=fetch,onProgress=()=>{}}={}) {
   let rows=null, screenError=null;
   try {
-    const q=new URLSearchParams({ticker:symbols.join(',')+',',pageSize:'10',sort:'ticker',dir:'asc'});
+    const q=new URLSearchParams({ticker:symbols.join(',')+',',pageSize:String(Math.max(10,symbols.length)),sort:'ticker',dir:'asc'});
     const r=await fetcher('/api/screener?'+q,{cache:'no-store',signal});
     if(r.status===403||r.status===429)return {rows:null,screenError:'Request limited; try again later',histories:[]};
     if(r.ok)rows=exactScreenerRows(symbols,await r.json());
     if(!rows)screenError='Screener snapshot temporarily unavailable';
   }catch{if(signal?.aborted)throw new Error('cancelled');screenError='Screener snapshot temporarily unavailable';}
+  if(symbols.length>6){
+    onProgress('Loading archived daily history in one batch…');
+    try{
+      const r=await fetcher('/api/charts/compare?'+new URLSearchParams({symbols:symbols.join(','),range}),{signal});
+      const d=r.ok?await r.json():null;
+      if(!Array.isArray(d?.histories)||d.range!==range)throw new Error('Unavailable');
+      const histories=symbols.map(symbol=>{
+        const h=d.histories.find(x=>x.symbol===symbol);
+        return h||{symbol,available:false,reason:'Archive history unavailable',bars:[]};
+      });
+      return {rows,screenError,histories};
+    }catch{if(signal?.aborted)throw new Error('cancelled');return {rows,screenError,histories:symbols.map(symbol=>({symbol,available:false,reason:'Archive comparison unavailable',bars:[]}))};}
+  }
   const histories=[];
   let stopped=false;
   for(const symbol of symbols){
@@ -149,6 +162,7 @@ export async function loadAnnualSnapshots(symbols,{signal,fetcher=fetch,onProgre
   let stopped=false;
   for(const symbol of symbols){
     if(signal?.aborted)throw new Error('cancelled');
+    if(symbols.indexOf(symbol)>=6){errors[symbol]='Annual statements limited to first six symbols per request; open smaller group';continue;}
     if(stopped){errors[symbol]='Not requested after a source pause';continue;}
     onProgress('Loading '+symbol+' annual statements…');
     try{
@@ -164,3 +178,4 @@ export async function loadAnnualSnapshots(symbols,{signal,fetcher=fetch,onProgre
   if(signal?.aborted)throw new Error('cancelled');
   return {result,errors};
 }
+
