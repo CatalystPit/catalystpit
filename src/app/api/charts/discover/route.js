@@ -5,6 +5,7 @@ import {lastCompletedSession} from '../../../../lib/market/market-session.mjs';
 import {LICENSED_CANDLE_SOURCES_SQL} from '../../../../lib/licensing/providers.mjs';
 import {tickerInput} from '../../../../lib/research/nport.mjs';
 import {checkedHistory,chartDescription,similarReturnScore} from '../../../../lib/research/chart-discovery.mjs';
+import {RESEARCH_EQUITY_TYPES} from '../../../../lib/research/market-research.mjs';
 export const runtime='nodejs';
 export const maxDuration=20;
 export async function GET(request){
@@ -14,7 +15,7 @@ export async function GET(request){
   try{
     const through=lastCompletedSession();
     const res=await db.execute(sql`
-      with candidates as (select ticker from screener_stocks where asset_type='stock' and price>0 and market_cap>0
+      with candidates as (select ticker from screener_stocks where asset_type in (${sql.join(RESEARCH_EQUITY_TYPES.map(t=>sql`${t}`),sql`, `)}) and price>0 and market_cap>0
           order by market_cap desc,ticker limit 200),
       universe as (select ticker from candidates union select ${ticker}::text)
       select u.ticker,b.date::text as date,b.open,b.high,b.low,b.close,b.volume,b.source

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {fundIdentity,nportReport,nportCandidates,tickerInput} from '../src/lib/research/nport.mjs';
-import {orderRows,factorGroup,researchMapRows,privateMapRows} from '../src/lib/research/market-research.mjs';
+import {orderRows,factorGroup,researchMapRows,privateMapRows,researchTypeFilter,RESEARCH_ETF_TYPE} from '../src/lib/research/market-research.mjs';
 import {detectCandle,detectPattern} from '../src/lib/chart/chart-patterns.mjs';
 import {similarReturnScore,checkedHistory,chartDescription} from '../src/lib/research/chart-discovery.mjs';
 import {isTradingDay} from '../src/lib/market/market-session.mjs';
@@ -24,6 +24,9 @@ await test('N-PORT exact series, filing source and signed filed values preserved
 await test('only recent public XML N-PORT filings become candidates',()=>{
  const candidates=nportCandidates({filings:{recent:{form:['NPORT-NP','NPORT-P','NPORT-P/A','NPORT-P'],accessionNumber:[acc,acc,'0000000123-26-000002','0000000123-26-000003'],filingDate:['2026-12-01','2026-11-01','2026-12-02','2026-12-10'],primaryDocument:['primary_doc.xml','xslFormNPORT-P_X01/primary_doc.xml','primary_doc.xml','malicious.html']}}});
  assert.deepEqual(candidates.map(c=>c.accession),['0000000123-26-000002',acc]);assert.equal(candidates[1].doc,'primary_doc.xml');
+});
+await test('research directory and short-interest filters use exact persisted exchange classes',()=>{
+ assert.equal(RESEARCH_ETF_TYPE,'ETF');assert.deepEqual(researchTypeFilter('etf'),['ETF']);assert.deepEqual(researchTypeFilter('stock'),['Stock','ADRC']);assert.deepEqual(researchTypeFilter('all'),[]);
 });
 await test('short-interest sort does not turn unavailable into zero, in either direction',()=>{
  const rows=[{ticker:'MISSING',shortShares:null},{ticker:'ZERO',shortShares:0},{ticker:'HIGH',shortShares:100}];

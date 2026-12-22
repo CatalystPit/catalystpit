@@ -1,3 +1,10 @@
+import { EQUITY_TYPES, SECURITY_TYPES } from '../market/security-type.mjs';
+// Use exact exchange-classification vocabulary. Filter tokens are lowercase UI values only.
+export const RESEARCH_EQUITY_TYPES = Object.freeze([...EQUITY_TYPES]);
+export const RESEARCH_ETF_TYPE = SECURITY_TYPES.find(type => type === 'ETF');
+export function researchTypeFilter(kind) {
+  return kind === 'stock' ? RESEARCH_EQUITY_TYPES : kind === 'etf' ? [RESEARCH_ETF_TYPE] : [];
+}
 // Public research boards use the completed-session screener snapshot, not live quotes.
 // Null is unknown, including zero-like strings and non-finite values.
 export const numberOrNull = n => typeof n==='number' && Number.isFinite(n) ? n : null;
