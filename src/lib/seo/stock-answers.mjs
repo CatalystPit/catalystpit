@@ -34,7 +34,7 @@ export function stockAnswers(view) {
     const sameDay=filings.filter(x=>day(x.filedAt)===session);
     const sameInsider=tradeRows.filter(x=>day(x.filedDate)===session);
     const sameCongress=congressRows.filter(x=>day(x.disclosedDate)===session);
-    const evidence=facts([sameDay.length?num(sameDay.length)+' material SEC filing(s) in the displayed filing history':null,sameInsider.length?num(sameInsider.length)+' displayed Form 4 transaction row(s) filed':null,sameCongress.length?num(sameCongress.length)+' displayed congressional disclosure row(s)':null]);
+    const evidence=facts([sameDay.length?num(sameDay.length)+' SEC Form 8-K filing(s) in the displayed filing history':null,sameInsider.length?num(sameInsider.length)+' displayed Form 4 transaction row(s) filed':null,sameCongress.length?num(sameCongress.length)+' displayed congressional disclosure row(s)':null]);
     add('price-move',direction==='unchanged'?'How did '+symbol+' trade in the latest completed session?':'Why was '+symbol+' '+securityNoun+' '+direction+' in the latest completed session?',
       name+' closed at '+dollars(view.market.lastClose)+' on '+session+', '+(direction==='unchanged'?'unchanged':direction+' '+pct(Math.abs(change.pct)))+' from '+day(change.fromDate)+'. '+(evidence?'Same-calendar-date evidence in the public research includes '+evidence+'. Filing timing may differ from the trading session. ':'No same-date disclosure is shown in the available recent evidence. ')+'These observations do not establish why the price moved.',
       [link(eventLink(sameDay[0]),'Same-date SEC filing'),link('/scan','Compare market moves and evidence')]);
@@ -70,8 +70,8 @@ export function stockAnswers(view) {
   }
   if(filings.length){
     const e=filings[0], codes=(e.items||[]).filter(x=>/^\d\.\d{2}$/.test(x));
-    if(codes.length) add('latest-catalyst','What are the latest SEC filing catalysts for '+symbol+'?',
-      'The latest available material filing for '+name+' was filed '+day(e.filedAt)+(day(e.reportDate)?' (reported event '+day(e.reportDate)+')':'')+'. Form 8-K item codes: '+codes.join(', ')+'. Review the reported items and official document; the event may not explain a price move.',
+    if(codes.length) add('latest-catalyst','What are the latest SEC Form 8-K filings for '+symbol+'?',
+      'The latest available Form 8-K filing for '+name+' was filed '+day(e.filedAt)+(day(e.reportDate)?' (reported event '+day(e.reportDate)+')':'')+'. Form 8-K item codes: '+codes.join(', ')+'. Review the reported items and official document; the event may not explain a price move.',
       [link(eventLink(e),'Read SEC filing research'),link('/catalysts','All-market filing monitor')]);
   }
   const latestNews=latest(view.news?.recent,'publishedAt')[0];
