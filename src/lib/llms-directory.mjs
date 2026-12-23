@@ -62,11 +62,14 @@ export const ROOM_SUMMARY = {
   '/research/screens/material-8k': 'Recent material SEC 8-K filings alongside price and volume.',
   '/research/screens/high-return-on-equity': 'Filed return on equity of at least 20%.',
   '/research/screens/profitable-and-growing': 'Profitable companies with filed revenue growth of at least 10%.',
-  '/catalysts': 'Market-wide SEC filing dossiers: item codes, dates, source documents and issuer context; no price causation.',
+  '/catalysts': 'SEC filing dossiers: item codes, dates, source and issuer context.',
   '/research/market-intelligence': 'SEC filing counts by dated windows, CSV and public Form 4 statistics.',
-  '/research/catalyst-monitor': 'Latest verified SEC filings and cross-source evidence with dates and gaps.',
-  '/research/editorial-standards': 'Organizational byline, data-driven dossier boundaries, source evidence, dates and corrections.',
-  '/research': 'Dated original filing studies, calculations, primary evidence and Form 4 guide.',
+  '/research/catalyst-monitor': 'Verified SEC filings and dated cross-source evidence.',
+  '/research/industries': 'Sector and industry directory with stock links and SEC evidence.',
+  '/research/compare': 'Compare covered stocks with dated public metrics.',
+  '/research/historical-disclosures': '90-day SEC filing timing study and CSV.',
+  '/research/editorial-standards': 'Publisher, dossier boundaries, source dates and corrections.',
+  '/research': 'Original dated filing studies, evidence and Form 4 guide.',
   ...Object.fromEntries(FILING_STORIES.map(story => [storyPath(story), story.description])),
   '/pricing': 'Free research, market-data freshness and ad-free subscription.',
   '/research/hershey-trust-share-conversion-december-2026': 'Hershey Trust December 2026 share conversion with source filings.',
@@ -217,19 +220,20 @@ function indexSection() {
   return [
     '## Machine-readable indexes',
     '',
-    bullet('/sitemap.xml', 'Every indexable URL on the site, with a real last-modified date where '
-      + 'one exists. Rebuilt daily.'),
-    bullet('/sitemap-insiders.xml', 'The per-security insider filing-history pages only, as a '
-      + 'separate file.'),
-    bullet('/sitemap-research.xml', 'A focused index of public filing research, methodology guides, '
-      + 'research screens and core research tools. Dated articles use their actual publication dates.'),
-    bullet('/sitemap-catalysts.xml', 'Recently changed eligible ticker research across the full universe, with genuine event dates; updated on a six-hour cache.'),
-    bullet('/sitemap-events.xml', 'Thirty-day discovery index of evidence-rich SEC filing dossiers across all eligible issuers; accession-specific canonical URLs.'),
-    bullet('/sitemap-news.xml', 'Original dated research news articles only, excluding automated dossiers and methodology guides.'),
-    bullet('/research/feed.xml', 'RSS for original, dated research with a canonical article URL for each finding. '
-      + 'Cite the article and its linked primary evidence; check dates, units and limitations.'),
-    bullet('/robots.txt', 'Crawl directives. Everything not disallowed there is allowed, including '
-      + 'for AI crawlers.'),
+    bullet('/sitemap.xml', 'Indexable core URLs, with real last-modified dates where '
+      + 'available; daily.'),
+    bullet('/sitemap-insiders.xml', 'Per-security insider filing histories; '
+      + 'separate sitemap.'),
+    bullet('/sitemap-research.xml', 'Public filing research, methodology, '
+      + 'screens and tools; actual article dates.'),
+    bullet('/sitemap-catalysts.xml', 'Changed eligible tickers across the universe; genuine event dates.'),
+    bullet('/sitemap-events.xml', 'Evidence-rich SEC dossiers: 30 days, canonical accession URLs.'),
+    bullet('/sitemap-industries.xml', 'Verified classified stock research hubs.'),
+    bullet('/sitemap-news.xml', 'Original dated news only; no automated dossiers.'),
+    bullet('/research/feed.xml', 'RSS for original dated research. '
+      + 'Cite the article and primary evidence; check dates and units.'),
+    bullet('/robots.txt', 'Crawl directives for search and '
+      + 'AI crawlers.'),
   ].join('\n');
 }
 

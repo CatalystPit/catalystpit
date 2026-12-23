@@ -201,6 +201,8 @@ const CHECKS = [
     label: 'published research arithmetic, sources, canonical URLs, sitemap, AI directory and RSS agree', script: 'verify-filing-research.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'market-wide-search-growth',
     label: 'Universe-wide stock answers, original disclosure statistics, cutoff-safe insider report, evidence and discoverability', script: 'verify-market-wide-search-growth.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'universe-research',
+    label: 'Market-wide search observatory, industry cohorts, stock comparisons and historical SEC evidence', script: 'verify-universe-research.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'market-wide-catalysts',
     label: '7,000-symbol event dossiers, original news, crosslinks, evidence and targeted refresh', script: 'verify-market-wide-catalysts.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'organic-growth',

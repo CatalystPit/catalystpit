@@ -96,6 +96,14 @@ function coverageTitle(view, parts) {
   if (!companyLabel(view)) return null;
   const label = shortIdentityLabel(view);
   if (parts.length) {
+    // Price-search intent where a genuine dated public close exists. Preserve distinctive evidence.
+    const hasDatedClose = view?.market?.asOf && Number.isFinite(view.market.lastClose);
+    if (typeLabel(view) === 'Stock' && hasDatedClose) {
+      for (const [, , heading] of parts) {
+        const fitted = fitTitle(label + ' Stock Price & ' + heading);
+        if (fitted) return fitted;
+      }
+    }
     const core = label + ' ' + researchLabel(view);
     // Spend the brand before sacrificing the differentiated evidence. If the core + evidence cannot
     // fit, the existing evidence-first fallback below keeps a whole category rather than a generic
@@ -119,7 +127,13 @@ function coverageDescription(view, identity) {
   const items = categories.map(([, label]) => label);
   if (has(view, 'market')) items.push(has(view, 'performance') ? 'last close and historical performance' : 'last close');
   if (!items.length) return null;
-  const subject = categories.length ? researchLabel(view) : priceLabel(view);
+  const datedClose = typeLabel(view) === 'Stock' && view?.market?.asOf && Number.isFinite(view.market.lastClose);
+  if (datedClose && categories.length) {
+    const close = items.pop();
+    if (close?.startsWith('last close')) items.unshift(close);
+    else if (close) items.push(close);
+  }
+  const subject = datedClose ? priceLabel(view) : categories.length ? researchLabel(view) : priceLabel(view);
   const head = identity + ' ' + subject.toLowerCase() + ': ';
   const kept = [];
   for (const item of items) {

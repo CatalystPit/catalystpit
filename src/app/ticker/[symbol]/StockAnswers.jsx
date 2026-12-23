@@ -2,6 +2,9 @@ import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
 export default function StockAnswers({view}) {
   const answers=stockAnswers(view);
   if(!answers.length) return null;
+  const classified=String(view.identity?.assetType||'').toLowerCase()==='stock';
+  const industry=classified?view.identity?.industry:null;
+  const sector=classified?view.identity?.sector:null;
   return <section aria-label={view.symbol+' research answers'} style={{padding:'16px',marginTop:14,border:'1px solid var(--cp-border)',borderRadius:8,background:'var(--cp-white)',overflowWrap:'anywhere'}}>
     <h2 style={{fontSize:19,margin:'0 0 12px'}}>{view.symbol} research: price moves, disclosures and financials</h2>
     <dl style={{margin:0,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))'}}>
@@ -11,6 +14,6 @@ export default function StockAnswers({view}) {
         </dd>
       </div>)}
     </dl>
-    <p style={{fontSize:13,marginBottom:0}}><a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a></p>
+    <p style={{fontSize:13,marginBottom:0}}>{(industry||sector)&&<><a href="/research/industries" style={{color:'var(--cp-green)'}}>Explore {industry||sector} and other stock classifications</a> · </>}<a href="/research/compare" style={{color:'var(--cp-green)'}}>Compare stocks</a> · <a href="/research/historical-disclosures" style={{color:'var(--cp-green)'}}>Historical SEC research</a> · <a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a></p>
   </section>;
 }
