@@ -342,15 +342,15 @@ if (!LIVE_ONLY) {
     // it held one insider filing or one headline.
     const view = (over) => buildPublicView('TEST', { identity: { ticker: 'TEST', company: 'Test Co' }, ...over });
     const bare = tickerTitle(view({}));
-    ok('a page with nothing enumerates nothing', bare === 'Test Co (TEST) · Stock Overview', bare);
+    ok('a page with nothing enumerates nothing', bare === 'Test Co (TEST) · Overview', bare);
     const insOnly = tickerTitle(view({ insiderRecent: [{ executive: 'A', filing_date: '2026-01-01' }] }));
     ok('⚠️ a page with only insider rows says only Insider Trades',
-      insOnly === 'Test Co (TEST) · Insider Trades', insOnly);
+      insOnly === 'Test Co (TEST) Research & Insider Trades', insOnly);
     ok('⚠️ ...and does NOT claim congress, news or filings',
       !/Congress|News|SEC Filings/.test(insOnly), insOnly);
     const withMkt = tickerTitle(view({ candle: { date: '2026-01-02', close: 5 } }));
     ok('Stock Price appears only where we hold price history',
-      withMkt === 'Test Co (TEST) · Stock Price' && !/Stock Price/.test(bare), withMkt);
+      withMkt === 'Test Co (TEST) Price' && !/Price/.test(bare), withMkt);
     /**
      * ⚠️ AND ONLY WHERE WE HOLD NOTHING ELSE. MEASURED against Search Console through 2026-12-07:
      * CMG, MELI, CATO, BABA and BH-A drew 4,530 impressions and ZERO clicks between them, at
@@ -374,7 +374,7 @@ if (!LIVE_ONLY) {
       candle: { date: '2026-01-02', close: 5 }, insiderRecent: [{ executive: 'A' }],
     }));
     ok('⚠️ ...and the legal form is what gets dropped to make room for it',
-      cmg === 'Chipotle Mexican Grill (CMG) · Insider Trades', cmg);
+      cmg === 'Chipotle Mexican Grill (CMG) Research & Insider Trades', cmg);
     const all = tickerTitle(view({
       insiderRecent: [{ executive: 'A' }], congress: [{ representative: 'B' }],
       institutions: { filer_count: 3 }, news: [{ headline: 'H' }], filings: [{ filing_url: 'https://www.sec.gov/x' }],
@@ -394,9 +394,9 @@ if (!LIVE_ONLY) {
     ok('⚠️ a full title fits what a search result renders, brand suffix included',
       withBrand.length <= 62, `${withBrand.length}: ${withBrand}`);
     ok('...and still enumerates at least one category when there is room',
-      all.includes('·') && all.split('·')[1].trim().length > 0, all);
-    ok('...never more than three', all.split('·')[1].split(',').length <= 3, all);
-    ok('...and the identity is first', all.startsWith('Test Co (TEST) ·'), all);
+      /Research & Insider Trades/.test(all), all);
+    ok('...never more than three', (all.match(/ & /g) || []).length <= 3, all);
+    ok('...and the identity is first', all.startsWith('Test Co (TEST) '), all);
     // A name that leaves no room keeps the name and drops the list, rather than a fragment of it.
     const longName = tickerTitle(buildPublicView('TEST', {
       identity: { ticker: 'TEST', company: 'A Company With A Genuinely Very Long Registered Name Incorporated' },
@@ -439,12 +439,12 @@ if (!LIVE_ONLY) {
     // A name that fits WITH the brand must not drop it — the change is targeted, not sitewide.
     const shortName = tickerTitleMeta(named('Test Co', research));
     ok('⚠️ a name that already had room keeps the brand suffix',
-      shortName.absolute === false && shortName.text === 'Test Co (TEST) · Insider Trades', shortName.text);
+      shortName.absolute === false && shortName.text === 'Test Co (TEST) Research & Insider Trades', shortName.text);
 
     // The property the previous rule protected: never a fragment of a category.
     const clauseIsWhole = (m) => {
-      if (!m.text.includes(' · ')) return true;
-      const tail = m.text.split(' · ').slice(1).join(' · ');
+      if (!m.text.includes(' · ') && !m.text.includes(' & ')) return true;
+      const tail = m.text.includes(' & ') ? m.text.split(' & ').slice(1).join(' & ') : m.text.split(' · ').slice(1).join(' · ');
       return tail.split(', ').every((c) => ['Insider Trades', 'Congress Trades',
         'Institutional Holdings', 'SEC Filings', 'News', 'Stock Price', 'Stock Overview'].includes(c));
     };

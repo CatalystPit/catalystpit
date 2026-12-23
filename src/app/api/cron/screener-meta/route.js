@@ -76,13 +76,16 @@ export async function GET(request) {
     // protocol warns about and tells an engine nothing.
     let indexnow = null;
     try {
-      const [{ submitUrls, changedTickerUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified }] =
+      const [{ submitUrls, changedTickerUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified, indexableSymbols }] =
         await Promise.all([
           import('../../../../lib/seo/indexnow.mjs'),
           import('../../../../lib/ticker-resolve.server.mjs'),
         ]);
       const WINDOW_DAYS = 2;
-      const urls = changedTickerUrls(await tickerLastModified(), { days: WINDOW_DAYS });
+      const [lastModified, eligibleSymbols] = await Promise.all([
+        tickerLastModified({ strict: true }), indexableSymbols({ fallbackToKnown: false }),
+      ]);
+      const urls = changedTickerUrls(lastModified, { days: WINDOW_DAYS, eligibleSymbols });
       const r = await submitUrls(urls, { cap: DAILY_SUBMISSION_CAP });
       const note = indexNowNote(r, { windowDays: WINDOW_DAYS });
       console.log(`[indexnow] ${note}`);

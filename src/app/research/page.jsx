@@ -32,6 +32,23 @@ export default function FormGuide() {
           <FilingStoryList />
           <p style={{ fontSize: 14 }}><a href="/research/feed.xml" style={link}>Subscribe to Catalyst Pit research via RSS</a></p>
         </section>
+        <section aria-labelledby="research-by-source">
+          <h2 id="research-by-source" style={heading}>Find evidence by source</h2>
+          <p>Use the original disclosure and its reporting period when citing a finding. Transaction dates, filing dates and quarter-end holdings describe different events. Our research notes identify the source, units, relevant dates and limitations; they do not substitute an estimate for a missing figure.</p>
+          <ul style={{ paddingLeft: 24 }}>
+            <li><a href="/insiders" style={link}>SEC Form 4 insider transactions</a> — compare trade date, code, shares and ownership.</li>
+            <li><a href="/institutions" style={link}>Form 13F institutional holdings</a> — compare reported quarter-end positions.</li>
+            <li><a href="/politicians" style={link}>Congressional disclosures</a> — check transaction dates, report dates and amount ranges.</li>
+            <li><a href="/filings/material-8k" style={link}>Material SEC Form 8-K filings</a> — read actual corporate events and distinguish proposals from completed transactions.</li>
+            <li><a href="/short-interest" style={link}>Short interest</a> — distinguish reported positions from daily short-sale volume.</li>
+            <li><a href="/etfs" style={link}>ETF research</a> — verify coverage and reporting dates.</li>
+            <li><a href="/earnings-calendar" style={link}>Earnings calendar</a> — distinguish scheduled events from reported results.</li>
+            <li><a href="/scan" style={link}>Pit Scan: stock market movers and catalysts</a> — examine completed-session moves alongside filed evidence and market news.</li>
+            <li><a href="/screener" style={link}>Free stock screener</a> — compare available technical indicators and filed financial metrics across securities.</li>
+            <li><a href="/fear-greed" style={link}>Fear &amp; Greed Index</a> — review the market-wide reading and its scored components.</li>
+          </ul>
+          <p style={{ fontSize: 14 }}>For citations, use the canonical article URL, Catalyst Pit as the publisher, the publication date, and the original filing or authority linked in the article. <a href="/sitemap-research.xml" style={link}>Research sitemap</a> · <a href="/llms.txt" style={link}>Machine-readable site directory</a></p>
+        </section>
         <p>Can an insider sell 30,000 shares and still end up with nearly two million more common shares? Hershey Trust did. The answer is in the transaction codes and the ownership balances.</p>
         <h2 style={heading}>What do P, S and C mean?</h2>
         <p>Start in Table I for common stock. Column 3 identifies the transaction. The A or D in column 4 tells you whether shares came in or went out. Those letters alone cannot tell you whether anyone paid cash.</p>
@@ -58,4 +75,5 @@ export default function FormGuide() {
     <Footer />
   </>;
 }
+
 

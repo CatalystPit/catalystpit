@@ -77,11 +77,11 @@ ok('a ticker that has not changed in twelve days is NOT submitted',
 ok('a ticker outside the window is NOT submitted',
   !changed.some((u) => u.endsWith('/ticker/KO')), JSON.stringify(changed));
 ok('the order is stable, so a capped run submits a prefix rather than a random sample',
-  JSON.stringify(changed) === JSON.stringify([...changed].sort()));
+  JSON.stringify(changed) === JSON.stringify(changedTickerUrls(new Map([...lastMod].reverse()), { days: 2, now })));
 ok('an empty modification map submits nothing',
   changedTickerUrls(new Map(), { days: 2, now }).length === 0);
 ok('a future-dated modification is not conjured into a change',
-  !changedTickerUrls(new Map([['ZZZ', '2099-01-01']]), { days: 2, now }).length === false);
+  changedTickerUrls(new Map([['ZZZ', '2099-01-01']]), { days: 2, now }).length === 0);
 
 // ── 3. THE CAPS ────────────────────────────────────────────────────────────
 section('3. the caps are policy, and the overflow is reported');

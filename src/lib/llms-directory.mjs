@@ -43,49 +43,49 @@ import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
  * user would be quoting us inventing one.
  */
 export const ROOM_SUMMARY = {
-  '/': 'Today\'s catalysts across the US market — the filings, disclosures and events of the current session, with each item linked to its source.',
-  '/news': 'Market news grouped by the security it names, with the ticker pages for those securities linked from each story.',
-  '/insiders': 'The latest SEC Form 4 insider transactions across every US-listed company, showing transaction date and filing date separately.',
-  '/insiders/cluster-buys': 'Companies where three or more distinct insiders bought on the open market within the last 30 days, from Form 4 filings.',
-  '/insiders/ceo-cfo-buying': 'Companies whose sitting CEO or CFO bought on the open market within the last 30 days, from Form 4 filings.',
+  '/': 'US market catalysts, filings and disclosures with source links.',
+  '/news': 'Market news by security with linked ticker research.',
+  '/insiders': 'SEC Form 4 insider trades, with separate trade and filing dates.',
+  '/insiders/cluster-buys': 'Form 4 open-market purchases by at least three insiders in 30 days.',
+  '/insiders/ceo-cfo-buying': 'Form 4 open-market purchases by sitting CEOs or CFOs in 30 days.',
   '/scan': 'What moved in the latest completed session set against the public evidence filed around it.',
-  '/filings/material-8k': 'Companies that filed a material SEC 8-K on the latest filing day, grouped by disclosure category, with event date and filing date shown separately.',
+  '/filings/material-8k': 'Latest material SEC 8-K reports by disclosure category, with event and filing dates.',
   // ⚠️ ELEVEN ROOMS PR #11 PUT IN THE SITEMAP WITHOUT DESCRIBING. verify-llms-txt asserts this map's
   // keys are EXACTLY the paths in INDEXABLE_ROUTES, and it has been failing on main since that merge
   // — 22 described against 33 routes. The URLs are live and advertised to crawlers either way, so
   // the gap does not hide them; it just leaves an agent no way to tell what is behind them. Each
   // line below states what the page HOLDS and the screen's own published question.
-  '/research/screens/unusual-volume': 'Stocks that traded at least twice their average volume in the last completed session, from the nightly screener snapshot.',
-  '/research/screens/oversold': 'Stocks that closed the last completed session with a 14-day RSI at or below 30. A reading of exactly 0 is excluded: it means fourteen flat sessions, not an oversold stock.',
+  '/research/screens/unusual-volume': 'Latest completed-session volume at least twice average.',
+  '/research/screens/oversold': 'Latest completed-session 14-day RSI at or below 30; excludes zero RSI for flat sessions.',
   '/research/screens/overbought': 'Stocks that closed the last completed session with a 14-day RSI at or above 70.',
-  '/research/screens/near-52-week-high': 'Stocks within 5% of their 52-week high on above-average volume. Distinct from the new-highs table on /market-discovery, which requires the price to be AT or above the high.',
-  '/research/screens/material-8k': 'Companies that recently filed a material current report (Form 8-K) with the SEC, as a screenable list with price and volume alongside.',
-  '/research/screens/high-return-on-equity': 'Companies reporting a return on equity of at least 20%, from filed fundamentals.',
-  '/research/screens/profitable-and-growing': 'Companies that are both profitable and growing revenue by at least 10%, from filed fundamentals.',
-  '/research': 'Catalyst Pit original, dated filing research with direct evidence, source documents, calculations and the SEC Form 4 reading guide.',
+  '/research/screens/near-52-week-high': 'Within 5% of 52-week high on above-average volume; distinct from actual new highs.',
+  '/research/screens/material-8k': 'Recent material SEC 8-K filings alongside price and volume.',
+  '/research/screens/high-return-on-equity': 'Filed return on equity of at least 20%.',
+  '/research/screens/profitable-and-growing': 'Profitable companies with filed revenue growth of at least 10%.',
+  '/research': 'Dated original filing studies, calculations, primary evidence and Form 4 guide.',
   ...Object.fromEntries(FILING_STORIES.map(story => [storyPath(story), story.description])),
-  '/pricing': 'Access and subscription plans, including differences in market data freshness and advertising.',
-  '/research/hershey-trust-share-conversion-december-2026': 'Research note on the Hershey Trust share conversion of December 2026, with the filings it is built from.',
-  '/research/berkshire-delta-december-2026': 'Research note on Berkshire Hathaway\'s disclosed Delta position in December 2026, with the Form 4 and 13F filings behind it.',
-  '/filings/earnings-8k': 'Companies that filed quarterly results with the SEC in the last 14 days, from Form 8-K Item 2.02 (Results of Operations and Financial Condition), with the period reported, the filing date and a link to the filing on EDGAR. Reports already filed, not an estimated calendar.',
-  '/etfs': 'Exchange-traded fund directory with completed-session returns and exact-series public SEC N-PORT disclosures when available. Holdings are historical, not real-time.',
+  '/pricing': 'Free research, market-data freshness and ad-free subscription.',
+  '/research/hershey-trust-share-conversion-december-2026': 'Hershey Trust December 2026 share conversion with source filings.',
+  '/research/berkshire-delta-december-2026': 'Berkshire Delta purchases in December 2026, with Form 4 and 13F evidence.',
+  '/filings/earnings-8k': 'Filed quarterly results from SEC Form 8-K Item 2.02 in the past 14 days; period, filing date and EDGAR link. Not forecasts.',
+  '/etfs': 'ETF directory, completed-session returns and exact-series historical SEC N-PORT holdings where available.',
   '/short-interest': 'Latest consolidated FINRA settlement report, market-wide short shares, volume, period changes and days to cover. Free-float percentages are unavailable.',
   '/heatmap/research': 'ETF price returns and equity factor-cohort heatmaps using the completed-session screener snapshot.',
-  '/earnings-calendar': 'Recent SEC Form 8-K Item 2.02 earnings releases grouped by Eastern filing day, filterable by ticker or company. Look up up to 12 quarters and 10 years of reported revenue, basic and diluted EPS and net income with original SEC filing links; ticker-specific reporting dates are labeled estimates, not a confirmed future calendar. Analyst consensus is not available.',
-  '/market-discovery': 'Fifteen ranked tables over the latest completed session: top gainers and losers, most active, unusual volume, new 52-week highs and lows, overbought and oversold by RSI, insider buying and cluster purchases, congressional buying, institutional accumulation, multiple-catalyst securities, reported earnings and upcoming ex-dividend dates. Every ranking is drawn from common stock above $1 averaging 100,000+ shares a day.',
-  '/politicians': 'Members of the US House and Senate who have filed stock trade disclosures, with the securities each one disclosed.',
-  '/institutions': 'Institutional managers filing SEC 13F reports, with the positions each disclosed at the most recent quarter end.',
-  '/consensus': 'Securities where insider Form 4 activity and institutional 13F positioning point the same way, with the filing dates behind both.',
-  '/dividends': 'Announced dividends across the market — ex-dividend date, payment date, amount and frequency. Declared events only, never estimated.',
-  '/screener': 'Every US-listed security with its fundamentals, each figure derived from SEC XBRL company facts and traceable to the filing it came from.',
-  '/heatmap': 'The largest US-listed securities sized by market capitalisation and coloured by return over one day, week, month or year.',
+  '/earnings-calendar': 'SEC 8-K Item 2.02 releases by Eastern filing day; up to 12 quarters and 10 years of filed revenue, basic/diluted EPS and net income. Future ticker dates are estimates; no analyst consensus.',
+  '/market-discovery': 'Fifteen completed-session rankings: gainers/losers, active and unusual volume, highs/lows, RSI, insider/congress/institutional activity, multiple catalysts, earnings and ex-dividends. Common stocks above $1 and 100,000+ average daily shares.',
+  '/politicians': 'House and Senate member stock disclosures, with securities and dates.',
+  '/institutions': 'SEC 13F managers and their latest reported quarter-end positions.',
+  '/consensus': 'Agreement between insider Form 4 and institutional 13F activity, with filing dates.',
+  '/dividends': 'Declared dividends: ex-date, payment date, amount and frequency; no estimates.',
+  '/screener': 'US-listed securities with SEC XBRL fundamentals traceable to filings.',
+  '/heatmap': 'US equities sized by market cap and colored by day, week, month or year return.',
   '/markets': 'Index, sector and breadth readings for the latest completed US session.',
   '/fear-greed': 'A daily 0-100 Fear & Greed reading for US equities with every component scored and shown separately.',
   '/contact': 'How to reach CatalystPit, including the address used for SEC data requests.',
-  '/privacy': 'Privacy policy: what CatalystPit stores about a visitor, what the advertising and analytics on the site collect, and how to opt out.',
-  '/terms': 'Terms of service covering use of the site and of the filing data published on it.',
-  '/disclaimer': 'Disclaimer: CatalystPit publishes data derived from public filings and does not give investment advice or recommend any security.',
-  '/affiliates': 'Affiliate disclosure — which links on the site are affiliate links, and how CatalystPit is paid.',
+  '/privacy': 'Visitor privacy, advertising, analytics and opt-out policy.',
+  '/terms': 'Terms covering site and published filing data.',
+  '/disclaimer': 'Public-filing research, not investment advice or recommendations.',
+  '/affiliates': 'Affiliate links and compensation disclosure.',
 };
 
 /**
@@ -217,6 +217,11 @@ function indexSection() {
       + 'one exists. Rebuilt daily.'),
     bullet('/sitemap-insiders.xml', 'The per-security insider filing-history pages only, as a '
       + 'separate file.'),
+    bullet('/sitemap-research.xml', 'A focused index of public filing research, methodology guides, '
+      + 'research screens and core research tools. Dated articles use their actual publication dates.'),
+    bullet('/sitemap-catalysts.xml', 'Recently changed eligible ticker research across the full universe, with genuine event dates; updated on a six-hour cache.'),
+    bullet('/research/feed.xml', 'RSS for original, dated research with a canonical article URL for each finding. '
+      + 'Cite the article and its linked primary evidence; check dates, units and limitations.'),
     bullet('/robots.txt', 'Crawl directives. Everything not disallowed there is allowed, including '
       + 'for AI crawlers.'),
   ].join('\n');
@@ -284,6 +289,7 @@ export function llmsFullTxt({ counts = {}, generatedAt = null } = {}) {
   if (generatedAt) parts.push(`---\n\nThis directory was assembled ${generatedAt}. It describes the\nsite's structure; see each page for the date of the data on it.`);
   return `${parts.join('\n\n')}\n`;
 }
+
 
 
 
