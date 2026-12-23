@@ -7,35 +7,8 @@ import { SITE_URL } from '../../lib/seo';
 // render the page stay reachable — disallowing those is the classic way to make a site look broken
 // to the renderer.
 //
-// ── ⚠️ WHY THIS IS A ROUTE HANDLER AND NOT app/robots.js ───────────────────
-//
-// It used to be `app/robots.js`, the metadata-route convention. That convention does not let the
-// Cache-Control header be set, and the value it hardcodes made Googlebot re-fetch this 347-byte file
-// 46 times a day: measured over 7 days of IP-verified firewall traffic, /robots.txt was 18.8% of
-// every request Googlebot made to this site.
-//
-// The reason is in Next's own generated code, not in configuration. next-metadata-route-loader.js
-// compiles `app/robots.js` into a Route Handler whose response literally reads
-//
-//   'Cache-Control': 'public, max-age=0, must-revalidate'
-//
-// as a hardcoded string. So neither of the two obvious fixes can work:
-//
-//   · `export const revalidate = 86400` — route segment config only feeds Next's COMPUTED
-//     cache-control (see server/lib/cache-control.js). The generated handler sets the header
-//     explicitly on the response, so the computed value never reaches the wire.
-//   · a `headers()` entry in next.config.js — config headers are applied during routing, before the
-//     handler runs, and the handler's own header then overwrites them. This is the same failure
-//     already recorded in next.config.js for /ticker/:symbol; it is not worth discovering twice.
-//
-// A plain Route Handler owns its response, so the header is simply ours.
-//
-// ⚠️ THE DIRECTIVES AND THE SITEMAP LINES ARE UNCHANGED, AND THAT IS ASSERTED, NOT ASSUMED.
-// `scripts/verify-robots-txt.mjs` serialises this module and diffs it byte-for-byte against the
-// 347-byte body production served before the change. The rules below are the same data structure
-// `app/robots.js` exported, and the serialiser below reproduces Next's resolveRobots() exactly —
-// agents, then Allow, then Disallow, then a blank line, then Host, then each Sitemap.
-
+// The explicit route owns Cache-Control rather than relying on the generated
+// metadata-route handler. Keep private routes and the renderer rules identical.
 export const robotsRules = {
   rules: [
     {
@@ -66,22 +39,9 @@ export const robotsRules = {
       ],
     },
   ],
-  // ⚠️ TWO SITEMAPS, AND THE SECOND ONE IS A MEASUREMENT INSTRUMENT.
-  //
-  // Search Console reports coverage per submitted sitemap. /sitemap.xml holds 15,730 URLs, so the
-  // only question it can answer is how much of the site is indexed — the 3,565 insider sub-pages
-  // are a rounding error inside a total dominated by 11,991 ticker pages.
-  // /sitemap-insiders.xml holds exactly that set and nothing else, so it gets its own row in the
-  // Sitemaps report. Without Search Console API credentials that is the only route to the number.
-  //
-  // ⚠️ ADDITIVE. Both files list the insider URLs; nothing was moved out of the first one. The
-  // protocol allows a URL in more than one sitemap and Google dedupes by URL — see the note in
-  // sitemap-insiders.xml/route.js for why a sitemap index was rejected.
-  //
-  // ⚠️ AND A ROBOTS LINE IS NOT A SUBMISSION. Google reads Sitemap: directives, but the per-file
-  // coverage report only appears for a sitemap submitted in Search Console. Someone with access
-  // to the property has to add it once.
-  sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-insiders.xml`],
+  // The smaller sitemaps overlap deliberately with the full sitemap. Each
+  // subset can be submitted separately to measure its discovery coverage.
+  sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-insiders.xml`, `${SITE_URL}/sitemap-research.xml`],
   host: SITE_URL,
 };
 
@@ -122,3 +82,4 @@ export function GET() {
     },
   });
 }
+

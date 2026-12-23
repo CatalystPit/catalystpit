@@ -30,6 +30,113 @@ const published = '2026-12-22';
 
 export const FILING_STORIES = [
   {
+    slug: 'hb-fuller-ams-acquisition-financing-december-2026',
+    title: 'H.B. Fuller closes £659 million AMS acquisition: what the debt filing says',
+    description: 'FUL completed its AMS purchase on December 22, 2026. Separate the £659 million acquisition price, $600 million incremental loan and management’s synergy target.',
+    published: '2026-12-23',
+    answer: 'H.B. Fuller (FUL) completed its acquisition of Advanced Medical Solutions on December 22, 2026, for approximately £659 million. At closing it refinanced about $969.3 million of existing Term B loans and added $600 million of new Term B borrowing, bringing that facility to roughly $1.57 billion. The purchase price and loan balances are different measures in different currencies.',
+    table: {
+      caption: 'What changed at closing, according to the December 22 Form 8-K',
+      headings: ['Measure', 'Disclosed amount or date', 'Interpretation'],
+      rows: [
+        ['AMS share consideration', '285 pence per share', 'Cash consideration under the scheme'],
+        ['Total purchase price', 'Approximately £659 million', 'Acquisition consideration, in pounds sterling'],
+        ['Existing Term B loan refinanced', '$969.3 million', 'Refinanced principal, not entirely new debt'],
+        ['Incremental Term B loan', '$600 million', 'Additional borrowing'],
+        ['Amended Term B facility', '$1.57 billion', 'Combined principal, rounded'],
+        ['Term B maturity', 'February 15, 2032', 'Extended maturity'],
+      ],
+    },
+    sections: [
+      { heading: 'Did FUL take on $1.57 billion in entirely new borrowing?', paragraphs: [
+        'No. Item 1.01 separates the replacement of existing Term B principal from the added borrowing. The filing says rates and commitment fees on the amended facility did not change. The revolving credit and Term A facilities were also unchanged. Investors should distinguish refinanced debt from incremental debt rather than adding the entire amended facility to the prior balance.',
+      ] },
+      { heading: 'Has the acquisition actually closed?', paragraphs: [
+        'Yes. Item 2.01 identifies the effective date of the UK court-approved arrangement as December 22. The target became an indirectly wholly owned subsidiary. Unlike a newly announced deal, this disclosure establishes completion; it does not establish the acquired operations’ subsequent profitability.',
+      ] },
+      { heading: 'Which figures are expectations rather than results?', paragraphs: [
+        'The company’s accompanying announcement targets about $55 million of annualized revenue and cost benefits by 2031 and a return to a net leverage range of 2.5 to 3.0 times within two years of closing. Those are management objectives, not realized savings or a current leverage calculation.',
+        'The Form 8-K says required acquired-business statements and pro forma financial information will follow in an amendment. That later evidence is important for evaluating the combined business. Do not divide the sterling consideration by a dollar-denominated earnings figure without a consistent conversion and period.',
+      ] },
+    ],
+    method: 'We distinguish completed acquisition terms and facility principal in Items 1.01 and 2.01 from forward-looking estimates in Exhibit 99.1. Dollar loan values are rounded for readability; the acquisition consideration remains in GBP. No spot FX conversion, valuation or investment forecast is inferred.',
+    sources: [
+      ['H.B. Fuller Form 8-K, December 22, 2026', 'https://www.sec.gov/Archives/edgar/data/39368/000143774926040535/ful20261221_8k.htm'],
+      ['Closing announcement, Exhibit 99.1', 'https://www.sec.gov/Archives/edgar/data/39368/000143774926040535/ex_1061204.htm'],
+    ],
+    links: [['FUL stock research', '/ticker/FUL'], ['Material SEC 8-K filings', '/filings/material-8k'], ['AAR acquisition financing case', '/research/aar-mro-acquisition-financing-december-2026']],
+  },
+  {
+    slug: 'aar-mro-acquisition-financing-december-2026',
+    title: 'AAR closes 65% MRO Holdings purchase: cash, preferred shares and dilution',
+    description: 'AAR’s December 22 Form 8-K separates $2.33 billion estimated cash, $780.8 million of convertible preferred shares and remaining ownership options.',
+    published: '2026-12-23',
+    answer: 'AAR Corp. (AIR) completed its previously announced purchase of a 65% interest in MRO Holdings on December 22, 2026. The filing describes estimated cash consideration of $2.3319 billion plus convertible preferred stock valued by agreement at approximately $780.8 million. The preferred stock is convertible into approximately 5.78 million common shares, subject to the certificate’s adjustments.',
+    table: {
+      caption: 'AAR acquisition consideration and capital structure at closing',
+      headings: ['Measure', 'Amount', 'Scope'],
+      rows: [
+        ['Initial equity interest', '65%', 'Purchased interest, not the whole company'],
+        ['Estimated cash consideration', '$2.3319 billion', 'Subject to post-closing adjustments'],
+        ['Preferred stock consideration', '$780.8 million', 'Agreed value, rounded'],
+        ['Potential common shares on conversion', '5,783,894', 'Subject to conversion terms and adjustments'],
+        ['Adjustment escrow', '$22.5 million', 'Secures post-closing price adjustments'],
+      ],
+    },
+    sections: [
+      { heading: 'How much did AAR pay for the acquired stake?', paragraphs: [
+        'The two disclosed consideration components add to about $3.11 billion for the purchased 65% stake, before eventual adjustment to the estimated cash component. This is not a disclosed enterprise value for 100% of MRO Holdings. The escrow secures adjustments; it should not be counted as an additional acquisition price based on the summary alone.',
+      ] },
+      { heading: 'Does convertible preferred stock mean common shares were issued immediately?', paragraphs: [
+        'Not necessarily. Item 3.02 reports the preferred issuance and the possible common shares on conversion. Those potential common shares are distinct from common shares already outstanding. The percentage dilution cannot be established solely from this filing without the correct outstanding-share denominator and the conversion terms.',
+        'AAR identifies senior-note proceeds, revolving credit borrowings and a prior common-stock private placement as funding sources. It also funded an intercompany loan used to retire the target’s existing credit agreement. That is separate from the purchase consideration components.',
+      ] },
+      { heading: 'What happens to the remaining ownership?', paragraphs: [
+        'The filing describes an initial call option and additional options tied to the second, third and fourth anniversaries of closing. Those rights are not proof that the remaining stake was already acquired on December 22. Watch later filings for exercise, additional consideration and share-count changes.',
+      ] },
+    ],
+    method: 'This analysis uses the acquisition and securities-issuance details in the December 22 Form 8-K. The rounded combined estimate adds the cash component and agreed preferred-stock value, not debt refinancing or contingent future acquisitions. Conversion terms and estimated cash may change.',
+    sources: [
+      ['AAR Form 8-K, December 22, 2026', 'https://www.sec.gov/Archives/edgar/data/1750/000110465926139912/tm2632182d2_8k.htm'],
+    ],
+    links: [['AIR stock research', '/ticker/AIR'], ['Material SEC 8-K filings', '/filings/material-8k'], ['H.B. Fuller acquisition financing case', '/research/hb-fuller-ams-acquisition-financing-december-2026']],
+  },
+  {
+    slug: 'short-interest-vs-short-sale-volume',
+    title: 'Short interest vs. short-sale volume: how to read the difference',
+    description: 'Learn why daily short-sale volume is not short interest, how reporting dates differ, and what to check before interpreting a crowded short trade.',
+    published: '2026-12-23',
+    answer: 'Short interest measures outstanding short positions at a specified reporting date. Daily short-sale volume measures shares traded as short sales during a session within the dataset’s reporting scope. A short sale that is closed the same day can increase daily short-sale volume without adding to outstanding short interest. Neither measure alone establishes a squeeze or predicts returns.',
+    table: {
+      caption: 'Two distinct measures of short-selling activity',
+      headings: ['Measure', 'What it counts', 'Time basis'],
+      rows: [
+        ['Short interest', 'Outstanding short positions in shares', 'Reporting-date snapshot, generally twice monthly'],
+        ['Daily short-sale volume', 'Shares executed as short sales in the covered venues', 'Individual trading session'],
+        ['Short-sale volume percentage', 'Short-sale volume relative to trading volume within the same reporting scope', 'Individual session'],
+      ],
+    },
+    sections: [
+      { heading: 'How can short-sale volume be high without short interest rising?', paragraphs: [
+        'Consider a hypothetical trader who sells 500 shares short and buys back 500 shares before the session ends. If the short sale is included in the relevant volume file, the file counts the 500 shares. No new position remains from this round trip at a subsequent short-interest snapshot. Conversely, a short held open for several reporting dates can remain in the position reports without another short sale.',
+      ] },
+      { heading: 'Does FINRA daily volume cover every market trade?', paragraphs: [
+        'FINRA’s daily files aggregate eligible off-exchange transactions reported to its facilities. Exchange trading data is separate. A percentage computed from FINRA’s covered trades alone should not be represented as a percentage of the entire market unless the inputs support that coverage. Never compare a venue-specific numerator with an unrelated denominator.',
+      ] },
+      { heading: 'What should investors check before citing short interest?', paragraphs: [
+        'Record the security, share count, settlement or report date, and publication date. When comparing short interest as a share of the float or a days-to-cover statistic, confirm the denominator, its date and the trading-volume lookback. Separate reported positions from estimates; if a denominator or report is absent, do not assume zero or invent a current percentage.',
+        'For another example of date and scope constraints, institutional Form 13F reports certain quarter-end long holdings, not a complete picture of a manager’s net short exposure. Review the underlying disclosure before comparing ownership datasets.',
+      ] },
+    ],
+    method: 'Based on FINRA’s explanation of short interest and its short-sale volume reporting notice, plus the SEC’s discussion of existing data sources. The 500-share example is deliberately hypothetical. This guide does not calculate live short interest, float or a squeeze score.',
+    sources: [
+      ['FINRA — distinction between short interest and daily volume', 'https://syndication.finra.org/content/short-interest-what-it-what-it-not'],
+      ['FINRA — guidance on short-sale volume files', 'https://www.finra.org/sites/default/files/2019-07/information-notice-051019.pdf'],
+      ['SEC — discussion of existing short-sale data, footnotes 490–492', 'https://www.sec.gov/files/rules/final/2023/34-98738.pdf#page=170'],
+    ],
+    links: [['Short interest research', '/short-interest'], ['Stock screener', '/screener'], ['Reporting systems compared', '/research/form-4-vs-13f-vs-congress-stock-trades']],
+  },
+  {
     slug: 'form-4-vs-13f-vs-congress-stock-trades',
     title: 'Form 4 vs. Form 13F vs. congressional stock trades: reporting delays explained',
     description: 'Compare insider trades, congressional STOCK Act reports and institutional holdings: filing deadlines, dates, available amounts and the limits of cross-source comparisons.',
@@ -173,3 +280,4 @@ export function storyArticleSchema(story, canonical, siteName) {
     citation: story.sources.map(([, url]) => url),
   };
 }
+

@@ -19,40 +19,11 @@ import { displayCompanyName, shortCompanyName } from './company-name.mjs';
 
 const DESC_MAX = 158;      // what Google renders before truncating on desktop; not a hard limit
 
-/**
- * THE LENGTH BELOW WHICH A DESCRIPTION IS NOT DOING ITS JOB.
- *
- * ⚠️ FOUND IN THE FIRST SEARCH CONSOLE EXPORT, NOT REASONED ABOUT. /ticker/BH-A drew 104
- * impressions at average position 4.66 over four days — our second-highest page, and the landing
- * page for "biglari holdings" at position 3.52 — and earned ZERO clicks. Its description, in full:
- *
- *   "Biglari Holdings Inc. (BH-A). Latest SEC filings."          48 characters
- *
- * against its own sibling class and the rest of the ranking cohort:
- *
- *   BH    "…(BH) on NYSE · Consumer Cyclical. Latest insider trades, …"      119
- *   XLE   "…(XLE). Latest congressional trades and institutional ownership."  106
- *   RTX   "…(RTX) on NYSE · Industrials. Latest insider trades, …"            140
- *
- * The split is not thinness of the PAGE — BH-A shows a last close, five dated performance windows
- * and a 260-session range — it is that we hold no exchange or sector for a share class, so the
- * venue clause is empty and only one dataset survives to name. The description then describes
- * almost nothing while the page itself is substantial.
- *
- * ⚠️ 90 SEPARATES THE TWO POPULATIONS AND NOTHING ELSE. Every page carrying a venue clause lands
- * at 98 or above; the identity-poor ones land near 48. A page already above this is left exactly
- * as it is, which is the point: this must not become a rewrite of eleven thousand descriptions on
- * four days of data. It only fills a snippet that was going to be half empty.
- */
+/** Use a neutral, coverage-backed price-history clause only when a snippet otherwise lacks useful detail. */
 const MIN_USEFUL_DESC = 90;
 const str = (v) => { const s = typeof v === 'string' ? v.trim() : ''; return s || null; };
 
-/**
- * The company name as a reader should see it, or null.
- *
- * ⚠️ THE STORED NAME IS AN EDGAR REGISTRANT RECORD, NOT A LABEL — "BANK OF AMERICA CORP /DE/" was
- * in our live <title> on 2026-12-10. company-name.mjs holds the measurement and the rule.
- */
+/** Stored EDGAR legal names are normalized by the shared display-name helper. */
 export const companyLabel = (view) => displayCompanyName(view?.identity?.companyName);
 
 /** The identity clause every string starts from: "Apple Inc. (AAPL)", or just "AAPL". */
@@ -95,58 +66,53 @@ const DATASETS = [
 /** The categories this particular page can actually show. */
 const present = (view) => DATASETS.filter(([k]) => (view?.coverage?.[k] ?? 0) > 0);
 
-/**
- * Page title. The brand suffix is NOT added here — the root layout's title template appends it, and
- * adding it too produced "... · CatalystPit · CatalystPit" on the live page once already.
- *
- * ⚠️ THE SUFFIX NAMES WHAT THIS PAGE HAS, NOT WHAT THE PRODUCT HAS. Every ticker used to be titled
- * "· Stock Price, News, Insider & Congress Trades" whether or not it held a single insider filing, a
- * single congressional trade or one headline — 20,000 titles promising four categories, most of them
- * on pages carrying one. A reader arriving from a result that names insider trades and finding none is
- * the concrete harm; the identical boilerplate across the whole corpus is the SEO one.
- *
- * Capped at three categories: the identity is what has to survive truncation, and a title listing
- * five is a keyword list rather than a title.
- */
-/**
- * ⚠️ THE BUDGET IS THE WHOLE TITLE, INCLUDING THE BRAND THE LAYOUT APPENDS.
- *
- * MEASURED on production at 65b6f7c6: the cohort's titles ran 78 to 102 characters —
- * "Invesco QQQ Trust, Series 1 (QQQ) · Stock Price, Congress Trades, Institutional Holdings ·
- * CatalystPit" is 102. Google renders roughly sixty. The identity survived truncation, which is why
- * the three-category cap was right as far as it went, but everything after it was being thrown away:
- * forty characters of keyword list that no reader ever saw, on 11,811 URLs.
- *
- * So the cap is a LENGTH and not a count. The root layout's template appends " · CatalystPit", and
- * that is part of what gets truncated, so it is part of the budget here. Categories are added one at
- * a time while the finished title still fits, which makes the number of them a property of the name:
- * "Apple Inc. (AAPL)" has room for two, "BERKSHIRE HATHAWAY INC (BRK.B)" for one, and a name longer
- * than the budget gets none rather than a truncated fragment of one.
- */
+/** Use the real coverage counts; never promise a category without evidence. */
+/** The title length budget includes the root layout brand suffix. */
 const BRAND_SUFFIX_LEN = ' · CatalystPit'.length;
 const TITLE_BUDGET = 62;
 
-/**
- * ⚠️ "STOCK PRICE" IS NO LONGER THE FIRST THING THIS PROMISES, AND THAT IS THE WHOLE CHANGE.
- *
- * MEASURED, 2026-12-10, against Search Console through 12-07: five ticker pages drew **4,530
- * impressions and zero clicks** — CMG at average position 8.75, MELI 6.86, CATO 5.29, BABA 7.99,
- * BH-A 2.98. Every one of their live titles ended "· Stock Price", because the budget below is
- * spent left to right and price was being unshifted to the front of the list.
- *
- * The SERPs for those symbols were read the same day. "CMG stock" returns Google's own finance
- * panel, then Yahoo, TradingView, Robinhood, Seeking Alpha, CNN, Morningstar, stockanalysis.com,
- * Barchart and Stockopedia — upwards of twenty results, every one of them a price quote, several
- * ranking above us. A result at position 8.75 offering the same thing as the panel at position
- * zero has no reason to be clicked, and it was not.
- *
- * So price moves to being the LAST RESORT rather than the opening promise: it titles a page only
- * where we hold nothing else to say. It is not a claim we withdraw — the page still shows the
- * close and the chart — it is a claim we stop leading with.
- */
+// Public search snippets for these existing stock pages currently lead with insider trades
+// alone, despite the pages containing broader research. Pilot a truthful stock-research title
+// on just these three public symbols; don't rewrite the entire corpus or imply intraday prices.
+const STOCK_RESEARCH_PILOT = new Set(['CMG', 'BABA', 'MELI']);
+const pilotEligible = view => STOCK_RESEARCH_PILOT.has(view?.symbol)
+  && !!companyLabel(view) && (view?.coverage?.market ?? 0) > 0
+  && ((view?.coverage?.fundamentals ?? 0) > 0 || present(view).length > 0);
+
+function stockResearchTitle(view) {
+  if (!pilotEligible(view)) return null;
+  const label = shortIdentityLabel(view);
+  const core = label + ' Stock Research';
+  const withInsiders = (view?.coverage?.insiders ?? 0) > 0 ? core + ' & Insider Trades' : core;
+  // Include the research differentiator when it actually fits; keep the established brand and
+  // length handling. A long identity is never cut or replaced with guessed company shorthand.
+  if (withInsiders.length + BRAND_SUFFIX_LEN <= TITLE_BUDGET) return { text: withInsiders, absolute: false };
+  if (withInsiders.length <= TITLE_BUDGET) return { text: withInsiders, absolute: true };
+  if (core.length <= TITLE_BUDGET) return { text: core, absolute: core.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
+  return null;
+}
+
+function stockResearchDescription(view, identity) {
+  if (!pilotEligible(view)) return null;
+  const items = [(view?.coverage?.performance ?? 0) > 0 ? 'last close and historical performance' : 'last close'];
+  if ((view?.coverage?.fundamentals ?? 0) > 0) items.push('SEC financials');
+  items.push(...present(view).map(([, label]) => label));
+  const head = identity + ' stock research: ';
+  const kept = [];
+  for (const item of items) {
+    const candidate = head + oxford([...kept, item]) + '.';
+    if (candidate.length > DESC_MAX) break;
+    kept.push(item);
+  }
+  return kept.length ? head + oxford(kept) + '.' : null;
+}
+
+/** Prioritize distinctive public evidence over a generic quote when coverage exists. */
 export function tickerTitleMeta(view) {
   const label = identityLabel(view);
   if (!label) return null;
+  const pilot = stockResearchTitle(view);
+  if (pilot) return pilot;
   const parts = present(view).map(([, , heading]) => heading);
 
   // Nothing of ours to enumerate. Price history is the only thing left to name, and where there is
@@ -170,51 +136,16 @@ export function tickerTitleMeta(view) {
     return kept.length ? `${lab} · ${kept.join(', ')}` : null;
   };
 
-  /**
-   * ⚠️ THE LEGAL FORM IS WHAT GETS DROPPED WHEN SOMETHING HAS TO. "Chipotle Mexican Grill Inc.
-   * (CMG)" is 33 characters and leaves 15 of the 48-character budget — not enough for "Insider
-   * Trades" — while "Chipotle Mexican Grill (CMG)" leaves 20 and fits it. Trading "Inc." for the
-   * only clause that distinguishes this result from the twenty above it is not a close call.
-   */
+  /** Shorten only recognized corporate legal suffixes if the full name and category do not fit. */
   const BRANDED = TITLE_BUDGET - BRAND_SUFFIX_LEN;
   const branded = fit(label, BRANDED) || fit(shortIdentityLabel(view), BRANDED);
   if (branded) return { text: branded, absolute: false };
 
-  /**
-   * ⚠️ AND WHEN EVEN THE SHORT NAME LEAVES NO ROOM, THE BRAND SUFFIX IS WHAT GETS DROPPED.
-   *
-   * MEASURED 2026-12-11 over the whole indexable corpus with this function and real coverage
-   * counts: **4,665 of 11,997 pages — 38.9% — published a title that named NOTHING the page
-   * holds**, because the name plus one category exceeded 48 characters. Cognizant Technology
-   * Solutions Corp. (CTSH) holds all five datasets and was titled with its name alone; so were
-   * Marsh & McLennan, Reinsurance Group of America and Kratos Defense.
-   *
-   * The earlier rule — keep the name, drop the list — was right that a TRUNCATED FRAGMENT of a
-   * category is worse than none. What it did not consider is that the 14 characters going to
-   * " · CatalystPit" are not load-bearing. The first Search Console export contains ZERO branded
-   * queries (docs/search-console-baseline-2026-11-28.md): effectively 100% of this traffic is
-   * cold non-branded discovery, so the brand in a title is being read by nobody who was looking
-   * for it. Spending it on the one clause that distinguishes this result from the twenty price
-   * quotes above us is the same trade the legal form already loses, one step further.
-   *
-   * Both properties the previous rule protected are kept: the full name still leads, and no
-   * category is ever truncated mid-clause — a name with no room for a whole category still gets
-   * no category. The brand is not lost from the page, only from the <title>: openGraph and
-   * twitter still carry it, which is where a brand impression actually happens.
-   */
+  /** If the branded title cannot fit a full category, prefer a complete unbranded title. Never truncate a category. */
   const brandFree = fit(label, TITLE_BUDGET) || fit(shortIdentityLabel(view), TITLE_BUDGET);
   if (brandFree) return { text: brandFree, absolute: true };
 
-  /**
-   * ⚠️ AND A NAME WITH NO ROOM FOR A CATEGORY STILL SHOULD NOT PAY 14 CHARACTERS FOR THE BRAND.
-   *
-   * MEASURED over the same corpus: 1,347 pages published a title that was BOTH over the 62-
-   * character budget AND named nothing the page holds — "Carlyle AlpInvest Private Markets
-   * Secondaries Fund (XASIX) · CatalystPit" is 72, so what Google renders ends mid-name and the
-   * brand it was paying for is cut off too. Dropping the suffix here buys no clause (there is no
-   * room for one) but it lets the NAME survive truncation whole, which is the one thing the
-   * earlier rule said had to.
-   */
+  /** When no category fits, preserve the full identity and omit the brand suffix if necessary. */
   return { text: label, absolute: label.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
 }
 
@@ -244,22 +175,13 @@ export function tickerDescription(view) {
   const sym = str(view?.symbol);
   const exchange = str(id.exchange);
 
-  /**
-   * ⚠️ THE VENUE MOVES INTO THE IDENTITY AND THE SECTOR LEAVES ALTOGETHER.
-   *
-   * It read "MERCADOLIBRE INC (MELI) on NASDAQ · Industrials." on production. `sector` is derived
-   * from the SIC code on the filing, and SIC 7389 "Services-Business Services, NEC" is a catch-all:
-   * it puts **MercadoLibre and Alibaba in Industrials**, which is wrong to any reader who knows
-   * either company and is the first clause of the snippet they were shown. 10,924 of 18,153 rows
-   * have no sector at all, so it was absent from most descriptions anyway.
-   *
-   * "(NASDAQ: MELI)" is the form every filing, press release and terminal uses, costs twelve
-   * characters instead of twenty-seven, and cannot be wrong in the way the sector was.
-   */
+  /** Keep the exchange in the identity. Do not advertise a coarse SIC sector as a verified business category. */
   const where = exchange;
   const head = name
     ? `${name} (${exchange ? `${exchange}: ` : ''}${sym})`
     : label;
+  const pilot = stockResearchDescription(view, head);
+  if (pilot) return pilot;
 
   const have = present(view).map(([, l]) => l);
   // ⚠️ NOT A FIXED SENTENCE. A page with no congressional trades must not advertise congressional
@@ -280,19 +202,7 @@ export function tickerDescription(view) {
   const opener = tail ? `${head}:` : `${head}.`;
   const base = [opener, tail].filter(Boolean).join(' ');
 
-  /**
-   * ⚠️ ONLY WHERE THE SNIPPET WOULD OTHERWISE BE HALF EMPTY, and still only from what we hold.
-   *
-   * The price history is deliberately absent from `present()` above, because a close exists for
-   * 14,489 symbols and counting it toward coverage would make the dataset clause meaningless. That
-   * is right for deciding what to ENUMERATE and wrong for a description that has run out of things
-   * to say: the page genuinely shows a last close and dated performance, and saying so is a claim
-   * about this page that a reader can check in one glance.
-   *
-   * ⚠️ NO FIGURE GOES IN. A close in a meta description is a price we would be publishing into a
-   * surface we do not control and cannot refresh — stale within the hour, and a number Google may
-   * keep long after it is wrong. The clause names the KIND of fact, never its value.
-   */
+  /** Only name price history in a sparse snippet when the public view confirms coverage. Do not embed a mutable quote in search metadata. */
   const out = base.length >= MIN_USEFUL_DESC ? base : (() => {
     const priced = (view?.coverage?.market ?? 0) > 0;
     if (!priced) return base;
@@ -335,3 +245,4 @@ export function tickerStructuredData(view, url) {
     url,
   };
 }
+

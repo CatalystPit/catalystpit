@@ -2,23 +2,8 @@
 //
 // Run: node scripts/verify-robots-txt.mjs [origin]      (default https://www.catalystpit.com)
 //
-// ── ⚠️ THE BODY IS PINNED BYTE-FOR-BYTE, ON PURPOSE ────────────────────────
-//
-// /robots.txt moved from the `app/robots.js` metadata convention to a Route Handler, for one reason
-// only: the metadata convention hardcodes `Cache-Control: public, max-age=0, must-revalidate` into
-// its generated response and gives no way to change it. Measured over 7 days of IP-verified Vercel
-// firewall traffic, that made this 347-byte file 18.8% of every request Googlebot sent to the site.
-//
-// A header change must not become a directives change by accident. EXPECTED below is the exact body
-// production served BEFORE the move, captured from the live response, so this suite fails if a
-// single Disallow, the Host line or either Sitemap line shifts by one character. The point of the
-// change was that nothing a crawler obeys should differ.
-//
-// ⚠️ A ROBOTS FILE IS THE ONE FILE WHOSE STALENESS IS DANGEROUS. A Disallow added here is not in
-// force until every crawler's cached copy expires, so the ceiling is checked as well as the floor:
-// 24h is what Google documents it already caches robots.txt for, and anything longer would be us
-// asking crawlers to ignore a future rule for longer than Google itself would.
-
+// Pin every directive and sitemap URL so a crawl discovery change cannot
+// accidentally make an authenticated route crawlable. The research sitemap is additive.
 const ORIGIN = (process.argv[2] || 'https://www.catalystpit.com').replace(/\/$/, '');
 
 const EXPECTED = [
@@ -38,6 +23,7 @@ const EXPECTED = [
   'Host: https://www.catalystpit.com',
   'Sitemap: https://www.catalystpit.com/sitemap.xml',
   'Sitemap: https://www.catalystpit.com/sitemap-insiders.xml',
+  'Sitemap: https://www.catalystpit.com/sitemap-research.xml',
   '',
 ].join('\n');
 
@@ -66,16 +52,16 @@ ok((res.headers.get('content-type') || '').startsWith('text/plain'), 'content-ty
   res.headers.get('content-type'));
 
 // ── the directives, unchanged ──
-ok(body === EXPECTED, 'body is byte-identical to the pre-change directives');
+ok(body === EXPECTED, 'body is byte-identical to the approved directives');
 if (body !== EXPECTED) {
   const a = EXPECTED.split('\n'); const b = body.split('\n');
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     if (a[i] !== b[i]) console.log(`        line ${i + 1}: expected ${JSON.stringify(a[i])} got ${JSON.stringify(b[i])}`);
   }
 }
-ok((body.match(/^Disallow: /gm) || []).length === 10, 'exactly 10 Disallow directives',
+ok((body.match(/^Disallow: /gm) || []).length === (EXPECTED.match(/^Disallow: /gm) || []).length, 'exact approved Disallow count',
   String((body.match(/^Disallow: /gm) || []).length));
-ok((body.match(/^Sitemap: /gm) || []).length === 2, 'both Sitemap lines present');
+ok((body.match(/^Sitemap: /gm) || []).length === 3, 'all three Sitemap lines present');
 ok(/^Allow: \/$/m.test(body), 'Allow: / still present');
 ok(!/^Disallow: \/_next/m.test(body), '/_next is NOT disallowed (the renderer needs it)');
 
@@ -92,3 +78,4 @@ console.log(fails === 0
   ? `\nAll checks passed. ${Buffer.byteLength(body)} bytes, cache-control: ${cc}\n`
   : `\n${fails} CHECK(S) FAILED\n`);
 process.exitCode = fails === 0 ? 0 : 1;
+
