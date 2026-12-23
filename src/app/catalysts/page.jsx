@@ -1,7 +1,8 @@
 import { pageMeta } from '../../lib/seo';
 import { recentEventDossiers } from '../../lib/seo/catalyst-event.server.mjs';
-import { eventTitle, stockResearchPath } from '../../lib/seo/catalyst-evidence.mjs';
-import CatalystLayout, {link,panel} from './CatalystLayout';
+import { eventDateGroups } from '../../lib/seo/catalyst-evidence.mjs';
+import EventList from './EventList';
+import CatalystLayout, {link} from './CatalystLayout';
 
 export const revalidate = 900;
 export const metadata = pageMeta({title:'Stock catalysts today: material SEC filings',description:'Market-wide material SEC filing research by issuer, reporting date, event type and official document. Follow current earnings, acquisitions, financing and other disclosures.',path:'/catalysts'});
@@ -12,12 +13,13 @@ export default async function CatalystHub() {
     <h1>Stock catalysts: recent material SEC filings</h1>
     <p>Follow disclosures across the entire covered market. Each filing is linked to its original SEC evidence, with reported item codes and prior disclosures where available.</p>
     <p><a style={link} href="/filings/material-8k">Material filing tracker</a> · <a style={link} href="/news">Market news</a> · <a style={link} href="/research">Original research</a> · <a style={link} href="/research/editorial-standards">Methodology and editorial standards</a></p>
-    <h2>Last seven days</h2>
-    {recent.length ? <ul style={{listStyle:'none',padding:0}}>{recent.map(e=><li key={e.accession} style={panel}>
-      <a style={{...link,fontWeight:700}} href={e.path}>{eventTitle(e)}</a>
-      <div><a style={link} href={stockResearchPath(e)}>{e.symbol} stock research</a> · <a style={link} href={e.source}>Original SEC document</a></div>
-      <div>Report date <time dateTime={e.reportDate}>{e.reportDate}</time> · {e.priorCount} prior material filings found in the preceding 30 days.</div>
-    </li>)}</ul> : <p>No qualifying filings available in this window. Consult the <a style={link} href="/filings/material-8k">filing tracker</a> for the broader stream.</p>}
+    <h2>Latest filing research</h2>
+    <p>{recent.length.toLocaleString('en-US')} qualifying filings in the last seven days. The latest 40 are shown here; every filing is available under its date below.</p>
+    <EventList events={recent.slice(0,40)}/>
+    <h2>Browse every filing by date (UTC)</h2>
+    <ul style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(150px,1fr))',gap:8,listStyle:'none',padding:0}}>
+      {eventDateGroups(events).map(({day,count})=><li key={day}><a href={'/catalysts/day/'+day} style={link}>{day} ({count})</a></li>)}
+    </ul>
     <p><a style={link} href="/sitemap-events.xml">Thirty-day research discovery index</a></p>
   </CatalystLayout>;
 }

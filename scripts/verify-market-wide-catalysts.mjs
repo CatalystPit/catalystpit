@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { verifiedFiling, collectEventDossiers, buildDossier, eventPath, eventSitemapXml, secFilingIdentity, eventCitation, tickerEventLinks } from '../src/lib/seo/catalyst-evidence.mjs';
+import { verifiedFiling, collectEventDossiers, buildDossier, eventPath, eventSitemapXml, secFilingIdentity, eventCitation, tickerEventLinks, eventDateGroups, eventsOnDate } from '../src/lib/seo/catalyst-evidence.mjs';
 import { newsStories, newsSitemapXml } from '../src/lib/seo/news-discovery.mjs';
 import { tickerEditorialLinks } from '../src/lib/seo/editorial-links.mjs';
 import { freshnessPlan } from '../src/lib/seo/event-freshness.mjs';
@@ -28,6 +28,7 @@ check('all 7,000 eligible URLs are advertised; canonical; no synthetic lastmod',
 });
 const row=fixture(8,{items:'2.02,9.01'}), priorNew=fixture(9,{symbol:row.ticker,filed:'2026-12-20T12:00:00Z',items:'2.03'});
 const prior={...priorNew,cik:row.cik,company:row.company,filing_url:priorNew.filing_url.replace('/'+priorNew.cik+'/','/'+row.cik+'/')};
+check('date archives preserve all 7,000 events without a fixed ticker selection',()=>{ const dates=eventDateGroups(events); assert.equal(dates.reduce((sum,d)=>sum+d.count,0),7000); assert.equal(dates.flatMap(d=>eventsOnDate(events,d.day)).length,7000); });
 check('isolated single category is browseable but not indexable',()=>{const e=buildDossier(row,[],now);assert(e&&!e.indexable);assert(!eventSitemapXml([e],canonical).includes(e.path));});
 check('genuine prior filing qualifies and uses matching CIK and security',()=>{const e=buildDossier(row,[prior,prior,priorNew],now);assert(e.indexable);assert.equal(e.priorCount,1);assert.equal(e.related[0].accession,prior.accession);});
 check('bulk and direct eligibility agree',()=>{const e=collectEventDossiers([row,prior],now).find(e=>e.accession===row.accession);assert.deepEqual(e,buildDossier(row,[prior],now));});

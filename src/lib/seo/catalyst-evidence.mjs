@@ -96,3 +96,13 @@ export function eventCitation(event, canonical) {
   return {'@context':'https://schema.org','@type':'WebPage',name:eventTitle(event),description:eventDescription(event),
     url:canonical(event.path),about:{'@type':'Organization',name:event.company},citation:[event.source,...event.related.map(e=>e.source)]};
 }
+
+// Lightweight date navigation preserves every event, rather than selecting a stock shortlist.
+export function eventDateGroups(events) {
+  const counts = new Map();
+  for (const e of events) { const day=e.filedAt.slice(0,10); counts.set(day,(counts.get(day)||0)+1); }
+  return [...counts].sort(([a],[b])=>b.localeCompare(a)).map(([day,count])=>({day,count}));
+}
+export function eventsOnDate(events,day) {
+  return events.filter(e=>e.filedAt.slice(0,10)===day);
+}
