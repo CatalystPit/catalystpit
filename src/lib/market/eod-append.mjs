@@ -42,6 +42,7 @@ import { getDailyBars, getSecurity } from './tiingo.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from './candles.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
 import { lastCompletedSession } from './market-session.mjs';
+import { AppendBudgetEnded, pacedAppendRequest, runAppendWorkers } from './eod-pacing.mjs';
 import {
   SEED_BATCH, SEED_FRESHNESS_DAYS, SEED_LOOKBACK_DAYS, SEED_BACKOFF_DAYS, backoffFor,
   classifySeedFailure, classifySeedPass, SEED_REFUSALS, SEED_FAILURES, seedNote, SEED_PRIORITY_SQL,
@@ -118,13 +119,13 @@ export async function appendQueue({ through, limit = 0 }) {
  * So the probe survives as a note on the pass — whether the market actually produced a session is
  * worth recording — and has no power over whether the work happens.
  */
-export async function probeSession({ through }) {
+export async function probeSession({ through, dailyBars = getDailyBars }) {
   const r = await db.execute(sql`
     select max(date)::text as last_bar from ticker_daily_candles
      where source = ${APPEND_SOURCE} and ticker = ${PROBE_TICKER}`);
   const last = (r.rows ?? r)[0]?.last_bar;
   if (!last) return { conclusive: false, reason: 'no probe history' };
-  const res = await getDailyBars(PROBE_TICKER, { from: dayAfter(last), to: through });
+  const res = await dailyBars(PROBE_TICKER, { from: dayAfter(last), to: through });
   if (!res?.ok) return { conclusive: false, reason: res?.reason || 'probe failed' };
   if (!res.bars.length) return { conclusive: true, newSession: false, probeLast: last };
   return { conclusive: true, newSession: true, probeLast: last };
@@ -138,11 +139,11 @@ export async function probeSession({ through }) {
  * "no coverage" and real history is retired for real companies. Rows are stored under OUR symbol,
  * because every join in the product keys on that.
  */
-export async function extendTicker({ ticker, lastBar, through, write = true }) {
+export async function extendTicker({ ticker, lastBar, through, write = true, dailyBars = getDailyBars }) {
   const from = dayAfter(lastBar);
-  let res = await getDailyBars(ticker, { from, to: through });
+  let res = await dailyBars(ticker, { from, to: through });
   if ((!res.ok || !res.bars.length) && ticker.includes('.')) {
-    const retry = await getDailyBars(ticker.replace(/\./g, '-'), { from, to: through });
+    const retry = await dailyBars(ticker.replace(/\./g, '-'), { from, to: through });
     if (retry.ok && retry.bars.length) res = retry;
   }
   // A FAILED CALL IS NOT AN UP-TO-DATE TICKER. Kept apart deliberately: an earlier version of this
@@ -183,7 +184,7 @@ export async function extendTicker({ ticker, lastBar, through, write = true }) {
   });
   let effective = bars;
   if (splitBar) {
-    const full = await getDailyBars(ticker, { from: '1990-01-01', to: through });
+    const full = await dailyBars(ticker, { from: '1990-01-01', to: through });
     if (full.ok && full.bars?.length) {
       effective = full.bars.filter((b) => String(b.time).slice(0, 10) <= through);
       console.log(`[eod-append] ${ticker} split on ${String(splitBar.time).slice(0, 10)}`
@@ -539,31 +540,39 @@ export async function appendLicensedEod({
   };
   if (!todo.length) return { ...base, ok: true, done: true, ms: elapsed() };
 
+  // Three bounded workers overlap the existing request and write latency, not the vendor quota.
+  // The shared limiter paces every start, including share-class retries and split re-fetches.
+  // A retry not admitted before the deadline leaves its ticker in the queue for the next pass.
+  const deadline = t0 + budgetMs;
+  const dailyBars = pacedAppendRequest(getDailyBars, {
+    paceMs: Math.max(DEFAULT_PACE_MS, Number(paceMs) || DEFAULT_PACE_MS), deadline,
+  });
+
   // ⚠️ RECORDED, NEVER OBEYED. See probeSession: using this to skip abandoned every ticker the
   // previous pass had not reached, because SPY is always the first thing extended.
   if (probe) {
-    const p = await probeSession({ through });
-    if (p.conclusive && !p.newSession) base.marketQuiet = true;
-    if (!p.conclusive) base.problems.push(`probe inconclusive (${p.reason})`);
+    try {
+      const p = await probeSession({ through, dailyBars });
+      if (p.conclusive && !p.newSession) base.marketQuiet = true;
+      if (!p.conclusive) base.problems.push(`probe inconclusive (${p.reason})`);
+    } catch (error) { if (!(error instanceof AppendBudgetEnded)) throw error; }
   }
 
-  for (const t of todo) {
-    // ⚠️ CHECKED BEFORE THE REQUEST, NOT AFTER. Stopping after the call that overran means the
-    // invocation is killed mid-insert; stopping before it means the pass always returns its counts.
-    if (elapsed() > budgetMs) break;
-    base.examined += 1;
+  await runAppendWorkers(todo, async (t) => {
     try {
-      const r = await extendTicker({ ticker: t.ticker, lastBar: t.lastBar, through, write });
+      const r = await extendTicker({ ticker: t.ticker, lastBar: t.lastBar, through, write, dailyBars });
+      base.examined += 1;
       if (r.outcome === 'extended') { base.extended += 1; base.rowsWritten += r.rows; }
       else if (r.outcome === 'current') base.current += 1;
       else if (r.outcome === 'nobars') base.nobars += 1;
       else { base.failed += 1; base.problems.push(`${t.ticker}: request failed (${r.reason})`); }
     } catch (e) {
+      if (e instanceof AppendBudgetEnded) throw e;
+      base.examined += 1;
       base.failed += 1;
       base.problems.push(`${t.ticker}: ${String(e?.message || e).slice(0, 90)}`);
     }
-    await sleep(paceMs);
-  }
+  }, { deadline });
 
   base.remaining = todo.length - base.examined;
   const done = base.remaining === 0;
@@ -597,3 +606,4 @@ export function appendNote(r) {
   parts.push(`${Math.round(r.ms / 1000)}s`);
   return parts.join(' · ');
 }
+

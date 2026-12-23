@@ -41,7 +41,7 @@ export async function GET(request) {
         // run can legitimately deliver nothing because the subscribers are no longer Pro — which is
         // correct behaviour and looks identical to a broken feed unless the note says so. `unresolved`
         // separates "we withheld because Clerk did not answer" from "we withheld because they are Free".
-        note: `${out.tickers} tickers · ${out.subscriptions} pro subs · ${out.skippedNotPro} skipped not-pro · ${out.unresolved} unresolved · ${out.created} new · ${out.failed} failed · ${out.ms}ms`,
+        note: `${out.tickers} tickers · ${out.subscriptions} pro subs · ${out.skippedNotPro} skipped not-pro · ${out.unresolved} unresolved · ${out.created} new · ${out.customDelivered||0} custom deliveries · ${out.failed} failed · ${out.ms}ms`,
       });
     } catch { /* a heartbeat is not delivery; never fail the run on it */ }
     return Response.json({ ok: true, ...out });
@@ -49,3 +49,4 @@ export async function GET(request) {
     return Response.json({ ok: false, error: e.message }, { status: 500 });
   }
 }
+

@@ -18,21 +18,22 @@ function PerformanceChart({data}){
   const y=v=>top+(high-v)/(high-low)*(H-top-bottom);
   const path=k=>pts.map((p,i)=>(i?'L':'M')+x(p.time).toFixed(1)+' '+y(p[k]).toFixed(1)).join(' ');
   return <div style={{minWidth:0}}>
-    <div style={{display:'flex',flexWrap:'wrap',gap:16,fontSize:13,margin:'8px 0'}}><strong style={{color:C.green}}>Current holdings {pct(data.portfolioChange)}</strong><strong style={{color:'#9A6A26'}}>SPY {pct(data.benchmarkChange)}</strong></div>
-    <svg viewBox={'0 0 '+W+' '+H} width="100%" role="img" aria-label={'Hypothetical price return '+pct(data.portfolioChange)+'; SPY '+pct(data.benchmarkChange)+' from '+data.from+' to '+data.to} style={{display:'block',maxHeight:300}}>
+    <div style={{display:'flex',flexWrap:'wrap',gap:16,fontSize:13,margin:'8px 0'}}><strong style={{color:C.green}}>Current holdings {pct(data.portfolioChange)}</strong><strong style={{color:'#9A6A26'}}>{data.benchmark||'SPY'} {pct(data.benchmarkChange)}</strong></div>
+    <svg viewBox={'0 0 '+W+' '+H} width="100%" role="img" aria-label={'Hypothetical price return '+pct(data.portfolioChange)+'; '+(data.benchmark||'SPY')+' '+pct(data.benchmarkChange)+' from '+data.from+' to '+data.to} style={{display:'block',maxHeight:300}}>
       {[high,0,low].map(v=><g key={v}><line x1={left} x2={W-right} y1={y(v)} y2={y(v)} stroke={C.border} strokeDasharray={v===0?'4 4':undefined}/><text x={left-7} y={y(v)+4} fill={C.muted} fontSize={12} textAnchor="end">{v.toFixed(1)}%</text></g>)}
       <path d={path('portfolio')} stroke={C.green} fill="none" strokeWidth={2.5}/><path d={path('benchmark')} stroke="#9A6A26" fill="none" strokeWidth={2.5}/>
       <text x={left} y={H-5} fontSize={12} fill={C.muted}>{data.from}</text><text x={W-right} y={H-5} textAnchor="end" fontSize={12} fill={C.muted}>{data.to}</text>
     </svg>
+    <div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:12}}><strong>Max observed drawdown: {pct(data.risk?.portfolioDrawdown)}</strong><strong>{data.benchmark||'SPY'} drawdown: {pct(data.risk?.benchmarkDrawdown)}</strong><strong>Relative return: {data.risk?.relativeReturn==null?'—':data.risk.relativeReturn.toFixed(2)+' pp'}</strong></div>
     <p style={muted}>{data.sessions} common completed sessions · {data.from} to {data.to}. {data.to!==data.completedThrough?'Archive does not reach the latest completed session. ':''}Requested from {data.requestedFrom}; shorter coverage is possible.</p>
   </div>;
 }
 export default function PortfolioAnalytics({rows,portfolioId}){
-  const info=portfolioInsights(rows),[range,setRange]=useState('3M'),[result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
+  const info=portfolioInsights(rows),[range,setRange]=useState('3M'),[benchmark,setBenchmark]=useState('SPY'),[result,setResult]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState('');
   const request=useRef(null);useEffect(()=>()=>request.current?.abort(),[]);
   async function load(){
     request.current?.abort();const controller=new AbortController();request.current=controller;setResult(null);setLoading(true);setError('');
-    try{const r=await fetch('/api/portfolio/history?id='+portfolioId+'&range='+range,{cache:'no-store',signal:controller.signal});const j=await r.json();if(!r.ok)throw Error(j.error||'History unavailable');if(!controller.signal.aborted)setResult(j);}
+    try{const r=await fetch('/api/portfolio/history?id='+portfolioId+'&range='+range+'&benchmark='+benchmark,{cache:'no-store',signal:controller.signal});const j=await r.json();if(!r.ok)throw Error(j.error||'History unavailable');if(!controller.signal.aborted)setResult(j);}
     catch(e){if(!controller.signal.aborted)setError(e.message||'History unavailable');}
     finally{if(!controller.signal.aborted)setLoading(false);}
   }
@@ -44,10 +45,11 @@ export default function PortfolioAnalytics({rows,portfolioId}){
       <p style={muted}>{info.priced} of {rows.length} holdings priced. {info.missing?'Partial; weights and gain/loss counts cover priced holdings only.':'Weights reflect current market value.'}</p>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(220px,100%),1fr))',gap:16}}><Contributors title="Top dollar gainers" rows={info.gainers}/><Contributors title="Top dollar losses" rows={info.decliners}/></div>
     </div>
-    <div style={card}><h2 style={{fontSize:17,margin:'0 0 8px'}}>Hypothetical price performance vs. SPY</h2>
+    <div style={card}><h2 style={{fontSize:17,margin:'0 0 8px'}}>{'Hypothetical price performance vs. '+benchmark}</h2>
       <p style={muted}>Replays your current share quantities through cached split-adjusted daily closing prices. Not your actual portfolio return: excludes purchases, sales, cash flows, taxes and dividends. No holdings are omitted.</p>
       <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
         <select aria-label="Portfolio history range" value={range} disabled={loading} style={control} onChange={e=>{setRange(e.target.value);setResult(null);setError('');}}>{['1M','3M','6M','1Y'].map(r=><option key={r}>{r}</option>)}</select>
+        <select aria-label="Benchmark" value={benchmark} style={control} disabled={loading} onChange={e=>{setBenchmark(e.target.value);setResult(null);setError('');}}>{['SPY','QQQ','DIA'].map(t=><option key={t}>{t}</option>)}</select>
         <button disabled={loading||!rows.length||rows.length>50} style={{...control,background:C.green,color:'white'}} onClick={load}>{loading?'Loading…':'Analyze history'}</button>
       </div>
       {rows.length>50&&<p style={muted}>Historical analysis is limited to 50 positions; current analytics still include all positions.</p>}
@@ -56,3 +58,4 @@ export default function PortfolioAnalytics({rows,portfolioId}){
     </div>
   </section>;
 }
+

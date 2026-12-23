@@ -18,8 +18,9 @@
 import { neon } from '@neondatabase/serverless';
 import { readFileSync } from 'node:fs';
 import { pickSessionDates } from '../src/lib/market/session-quorum.mjs';
+import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
-import { buildStaleCandlesQuery, staleRowToSignals } from '../src/lib/market/stale-candles.mjs';
+import { buildStaleCandlesQuery, staleRowToSignals, candleArchiveCoverage, candleCoverageNote } from '../src/lib/market/stale-candles.mjs';
 import { classifyStaleness } from '../src/lib/market/volume-staleness.mjs';
 
 const s = neon(process.env.DATABASE_URL);
@@ -49,7 +50,7 @@ for (const f of CALLERS) {
 // ── 2. The shipped text parses ───────────────────────────────────────────────────────────────────
 const counted = (await s.query(`
   select date::text as date, count(*)::int as n from ticker_daily_candles
-   where source = any(${SRC}) group by date order by date desc limit 30`))
+   where source = any(${SRC}) and date <= '${lastCompletedSession()}'::date group by date order by date desc limit 30`))
   .map((r) => ({ date: r.date, n: Number(r.n) }));
 const [latest] = pickSessionDates(counted, 1);
 ok('a completed session is selected by quorum', !!latest, String(latest));
@@ -60,12 +61,16 @@ const allT = (await s.query('select distinct ticker from ticker_daily_candles'))
 const priced = new Set((await s.query(`
   select ticker from ticker_daily_candles where source = any(${SRC}) and date = '${latest}'::date`))
   .map((r) => r.ticker));
-const candidates = allT.filter((t) => !priced.has(t));
-ok('the candidate set is bounded, not the whole universe',
-  candidates.length > 0 && candidates.length < allT.length / 4,
-  `${candidates.length} of ${allT.length}`);
-
-const shipped = buildStaleCandlesQuery({ sessionDate: latest, candidates });
+const coverage = candleArchiveCoverage(allT, priced);
+const { candidates } = coverage;
+// The old <25% candidate assertion measured completion of the production append, not the
+// work per lookup. Keep that exact alarm visible and failing in the production monitor.
+// The scoped query now reads the newest licensed row using an indexed LIMIT 1 per symbol.
+console.log(candleCoverageNote(coverage, latest));
+ok('the snapshot has licensed bars and a nonempty archive', priced.size > 0 && coverage.total > 0);
+// A completely priced universe has no production candidates. Still exercise the real SQL
+// with a priced symbol so an empty candidate set cannot conceal a parser error.
+const shipped = buildStaleCandlesQuery({ sessionDate: latest, candidates: candidates.length ? candidates : [...priced].slice(0, 1) });
 
 // ⚠️ A BACKTICK IN A SQL COMMENT TERMINATES THE JAVASCRIPT TEMPLATE LITERAL THAT HOLDS IT. This
 // codebase has been broken by that seven times now, twice while writing this very file, and the
@@ -120,7 +125,28 @@ refuses('an empty candidate list is refused', { sessionDate: latest, candidates:
 const t0 = performance.now();
 const rows = await s.query(shipped);
 const ms = Math.round(performance.now() - t0);
-ok('⚠️ the production SELECT executes against the live database', rows.length > 0, `${rows.length} rows in ${ms} ms`);
+ok('⚠️ the production SELECT executes against the live database', Array.isArray(rows), `${rows.length} rows in ${ms} ms`);
+const candidateSet = new Set(candidates);
+ok('every returned stale ticker is a distinct member of the complete candidate set',
+  rows.every(r => candidateSet.has(r.ticker)) && new Set(rows.map(r => r.ticker)).size === rows.length,
+  `${rows.length} classified of ${candidates.length} candidates`);
+// Verify the actual indexed query against MAX(date) on a bounded mixed sample in ONE SQL
+// statement/snapshot. Current symbols, stale symbols and a duplicate exercise the boundary.
+const sample = [...candidates.slice(0, 64), ...[...priced].slice(0, 16)];
+const scoped = buildStaleCandlesQuery({ sessionDate: latest, candidates: [...sample, sample[0]] });
+// The builder above validates every symbol before interpolation here.
+const sampleList = `ARRAY[${sample.map(t => `'${t}'`).join(',')}]::text[]`;
+const comparison = await s.query(`with actual as (${scoped}), expected as (
+  select c.ticker, max(c.date)::text as last_bar from ticker_daily_candles c
+   where c.ticker = any(${sampleList}) and c.source = any(${SRC})
+   group by c.ticker having max(c.date) < '${latest}'::date
+), delta as (
+  (select ticker,last_bar from actual except all select ticker,last_bar from expected)
+  union all
+  (select ticker,last_bar from expected except all select ticker,last_bar from actual)
+) select count(*)::int as n from delta`);
+ok('indexed latest-bar lookup exactly matches MAX(date), including a duplicate and current bars',
+  Number(comparison[0].n) === 0, `${sample.length} sampled symbols, ${comparison[0].n} differences`);
 ok('…and every row carries a usable gap', rows.every((r) => Number.isInteger(Number(r.gap_sessions))));
 ok('…and every row is behind the session it was measured against',
   rows.every((r) => r.last_bar < latest));

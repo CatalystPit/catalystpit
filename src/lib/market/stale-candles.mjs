@@ -28,6 +28,21 @@ export const WIND_DOWN_DAYS = 20;
 /** How close a corroborating item must be to the 2.01 it corroborates to be the same event. */
 export const CORROBORATION_DAYS = 30;
 
+// Archive-wide coverage is a live operational alarm, not a property of the query plan.
+// Keep the original strict <25% missing threshold; a fully covered archive is healthy.
+export function candleArchiveCoverage(allTickers, pricedTickers) {
+  const universe = new Set(allTickers);
+  const candidates = [...universe].filter(t => !pricedTickers.has(t));
+  const total = universe.size, missing = candidates.length;
+  return { candidates, total, missing, priced: total - missing,
+    ok: total > 0 && missing * 4 < total };
+}
+
+export function candleCoverageNote(r, session) {
+  const pct = r.total ? (100 * r.priced / r.total).toFixed(1) : 'unavailable';
+  return `PRODUCTION COVERAGE ${r.ok ? 'OK' : 'ALARM'} ${session}: ${r.priced}/${r.total} archive symbols current (${pct}%); ${r.missing} missing; required >75%`;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const SYM_RE = /^[A-Z0-9][A-Z0-9.\-]{0,11}$/;
 
@@ -56,7 +71,7 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
   if (!DATE_RE.test(String(sessionDate || ''))) {
     throw new Error(`stale-candles: sessionDate must be YYYY-MM-DD, got ${JSON.stringify(sessionDate)}`);
   }
-  let scope = '';
+  let symbols = null;
   if (candidates != null) {
     if (!Array.isArray(candidates)) throw new Error('stale-candles: candidates must be an array or null');
     for (const t of candidates) {
@@ -65,10 +80,27 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
       }
     }
     if (!candidates.length) throw new Error('stale-candles: candidates is empty — the caller should skip the query');
-    scope = `c.ticker = any(ARRAY[${candidates.map((t) => `'${t}'`).join(',')}]::text[]) and `;
+    symbols = `ARRAY[${[...new Set(candidates)].map((t) => `'${t}'`).join(',')}]::text[]`;
   }
   const SRC = sourceList();
   const D = `'${sessionDate}'::date`;
+  // A partially ingested day can leave thousands of candidates. Do not aggregate each
+  // candidate's whole history. Walk the (ticker,date) index backward to its latest licensed
+  // bar, one result per distinct candidate; retain the original unbounded form for callers
+  // without a list. The date comparison is AFTER the lookup, so a current/future bar cannot
+  // be mistaken for a stale ticker. No missing candidate is dropped or capped.
+  const lastBar = symbols ? `
+    select t.ticker, b.d from unnest(${symbols}) as t(ticker)
+      cross join lateral (
+        select c.date as d from ticker_daily_candles c
+         where c.ticker = t.ticker and c.source = any(${SRC})
+         order by c.date desc limit 1
+      ) b where b.d < ${D}` : `
+    select c.ticker, max(c.date) as d
+      from ticker_daily_candles c
+     where c.source = any(${SRC})
+     group by c.ticker
+    having max(c.date) < ${D}`;
 
   return `
   with sessions as (
@@ -76,12 +108,7 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
       from (select date from ticker_daily_candles
              where source = any(${SRC}) and date <= ${D}
              group by date order by date desc limit 400) d),
-  last_bar as (
-    select c.ticker, max(c.date) as d
-      from ticker_daily_candles c
-     where ${scope}c.source = any(${SRC})
-     group by c.ticker
-    having max(c.date) < ${D}),
+  last_bar as (${lastBar}),
   -- The CIK behind the ticker today, so a reassigned symbol cannot inherit the previous issuer's
   -- delisting. A ticker's filing history is not the security's history.
   cik_now as (

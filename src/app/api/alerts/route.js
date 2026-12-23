@@ -48,8 +48,8 @@ export async function PATCH(request) {
     const { userId } = await auth();
     if (!userId) return Response.json({ error: 'unauthorized' }, { status: 401 });
     const b = await request.json().catch(() => ({}));
-    const id = parseInt(b?.id, 10);
-    if (!id) return Response.json({ error: 'id required' }, { status: 400 });
+    const id = Number(b?.id);
+    if (!Number.isSafeInteger(id)||id<=0||typeof b.active!=='boolean') return Response.json({ error: 'id required' }, { status: 400 });
     return Response.json({ alerts: await setAlertActive(userId, id, !!b.active) }, { headers: NO_STORE });
   } catch (e) {
     // A refusal the user can act on keeps its message; our own failure does not become a 400.
@@ -63,8 +63,8 @@ export async function DELETE(request) {
   try {
     const { userId } = await auth();
     if (!userId) return Response.json({ error: 'unauthorized' }, { status: 401 });
-    const id = parseInt(new URL(request.url).searchParams.get('id'), 10);
-    if (!id) return Response.json({ error: 'id required' }, { status: 400 });
+    const id = Number(new URL(request.url).searchParams.get('id'));
+    if (!Number.isSafeInteger(id)||id<=0) return Response.json({ error: 'id required' }, { status: 400 });
     return Response.json({ alerts: await deleteAlert(userId, id) }, { headers: NO_STORE });
   } catch (e) {
     // A refusal the user can act on keeps its message; our own failure does not become a 400.
@@ -73,3 +73,4 @@ export async function DELETE(request) {
     return Response.json(body, { status, headers: NO_STORE });
   }
 }
+

@@ -62,8 +62,12 @@ const CHECKS = [
     cmd: ['npx', 'next', 'build'], env: 'build', needsEnvFile: '.env.build.local' },
   { group: 1, kind: 'live', fast: true, name: 'stale-candles-sql',
     label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
+  { group: 1, kind: 'fixture', fast: true, name: 'stale-candles-workload',
+    label: 'indexed staleness query preserves full results in a partial archive and retains coverage alarm', script: 'verify-stale-candles-workload.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'eod-pacing',
+    label: 'append workers overlap latency without exceeding licensed pacing or deadline', script: 'verify-eod-pacing.mjs', pure: true },
 
   { group: 2, kind: 'fixture', fast: true, name: 'institution-clock',
     label: 'retrospective 13F breadth, licensed reactions and completed-session technicals', script: 'verify-institution-clock.mjs', pure: true },
@@ -147,6 +151,10 @@ const CHECKS = [
     label: 'Reporting-date truth, account-scoped watchlist preferences and complete hypothetical portfolio history', script: 'verify-earnings-portfolio-watchlist.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'ticker-research-history',
     label: 'exact-period statements, source links, technical calculations and SEC cache guards', script: 'verify-ticker-research-history.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'calendar-portfolio-alerts',
+    label: 'Official schedules, estimated earnings, recorded portfolio math and customizable alerts', script: 'verify-calendar-portfolio-alerts.mjs', pure: true },
+  { group: 3, kind: 'fixture', fast: true, name: 'portfolio-activity-postgres',
+    label: 'Private ledger and holding atomicity in disposable Postgres', script: 'verify-portfolio-activity-postgres.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'market-research-expansion',
     label: 'Exact SEC series holdings, FINRA rankings, factor maps, licensed chart discovery and bounded archive comparisons', script: 'verify-market-research-expansion.mjs', pure: true },
   { group: 3, kind: 'fixture', fast: true, name: 'charting-and-comparison',
@@ -332,6 +340,8 @@ for (const c of CHECKS.filter(want)) {
   const tail = r.out.split('\n').filter((l) => l.trim() && !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).pop() || '';
   results.push({ ...c, code: r.code, ms: r.ms, tail: tail.trim().slice(0, 90) });
   console.log(`  ${r.code === 0 ? 'PASS' : 'FAIL'}  ${c.label}  (${(r.ms / 1000).toFixed(0)}s)  ${tail.trim().slice(0, 70)}`);
+  // Always surface actual production archive coverage, even if the query/code test passes.
+  for (const line of r.out.split('\n').filter(l => l.startsWith('PRODUCTION COVERAGE '))) console.log(`    ${line}`);
   // A bare pass/fail count hid the failed render assertion in CI. Print bounded named failures,
   // not entire subprocess output (which may contain unrelated operational details).
   if (r.code !== 0) for (const line of r.out.split('\n').filter(l => /^\s*FAIL\s+/.test(l)).slice(0,12)) {
@@ -362,6 +372,7 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
 
 

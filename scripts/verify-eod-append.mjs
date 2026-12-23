@@ -133,7 +133,7 @@ const srcMod = read('../src/lib/market/eod-append.mjs');
 // assertion about behaviour. This counts the vendor calls instead: every one must pass `to: through`.
 // Nested parens (`dayAfter(last)`, `replace(/\./g, '-')`) make a balanced match not worth writing;
 // the argument object always ends at the first `}`, which is enough and cannot be fooled.
-const vendorCalls = [...srcMod.matchAll(/getDailyBars\(([\s\S]*?)\}/g)].map((m) => m[0]);
+const vendorCalls = [...srcMod.matchAll(/(?:getDailyBars|dailyBars)\(([\s\S]*?)\}/g)].map((m) => m[0]);
 ok('the module makes at least one vendor call to bound', vendorCalls.length >= 3, String(vendorCalls.length));
 ok('EVERY vendor call bounds its end date on `through`',
   vendorCalls.every((c) => /to:\s*through/.test(c)),
@@ -233,8 +233,11 @@ ok('the queue only considers tickers that already hold licensed history',
   /where c\.source = \$\{APPEND_SOURCE\}/.test(srcMod));
 ok('the share-class dash retry is present, so punctuation is not read as no coverage',
   /replace\(\/\\\.\/g, '-'\)/.test(srcMod));
-ok('the budget is checked BEFORE the request, not after it',
-  /if \(elapsed\(\) > budgetMs\) break;[\s\S]{0,120}base\.examined \+= 1/.test(srcMod));
+// The former source regex pinned the serial loop. The fast eod-pacing fixture now executes the
+// actual limiter and workers and proves that the budget stops requests (including a retry).
+ok('the append pass wires its deadline into the common limiter and workers',
+  srcMod.includes('pacedAppendRequest(getDailyBars,') && srcMod.includes('runAppendWorkers(todo,')
+  && srcMod.includes('through, write, dailyBars') && srcMod.includes('}, { deadline });'));
 
 // ── 5. ONE IMPLEMENTATION, TWO DOORS ──────────────────────────────────────
 section('5. the script and the cron run the same code');
@@ -320,3 +323,4 @@ if (LIVE) {
 console.log(`\n${pass} passed, ${fails.length} failed${MUTATE ? `   [mutation: ${MUTATE}]` : ''}`);
 for (const f of fails) console.log(`  FAIL  ${f}`);
 process.exit(fails.length ? 1 : 0);
+

@@ -1,6 +1,7 @@
 'use client';
 import { UserProfile } from '@clerk/nextjs';
 import { C, BrandStyles, Logo, Footer, useTheme } from '../../lib/cp-shared';
+import WatchlistPriceAlerts from '../../components/WatchlistPriceAlerts';
 import AccountBilling from '../../components/AccountBilling';
 import { clerkAppearance } from '../../lib/clerk-appearance.mjs';
 
@@ -43,6 +44,7 @@ export default function AccountPage() {
         <AccountBilling />
       </div>
 
+      <div style={{maxWidth:880,margin:"0 auto",padding:"16px 24px 0"}}><WatchlistPriceAlerts defaultOpen/></div>
       {/* CLERK USER PROFILE */}
       <div style={{ maxWidth: 880, margin: "0 auto", padding: "16px 24px 48px" }}>
         {/* ⚠️ KEYED ON THE THEME. Clerk memoises heavily off its appearance prop; remounting on a
@@ -54,3 +56,4 @@ export default function AccountPage() {
     </div>
   );
 }
+
