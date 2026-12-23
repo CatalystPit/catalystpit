@@ -9,6 +9,7 @@ import { INSIDER_PAGE_ENOUGH } from '../../../lib/ticker-insiders.mjs';
 import { tickerTitleMeta, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
+import StockAnswers from './StockAnswers';
 import { tickerEventLinks } from '../../../lib/seo/catalyst-evidence.mjs';
 import { tickerEditorialLinks } from '../../../lib/seo/editorial-links.mjs';
 
@@ -280,7 +281,7 @@ export default async function Page({ params }) {
       {ld ? (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       ) : null}
-      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} eventLinks={tickerEventLinks(view)} editorialLinks={tickerEditorialLinks(sym)} />
+      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} eventLinks={tickerEventLinks(view)} editorialLinks={tickerEditorialLinks(sym)} answerSection={<StockAnswers view={view} />} />
     </>
   );
 }

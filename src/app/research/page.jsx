@@ -29,6 +29,7 @@ export default function FormGuide() {
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
         <section aria-labelledby="latest-filing-research">
           <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
+          <p><a style={link} href="/research/market-intelligence">Market-wide disclosure statistics and insider buying report</a> · <a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a></p>
           <p><a style={link} href="/catalysts">Market-wide SEC filing dossiers</a> · <a style={link} href="/research/editorial-standards">Research standards and corrections</a></p>
           <FilingStoryList />
           <p style={{ fontSize: 14 }}><a href="/research/feed.xml" style={link}>Subscribe to Catalyst Pit research via RSS</a></p>
@@ -76,5 +77,3 @@ export default function FormGuide() {
     <Footer />
   </>;
 }
-
-

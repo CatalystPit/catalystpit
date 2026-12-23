@@ -63,6 +63,8 @@ export const ROOM_SUMMARY = {
   '/research/screens/high-return-on-equity': 'Filed return on equity of at least 20%.',
   '/research/screens/profitable-and-growing': 'Profitable companies with filed revenue growth of at least 10%.',
   '/catalysts': 'Market-wide SEC material filing dossiers, dated evidence, item codes and same-issuer context. Cite the exact filing and original SEC document; not price causation.',
+  '/research/market-intelligence': 'Original market-wide SEC material filing counts by item and complete UTC windows, downloadable CSV and guest-visible Form 4 activity. Cite the dates and underlying SEC filings.',
+  '/research/catalyst-monitor': 'Newest market-wide verified material SEC filings and ranked published cross-source evidence; reporting dates, source documents and evidence gaps, not price causation.',
   '/research/editorial-standards': 'Organizational byline, data-driven dossier boundaries, source evidence, dates and corrections.',
   '/research': 'Dated original filing studies, calculations, primary evidence and Form 4 guide.',
   ...Object.fromEntries(FILING_STORIES.map(story => [storyPath(story), story.description])),
@@ -293,7 +295,3 @@ export function llmsFullTxt({ counts = {}, generatedAt = null } = {}) {
   if (generatedAt) parts.push(`---\n\nThis directory was assembled ${generatedAt}. It describes the\nsite's structure; see each page for the date of the data on it.`);
   return `${parts.join('\n\n')}\n`;
 }
-
-
-
-
