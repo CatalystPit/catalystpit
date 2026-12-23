@@ -135,6 +135,14 @@ function coverageDescription(view, identity) {
   }
   const subject = datedClose ? priceLabel(view) : categories.length ? researchLabel(view) : priceLabel(view);
   const head = identity + ' ' + subject.toLowerCase() + ': ';
+  // Offer a specific, dated answer when it fits beside genuine differentiated evidence.
+  // Use the same public completed-session view as the visible price: never a signed-in quote.
+  if (datedClose && /^\d{4}-\d{2}-\d{2}$/.test(String(view.market.asOf)) && view.market.lastClose > 0) {
+    const price = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:view.market.lastClose<1?4:2}).format(view.market.lastClose);
+    const close = 'last close '+price+' ('+view.market.asOf+')';
+    const evidence = categories[0]?.[1];
+    if (items[0]?.startsWith('last close') && (head + oxford([close,...(evidence?[evidence]:[])]) + '.').length <= DESC_MAX) items[0]=close;
+  }
   const kept = [];
   for (const item of items) {
     if ((head + oxford([...kept, item]) + '.').length <= DESC_MAX) kept.push(item);
