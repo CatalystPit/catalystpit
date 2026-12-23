@@ -1,4 +1,5 @@
 import { INDEXABLE_ROUTES, canonical, SITE_NAME } from './seo.js';
+import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 
 // A MARKDOWN DIRECTORY OF THIS SITE FOR AI AGENTS — /llms.txt and /llms-full.txt.
 //
@@ -61,8 +62,9 @@ export const ROOM_SUMMARY = {
   '/research/screens/material-8k': 'Companies that recently filed a material current report (Form 8-K) with the SEC, as a screenable list with price and volume alongside.',
   '/research/screens/high-return-on-equity': 'Companies reporting a return on equity of at least 20%, from filed fundamentals.',
   '/research/screens/profitable-and-growing': 'Companies that are both profitable and growing revenue by at least 10%, from filed fundamentals.',
-  '/research': 'Index of Catalyst Pit research: published screens, the Form 4 guide and dated research notes.',
-  '/pricing': 'Subscription plans and what each tier includes, including which market data freshness and which Pro-gated datasets each one reaches.',
+  '/research': 'Catalyst Pit original, dated filing research with direct evidence, source documents, calculations and the SEC Form 4 reading guide.',
+  ...Object.fromEntries(FILING_STORIES.map(story => [storyPath(story), story.description])),
+  '/pricing': 'Access and subscription plans, including differences in market data freshness and advertising.',
   '/research/hershey-trust-share-conversion-december-2026': 'Research note on the Hershey Trust share conversion of December 2026, with the filings it is built from.',
   '/research/berkshire-delta-december-2026': 'Research note on Berkshire Hathaway\'s disclosed Delta position in December 2026, with the Form 4 and 13F filings behind it.',
   '/filings/earnings-8k': 'Companies that filed quarterly results with the SEC in the last 14 days, from Form 8-K Item 2.02 (Results of Operations and Financial Condition), with the period reported, the filing date and a link to the filing on EDGAR. Reports already filed, not an estimated calendar.',
@@ -282,5 +284,6 @@ export function llmsFullTxt({ counts = {}, generatedAt = null } = {}) {
   if (generatedAt) parts.push(`---\n\nThis directory was assembled ${generatedAt}. It describes the\nsite's structure; see each page for the date of the data on it.`);
   return `${parts.join('\n\n')}\n`;
 }
+
 
 

@@ -197,6 +197,8 @@ const CHECKS = [
   // ── 5. SEO AND PUBLIC PAGE INTEGRITY ──────────────────────────────────────────────────────────
   { group: 5, kind: 'live', fast: true, name: 'llms-txt',
     label: 'llms.txt and the sitemap inventory agree', script: 'verify-llms-txt.mjs' },
+  { group: 5, kind: 'fixture', fast: true, name: 'filing-research',
+    label: 'published research arithmetic, sources, canonical URLs, sitemap, AI directory and RSS agree', script: 'verify-filing-research.mjs', pure: true },
   { group: 5, kind: 'live', fast: false, name: 'rooms-ssr',
     label: 'every indexable room server-renders its rows', script: 'verify-rooms-ssr.mjs' },
   { group: 5, kind: 'live', fast: false, name: 'impact',
@@ -372,6 +374,7 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 
 
 

@@ -1,8 +1,9 @@
 import { BrandStyles, Footer, TopNav } from '../../lib/cp-shared';
 import { canonical, pageMeta, SITE_NAME } from '../../lib/seo';
+import { FilingStoryList } from './FilingStory';
 
 const title = 'How to read SEC Form 4 with real insider trading examples';
-const description = 'Learn what P, S and C mean on Form 4. Work through Berkshire’s Delta purchases and Hershey Trust’s conversion to calculate trades without double counting.';
+const description = 'Read original SEC filing analysis on Catalyst Pit, then learn what P, S and C mean on Form 4 using real Berkshire, Delta and Hershey transactions.';
 export const metadata = pageMeta({ title, description, path: '/research', ogType: 'article' });
 const source = 'https://www.sec.gov/files/form4.pdf';
 const schema = {
@@ -26,6 +27,11 @@ export default function FormGuide() {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--cp-green)', letterSpacing: 1 }}>CATALYST PIT RESEARCH · DEC 19, 2026</div>
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
+        <section aria-labelledby="latest-filing-research">
+          <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
+          <FilingStoryList />
+          <p style={{ fontSize: 14 }}><a href="/research/feed.xml" style={link}>Subscribe to Catalyst Pit research via RSS</a></p>
+        </section>
         <p>Can an insider sell 30,000 shares and still end up with nearly two million more common shares? Hershey Trust did. The answer is in the transaction codes and the ownership balances.</p>
         <h2 style={heading}>What do P, S and C mean?</h2>
         <p>Start in Table I for common stock. Column 3 identifies the transaction. The A or D in column 4 tells you whether shares came in or went out. Those letters alone cannot tell you whether anyone paid cash.</p>
@@ -52,3 +58,4 @@ export default function FormGuide() {
     <Footer />
   </>;
 }
+

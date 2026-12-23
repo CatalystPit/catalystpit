@@ -1,4 +1,5 @@
 import { PUBLIC_SCREENS } from './screener-presets.mjs';
+import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 // One definition of the canonical site identity, imported by robots, sitemap, the root layout and
 // every generateMetadata. Having it in one place is what stops the canonical host, the sitemap host
 // and the Open Graph host drifting apart — which is the usual way a site ends up indexed twice.
@@ -72,6 +73,7 @@ export const canonical = (path = '/') => {
 export const INDEXABLE_ROUTES = [
   ...PUBLIC_SCREENS.map(({ slug }) => ({ path: '/research/screens/' + slug, priority: 0.6, changeFrequency: 'daily' })),
   { path: '/research', priority: 0.8, changeFrequency: 'weekly' },
+  ...FILING_STORIES.map(story => ({ path: storyPath(story), priority: 0.7, changeFrequency: 'yearly' })),
   { path: '/pricing', priority: 0.6, changeFrequency: 'monthly' },
   { path: '/research/hershey-trust-share-conversion-december-2026', priority: 0.7, changeFrequency: 'yearly' },
   { path: '/research/berkshire-delta-december-2026', priority: 0.7, changeFrequency: 'yearly' },
@@ -171,5 +173,6 @@ export function pageMeta({ title, description, path, ogType = 'website', robots 
     ...(robots ? { robots } : {}),
   };
 }
+
 
 
