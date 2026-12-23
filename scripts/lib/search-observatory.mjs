@@ -15,6 +15,8 @@ export function pathKind(path){
   const p=path.split('?')[0];
   if(/^\/ticker\/[^/]+\/insiders$/.test(p))return 'ticker-insiders';
   if(/^\/ticker\/[^/]+$/.test(p))return 'ticker';
+  if(p.startsWith('/research/stocks/'))return 'stock-directory';
+  if(p.startsWith('/research/catalyst-topics/'))return 'filing-topic';
   if(p.startsWith('/research/industries/'))return 'industry';
   if(p.startsWith('/research/compare/'))return 'comparison';
   if(p.startsWith('/research'))return 'research';
@@ -90,7 +92,10 @@ export function pageSignals({url,status,headers={},html=''}){
   if(canonical){try{if(new URL(canonical,url).href!==url)issues.push('different-canonical');}catch{issues.push('invalid-canonical');}}
   if(directives.some(d=>/\b(?:noindex|none)\b/i.test(d)))issues.push('noindex');
   const title=html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]??null;
-  return {url,status,canonical,title,issues};
+  const description=metas.find(m=>m.name?.toLowerCase()==='description')?.content??null;
+  const body=html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,'').replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi,'');
+  const headings=[...body.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/gi)].map(m=>unescapeXml(m[1].replace(/<[^>]+>/g,'').trim())).filter(Boolean);
+  return {url,status,canonical,title,description,headings,issues};
 }
 export function parseCsv(csv){
   const rows=[];let row=[],field='',quote=false;
@@ -162,16 +167,25 @@ export function monitoringQueries(tickerUrls){
 }
 
 // Explicit exported engine reports, rather than mistaking an HTTP 200 for indexation.
-export function indexCoverageReport(csv,origin){
+export function indexCoverageReport(csv,origin,{reason:defaultReason=null,sitemapUrls=null,total=null}={}){
   const rows=parseCsv(csv).map(r=>{
     const url=value(r,['url','page','pages','exampleurl','example']);
-    const reason=value(r,['reason','status','indexingstatus','coverage','issuestatus']);
+    const reason=value(r,['reason','status','indexingstatus','coverage','issuestatus'])??defaultReason;
     if(!url||!reason)throw Error('Index coverage export requires URL and reason columns');
     const u=new URL(url);
-    return {url,reason,kind:u.origin===origin?pathKind(u.pathname):'other-property',lastCrawled:value(r,['lastcrawled','lastcrawl','lastcrawl date'])};
+    const rawDate=value(r,['lastcrawled','lastcrawl','lastcrawl date']);
+    // GSC examples can export epoch dates for the displayed N/A (never a crawl).
+    const lastCrawled=!rawDate||/^(?:n\/a|1969-12-31|1970-01-01)$/i.test(rawDate)?null:rawDate;
+    return {url,reason,kind:u.origin===origin?pathKind(u.pathname):'other-property',lastCrawled,
+      inCurrentSitemap:sitemapUrls instanceof Set?sitemapUrls.has(u.href):null};
   });
-  const reasons={};for(const r of rows)reasons[r.reason]=(reasons[r.reason]||0)+1;
-  return {rows,reasons};
+  const unique=[...new Map(rows.map(r=>[r.reason+'|'+r.url,r])).values()];
+  const reasons={},families={};for(const r of unique){
+    reasons[r.reason]=(reasons[r.reason]||0)+1;
+    const group= (families[r.reason]??={})[r.kind]??={examples:0,inCurrentSitemap:0,notInCurrentSitemap:0,inventoryUnavailable:0};
+    group.examples++;group[r.inCurrentSitemap===null?'inventoryUnavailable':r.inCurrentSitemap?'inCurrentSitemap':'notInCurrentSitemap']++;
+  }
+  return {rows:unique,reasons,families,reportedTotal:Number.isInteger(total)&&total>=0?total:null,scope:'exported examples only; current sitemap membership does not prove indexability or rank'};
 }
 // Link export must explicitly list observed hrefs. Unlinked in the export is a candidate,
 // not proof of an orphan (crawl samples and Search Console link exports can omit pages).
@@ -194,4 +208,19 @@ export function freshTickerQueue(xml,origin){
     const u=new URL(unescapeXml(raw));
     return u.origin===origin&&pathKind(u.pathname)==='ticker'?{url:u.href,lastModified:changed}:null;
   }).filter(Boolean).sort((a,b)=>Date.parse(b.lastModified)-Date.parse(a.lastModified)||a.url.localeCompare(b.url));
+}
+
+// Join only measured page-dimensional rows to the existing changed canonical URL inventory.
+// The separate query report remains a separate source: never ascribe a query to a page.
+export function emergingPageQueue(changes,performance,canonicalUrls){
+  const allowed=new Set(canonicalUrls);
+  const measured=new Map();
+  for(const report of performance.filter(p=>p.dimension==='page')){
+    for(const r of report.opportunities){
+      if(!allowed.has(r.term))continue;
+      const row=measured.get(r.term)||{};
+      row[report.source]={impressions:r.impressions,clicks:r.clicks,position:r.position,ctr:r.ctr};measured.set(r.term,row);
+    }
+  }
+  return changes.filter(c=>allowed.has(c.url)).map(c=>({...c,observedPagePerformance:measured.get(c.url)||null}));
 }

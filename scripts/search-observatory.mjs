@@ -1,5 +1,5 @@
 import { readFile,writeFile } from 'node:fs/promises';
-import { sitemapLocations,inventory,stratifiedSample,parseRobots,robotsAllowed,pageSignals,searchOpportunities,aiReport,monitoringQueries,indexCoverageReport,linkCoverage,freshTickerQueue } from './lib/search-observatory.mjs';
+import { sitemapLocations,inventory,stratifiedSample,parseRobots,robotsAllowed,pageSignals,searchOpportunities,aiReport,monitoringQueries,indexCoverageReport,linkCoverage,freshTickerQueue,emergingPageQueue } from './lib/search-observatory.mjs';
 const args=process.argv.slice(2);
 const opt=name=>{const i=args.indexOf('--'+name);return i>=0?args[i+1]:null;};
 const origin=new URL(opt('origin')||'https://www.catalystpit.com').origin;
@@ -42,23 +42,45 @@ for(const source of ['google','bing'])for(const dimension of ['page','query']){
   if(file)performance.push(searchOpportunities(await readFile(file,'utf8'),{source,dimension,origin}));
 }
 const ai=[];
-for(const platform of ['bing-ai','google-ai','chatgpt','gemini','claude','grok','perplexity']){
+for(const platform of ['bing-ai','google-ai','chatgpt','gemini','claude','grok','perplexity','copilot']){
   const file=opt(platform);
   ai.push(file?aiReport(await readFile(file,'utf8'),{platform}):{platform,state:'not-measured'});
 }
 const indexReports=[];
+const currentSitemap=new Set(Object.values(audit.groups).flat());
 for(const engine of ['google','bing']){
   const file=opt(engine+'-index');
-  if(file)indexReports.push({engine,...indexCoverageReport(await readFile(file,'utf8'),origin)});
+  if(file)indexReports.push({engine,...indexCoverageReport(await readFile(file,'utf8'),origin,{sitemapUrls:currentSitemap})});
+}
+// GSC exports each reason as its own CSV with just URL and Last crawled.
+for(const [key,reason] of [['discovered','Discovered - currently not indexed'],['crawled','Crawled - currently not indexed'],['soft-404','Soft 404'],['noindex','Excluded by noindex tag'],['duplicate','Alternate page with proper canonical tag'],['redirect','Page with redirect'],['blocked','Blocked by robots.txt']]){
+  const file=opt('google-'+key);
+  if(file){
+    const n=opt('google-'+key+'-total');
+    indexReports.push({engine:'google',...indexCoverageReport(await readFile(file,'utf8'),origin,{reason,sitemapUrls:currentSitemap,total:n===null?null:Number(n)})});
+  }
+}
+// Separately inspect examples from every observed issue/family, even if no longer submitted.
+// An intentional redirect/noindex on a previously reported URL isn't a current sitemap defect.
+const exclusions=[];
+for(const report of indexReports){
+  const groups={};
+  for(const row of report.rows){if(row.kind!=='other-property')(groups[row.reason+' / '+row.kind]??=[]).push(row.url);}
+  for(const selected of stratifiedSample(groups,sample)){
+    const url=new URL(selected.url);
+    try{exclusions.push({...selected,...pageSignals({url:url.href,...await fetchText(url.href)}),inCurrentSitemap:currentSitemap.has(url.href)});}
+    catch(e){exclusions.push({...selected,issues:['fetch-failed'],error:e.message});}
+  }
 }
 const links=opt('internal-links')?linkCoverage(await readFile(opt('internal-links'),'utf8'),audit.groups,origin):{state:'not-measured'};
 const latest=docs[origin+'/sitemap-catalysts.xml'];
 const recentChanges=latest?freshTickerQueue(latest,origin):[];
+const emerging=emergingPageQueue(recentChanges,performance,currentSitemap);
 const queueAll=monitoringQueries(audit.groups.ticker??[]);
 const queryFile=opt('query-output');
 if(queryFile)await writeFile(queryFile,JSON.stringify(queueAll,null,2)+'\n');
 const publicAudit={files:audit.files,uniqueUrls:audit.uniqueUrls,groups:Object.fromEntries(Object.entries(audit.groups).map(([k,v])=>[k,v.length])),structuralProblems:audit.problems,robotsBlocked:blocked,samples,sampledCount:samples.length,queryUniverse:queueAll.length,queryFamilies:queueAll.length?queueAll[0].queries.length:0};
-const report={observedAt:new Date().toISOString(),origin,coverage:publicAudit,performance,ai,indexReports,links,recentChanges,limitations:['Sitemap discovery is not indexation. Actual index status requires engine reports.','HTTP checks are stratified samples, not a crawl of every page. Same-origin sitemap inventory and robots checks cover every URL.','No search volume/ranking/citation is inferred from a generated query. Search export rows and AI platforms remain distinct.','No page-query relationship is assumed from separate search exports.']};
+const report={observedAt:new Date().toISOString(),origin,coverage:publicAudit,performance,ai,indexReports,exclusions,links,recentChanges,emerging,limitations:['Sitemap discovery is not indexation. Actual index status requires engine reports.','HTTP checks are stratified samples, not a crawl of every page. Same-origin sitemap inventory and robots checks cover every URL.','No search volume/ranking/citation is inferred from a generated query. Search export rows and AI platforms remain distinct.','No page-query relationship is assumed from separate search exports.']};
 if(opt('output'))await writeFile(opt('output'),JSON.stringify(report,null,2)+'\n');
-console.log(JSON.stringify({coverage:publicAudit,indexReports:indexReports.map(r=>({engine:r.engine,count:r.rows.length,reasons:r.reasons})),links:{state:links.state,unlinkedCandidates:links.unlinkedCandidates?.length},recentChangedTickers:recentChanges.length,performance:performance.map(p=>({source:p.source,dimension:p.dimension,rows:p.rows,top:p.opportunities.slice(0,10)})),ai:ai.map(a=>({platform:a.platform,state:a.state,rows:a.rows?.length})),limitations:report.limitations},null,2));
+console.log(JSON.stringify({coverage:publicAudit,indexReports:indexReports.map(r=>({engine:r.engine,count:r.rows.length,reasons:r.reasons,families:r.families,reportedTotal:r.reportedTotal})),links:{state:links.state,unlinkedCandidates:links.unlinkedCandidates?.length},recentChangedTickers:recentChanges.length,performance:performance.map(p=>({source:p.source,dimension:p.dimension,rows:p.rows,top:p.opportunities.slice(0,10)})),ai:ai.map(a=>({platform:a.platform,state:a.state,rows:a.rows?.length})),limitations:report.limitations},null,2));
 if(audit.problems.length||blocked.length||samples.some(s=>s.issues.length))process.exitCode=1;

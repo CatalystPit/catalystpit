@@ -39,3 +39,14 @@ node scripts/growth-ops.mjs --period 2026-12-01/2026-12-21 \
 ```
 
 Omit unavailable exports; the dashboard marks unavailable sources as not measured. The date windows above illustrate syntax, not reported performance. Repeat weekly with comparable periods. Primary targets: higher non-brand clicks, more eligible pages actually indexed, organic returning visitors and real editorial citations. No ranking improvement is claimed before measured results.
+
+
+## Organic recovery follow-up
+
+Google's reason-specific Page indexing exports contain examples, not a full affected URL inventory. Import each Table.csv directly with --google-discovered, --google-crawled, --google-noindex, --google-soft-404, --google-redirect, --google-duplicate or --google-blocked. Supply the corresponding --google-REASON-total only when the authoritative report states it. The operator report deduplicates examples, breaks them down by path family, checks membership of the current deduplicated sitemap, and separately samples those URLs for HTTP status, canonical, noindex, title, description and rendered H1. GSC N/A dates exported as the Unix epoch are treated as unknown. An excluded URL absent from today's sitemap may be an intended redirect/noindex; it is not automatically a new defect. Never infer overall reason proportions from capped examples.
+
+The emerging queue now attaches measured page-dimensional search performance to the actual changed canonical ticker inventory. Separate query exports cannot be joined to pages. No inferred query demand. Existing cross-source evidence board, earnings calendar, market discovery, news and filing-date archives remain the research destinations; on the catalyst monitor, the newest distinct securities are derived from the entire rolling observed filing dataset before limiting displayed entries. No new scheduled job or paid data. No claim of exhaustiveness beyond the ingested catalog.
+
+Ticker snippets and direct server-rendered answers use the existing public completed-session price even when a comparable return is missing (including sub-cent prices); no live quote or assumed daily move. Date-validated FINRA settlement facts and filed EPS/margins expand long-tail coverage when present. Directory navigation remains available when a ticker has no qualifying answer cards.
+
+The item-pair study is original analysis of the same verified material 8-K catalogue, published on /research/data#item-pairs and downloadable at /research/data/item-pairs.csv. Every unordered material code pair contributes once per accession; CIK determines issuer identity. Direct links lead to example filings and all original records. The chart shows relative counts, not correlations or price outcomes. Archive the dated CSV privately for reproducibility. Independent cache lifetimes can yield slightly different rolling snapshots; use each export's actual dates.

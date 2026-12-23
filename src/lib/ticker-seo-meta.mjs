@@ -74,6 +74,12 @@ const TITLE_BUDGET = 62;
 // No ticker allowlist: every named security uses the same coverage rule. Never infer asset class
 // from the spelling of its symbol or legal name; many securities have no verified classification.
 const has = (view, key) => (view?.coverage?.[key] ?? 0) > 0;
+const datedPublicClose = view => {
+  const date=view?.market?.asOf, close=view?.market?.lastClose;
+  return has(view,'market') && typeof date==='string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0,10)===date &&
+    Number.isFinite(close) && close>0;
+};
 const typeLabel = view => {
   const type = (str(view?.identity?.assetType) || '').toUpperCase();
   return type === 'STOCK' ? 'Stock' : type === 'ADRC' ? 'ADR' : type === 'ETF' ? 'ETF' : '';
@@ -97,7 +103,7 @@ function coverageTitle(view, parts) {
   const label = shortIdentityLabel(view);
   if (parts.length) {
     // Price-search intent where a genuine dated public close exists. Preserve distinctive evidence.
-    const hasDatedClose = view?.market?.asOf && Number.isFinite(view.market.lastClose);
+    const hasDatedClose = datedPublicClose(view);
     if (['Stock','ADR'].includes(typeLabel(view)) && hasDatedClose) {
       for (const [, , heading] of parts) {
         const fitted = fitTitle(label + ' ' + priceLabel(view) + ' & ' + heading);
@@ -127,8 +133,8 @@ function coverageDescription(view, identity) {
   const items = categories.map(([, label]) => label);
   if (has(view, 'market')) items.push(has(view, 'performance') ? 'last close and historical performance' : 'last close');
   if (!items.length) return null;
-  const datedClose = ['Stock','ADR'].includes(typeLabel(view)) && view?.market?.asOf && Number.isFinite(view.market.lastClose);
-  if (datedClose && categories.length) {
+  const datedClose = datedPublicClose(view);
+  if (datedClose) {
     const close = items.pop();
     if (close?.startsWith('last close')) items.unshift(close);
     else if (close) items.push(close);
@@ -137,11 +143,14 @@ function coverageDescription(view, identity) {
   const head = identity + ' ' + subject.toLowerCase() + ': ';
   // Offer a specific, dated answer when it fits beside genuine differentiated evidence.
   // Use the same public completed-session view as the visible price: never a signed-in quote.
-  if (datedClose && /^\d{4}-\d{2}-\d{2}$/.test(String(view.market.asOf)) && view.market.lastClose > 0) {
-    const price = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumFractionDigits:view.market.lastClose<1?4:2}).format(view.market.lastClose);
+  if (datedClose) {
+    const price = new Intl.NumberFormat('en-US', {style:'currency', currency:'USD', maximumSignificantDigits:view.market.lastClose<0.01?4:undefined, maximumFractionDigits:view.market.lastClose<1?4:2}).format(view.market.lastClose);
     const close = 'last close '+price+' ('+view.market.asOf+')';
     const evidence = categories[0]?.[1];
-    if (items[0]?.startsWith('last close') && (head + oxford([close,...(evidence?[evidence]:[])]) + '.').length <= DESC_MAX) items[0]=close;
+    if (items[0]?.startsWith('last close') && (head + oxford([close,...(evidence?[evidence]:[])]) + '.').length <= DESC_MAX) {
+      items[0]=close;
+      if (has(view,'performance')) items.push('historical performance');
+    }
   }
   const kept = [];
   for (const item of items) {

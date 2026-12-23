@@ -34,7 +34,10 @@ const blocked={...sample,performance:{...sample.performance,changes:[]}};
 assert(!stockAnswers(blocked).some(x=>x.id==='price-move'));
 assert(!stockAnswers({...sample,market:{...sample.market,asOf:'2026-12-21'}}).some(x=>x.id==='price-move'));
 assert(!stockAnswers({...sample,fundamentals:{ttmAsOf:'2026-09-30',netIncomeTtm:null}}).some(x=>x.id==='financials'));
-assert.equal(stockAnswers({...sample,insiders:null,congress:null,institutions:null,filings:null,fundamentals:null,performance:null}).length,0);
+// A dated public close remains useful when no comparable session or disclosure is available.
+const closeOnly=stockAnswers({...sample,insiders:null,congress:null,institutions:null,filings:null,fundamentals:null,performance:null});
+assert.deepEqual(closeOnly.map(a=>a.id),['last-close']);
+assert.match(closeOnly[0].answer,/\$2.25 on 2026-12-22/);
 const harmful={...sample,filings:{recent:[{...sample.filings.recent[0],eventPath:'javascript:alert(1)',filingUrl:'https://example.com/false'}]}};
 assert(!JSON.stringify(stockAnswers(harmful)).includes('javascript:'));
 assert(!JSON.stringify(stockAnswers(harmful)).includes('example.com'));
