@@ -1,4 +1,4 @@
-import { SITE_URL } from '../../lib/seo';
+import { SITE_URL } from '../../lib/seo.js';
 
 // Next serves this at /robots.txt. There was no robots.txt at all before — every path was crawlable
 // by default, including /api/*, and nothing pointed a crawler at a sitemap.
