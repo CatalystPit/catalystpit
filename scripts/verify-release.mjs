@@ -62,6 +62,8 @@ const CHECKS = [
     cmd: ['npx', 'next', 'build'], env: 'build', needsEnvFile: '.env.build.local' },
   { group: 1, kind: 'live', fast: true, name: 'stale-candles-sql',
     label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
+  { group: 1, kind: 'fixture', fast: true, name: 'stale-candles-workload',
+    label: 'indexed staleness query preserves full results in a partial archive and retains coverage alarm', script: 'verify-stale-candles-workload.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'eod-pacing',
@@ -338,6 +340,8 @@ for (const c of CHECKS.filter(want)) {
   const tail = r.out.split('\n').filter((l) => l.trim() && !/MODULE_TYPELESS|Reparsing|To eliminate|trace-warnings/.test(l)).pop() || '';
   results.push({ ...c, code: r.code, ms: r.ms, tail: tail.trim().slice(0, 90) });
   console.log(`  ${r.code === 0 ? 'PASS' : 'FAIL'}  ${c.label}  (${(r.ms / 1000).toFixed(0)}s)  ${tail.trim().slice(0, 70)}`);
+  // Always surface actual production archive coverage, even if the query/code test passes.
+  for (const line of r.out.split('\n').filter(l => l.startsWith('PRODUCTION COVERAGE '))) console.log(`    ${line}`);
   // A bare pass/fail count hid the failed render assertion in CI. Print bounded named failures,
   // not entire subprocess output (which may contain unrelated operational details).
   if (r.code !== 0) for (const line of r.out.split('\n').filter(l => /^\s*FAIL\s+/.test(l)).slice(0,12)) {

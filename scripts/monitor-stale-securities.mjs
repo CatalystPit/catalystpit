@@ -25,8 +25,9 @@
 // one on the run after the first run flagged it — the alarm silenced by the thing it watches.
 import { neon } from '@neondatabase/serverless';
 import { pickSessionDates } from '../src/lib/market/session-quorum.mjs';
+import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
-import { buildStaleCandlesQuery, staleRowToSignals } from '../src/lib/market/stale-candles.mjs';
+import { buildStaleCandlesQuery, staleRowToSignals, candleArchiveCoverage, candleCoverageNote } from '../src/lib/market/stale-candles.mjs';
 import {
   classifyStaleness, summariseStaleness, STALE_SESSION_LIMIT, STALE_LIQUID_BREAK_AT,
 } from '../src/lib/market/volume-staleness.mjs';
@@ -39,7 +40,7 @@ const LIQUID = 100000;
 // missing a bar, and a monitor whose first run cries wolf is a monitor nobody reads twice.
 const counted = (await s.query(`
   select date::text as date, count(*)::int as n from ticker_daily_candles
-   where source = any(${SRC}) group by date order by date desc limit 30`))
+   where source = any(${SRC}) and date <= '${lastCompletedSession()}'::date group by date order by date desc limit 30`))
   .map((r) => ({ date: r.date, n: Number(r.n) }));
 const [latest] = pickSessionDates(counted, 1);
 const maxDate = counted[0]?.date;
@@ -57,7 +58,9 @@ const allT = (await s.query('select distinct ticker from ticker_daily_candles'))
 const priced = new Set((await s.query(`
   select ticker from ticker_daily_candles where source = any(${SRC}) and date = '${latest}'::date`))
   .map((r) => r.ticker));
-const candidates = allT.filter((t) => !priced.has(t));
+const coverage = candleArchiveCoverage(allT, priced);
+const { candidates } = coverage;
+console.log(candleCoverageNote(coverage, latest));
 
 const rows = candidates.length
   ? await s.query(buildStaleCandlesQuery({ sessionDate: latest, candidates }))
@@ -119,4 +122,6 @@ console.log(`\n  eligible unresolved ${v.unresolvedEligible.length} / alarm at 0
 console.log(`  verdict: ${v.ok ? 'ok' : 'ALARM'} — ${v.note}`);
 console.log(`  (the scheduled copy of this check rides /api/cron/screener and records the`
   + ` 'screener-staleness' heartbeat, which /api/health reads)\n`);
-process.exit(v.ok ? 0 : 1);
+// Both the existing active-security alarm and the archive coverage threshold remain strict.
+// The health workflow reports their result separately from release/code checks.
+process.exit(v.ok && coverage.ok ? 0 : 1);
