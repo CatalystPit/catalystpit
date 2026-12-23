@@ -76,7 +76,7 @@ const TITLE_BUDGET = 62;
 const has = (view, key) => (view?.coverage?.[key] ?? 0) > 0;
 const typeLabel = view => {
   const type = (str(view?.identity?.assetType) || '').toUpperCase();
-  return type === 'STOCK' ? 'Stock' : type === 'ETF' ? 'ETF' : '';
+  return type === 'STOCK' ? 'Stock' : type === 'ADRC' ? 'ADR' : type === 'ETF' ? 'ETF' : '';
 };
 const researchCategories = view => [
   ...present(view),
@@ -98,9 +98,9 @@ function coverageTitle(view, parts) {
   if (parts.length) {
     // Price-search intent where a genuine dated public close exists. Preserve distinctive evidence.
     const hasDatedClose = view?.market?.asOf && Number.isFinite(view.market.lastClose);
-    if (typeLabel(view) === 'Stock' && hasDatedClose) {
+    if (['Stock','ADR'].includes(typeLabel(view)) && hasDatedClose) {
       for (const [, , heading] of parts) {
-        const fitted = fitTitle(label + ' Stock Price & ' + heading);
+        const fitted = fitTitle(label + ' ' + priceLabel(view) + ' & ' + heading);
         if (fitted) return fitted;
       }
     }
@@ -127,7 +127,7 @@ function coverageDescription(view, identity) {
   const items = categories.map(([, label]) => label);
   if (has(view, 'market')) items.push(has(view, 'performance') ? 'last close and historical performance' : 'last close');
   if (!items.length) return null;
-  const datedClose = typeLabel(view) === 'Stock' && view?.market?.asOf && Number.isFinite(view.market.lastClose);
+  const datedClose = ['Stock','ADR'].includes(typeLabel(view)) && view?.market?.asOf && Number.isFinite(view.market.lastClose);
   if (datedClose && categories.length) {
     const close = items.pop();
     if (close?.startsWith('last close')) items.unshift(close);
