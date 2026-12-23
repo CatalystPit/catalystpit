@@ -1,5 +1,6 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
+import { tickerSeoTag } from './seo/event-freshness.mjs';
 import { getTickerBundle as fetchBundle } from './ticker-seo.mjs';
 import { eodCutoffIso } from './entitlement-rules.mjs';
 
@@ -103,7 +104,7 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
 // annual they are subtracted from stayed pre-split (see checkPerShareAgainstEarnings), and both are
 // now withheld rather than restated. v8 entries are valid HTML holding a positive EPS for a company
 // that lost $31M — exactly the shape of entry this list exists to evict.
-export const TICKER_BUNDLE_SHAPE = 'v9';
+export const TICKER_BUNDLE_SHAPE = 'v10';
 
 /**
  * ⚠️ THE CUTOFF IS AN ARGUMENT, WHICH IS TO SAY IT IS PART OF THE CACHE KEY.
@@ -118,11 +119,12 @@ export const TICKER_BUNDLE_SHAPE = 'v9';
  * for this cache is the Free one; a caller that could pass its own tier is a caller that can cache
  * a Pro-fresh page at a public URL.
  */
-const cached = unstable_cache(
+// v10: per-symbol tag membership, so captured events refresh only the affected public bundle.
+const cached = (sym, cutoff) => unstable_cache(
   async (symbol, cutoff) => fetchBundle(symbol, cutoff),
   ['ticker-seo-bundle', TICKER_BUNDLE_SHAPE],
-  { revalidate: 21600, tags: ['ticker-seo-bundle'] },
-);
+  { revalidate: 21600, tags: ['ticker-seo-bundle', tickerSeoTag(sym)] },
+)(sym, cutoff);
 
 /**
  * Bundle for a symbol, or null when we hold nothing or a read failed.

@@ -25,6 +25,8 @@ const EXPECTED = [
   'Sitemap: https://www.catalystpit.com/sitemap-insiders.xml',
   'Sitemap: https://www.catalystpit.com/sitemap-research.xml',
   'Sitemap: https://www.catalystpit.com/sitemap-catalysts.xml',
+  'Sitemap: https://www.catalystpit.com/sitemap-events.xml',
+  'Sitemap: https://www.catalystpit.com/sitemap-news.xml',
   '',
 ].join('\n');
 

@@ -35,7 +35,7 @@ export default function FilingStory({ story }) {
           <a style={link} href="/">Home</a> / <a style={link} href="/research">Research</a>
         </nav>
         <div style={{ fontWeight: 700, fontSize: 13, color: 'var(--cp-green)' }}>
-          CATALYST PIT RESEARCH · <time dateTime={story.published}>{displayDate(story.published)}</time>
+          <a style={link} href="/research/editorial-standards">CATALYST PIT RESEARCH</a> · <time dateTime={story.published}>{displayDate(story.published)}</time>
         </div>
         <h1 style={{ fontSize: 'clamp(29px,5vw,46px)', lineHeight: 1.12, margin: '12px 0 18px', color: 'var(--cp-ink)' }}>{story.title}</h1>
         <p style={{ ...panel, margin: '16px 0' }}>{story.answer}</p>

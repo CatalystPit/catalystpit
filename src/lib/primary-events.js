@@ -375,7 +375,7 @@ export async function dedupeAndInsert(events) {
 // every few seconds inside the invocation brings detection down to the feed's own cadence — seconds
 // for priority feeds — at no extra cost, because a conditional GET on an unchanged feed is a 304
 // with no body.
-export async function runPrimarySources({ only = null, budgetMs = 0, onNew = null } = {}) {
+export async function runPrimarySources({ only = null, budgetMs = 0, onNew = null, onChanged = null } = {}) {
   const t0 = Date.now();
   const pool = only ? FEEDS : activeFeeds();
   const feeds = only ? pool.filter((f) => f.key === only || f.source === only) : pool;
@@ -414,6 +414,7 @@ export async function runPrimarySources({ only = null, budgetMs = 0, onNew = nul
       if (fresh.length) {
         await resolveTickers(fresh);
         ins = await dedupeAndInsert(fresh);
+        if (onChanged) for (const event of fresh) if (event._seq) onChanged(event.tickers || []);
       }
       const n = ins.written;
       folded += ins.folded;

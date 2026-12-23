@@ -76,16 +76,19 @@ export async function GET(request) {
     // protocol warns about and tells an engine nothing.
     let indexnow = null;
     try {
-      const [{ submitUrls, changedTickerUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified, indexableSymbols }] =
+      const [{ submitUrls, changedTickerUrls, changedEventUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified, indexableSymbols }, { recentEventDossiers }] =
         await Promise.all([
           import('../../../../lib/seo/indexnow.mjs'),
           import('../../../../lib/ticker-resolve.server.mjs'),
+          import('../../../../lib/seo/catalyst-event.server.mjs'),
         ]);
       const WINDOW_DAYS = 2;
       const [lastModified, eligibleSymbols] = await Promise.all([
         tickerLastModified({ strict: true }), indexableSymbols({ fallbackToKnown: false }),
       ]);
-      const urls = changedTickerUrls(lastModified, { days: WINDOW_DAYS, eligibleSymbols });
+      // Fresh original disclosures share the existing submission budget; a catalog outage must not suppress ticker submissions.
+      const events = await recentEventDossiers().catch(e=>{ console.error('[indexnow] event catalog unavailable',e?.message); return []; });
+      const urls = [...changedEventUrls(events,{days:WINDOW_DAYS}), ...changedTickerUrls(lastModified, { days: WINDOW_DAYS, eligibleSymbols })];
       const r = await submitUrls(urls, { cap: DAILY_SUBMISSION_CAP });
       const note = indexNowNote(r, { windowDays: WINDOW_DAYS });
       console.log(`[indexnow] ${note}`);

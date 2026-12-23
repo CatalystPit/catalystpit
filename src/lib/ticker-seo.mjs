@@ -342,7 +342,7 @@ export const BUNDLE_SQL = `
     (select coalesce(jsonb_agg(to_jsonb(r)), '[]'::jsonb) from (
         select report_date::text as report_date,
                to_char(filed_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as filed_at,
-               items, filing_url
+               items, filing_url, primary_doc_url, accession, ticker, cik, company, material
           from eightk_filings
          where ticker = any($3::text[])
          order by filed_at desc

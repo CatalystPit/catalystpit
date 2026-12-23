@@ -1,4 +1,5 @@
 import { runPrimarySources, runEnrichment, parkExhausted, adoptClusterWording, applyTrustedFloor, projectHalts, detectedHalts } from '../../../../lib/primary-events';
+import { refreshDiscovery } from '../../../../lib/seo/event-freshness.server.mjs';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
 import { fetchHalts, kvSetHalts, haltKey, mergeDetected } from '../../../../lib/halts.mjs';
 
@@ -97,7 +98,9 @@ export async function GET(request) {
     const budgetMs = params.get('once') ? 0 : Number(params.get('budget') ?? SWEEP_BUDGET_MS);
 
     const enrich = { runs: 0, ready: 0, original: 0, fallback: 0 };
+    const changed = new Set();
     const res = await runPrimarySources({
+      onChanged: symbols => { for (const symbol of symbols) changed.add(symbol); },
       only,
       budgetMs,
       // Scope 'fresh': only rows captured in the last few minutes, so a new event is worded the moment
@@ -111,6 +114,7 @@ export async function GET(request) {
     const parked = await parkExhausted();
     const adopted = await adoptClusterWording();
     const floored = await applyTrustedFloor();
+    refreshDiscovery({tickers:[...changed]});
 
     // ⚠️ HALTS RIDE THIS CRON BECAUSE THERE IS NO ROOM FOR THEIR OWN — see sweepHalts() for why this
     // job is the right host rather than merely a convenient one, and why the subtask keeps its own

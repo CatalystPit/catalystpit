@@ -416,7 +416,7 @@ export default function NewsFeed({ initialData = null }) {
         <TickerSearchCard query={tickerQuery} onQueryChange={setTickerQuery} trending={trendingTickers} bindTicker={bindTicker}/>
         {!loading && reporting.length > 0 && filings.length > 0 && <nav aria-label="News sections" style={{display:'flex',gap:16,flexWrap:'wrap',margin:'2px 0 16px',fontSize:13,fontWeight:600}}>
           <a href="#cp-news-headlines" style={{color:C.green}}>Headlines ({reporting.length})</a>
-          <a href="#cp-news-filings-title" style={{color:C.green}}>SEC filings ({filings.length})</a>
+          <a href="#cp-news-filings-title" style={{color:C.green}}>SEC filings ({filings.length})</a> · <a href="/catalysts" style={{color:C.green}}>Market-wide catalyst research</a>
         </nav>}
         {loadError && <p role="alert" style={{fontSize:13,color:C.red,margin:"8px 0 16px"}}>{articles.length ? "Couldn’t refresh news. Showing the last available headlines." : "News is temporarily unavailable. Try refreshing."}</p>}
         <div className="cp-news-layout">

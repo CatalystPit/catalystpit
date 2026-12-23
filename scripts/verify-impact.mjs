@@ -643,7 +643,7 @@ L('\n=== THE PARTITION IS THE SEC ITEM MAP, NOT A SECOND OPINION ===');
   // ⚠️ READ lib/eightk.js AND REQUIRE AGREEMENT. impact.js cannot import it — eightk opens a
   // database connection and impact.js ships in the client bundle — so the two tables are kept by
   // hand, and a hand-kept pair is how one of them becomes wrong. This is the bind.
-  const ek = fsRead('src/lib/eightk.js');
+  const ek = fsRead('src/lib/eightk-items.mjs');
   const map = ek.slice(ek.indexOf('const ITEM_MAP'), ek.indexOf('export function classifyItems'));
   const rows = [...map.matchAll(/'([^']+)':\s*\{\s*label:\s*'([^']+)',\s*material:\s*(true|false)\s*\}/g)]
     .map((m) => ({ code: m[1], label: m[2], material: m[3] === 'true' }));

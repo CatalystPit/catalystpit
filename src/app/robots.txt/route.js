@@ -41,7 +41,7 @@ export const robotsRules = {
   ],
   // The smaller sitemaps overlap deliberately with the full sitemap. Each
   // subset can be submitted separately to measure its discovery coverage.
-  sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-insiders.xml`, `${SITE_URL}/sitemap-research.xml`, `${SITE_URL}/sitemap-catalysts.xml`],
+  sitemap: [`${SITE_URL}/sitemap.xml`, `${SITE_URL}/sitemap-insiders.xml`, `${SITE_URL}/sitemap-research.xml`, `${SITE_URL}/sitemap-catalysts.xml`, `${SITE_URL}/sitemap-events.xml`, `${SITE_URL}/sitemap-news.xml`],
   host: SITE_URL,
 };
 
