@@ -219,6 +219,7 @@ function indexSection() {
       + 'separate file.'),
     bullet('/sitemap-research.xml', 'A focused index of public filing research, methodology guides, '
       + 'research screens and core research tools. Dated articles use their actual publication dates.'),
+    bullet('/sitemap-catalysts.xml', 'Recently changed eligible ticker research across the full universe, with genuine event dates; updated on a six-hour cache.'),
     bullet('/research/feed.xml', 'RSS for original, dated research with a canonical article URL for each finding. '
       + 'Cite the article and its linked primary evidence; check dates, units and limitations.'),
     bullet('/robots.txt', 'Crawl directives. Everything not disallowed there is allowed, including '

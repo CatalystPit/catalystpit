@@ -22,6 +22,8 @@
 // more. Indexing remains the engine's decision, so the heartbeat note records what was submitted
 // and what the endpoint answered, and never that a page was indexed.
 
+import { recentCatalystRows } from './catalyst-discovery.mjs';
+
 /**
  * The shared endpoint. A submission here is forwarded to every participating engine (Bing, Yandex,
  * Seznam, Naver), which is strictly better than posting to each: one request, and we do not have to
@@ -135,17 +137,9 @@ export async function submitUrls(urls, { fetchImpl = fetch, cap = DAILY_SUBMISSI
  * the day. The default covers yesterday and today, which is what a daily job needs in order not to
  * miss a filing that landed after the previous run.
  */
-export function changedTickerUrls(lastModified, { days = 2, now = Date.now(), pathFor } = {}) {
-  const cutoff = new Date(now - days * 86_400_000).toISOString().slice(0, 10);
-  const out = [];
-  for (const [ticker, date] of (lastModified instanceof Map ? lastModified : new Map())) {
-    if (!date || date < cutoff) continue;
-    out.push(`https://${INDEXNOW_HOST}${pathFor ? pathFor(ticker) : `/ticker/${ticker}`}`);
-  }
-  // Stable order, so a capped run submits the same prefix rather than a random sample, and two runs
-  // on the same data are comparable.
-  out.sort();
-  return out;
+export function changedTickerUrls(lastModified, { days = 2, now = Date.now(), pathFor, eligibleSymbols } = {}) {
+  return recentCatalystRows(lastModified, { days, now, eligibleSymbols })
+    .map(({ symbol, path }) => `https://${INDEXNOW_HOST}${pathFor ? pathFor(symbol) : path}`);
 }
 
 /** One line for the heartbeat: what was sent and what the endpoint said. Never claims indexing. */

@@ -24,6 +24,7 @@ const EXPECTED = [
   'Sitemap: https://www.catalystpit.com/sitemap.xml',
   'Sitemap: https://www.catalystpit.com/sitemap-insiders.xml',
   'Sitemap: https://www.catalystpit.com/sitemap-research.xml',
+  'Sitemap: https://www.catalystpit.com/sitemap-catalysts.xml',
   '',
 ].join('\n');
 
@@ -61,7 +62,7 @@ if (body !== EXPECTED) {
 }
 ok((body.match(/^Disallow: /gm) || []).length === (EXPECTED.match(/^Disallow: /gm) || []).length, 'exact approved Disallow count',
   String((body.match(/^Disallow: /gm) || []).length));
-ok((body.match(/^Sitemap: /gm) || []).length === 3, 'all three Sitemap lines present');
+ok((body.match(/^Sitemap: /gm) || []).length === 4, 'all four Sitemap lines present');
 ok(/^Allow: \/$/m.test(body), 'Allow: / still present');
 ok(!/^Disallow: \/_next/m.test(body), '/_next is NOT disallowed (the renderer needs it)');
 

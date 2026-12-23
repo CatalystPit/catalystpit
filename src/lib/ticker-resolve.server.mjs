@@ -150,7 +150,7 @@ const SITEMAP_SYMBOL = /^[A-Z][A-Z0-9.-]{0,9}$/;
  * A symbol with none of the four gets no lastmod rather than a guess. Four aggregates, in parallel,
  * behind the sitemap's 24-hour revalidate — measured at 4.4s, dominated by the insider one.
  */
-export async function tickerLastModified() {
+export async function tickerLastModified({ strict = false } = {}) {
   const sources = [
     sql`SELECT ticker, max(filing_date)::text AS d FROM insider_trades
          WHERE is_amendment IS NOT TRUE GROUP BY 1`,
@@ -178,6 +178,7 @@ export async function tickerLastModified() {
   } catch (err) {
     // No lastmod is a complete, valid sitemap. A failure here must not cost the file.
     console.error('[ticker-resolve] tickerLastModified failed', err?.message || err);
+    if (strict) throw err;
     return new Map();
   }
   return out;
@@ -214,7 +215,7 @@ export async function tickerLastModified() {
  * ⚠️ ticker_daily_candles IS ABSENT ON PURPOSE. A close exists for 14,422 symbols; counting it would
  * reinstate exactly the set this function exists to exclude.
  */
-export async function indexableSymbols({ limit = 50000 } = {}) {
+export async function indexableSymbols({ limit = 50000, fallbackToKnown = true } = {}) {
   // Named, first — the gate every candidate must pass.
   const named = sql`SELECT ticker FROM security_identity WHERE name IS NOT NULL AND name <> ''`;
   // Then the five research datasets, each asked separately for the same planner reason knownSymbols
@@ -259,6 +260,7 @@ export async function indexableSymbols({ limit = 50000 } = {}) {
     // entirely is a worse outcome than one that is briefly too generous, and the next revalidation
     // gets another go.
     console.error('[ticker-resolve] indexableSymbols failed', err?.message || err);
+    if (!fallbackToKnown) throw err;
     return knownSymbols({ limit });
   }
 }

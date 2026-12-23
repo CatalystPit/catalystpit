@@ -71,44 +71,59 @@ const present = (view) => DATASETS.filter(([k]) => (view?.coverage?.[k] ?? 0) > 
 const BRAND_SUFFIX_LEN = ' · CatalystPit'.length;
 const TITLE_BUDGET = 62;
 
-// Search Console, Dec 23: the ten highest-impression ticker landing pages received
-// 12,517 impressions and zero clicks. Change only this measured cohort, never the
-// indexability gate or the rest of the corpus. Each claim is checked against public coverage.
-const STOCK_RESEARCH_PILOT = new Set(['CMG', 'BABA', 'MELI', 'CATO', 'BH-A', 'CHGG', 'AXXA', 'ABNB', 'SNSC', 'RKLB']);
-const hasFiledResearch = view => (view?.coverage?.fundamentals ?? 0) > 0
-  || (view?.coverage?.shortInterest ?? 0) > 0 || present(view).length > 0;
-const pilotEligible = view => STOCK_RESEARCH_PILOT.has(view?.symbol)
-  && !!companyLabel(view) && (view?.coverage?.market ?? 0) > 0
-  && (hasFiledResearch(view) || (view?.coverage?.performance ?? 0) > 0);
+// No ticker allowlist: every named security uses the same coverage rule. Never infer asset class
+// from the spelling of its symbol or legal name; many securities have no verified classification.
+const has = (view, key) => (view?.coverage?.[key] ?? 0) > 0;
+const typeLabel = view => {
+  const type = (str(view?.identity?.assetType) || '').toUpperCase();
+  return type === 'STOCK' ? 'Stock' : type === 'ETF' ? 'ETF' : '';
+};
+const researchCategories = view => [
+  ...present(view),
+  ...(has(view, 'fundamentals') ? [['fundamentals', 'SEC financials', 'Financials']] : []),
+  ...(has(view, 'shortInterest') ? [['shortInterest', 'reported short interest', 'Short Interest']] : []),
+];
+const researchLabel = view => [typeLabel(view), 'Research'].filter(Boolean).join(' ');
+const priceLabel = view => [typeLabel(view), 'Price'].filter(Boolean).join(' ');
+const overviewLabel = view => [typeLabel(view), 'Overview'].filter(Boolean).join(' ');
 
-function stockResearchTitle(view) {
-  if (!pilotEligible(view)) return null;
+function fitTitle(text) {
+  return text.length <= TITLE_BUDGET
+    ? { text, absolute: text.length + BRAND_SUFFIX_LEN > TITLE_BUDGET } : null;
+}
+
+function coverageTitle(view, parts) {
+  if (!companyLabel(view)) return null;
   const label = shortIdentityLabel(view);
-  const core = label + (hasFiledResearch(view) ? ' Stock Research' : ' Stock Price & Performance');
-  const differentiator = (view?.coverage?.insiders ?? 0) > 0 ? ' & Insider Trades'
-    : (view?.coverage?.fundamentals ?? 0) > 0 ? ' & Financials'
-    : (view?.coverage?.shortInterest ?? 0) > 0 ? ' & Short Interest' : '';
-  const withEvidence = core + differentiator;
-  // Include the research differentiator when it actually fits; keep the established brand and
-  // length handling. A long identity is never cut or replaced with guessed company shorthand.
-  if (withEvidence.length + BRAND_SUFFIX_LEN <= TITLE_BUDGET) return { text: withEvidence, absolute: false };
-  if (withEvidence.length <= TITLE_BUDGET) return { text: withEvidence, absolute: true };
-  if (core.length <= TITLE_BUDGET) return { text: core, absolute: core.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
+  if (parts.length) {
+    const core = label + ' ' + researchLabel(view);
+    // Spend the brand before sacrificing the differentiated evidence. If the core + evidence cannot
+    // fit, the existing evidence-first fallback below keeps a whole category rather than a generic
+    // research title. No ticker is singled out and a news-only stock receives a news title.
+    for (const [, , heading] of parts) {
+      const fitted = fitTitle(core + ' & ' + heading);
+      if (fitted) return fitted;
+    }
+    return null;
+  }
+  if (has(view, 'market')) {
+    const priced = priceLabel(view) + (has(view, 'performance') ? ' & Performance' : '');
+    return fitTitle(label + ' ' + priced) || fitTitle(label + ' ' + priceLabel(view));
+  }
   return null;
 }
 
-function stockResearchDescription(view, identity) {
-  if (!pilotEligible(view)) return null;
-  const items = [(view?.coverage?.performance ?? 0) > 0 ? 'last close and historical performance' : 'last close'];
-  if ((view?.coverage?.fundamentals ?? 0) > 0) items.push('SEC financials');
-  if ((view?.coverage?.shortInterest ?? 0) > 0) items.push('reported short interest');
-  items.push(...present(view).map(([, label]) => label));
-  const head = identity + (hasFiledResearch(view) ? ' stock research: ' : ' stock price history: ');
+function coverageDescription(view, identity) {
+  if (!companyLabel(view)) return null;
+  const categories = researchCategories(view);
+  const items = categories.map(([, label]) => label);
+  if (has(view, 'market')) items.push(has(view, 'performance') ? 'last close and historical performance' : 'last close');
+  if (!items.length) return null;
+  const subject = categories.length ? researchLabel(view) : priceLabel(view);
+  const head = identity + ' ' + subject.toLowerCase() + ': ';
   const kept = [];
   for (const item of items) {
-    const candidate = head + oxford([...kept, item]) + '.';
-    if (candidate.length > DESC_MAX) break;
-    kept.push(item);
+    if ((head + oxford([...kept, item]) + '.').length <= DESC_MAX) kept.push(item);
   }
   return kept.length ? head + oxford(kept) + '.' : null;
 }
@@ -117,14 +132,15 @@ function stockResearchDescription(view, identity) {
 export function tickerTitleMeta(view) {
   const label = identityLabel(view);
   if (!label) return null;
-  const pilot = stockResearchTitle(view);
-  if (pilot) return pilot;
-  const parts = present(view).map(([, , heading]) => heading);
+  const categories = researchCategories(view);
+  const optimized = coverageTitle(view, categories);
+  if (optimized) return optimized;
+  const parts = categories.map(([, , heading]) => heading);
 
   // Nothing of ours to enumerate. Price history is the only thing left to name, and where there is
   // not even that, say what the page is and claim nothing about what is on it.
   if (!parts.length) {
-    const only = (view?.coverage?.market ?? 0) > 0 ? `${label} · Stock Price` : `${label} · Stock Overview`;
+    const only = (view?.coverage?.market ?? 0) > 0 ? `${label} · ${priceLabel(view)}` : `${label} · ${overviewLabel(view)}`;
     // Same rule as the bare fallback below: the brand is what gets dropped when it is the thing
     // pushing a title past what a result renders.
     return { text: only, absolute: only.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
@@ -186,10 +202,10 @@ export function tickerDescription(view) {
   const head = name
     ? `${name} (${exchange ? `${exchange}: ` : ''}${sym})`
     : label;
-  const pilot = stockResearchDescription(view, head);
-  if (pilot) return pilot;
+  const optimized = coverageDescription(view, head);
+  if (optimized) return optimized;
 
-  const have = present(view).map(([, l]) => l);
+  const have = researchCategories(view).map(([, l]) => l);
   // ⚠️ NOT A FIXED SENTENCE. A page with no congressional trades must not advertise congressional
   // trades; with nothing at all, the description stops after the identity rather than promising
   // coverage we cannot show.
