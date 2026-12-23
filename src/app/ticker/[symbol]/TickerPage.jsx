@@ -1995,7 +1995,7 @@ function FilingStory({ symbol }) {
   </a>;
 }
 
-export default function TickerPage({ symbol, ssr = null, insidersPage = false, eventLinks = [], editorialLinks = [] }) {
+export default function TickerPage({ symbol, ssr = null, insidersPage = false, eventLinks = [], editorialLinks = [], answerSection = null }) {
   const fut = resolveFutures(symbol);
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -2016,6 +2016,7 @@ export default function TickerPage({ symbol, ssr = null, insidersPage = false, e
                 the shell is research only a non-JS crawler ever sees. This renders in every state
                 and is the only copy of what it shows. */}
             <TickerResearch symbol={String(symbol).toUpperCase()} ssr={ssr} insidersPage={insidersPage} />
+            {answerSection}
             {/* OUTSIDE the Suspense boundary on purpose: these links do not depend on the ticker's
                 data, so they should be present while it loads and present if it fails. */}
             <ResearchNext symbol={String(symbol).toUpperCase()} />

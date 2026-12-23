@@ -73,6 +73,8 @@ export const canonical = (path = '/') => {
 export const INDEXABLE_ROUTES = [
   ...PUBLIC_SCREENS.map(({ slug }) => ({ path: '/research/screens/' + slug, priority: 0.6, changeFrequency: 'daily' })),
   { path: '/catalysts', priority: 0.8, changeFrequency: 'hourly' },
+  { path: '/research/market-intelligence', priority: 0.8, changeFrequency: 'daily' },
+  { path: '/research/catalyst-monitor', priority: 0.8, changeFrequency: 'hourly' },
   { path: '/research/editorial-standards', priority: 0.5, changeFrequency: 'monthly' },
   { path: '/research', priority: 0.8, changeFrequency: 'weekly' },
   ...FILING_STORIES.map(story => ({ path: storyPath(story), priority: 0.7, changeFrequency: 'yearly' })),
@@ -175,6 +177,3 @@ export function pageMeta({ title, description, path, ogType = 'website', robots 
     ...(robots ? { robots } : {}),
   };
 }
-
-
-

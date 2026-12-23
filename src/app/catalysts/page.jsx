@@ -13,6 +13,7 @@ export default async function CatalystHub() {
     <h1>Stock catalysts: recent material SEC filings</h1>
     <p>Follow disclosures across the entire covered market. Each filing is linked to its original SEC evidence, with reported item codes and prior disclosures where available.</p>
     <p><a style={link} href="/filings/material-8k">Material filing tracker</a> · <a style={link} href="/news">Market news</a> · <a style={link} href="/research">Original research</a> · <a style={link} href="/research/editorial-standards">Methodology and editorial standards</a></p>
+    <p><a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a> · <a style={link} href="/research/market-intelligence">Market-wide disclosure statistics</a></p>
     <h2>Latest filing research</h2>
     <p>{recent.length.toLocaleString('en-US')} qualifying filings in the last seven days. The latest 40 are shown here; every filing is available under its date below.</p>
     <EventList events={recent.slice(0,40)}/>

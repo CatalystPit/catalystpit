@@ -199,6 +199,8 @@ const CHECKS = [
     label: 'llms.txt and the sitemap inventory agree', script: 'verify-llms-txt.mjs' },
   { group: 5, kind: 'fixture', fast: true, name: 'filing-research',
     label: 'published research arithmetic, sources, canonical URLs, sitemap, AI directory and RSS agree', script: 'verify-filing-research.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'market-wide-search-growth',
+    label: 'Universe-wide stock answers, original disclosure statistics, cutoff-safe insider report, evidence and discoverability', script: 'verify-market-wide-search-growth.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'market-wide-catalysts',
     label: '7,000-symbol event dossiers, original news, crosslinks, evidence and targeted refresh', script: 'verify-market-wide-catalysts.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'organic-growth',
@@ -378,11 +380,3 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
-
-
-
-
-
-
-
-

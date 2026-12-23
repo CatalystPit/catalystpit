@@ -1,0 +1,16 @@
+import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
+export default function StockAnswers({view}) {
+  const answers=stockAnswers(view);
+  if(!answers.length) return null;
+  return <section aria-label={view.symbol+' research answers'} style={{padding:'16px',marginTop:14,border:'1px solid var(--cp-border)',borderRadius:8,background:'var(--cp-white)',overflowWrap:'anywhere'}}>
+    <h2 style={{fontSize:19,margin:'0 0 12px'}}>{view.symbol} research: price moves, disclosures and financials</h2>
+    <dl style={{margin:0,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))'}}>
+      {answers.map(a=><div key={a.id} style={{border:'1px solid var(--cp-border)',padding:12,borderRadius:6}}>
+        <dt style={{fontWeight:700,fontSize:15}}>{a.question}</dt><dd style={{margin:'6px 0 0',lineHeight:1.55,fontSize:14}}>{a.answer}
+          {a.links.length>0&&<div style={{marginTop:6,display:'flex',gap:10,flexWrap:'wrap'}}>{a.links.map(l=><a key={l.url} href={l.url} style={{color:'var(--cp-green)',textDecoration:'underline'}}>{l.label}</a>)}</div>}
+        </dd>
+      </div>)}
+    </dl>
+    <p style={{fontSize:13,marginBottom:0}}><a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a></p>
+  </section>;
+}
