@@ -43,6 +43,9 @@ export default function FormGuide() {
             <li><a href="/short-interest" style={link}>Short interest</a> — distinguish reported positions from daily short-sale volume.</li>
             <li><a href="/etfs" style={link}>ETF research</a> — verify coverage and reporting dates.</li>
             <li><a href="/earnings-calendar" style={link}>Earnings calendar</a> — distinguish scheduled events from reported results.</li>
+            <li><a href="/scan" style={link}>Pit Scan: stock market movers and catalysts</a> — examine completed-session moves alongside filed evidence and market news.</li>
+            <li><a href="/screener" style={link}>Free stock screener</a> — compare available technical indicators and filed financial metrics across securities.</li>
+            <li><a href="/fear-greed" style={link}>Fear &amp; Greed Index</a> — review the market-wide reading and its scored components.</li>
           </ul>
           <p style={{ fontSize: 14 }}>For citations, use the canonical article URL, Catalyst Pit as the publisher, the publication date, and the original filing or authority linked in the article. <a href="/sitemap-research.xml" style={link}>Research sitemap</a> · <a href="/llms.txt" style={link}>Machine-readable site directory</a></p>
         </section>

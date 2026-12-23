@@ -8,8 +8,8 @@ export const dynamic = 'force-static';
 const priorityPaths = new Set([
   '/insiders', '/insiders/cluster-buys', '/insiders/ceo-cfo-buying',
   '/politicians', '/institutions', '/consensus', '/etfs', '/short-interest',
-  '/earnings-calendar', '/market-discovery', '/screener', '/heatmap/research',
-  '/dividends',
+  '/earnings-calendar', '/market-discovery', '/screener', '/scan', '/heatmap/research',
+  '/dividends', '/markets', '/fear-greed',
 ]);
 const dates = new Map(FILING_STORIES.map(story => [storyPath(story), story.published]));
 const researchSitemapEntries = () => INDEXABLE_ROUTES

@@ -190,7 +190,9 @@ export default function RootLayout({ children }) {
             @media (max-width: 860px) {
               .cp-rail-only { display: none; }
             }
-            .cp-nav-links  { display: flex; }
+            /* Keep the wordmark left; align the research links beside the controls on wide screens.
+               Safe alignment retains the existing overflow/More behavior while the row is measured. */
+            .cp-nav-links  { display: flex; justify-content: flex-end; justify-content: safe flex-end; }
             .cp-nav-search { display: flex; }
             .cp-nav-burger { display: none; }
             .cp-nav-menu   { display: none; }

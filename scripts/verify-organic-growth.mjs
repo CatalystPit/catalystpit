@@ -12,8 +12,16 @@ for (const [symbol, companyName, exchange] of [
   ['CMG', 'Chipotle Mexican Grill Inc.', 'NYSE'],
   ['BABA', 'Alibaba Group Holding Ltd', 'NYSE'],
   ['MELI', 'MercadoLibre Inc.', 'NASDAQ'],
+  ['CATO', 'The Cato Corporation', 'NYSE'],
+  ['BH-A', 'Biglari Holdings Inc.', 'NYSE'],
+  ['CHGG', 'Chegg, Inc.', 'NYSE'],
+  ['AXXA', 'Exxe Group Inc.', null],
+  ['ABNB', 'Airbnb, Inc.', 'NASDAQ'],
+  ['SNSC', 'SunScout Holding Ltd', 'NYSE'],
+  ['RKLB', 'Rocket Lab Corp', 'NASDAQ'],
 ]) {
-  const view = { symbol, identity: { companyName, exchange }, coverage: { market: 1, performance: 5, fundamentals: 4, insiders: 2, filings: 1 } };
+  // Synthetic coverage exercises formatting for the measured cohort, not claims about live data.
+  const view = { symbol, identity: { companyName, exchange }, coverage: { market: 1, performance: 5, fundamentals: 1, insiders: 2, filings: 1 } };
   const title = tickerTitleMeta(view);
   const desc = tickerDescription(view);
   check(title.text.includes(symbol) && title.text.includes('Stock Research'), symbol + ' truthful stock research title');
@@ -22,6 +30,10 @@ for (const [symbol, companyName, exchange] of [
   check(!desc.includes('congressional') && !desc.includes('13F') && !desc.includes('real-time'), symbol + ' no absent sources or live-price promise');
   const sparse = { ...view, coverage: { market: 1 } };
   check(!tickerTitleMeta(sparse).text.includes('Stock Research') && !tickerDescription(sparse).includes('SEC financials'), symbol + ' sparse coverage falls back');
+  const history = { ...view, coverage: { market: 1, performance: 5 } };
+  check(tickerTitleMeta(history).text.includes('Stock Price & Performance') && !tickerDescription(history).includes('SEC financials'), symbol + ' price-only history has a truthful title');
+  const shorts = { ...view, coverage: { market: 1, shortInterest: 1 } };
+  check(tickerDescription(shorts).includes('reported short interest') && !tickerDescription(shorts).includes('SEC financials'), symbol + ' short interest only when present');
 }
 const unchanged = { symbol: 'ZZZ', identity: { companyName: 'Example Inc.', exchange: 'NYSE' }, coverage: { market: 1, insiders: 5 } };
 check(!tickerTitleMeta(unchanged).text.includes('Stock Research'), 'pilot does not rewrite unrelated symbols');
@@ -31,6 +43,9 @@ check(response.headers.get('content-type').includes('application/xml'), 'researc
 check(urls.length > 15 && urls.length < 100 && new Set(urls).size === urls.length, 'focused unique sitemap');
 check(urls.every(url => INDEXABLE_ROUTES.some(({ path }) => canonical(path) === url)), 'research sitemap is a subset of canonical public URLs');
 check(!urls.some(url => /\/(account|watchlist|portfolio|sign-in|admin)(\/|$)/.test(url)), 'no authenticated routes in focused sitemap');
+for (const path of ['/scan', '/screener', '/fear-greed', '/markets']) {
+  check(urls.includes(canonical(path)), path + ' prioritized in public research sitemap');
+}
 for (const story of FILING_STORIES) {
   check(body.includes('<loc>' + canonical(storyPath(story)) + '</loc><lastmod>' + story.published + '</lastmod>'), story.slug + ' real publication date in sitemap');
 }

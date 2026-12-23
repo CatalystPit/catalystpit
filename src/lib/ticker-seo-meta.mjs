@@ -71,23 +71,28 @@ const present = (view) => DATASETS.filter(([k]) => (view?.coverage?.[k] ?? 0) > 
 const BRAND_SUFFIX_LEN = ' · CatalystPit'.length;
 const TITLE_BUDGET = 62;
 
-// Public search snippets for these existing stock pages currently lead with insider trades
-// alone, despite the pages containing broader research. Pilot a truthful stock-research title
-// on just these three public symbols; don't rewrite the entire corpus or imply intraday prices.
-const STOCK_RESEARCH_PILOT = new Set(['CMG', 'BABA', 'MELI']);
+// Search Console, Dec 23: the ten highest-impression ticker landing pages received
+// 12,517 impressions and zero clicks. Change only this measured cohort, never the
+// indexability gate or the rest of the corpus. Each claim is checked against public coverage.
+const STOCK_RESEARCH_PILOT = new Set(['CMG', 'BABA', 'MELI', 'CATO', 'BH-A', 'CHGG', 'AXXA', 'ABNB', 'SNSC', 'RKLB']);
+const hasFiledResearch = view => (view?.coverage?.fundamentals ?? 0) > 0
+  || (view?.coverage?.shortInterest ?? 0) > 0 || present(view).length > 0;
 const pilotEligible = view => STOCK_RESEARCH_PILOT.has(view?.symbol)
   && !!companyLabel(view) && (view?.coverage?.market ?? 0) > 0
-  && ((view?.coverage?.fundamentals ?? 0) > 0 || present(view).length > 0);
+  && (hasFiledResearch(view) || (view?.coverage?.performance ?? 0) > 0);
 
 function stockResearchTitle(view) {
   if (!pilotEligible(view)) return null;
   const label = shortIdentityLabel(view);
-  const core = label + ' Stock Research';
-  const withInsiders = (view?.coverage?.insiders ?? 0) > 0 ? core + ' & Insider Trades' : core;
+  const core = label + (hasFiledResearch(view) ? ' Stock Research' : ' Stock Price & Performance');
+  const differentiator = (view?.coverage?.insiders ?? 0) > 0 ? ' & Insider Trades'
+    : (view?.coverage?.fundamentals ?? 0) > 0 ? ' & Financials'
+    : (view?.coverage?.shortInterest ?? 0) > 0 ? ' & Short Interest' : '';
+  const withEvidence = core + differentiator;
   // Include the research differentiator when it actually fits; keep the established brand and
   // length handling. A long identity is never cut or replaced with guessed company shorthand.
-  if (withInsiders.length + BRAND_SUFFIX_LEN <= TITLE_BUDGET) return { text: withInsiders, absolute: false };
-  if (withInsiders.length <= TITLE_BUDGET) return { text: withInsiders, absolute: true };
+  if (withEvidence.length + BRAND_SUFFIX_LEN <= TITLE_BUDGET) return { text: withEvidence, absolute: false };
+  if (withEvidence.length <= TITLE_BUDGET) return { text: withEvidence, absolute: true };
   if (core.length <= TITLE_BUDGET) return { text: core, absolute: core.length + BRAND_SUFFIX_LEN > TITLE_BUDGET };
   return null;
 }
@@ -96,8 +101,9 @@ function stockResearchDescription(view, identity) {
   if (!pilotEligible(view)) return null;
   const items = [(view?.coverage?.performance ?? 0) > 0 ? 'last close and historical performance' : 'last close'];
   if ((view?.coverage?.fundamentals ?? 0) > 0) items.push('SEC financials');
+  if ((view?.coverage?.shortInterest ?? 0) > 0) items.push('reported short interest');
   items.push(...present(view).map(([, label]) => label));
-  const head = identity + ' stock research: ';
+  const head = identity + (hasFiledResearch(view) ? ' stock research: ' : ' stock price history: ');
   const kept = [];
   for (const item of items) {
     const candidate = head + oxford([...kept, item]) + '.';
