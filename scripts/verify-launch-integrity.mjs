@@ -7,6 +7,7 @@
 // Run: node scripts/verify-launch-integrity.mjs [--mutate=<mode>]
 
 import fs from 'node:fs';
+import { CUSTOM_ALERT_TYPES } from '../src/lib/alerts/custom-alert-rules.mjs';
 
 const L = (s = '') => console.log(s);
 const MUT = (process.argv.find((a) => a.startsWith('--mutate')) || '').split('=')[1]
@@ -31,7 +32,9 @@ function alertTypes() {
     else if (src[i] === ']' && --depth === 0) { end = i + 1; break; }
   }
   // eslint-disable-next-line no-new-func
-  return new Function(`return ${src.slice(open, end)}`)();
+  // The literal now spreads the shared, pure custom alert metadata. Pass that real module
+  // into the isolated evaluator; do not reconstruct or omit custom rules to make the test run.
+  return new Function('CUSTOM_ALERT_TYPES', `return ${src.slice(open, end)}`)(CUSTOM_ALERT_TYPES);
 }
 const ALERT_TYPES = alertTypes();
 const CREATABLE_ALERT_TYPES = ALERT_TYPES.filter((t) => t.creatable !== false);
@@ -209,6 +212,9 @@ L('\n=== NO ALERT IS OFFERED THAT CANNOT FIRE ===');
     ok(`${k} is still offered`, mut('overfilters') ? false : creatableKeys.includes(k));
   }
   ok('the picker is not empty', creatableKeys.length >= 6);
+  ok('all shipped custom alert types are offered exactly once',
+    CUSTOM_ALERT_TYPES.every(t => creatableKeys.filter(k => k === t.key).length === 1)
+    && new Set(ALERT_TYPES.map(t=>t.key)).size === ALERT_TYPES.length);
 
   // The API serves the creatable set, so a stale client cannot repopulate the picker.
   const route = read('../src/app/api/alerts/route.js');
