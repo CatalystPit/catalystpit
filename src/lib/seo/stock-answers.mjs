@@ -9,7 +9,12 @@ const usd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maxim
 const compactUsd = new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:2});
 const num = n => numberFormat.format(n);
 const dollars = n => (Math.abs(n)>=1e6?compactUsd:usd).format(n);
-const day = d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}/.test(d) ? d.slice(0,10) : null;
+const quote = n => new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',maximumFractionDigits:n<1?4:2,...(n<0.01?{maximumSignificantDigits:4}:{})}).format(n);
+const day = d => {
+  if(typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(d))return null;
+  const date=d.slice(0,10), parsed=Date.parse(date);
+  return Number.isFinite(parsed)&&new Date(parsed).toISOString().slice(0,10)===date?date:null;
+};
 const sec = url => typeof url==='string' && /^https:\/\/(www\.)?sec\.gov\//i.test(url) ? url : null;
 const eventLink = x => typeof x?.eventPath==='string' && /^\/catalysts\/\d{10}-\d{2}-\d{6}$/.test(x.eventPath) ? x.eventPath : sec(x?.filingUrl);
 const tickerLabel = (symbol, identity) => identity?.companyName ? identity.companyName + ' (' + symbol + ')' : symbol;
@@ -29,15 +34,19 @@ export function stockAnswers(view) {
   const congressRows=latest(view.congress?.recent,'disclosedDate');
   const change=view.performance?.changes?.find(row=>row.key==='d1'&&finite(row.pct)&&day(row.fromDate));
   const session=day(view.performance?.asOf);
-  if (change && session && session===day(view.market?.asOf) && finite(view.market?.lastClose)) {
+  if (change && session && session===day(view.market?.asOf) && finite(view.market?.lastClose) && view.market.lastClose>0) {
     const direction=change.pct>0?'up':change.pct<0?'down':'unchanged';
     const sameDay=filings.filter(x=>day(x.filedAt)===session);
     const sameInsider=tradeRows.filter(x=>day(x.filedDate)===session);
     const sameCongress=congressRows.filter(x=>day(x.disclosedDate)===session);
     const evidence=facts([sameDay.length?num(sameDay.length)+' SEC Form 8-K filing(s) in the displayed filing history':null,sameInsider.length?num(sameInsider.length)+' displayed Form 4 transaction row(s) filed':null,sameCongress.length?num(sameCongress.length)+' displayed congressional disclosure row(s)':null]);
     add('price-move',direction==='unchanged'?'How did '+symbol+' trade in the latest completed session?':'Why was '+symbol+' '+securityNoun+' '+direction+' in the latest completed session?',
-      name+' closed at '+dollars(view.market.lastClose)+' on '+session+', '+(direction==='unchanged'?'unchanged':direction+' '+pct(Math.abs(change.pct)))+' from '+day(change.fromDate)+'. '+(evidence?'Same-calendar-date evidence in the public research includes '+evidence+'. Filing timing may differ from the trading session. ':'No same-date disclosure is shown in the available recent evidence. ')+'These observations do not establish why the price moved.',
+      name+' closed at '+quote(view.market.lastClose)+' on '+session+', '+(direction==='unchanged'?'unchanged':direction+' '+pct(Math.abs(change.pct)))+' from '+day(change.fromDate)+'. '+(evidence?'Same-calendar-date evidence in the public research includes '+evidence+'. Filing timing may differ from the trading session. ':'No same-date disclosure is shown in the available recent evidence. ')+'These observations do not establish why the price moved.',
       [link(eventLink(sameDay[0]),'Same-date SEC filing'),link('/scan','Compare market moves and evidence')]);
+  }
+  if(!out.some(a=>a.id==='price-move')&&day(view.market?.asOf)&&finite(view.market?.lastClose)&&view.market.lastClose>0) {
+    add('last-close','What was the latest available '+symbol+' closing price?',
+      name+' closed at '+quote(view.market.lastClose)+' on '+day(view.market.asOf)+'. This is a completed-session close, not an intraday quote. A comparable prior-session return is not available in this view.');
   }
   const w=view.insiders?.window;
   if(w && finite(w.trades)&&finite(w.buys)&&finite(w.sells)&&finite(w.windowDays)&&day(w.latestFilingDate)) {
@@ -65,8 +74,14 @@ export function stockAnswers(view) {
     [link(eventLink(earnings),'Read results filing'),link('/earnings-calendar','Earnings calendar')]);
   const fin=view.fundamentals;
   if(fin&&day(fin.ttmAsOf)){
-    const parts=facts([finite(fin.revenueTtm)?'revenue '+dollars(fin.revenueTtm):null,finite(fin.revGrowthTtm)?'reported revenue growth '+pct(fin.revGrowthTtm):null,finite(fin.netIncomeTtm)?'net income '+dollars(fin.netIncomeTtm):null,finite(fin.freeCashFlow)?'free cash flow '+dollars(fin.freeCashFlow):null,finite(fin.netMargin)?'net margin '+pct(fin.netMargin):null]);
+    const parts=facts([finite(fin.revenueTtm)?'revenue '+dollars(fin.revenueTtm):null,finite(fin.revGrowthTtm)?'reported revenue growth '+pct(fin.revGrowthTtm):null,finite(fin.netIncomeTtm)?'net income '+dollars(fin.netIncomeTtm):null,finite(fin.freeCashFlow)?'free cash flow '+dollars(fin.freeCashFlow):null,finite(fin.netMargin)?'net margin '+pct(fin.netMargin):null,finite(fin.grossMargin)?'gross margin '+pct(fin.grossMargin):null,finite(fin.epsDilutedTtm)?'diluted EPS '+dollars(fin.epsDilutedTtm):null]);
     if(parts) add('financials','How are '+symbol+' revenue, earnings and cash flow performing?', 'For the trailing twelve months ending '+day(fin.ttmAsOf)+', '+name+' reported: '+parts+'. These are filed-period facts, not analyst estimates or current-quarter projections.');
+  }
+  const si=view.shortInterest;
+  if(si&&day(si.settlementDate)&&finite(si.shares)&&si.shares>=0) {
+    add('short-interest','What is the reported '+symbol+' short interest?',
+      'For settlement '+day(si.settlementDate)+', available FINRA data reports '+num(si.shares)+' shares short for '+name+(finite(si.daysToCover)&&si.daysToCover>=0?', with '+num(si.daysToCover)+' reported days to cover':'')+'. This is settlement-date short interest, not daily short-sale volume or a real-time measure.',
+      [link('/short-interest','Short-interest research'),link('/research/short-interest-vs-short-sale-volume','Short interest methodology')]);
   }
   if(filings.length){
     const e=filings[0], codes=(e.items||[]).filter(x=>/^\d\.\d{2}$/.test(x));

@@ -67,7 +67,7 @@ export const ROOM_SUMMARY = {
   '/research/catalyst-monitor': 'Verified SEC filings and dated cross-source evidence.',
   '/research/stocks': 'Alphabetical directory of every eligible security and named screener equity.',
   '/research/catalyst-topics': 'Recent material SEC filing research by reported item code.',
-  '/research/data': 'Source-linked material filing CSV, embeddable filing-count chart and historical study.',
+  '/research/data': 'Source-linked material filing CSV, filing-count chart, co-reported SEC 8-K item pairs by accession and CIK, and historical study.',
   '/research/industries': 'Sector and industry directory with stock links and SEC evidence.',
   '/research/compare': 'Compare covered stocks with dated public metrics.',
   '/research/historical-disclosures': '90-day SEC filing timing study and CSV.',
