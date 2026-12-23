@@ -25,6 +25,7 @@ Check Bing Webmaster AI Performance and Google Search Console's available AI rep
 
 ## 7. Visitor retention and dashboard
 Use the existing analytics/newsletter/account providers' aggregate exports, not new analytics instrumentation. Normalize to `period_start,period_end,source,metric,count` with metrics `sessions,users,returningusers,newslettersignups,accountregistrations`. Source and metric labels must match measured attribution; use an explicitly stated total only if the exporter supplies it. Do not add unique users across overlapping channels. Unknown is not zero. If signups cannot be attributed, report the measured unallocated total separately. Existing RSS, newsletter and free watchlist links are visible in the research dataset interface.
+Capture authoritative engine-reported overall totals, inclusion settings, crawl stats or linking-site totals separately in `engine,report,metric,value,unit,period,observed_at` using `--engine-summary`. Do not sum page/query impressions as site totals (a result may contain multiple URLs); preserve rounded dashboard values and their units. Do not confuse aggregate Google crawl statistics with per-request verified hosting logs.
 Generate a private no-network HTML dashboard; optional JSON preserves detailed exports.
 
 ```

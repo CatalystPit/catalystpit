@@ -92,6 +92,14 @@ export function analyticsReport(csv){
     return {start,end,source:r.source,metric:r.metric,count};
   });
 }
+// Engine-reported aggregate metrics are separate from sampled URL exports and
+// verified hosting logs. A metric's source, reporting period and units travel with it.
+export function engineSummary(csv){
+  return parseCsv(csv).map(r=>{
+    if(!r.engine||!r.report||!r.metric||!r.unit||!r.period||r.value==null||!String(r.value).trim())throw Error('Incomplete engine summary observation');
+    return {engine:r.engine,report:r.report,metric:r.metric,value:r.value,unit:r.unit,period:r.period,observedAt:observedDate(r.observedat)};
+  });
+}
 export function referringDomains(csv,origin){
   const seen=new Map();
   for(const r of parseCsv(csv)){
@@ -109,6 +117,7 @@ export function renderOps(report){
   const perf=report.performance??[], bandRows=perf.flatMap(p=>p.bands.map(b=>({...b,source:p.source,dimension:p.dimension,ctr:pct(b.ctr),position:b.position?.toFixed(2)})));
   const opportunities=perf.flatMap(p=>p.opportunities.filter(r=>r.clicks===0&&r.position>0&&r.position<=20).map(r=>({...r,source:p.source,dimension:p.dimension}))).sort((a,b)=>b.impressions-a.impressions);
   return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Catalyst Pit organic acquisition</title><style>body{font:15px system-ui;background:#f4f6f3;color:#182a21;margin:24px}main{max-width:1240px;margin:auto}section{background:white;border:1px solid #d9e2d9;border-radius:8px;margin:20px 0;padding:18px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #e5ece7;padding:8px;overflow-wrap:anywhere}th{background:#edf4ee}h1,h2{color:#24583e}</style><main><h1>Catalyst Pit organic acquisition</h1><p>Report generated '+esc(report.observedAt)+' · '+esc(report.period||'Reporting period not supplied')+' · Baseline: '+esc(report.baselinePeriod)+'. Private, offline report. Search dimensions and sources are not additive. Missing evidence is not zero.</p>'+
+    table('Reported engine totals and controls',report.engineSummary,[['engine','Engine'],['report','Source report'],['metric','Metric'],['value','Value'],['unit','Unit'],['period','Reporting period'],['observedAt','Observed UTC']])+
     table('Search result performance by position',bandRows,[['source','Engine'],['dimension','Dimension'],['band','Position'],['impressions','Impressions'],['clicks','Clicks'],['ctr','CTR'],['position','Weighted position']])+
     table('Observed zero-click opportunities (all reported rows)',opportunities,[['source','Engine'],['dimension','Dimension'],['term','Page or query'],['impressions','Impressions'],['position','Position']])+
     table('Observed page/query associations',report.paired?.flatMap(p=>p.rows.map(r=>({...r,source:p.source,ctr:pct(r.ctr)}))),[['source','Engine'],['query','Query'],['url','Page'],['impressions','Impressions'],['clicks','Clicks'],['ctr','CTR'],['position','Position']])+

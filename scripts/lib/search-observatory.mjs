@@ -141,8 +141,8 @@ export function searchOpportunities(csv,{source,dimension,origin}){
 export function aiReport(csv,{platform}){
   if(!platform)throw Error('Specify actual platform');
   const parsed=parseCsv(csv).map(r=>{
-    const page=value(r,['page','pages','url','pageurl','citedpage']);
-    const query=value(r,['query','queries','groundingquery','groundingqueries']);
+    const page=value(r,['toppages','page','pages','url','pageurl','citedpage']);
+    const query=value(r,['topqueries','query','queries','groundingquery','groundingqueries']);
     const citations=metric(r,['citations','citationcount','totalcitations']);
     const impressions=metric(r,['impressions','totalimpressions']);
     const clicks=metric(r,['clicks','totalclicks']);
