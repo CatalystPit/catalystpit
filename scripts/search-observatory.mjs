@@ -25,7 +25,7 @@ while(queue.length){
   if(Object.keys(docs).length>100)throw Error('Excessive sitemap nesting');
 }
 const audit=inventory(docs,origin);
-const rules=Object.fromEntries(['Googlebot','Bingbot','OAI-SearchBot'].map(a=>[a,parseRobots(robots.html,a)]));
+const rules=Object.fromEntries(['Googlebot','Bingbot','OAI-SearchBot','Claude-SearchBot','PerplexityBot'].map(a=>[a,parseRobots(robots.html,a)]));
 const blocked=[];
 for(const group of Object.values(audit.groups))for(const url of group){
   const u=new URL(url),agents=Object.keys(rules).filter(a=>!robotsAllowed(u.pathname+u.search,rules[a]));

@@ -35,3 +35,13 @@ export async function readHistoricalStudy(){
   const end=new Date().toISOString().slice(0,10)+'T00:00:00.000Z';
   try{return await cachedStudy(end);}catch(e){console.error('[historical disclosure study]',e.message);return null;}
 }
+
+// Use the same cached universe and name authority as industry research.
+export async function readAlphabeticalDirectory(){
+  if(!process.env.DATABASE_URL)return null;
+  try{
+    const {rows,eligible}=await cachedDirectory();
+    const {alphabeticalDirectory}=await import('./growth-assets.mjs');
+    return alphabeticalDirectory(buildDirectory(rows.map(([ticker,name,sector,industry,country,asset_type])=>({ticker,name,sector,industry,country,asset_type})),eligible),eligible);
+  }catch(e){console.error('[alphabetical directory]',e.message);return null;}
+}
