@@ -62,6 +62,8 @@ export const ROOM_SUMMARY = {
   '/research/screens/material-8k': 'Recent material SEC 8-K filings alongside price and volume.',
   '/research/screens/high-return-on-equity': 'Filed return on equity of at least 20%.',
   '/research/screens/profitable-and-growing': 'Profitable companies with filed revenue growth of at least 10%.',
+  '/catalysts': 'Market-wide SEC material filing dossiers, dated evidence, item codes and same-issuer context. Cite the exact filing and original SEC document; not price causation.',
+  '/research/editorial-standards': 'Organizational byline, data-driven dossier boundaries, source evidence, dates and corrections.',
   '/research': 'Dated original filing studies, calculations, primary evidence and Form 4 guide.',
   ...Object.fromEntries(FILING_STORIES.map(story => [storyPath(story), story.description])),
   '/pricing': 'Free research, market-data freshness and ad-free subscription.',
@@ -220,6 +222,8 @@ function indexSection() {
     bullet('/sitemap-research.xml', 'A focused index of public filing research, methodology guides, '
       + 'research screens and core research tools. Dated articles use their actual publication dates.'),
     bullet('/sitemap-catalysts.xml', 'Recently changed eligible ticker research across the full universe, with genuine event dates; updated on a six-hour cache.'),
+    bullet('/sitemap-events.xml', 'Thirty-day discovery index of evidence-rich SEC filing dossiers across all eligible issuers; accession-specific canonical URLs.'),
+    bullet('/sitemap-news.xml', 'Original dated research news articles only, excluding automated dossiers and methodology guides.'),
     bullet('/research/feed.xml', 'RSS for original, dated research with a canonical article URL for each finding. '
       + 'Cite the article and its linked primary evidence; check dates, units and limitations.'),
     bullet('/robots.txt', 'Crawl directives. Everything not disallowed there is allowed, including '

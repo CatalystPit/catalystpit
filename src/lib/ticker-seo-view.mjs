@@ -22,6 +22,7 @@
 //   headline_status, pipeline_status, display_ready, importance, noise taxonomy, conviction and every
 //   other internal score, cusip, cik, accession, internal row ids, table names, vendor identifiers.
 
+import { verifiedFiling } from './seo/catalyst-evidence.mjs';
 import { returnBlocked, BLOCK_COPY } from './price-continuity.mjs';
 // The second such module, and it qualifies on the same terms: importless, no I/O, and it decides
 // whether a figure may be published — so it has to run where the figure is built.
@@ -678,7 +679,8 @@ function filingItem(row) {
   const filingUrl = secUrl(row.filing_url);
   const reportDate = ymd(row.report_date);
   if (!filingUrl && !reportDate) return null;
-  return { reportDate, filedAt: iso(row.filed_at), items: itemCodes(row.items), filingUrl };
+  const event = verifiedFiling(row);
+  return { reportDate, filedAt: iso(row.filed_at), items: itemCodes(row.items), filingUrl, ...(event ? {eventPath:event.path} : {}) };
 }
 
 /**

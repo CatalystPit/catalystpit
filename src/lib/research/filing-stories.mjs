@@ -30,6 +30,7 @@ const published = '2026-12-22';
 
 export const FILING_STORIES = [
   {
+    news: true,
     slug: 'hb-fuller-ams-acquisition-financing-december-2026',
     title: 'H.B. Fuller closes £659 million AMS acquisition: what the debt filing says',
     description: 'FUL completed its AMS purchase on December 22, 2026. Separate the £659 million acquisition price, $600 million incremental loan and management’s synergy target.',
@@ -67,6 +68,7 @@ export const FILING_STORIES = [
     links: [['FUL stock research', '/ticker/FUL'], ['Material SEC 8-K filings', '/filings/material-8k'], ['AAR acquisition financing case', '/research/aar-mro-acquisition-financing-december-2026']],
   },
   {
+    news: true,
     slug: 'aar-mro-acquisition-financing-december-2026',
     title: 'AAR closes 65% MRO Holdings purchase: cash, preferred shares and dilution',
     description: 'AAR’s December 22 Form 8-K separates $2.33 billion estimated cash, $780.8 million of convertible preferred shares and remaining ownership options.',
@@ -177,6 +179,7 @@ export const FILING_STORIES = [
     links: [['Insider trading tracker', '/insiders'], ['Congressional stock trades', '/politicians'], ['Institutional 13F holdings', '/institutions'], ['Cross-source consensus research', '/consensus'], ['BORR filing case study', '/research/borr-insider-buying-december-2026']],
   },
   {
+    news: true,
     slug: 'borr-insider-buying-december-2026',
     title: 'Borr Drilling insider buying: two 500,000-share purchases',
     description: 'Two disclosed Drew Holdings purchases of BORR totaled $4.59 million. Compare the SEC Form 4 ownership balances with the issuer’s precise transaction prices.',
@@ -204,6 +207,7 @@ export const FILING_STORIES = [
     links: [['BORR stock research', '/ticker/BORR'], ['Insider trading tracker', '/insiders'], ['CEO and CFO purchases', '/insiders/ceo-cfo-buying']],
   },
   {
+    news: true,
     slug: 'strategy-mstr-stock-sale-proceeds-december-2026',
     title: 'Strategy (MSTR): where $629.5 million in stock-sale proceeds went',
     description: 'Strategy’s December 21 Form 8-K breaks down $629.5 million in common-stock sale proceeds: STRC repurchases, bitcoin purchases and cash.',
@@ -231,6 +235,7 @@ export const FILING_STORIES = [
     links: [['MSTR stock research', '/ticker/MSTR'], ['Material SEC 8-K filings', '/filings/material-8k'], ['Stock screener', '/screener']],
   },
   {
+    news: true,
     slug: 'capital-one-cars-com-acquisition-december-2026',
     title: 'Capital One’s proposed Cars.com acquisition: $17 per share explained',
     description: 'Read the December 2026 merger filings for the $993 million proposed Cars.com acquisition, tender offer structure, closing conditions and timing.',
@@ -272,10 +277,10 @@ export const FILING_STORIES = [
 export const storyPath = story => '/research/' + story.slug;
 export function storyArticleSchema(story, canonical, siteName) {
   return {
-    '@context': 'https://schema.org', '@type': 'Article',
+    '@context': 'https://schema.org', '@type': story.news === true ? 'NewsArticle' : 'Article',
     headline: story.title, description: story.description, datePublished: story.published,
     mainEntityOfPage: canonical(storyPath(story)),
-    author: { '@type': 'Organization', name: siteName, url: canonical('/') },
+    author: { '@type': 'Organization', name: siteName + ' Research', url: canonical('/research/editorial-standards') },
     publisher: { '@type': 'Organization', name: siteName, url: canonical('/') },
     citation: story.sources.map(([, url]) => url),
   };

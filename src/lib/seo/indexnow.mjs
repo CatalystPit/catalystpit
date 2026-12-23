@@ -142,6 +142,12 @@ export function changedTickerUrls(lastModified, { days = 2, now = Date.now(), pa
     .map(({ symbol, path }) => `https://${INDEXNOW_HOST}${pathFor ? pathFor(symbol) : path}`);
 }
 
+// New, indexable accession-specific pages only; unchanged older dossiers stay in the rolling sitemap.
+export function changedEventUrls(events, { now = Date.now(), days = 2 } = {}) {
+  return events.filter(e=>e.indexable && /^\/catalysts\/\d{10}-\d{2}-\d{6}$/.test(e.path) && Date.parse(e.filedAt)<=now && Date.parse(e.filedAt)>=now-days*86400000)
+    .sort((a,b)=>b.filedAt.localeCompare(a.filedAt)).map(e=>`https://${INDEXNOW_HOST}${e.path}`);
+}
+
 /** One line for the heartbeat: what was sent and what the endpoint said. Never claims indexing. */
 export function indexNowNote(r, { windowDays } = {}) {
   if (!r) return 'no result';

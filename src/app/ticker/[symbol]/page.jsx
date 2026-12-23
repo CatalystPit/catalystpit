@@ -9,6 +9,8 @@ import { INSIDER_PAGE_ENOUGH } from '../../../lib/ticker-insiders.mjs';
 import { tickerTitleMeta, tickerDescription, tickerStructuredData } from '../../../lib/ticker-seo-meta.mjs';
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
+import { tickerEventLinks } from '../../../lib/seo/catalyst-evidence.mjs';
+import { tickerEditorialLinks } from '../../../lib/seo/editorial-links.mjs';
 
 // ── ⚠️ THIS ROUTE SERVED private, no-store ON EVERY ONE OF ~19,750 URLs ─────
 //
@@ -278,7 +280,7 @@ export default async function Page({ params }) {
       {ld ? (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       ) : null}
-      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} />
+      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} eventLinks={tickerEventLinks(view)} editorialLinks={tickerEditorialLinks(sym)} />
     </>
   );
 }

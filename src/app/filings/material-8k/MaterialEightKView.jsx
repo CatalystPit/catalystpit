@@ -75,7 +75,7 @@ export default function MaterialEightKView({ data }) {
 
       <div style={{ maxWidth: 1060, margin: '0 auto', padding: '36px 20px 64px' }}>
         <nav aria-label="Breadcrumb" style={{ fontSize: 11, color: C.muted, marginBottom: 10 }}>
-          <a href="/news" style={{ color: C.green, textDecoration: 'none' }}>Market research</a>
+          <a href="/news" style={{ color: C.green, textDecoration: 'none' }}>Market research</a> · <a href="/catalysts" style={{color:C.green}}>Stock catalyst research</a>
           <span style={{ color: C.hint }}> / </span>
           <span>Material 8-K filings</span>
         </nav>
@@ -245,6 +245,7 @@ export default function MaterialEightKView({ data }) {
                             SEC ↗
                           </a>
                         ) : <span style={{ color: C.dim }}>—</span>}
+                        {f.eventPath && <> · <a href={f.eventPath} style={{color:C.green}}>Filing research</a></>}
                       </td>
                     </tr>
                   ))}

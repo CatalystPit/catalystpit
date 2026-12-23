@@ -3,6 +3,7 @@ import { ingestEightK } from '../../../../lib/eightk';
 import { ingestForm25 } from '../../../../lib/form25';
 import { ingestForm144 } from '../../../../lib/form144.mjs';
 import { ingestSchedule13D } from '../../../../lib/schedule13d.mjs';
+import { refreshDiscovery } from '../../../../lib/seo/event-freshness.server.mjs';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
 
 export const runtime = 'nodejs';
@@ -52,7 +53,9 @@ export async function GET(request) {
   const skipped = [];
 
   try {
-    const res = await ingestEightK();
+    const changed = [];
+    const res = await ingestEightK({ onChanged: row => changed.push(row) });
+    refreshDiscovery({ tickers: changed.map(r=>r.ticker), accessions: changed.filter(r=>r.material).map(r=>r.accession) });
     // ⚠️ SAME CRON, SAME TABLE, SEPARATE FEED. Form 25 is the one SEC current-report form that
     // reaches foreign private issuers, which file 20-F/6-K and can never produce an 8-K catalyst.
     // Failure here must not fail the 8-K ingest that already committed.

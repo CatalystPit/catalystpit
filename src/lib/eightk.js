@@ -12,70 +12,9 @@ export const SEC_HEADERS = { 'User-Agent': 'CatalystPit contact@catalystpit.com'
 const PAGES = 3;                 // getcurrent pages (start 0/100/200) → ~300 recent 8-Ks scanned
 const MAX_NEW = 40;              // cap detail fetches per run (submissions JSON is heavy)
 
-// SEC 8-K item codes → short label + whether it's a material catalyst (the wire's default view).
-// Reference: SEC Form 8-K General Instructions. Unknown codes fall back to "Item X.XX" / routine.
-const ITEM_MAP = {
-  '1.01': { label: 'Material agreement', material: true },
-  '1.02': { label: 'Agreement terminated', material: true },
-  '1.03': { label: 'Bankruptcy', material: true },
-  '1.04': { label: 'Mine safety', material: false },
-  '1.05': { label: 'Cybersecurity incident', material: true },
-  '2.01': { label: 'M&A completed', material: true },
-  '2.02': { label: 'Earnings', material: true },
-  '2.03': { label: 'New debt obligation', material: true },
-  '2.04': { label: 'Debt trigger event', material: true },
-  '2.05': { label: 'Restructuring costs', material: true },
-  '2.06': { label: 'Material impairment', material: true },
-  '3.01': { label: 'Delisting risk', material: true },
-  '3.02': { label: 'Equity dilution', material: true },
-  // SEC titles this "Material Modification to Rights of Security Holders". Measured over 90 days:
-  // 54 filings carry it (2.3%), and promoting it moves the material share 51.4% -> 52.5%.
-  '3.03': { label: 'Security-holder rights', material: true },
-  '4.01': { label: 'Auditor change', material: true },
-  '4.02': { label: 'Financial restatement', material: true },
-  '5.01': { label: 'Change in control', material: true },
-  '5.02': { label: 'Exec / board change', material: true },
-  '5.03': { label: 'Bylaw amendment', material: false },
-  '5.04': { label: 'Trading blackout', material: false },
-  '5.05': { label: 'Ethics code change', material: false },
-  '5.06': { label: 'Shell-status change', material: true },
-  '5.07': { label: 'Shareholder vote', material: false },
-  '5.08': { label: 'Director nominations', material: false },
-  '6.01': { label: 'ABS disclosure', material: false },
-  '6.02': { label: 'ABS servicer change', material: false },
-  '6.03': { label: 'ABS credit enhancement', material: false },
-  '6.04': { label: 'ABS distribution failure', material: false },
-  '6.05': { label: 'ABS securities acted upon', material: false },
-  '7.01': { label: 'Reg FD disclosure', material: false },
-  '8.01': { label: 'Other event', material: false },
-  '9.01': { label: 'Exhibits', material: false },
-  // Form 25 pseudo-codes. Not 8-K items -- these ride the same table so dedupe, ordering and the
-  // evidence path are the ones that already work. See ingestForm25 below.
-  '25-NSE': { label: 'Exchange removal from listing', material: true },
-  '25': { label: 'Withdrawal from listing', material: true },
-};
-
-// "2.02,9.01" (or space/semicolon separated) → { codes, labels, material, primaryLabel }
-export function classifyItems(itemsCsv) {
-  const codes = String(itemsCsv || '').split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
-  const seen = new Set();
-  const detail = [];
-  for (const c of codes) {
-    if (seen.has(c)) continue;
-    seen.add(c);
-    detail.push({ code: c, ...(ITEM_MAP[c] || { label: `Item ${c}`, material: false }) });
-  }
-  const material = detail.some((d) => d.material);
-  // Prefer a material item for the headline label; drop the ubiquitous 9.01 (exhibits) from display.
-  const display = detail.filter((d) => d.code !== '9.01');
-  const primary = display.find((d) => d.material) || display[0] || detail[0] || null;
-  return {
-    codes,
-    labels: (display.length ? display : detail).map((d) => d.label),
-    material,
-    primaryLabel: primary ? primary.label : 'Filing',
-  };
-}
+import { classifyItems } from './eightk-items.mjs';
+import { verifiedFiling } from './seo/catalyst-evidence.mjs';
+export { classifyItems } from './eightk-items.mjs';
 
 let _ensured = false;
 export async function ensureEightkTable() {
@@ -128,7 +67,7 @@ export async function submissionDetail(cik, accession, cache) {
 }
 
 // Ingest the market-wide current 8-K stream. Returns { scanned, inserted }.
-export async function ingestEightK() {
+export async function ingestEightK({ onChanged = null } = {}) {
   await ensureEightkTable();
 
   // 1) Scan the getcurrent 8-K stream (paginated), de-duped by accession.
@@ -224,7 +163,8 @@ export async function ingestEightK() {
         setWhere: sql`${eightkFilings.items} is null or ${eightkFilings.primaryDocUrl} is null
                       or ${eightkFilings.reportDate} is null or ${eightkFilings.company} is null`,
       })
-      .returning({ id: eightkFilings.id, ticker: eightkFilings.ticker });
+      .returning({ id: eightkFilings.id, ticker: eightkFilings.ticker, accession: eightkFilings.accession, material: eightkFilings.material });
+    if (onChanged) for (const r of res) onChanged(r);
     // ⚠️ MEASURED: A REPAIR DOES NOT INFLATE THIS COUNT. Repairing Capital Bancorp reported
     // inserted: 0 while the row went from items null to "8.01" with its document link — so `inserted`
     // still means NEW filings, which is what the heartbeat and the log line claim. The consequence is
@@ -241,7 +181,7 @@ export async function ingestEightK() {
       await markConsensusDirty(res.map((r) => r.ticker).filter(Boolean));
     }
   }
-  const repaired = await repairMissingItems();
+  const repaired = await repairMissingItems({ onChanged });
   return { scanned, inserted, repaired };
 }
 
@@ -265,12 +205,12 @@ export async function ingestEightK() {
  * is never touched here — so a repaired row cannot cross any subscriber's watermark. Same reason a
  * historical backfill of this column is safe.
  */
-export async function repairMissingItems({ limit = 200, days = 45 } = {}) {
+export async function repairMissingItems({ limit = 200, days = 45, onChanged = null } = {}) {
   // ⚠️ primary_doc_url IS LOST BY THE SAME RACE. submissionDetail returns items, reportDate AND
   // primaryDocument from one indexed lookup, so when the accession is not yet listed all three come
   // back null together — the filing is stored with no link to its own document. Repairing items
   // without the link would leave the evidence card pointing at nothing.
-  const stale = await db.select({ accession: eightkFilings.accession, cik: eightkFilings.cik })
+  const stale = await db.select({ accession: eightkFilings.accession, cik: eightkFilings.cik, ticker: eightkFilings.ticker })
     .from(eightkFilings)
     .where(and(
       or(isNull(eightkFilings.items), isNull(eightkFilings.primaryDocUrl)),
@@ -297,6 +237,7 @@ export async function repairMissingItems({ limit = 200, days = 45 } = {}) {
           : {}),
       })
       .where(eq(eightkFilings.accession, row.accession));
+    if (onChanged) onChanged({ accession: row.accession, ticker: row.ticker, material: cls.material });
     fixed++;
   }
   return fixed;
@@ -457,6 +398,7 @@ export async function materialEightKDigest() {
     const filedDate = day(r.filed_at);
     return {
       accession: r.accession,
+      eventPath: verifiedFiling({...r,material:true})?.path ?? null,
       ticker: r.ticker,
       company: r.company ?? null,
       cik: r.cik ?? null,

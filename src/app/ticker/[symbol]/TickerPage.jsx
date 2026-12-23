@@ -1995,7 +1995,7 @@ function FilingStory({ symbol }) {
   </a>;
 }
 
-export default function TickerPage({ symbol, ssr = null, insidersPage = false }) {
+export default function TickerPage({ symbol, ssr = null, insidersPage = false, eventLinks = [], editorialLinks = [] }) {
   const fut = resolveFutures(symbol);
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -2019,6 +2019,11 @@ export default function TickerPage({ symbol, ssr = null, insidersPage = false })
             {/* OUTSIDE the Suspense boundary on purpose: these links do not depend on the ticker's
                 data, so they should be present while it loads and present if it fails. */}
             <ResearchNext symbol={String(symbol).toUpperCase()} />
+            <section aria-label="Related filing research" style={{padding:'12px 16px',background:C.surface,borderRadius:8,marginTop:14}}>
+              <h2 style={{fontSize:16}}>SEC filings and catalyst research</h2>
+              {[...eventLinks,...editorialLinks].map(item=><div key={item.path} style={{margin:'6px 0'}}><a style={{color:C.green}} href={item.path}>{item.title}</a></div>)}
+              <a style={{color:C.green}} href="/catalysts">Market-wide stock catalysts</a> · <a style={{color:C.green}} href="/filings/material-8k">Material SEC filings</a> · <a style={{color:C.green}} href="/research">Original research</a>
+            </section>
           </>
         )}
       </div>

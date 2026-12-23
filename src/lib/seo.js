@@ -72,6 +72,8 @@ export const canonical = (path = '/') => {
 // /dividends is the single best-indexable page we have. It was reachable only by crawling links.
 export const INDEXABLE_ROUTES = [
   ...PUBLIC_SCREENS.map(({ slug }) => ({ path: '/research/screens/' + slug, priority: 0.6, changeFrequency: 'daily' })),
+  { path: '/catalysts', priority: 0.8, changeFrequency: 'hourly' },
+  { path: '/research/editorial-standards', priority: 0.5, changeFrequency: 'monthly' },
   { path: '/research', priority: 0.8, changeFrequency: 'weekly' },
   ...FILING_STORIES.map(story => ({ path: storyPath(story), priority: 0.7, changeFrequency: 'yearly' })),
   { path: '/pricing', priority: 0.6, changeFrequency: 'monthly' },

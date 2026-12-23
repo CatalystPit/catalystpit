@@ -102,7 +102,7 @@ for (const story of FILING_STORIES) {
   check(body.includes('<loc>' + canonical(storyPath(story)) + '</loc><lastmod>' + story.published + '</lastmod>'), story.slug + ' real publication date in sitemap');
 }
 const rob = await robots().text();
-for (const path of ['/sitemap.xml', '/sitemap-insiders.xml', '/sitemap-research.xml', '/sitemap-catalysts.xml']) {
+for (const path of ['/sitemap.xml', '/sitemap-insiders.xml', '/sitemap-research.xml', '/sitemap-catalysts.xml', '/sitemap-events.xml', '/sitemap-news.xml']) {
   check(rob.includes('Sitemap: ' + canonical(path)), path + ' advertised to crawlers');
 }
 for (const path of ['/api/', '/account', '/settings/', '/watchlist', '/portfolio', '/admin', '/sign-in', '/sign-up', '/u/', '/go/']) {

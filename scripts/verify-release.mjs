@@ -199,6 +199,8 @@ const CHECKS = [
     label: 'llms.txt and the sitemap inventory agree', script: 'verify-llms-txt.mjs' },
   { group: 5, kind: 'fixture', fast: true, name: 'filing-research',
     label: 'published research arithmetic, sources, canonical URLs, sitemap, AI directory and RSS agree', script: 'verify-filing-research.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'market-wide-catalysts',
+    label: '7,000-symbol event dossiers, original news, crosslinks, evidence and targeted refresh', script: 'verify-market-wide-catalysts.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'organic-growth',
     label: 'coverage-aware stock metadata, public research sitemap and crawl directives', script: 'verify-organic-growth.mjs', pure: true },
   { group: 5, kind: 'live', fast: false, name: 'rooms-ssr',
