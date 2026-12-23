@@ -8,7 +8,7 @@ const pass=(label)=>{tests++;console.log('ok '+label);};
 const rows=Array.from({length:7000},(_,i)=>({ticker:'Q'+i.toString(36).toUpperCase(),name:'Fixture name '+i,asset_type:'Stock',sector:'Sector '+i%11,industry:'Industry '+i%173}));
 const symbols=rows.map(r=>r.ticker);
 const directory=buildDirectory([...rows,{ticker:'BRK.B',name:'Berkshire Hathaway',asset_type:'Stock',sector:'Finance',industry:'Insurance'},{ticker:'BRK-B',name:'Berkshire Hathaway',asset_type:'Stock',sector:'Finance',industry:'Insurance'},{ticker:'ETF',name:'ETF fund',asset_type:'ETF',sector:'Fund',industry:'Fund'},{ticker:'NEWADR',name:'Foreign operating company',asset_type:'ADRC',sector:'Sector 1',industry:'Industry 1'},{ticker:'NOCLASS',name:'No classification company',asset_type:'Stock',sector:'Unknown',industry:'N/A'},{ticker:'SICBAD',name:'Sector X',asset_type:'Stock',sector:'Sector X',industry:'Industry Y'}],symbols);
-assert.equal(directory.stockCount,7003);assert.equal(directory.classifiedCount,7002);
+assert.equal(directory.stockCount,7003);assert.equal(directory.classifiedCount,7002);assert.deepEqual(directory.unclassifiedStocks.map(s=>s.symbol),['NOCLASS']);
 assert.equal(new Set(directory.cohorts.filter(c=>c.kind==='industry').flatMap(c=>c.stocks.map(s=>s.symbol))).size,7002);
 assert.equal(new Set(directory.cohorts.filter(c=>c.kind==='sector').flatMap(c=>c.stocks.map(s=>s.symbol))).size,7002);
 assert.equal(directoryPaths(directory).length,184);assert.ok(directory.cohorts.some(c=>c.stocks.some(s=>s.symbol==='NEWADR')));assert.equal(directory.cohorts.filter(c=>c.pair).length,173);

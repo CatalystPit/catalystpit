@@ -55,7 +55,8 @@ export function buildDirectory(rows, eligible = []) {
     const pair = c.kind === 'industry' && relevant.length >= 2 ? stockPair(relevant[0].symbol,relevant[1].symbol) : null;
     return {...c,indexable:relevant.length>=2,pair};
   }).sort((a,b)=>a.kind.localeCompare(b.kind)||a.label.localeCompare(b.label));
-  return {stockCount:stocks.size,classifiedCount:[...stocks.values()].filter(s=>s.sector||s.industry).length,cohorts};
+  const unclassifiedStocks=[...stocks.values()].filter(s=>!s.sector&&!s.industry).sort((a,b)=>a.symbol.localeCompare(b.symbol));
+  return {stockCount:stocks.size,classifiedCount:stocks.size-unclassifiedStocks.length,cohorts,unclassifiedStocks};
 }
 export function directoryPaths(directory) {
   return directory.cohorts.filter(c=>c.indexable).map(c=>c.path);
