@@ -30,6 +30,7 @@ export default function FormGuide() {
         <section aria-labelledby="latest-filing-research">
           <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
           <p><a style={link} href="/research/market-intelligence">Market-wide disclosure statistics and insider buying report</a> · <a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a></p>
+          <p><a style={link} href="/research/industries">Sector and industry research</a> · <a style={link} href="/research/compare">Compare stocks</a> · <a style={link} href="/research/historical-disclosures">Historical SEC disclosure study</a></p>
           <p><a style={link} href="/catalysts">Market-wide SEC filing dossiers</a> · <a style={link} href="/research/editorial-standards">Research standards and corrections</a></p>
           <FilingStoryList />
           <p style={{ fontSize: 14 }}><a href="/research/feed.xml" style={link}>Subscribe to Catalyst Pit research via RSS</a></p>
