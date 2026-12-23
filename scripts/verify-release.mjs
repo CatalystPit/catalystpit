@@ -64,6 +64,8 @@ const CHECKS = [
     label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'eod-pacing',
+    label: 'append workers overlap latency without exceeding licensed pacing or deadline', script: 'verify-eod-pacing.mjs', pure: true },
 
   { group: 2, kind: 'fixture', fast: true, name: 'institution-clock',
     label: 'retrospective 13F breadth, licensed reactions and completed-session technicals', script: 'verify-institution-clock.mjs', pure: true },
