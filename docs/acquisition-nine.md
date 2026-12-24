@@ -1,0 +1,20 @@
+# Organic acquisition release — review only
+
+No new vendor, package, paid placement, cron, queue, schema, or data redistribution. All new ticker actions use the existing canonical symbol and guest-safe public view. RSS is fetched only on demand, has a six-hour cache horizon, and is not a new sitemap family. It exports source links and filing dates from existing public Form 8-K and Form 4 records, never prices, private alert subscriptions or raw vendor data. Unknown symbols return 404; an unresolved data source fails closed. Empty feeds explicitly state limited coverage. RSS is not a notification delivery guarantee.
+
+The weekly SVG is a direct projection of the existing market-intelligence report (two completed seven-calendar-day UTC windows), not new metric arithmetic. It shares the cached public catalog and excludes the current partial day. Counts describe only observed verified material filings. No separate fetch or per-ticker image generation at build time.
+
+Free members already have opt-in evidence alerts. The existing shared alert control contained a call to a nonexistent setter after a successful subscription response; use the shared confirmed state instead. Keep current user limits, existing batched worker and identity verification; never opt a user in by default. The worker processes at most 600 distinct subscribed tickers per run and reports overflow. No promise of instantaneous or complete alert delivery. No email/push service added.
+
+Newsletter actions link to the existing free brief with source tags, without adding a tracker, popup or signup demand. Measure actual newsletter referrals and conversions only where instrumentation permits. Apply AdSense's documented data-google-vignette="false" solely to key research downloads, feed links, share controls and conversion actions; keep ad slots and account-tier behavior unchanged. See https://support.google.com/adsense/answer/17016693. Review in preview and verify production after approval; an ad-free preview cannot establish behavior of actual live ads.
+
+The new dated United Bancorp article derives from original SEC filings and the source-linked UBCP transaction history. It describes the same seven reporting owners on two explicitly stated transaction dates, not a trading recommendation or a current quote. The existing research sitemap, newsroom, directory and feed discover story registrations automatically. Daily editorial workflow remains subject to source validation and owner review.
+
+## Measurement and search
+
+Use the existing search observatory and growth-followup report with actual Search Console data. Prioritize observed non-brand high-impression/low-click pages by measured page opportunity, then query intent; never infer page-query attribution from separate exports. Existing ticker titles already represent confirmed public coverage and dated completed prices; avoid blanket rewriting or promising unobserved data. Add RSS discovery on verified ticker pages, retain their canonical and eligibility rules, and expose the useful research assets across all covered securities.
+
+For AI citation analysis distinguish crawler eligibility, retrieved URLs, and actual generated citations. Compare actual non-brand prompt results with direct SEC authority, finance portals and specialist research providers; don't label an untested engine as zero or claim citation/rank improvement. Maintain the frozen panel and record actual outcomes with citations after launch. No new paid rank-tracker.
+
+## Release verification
+Run npm run verify:fast. The acquisition-nine fixture tests thousands of canonical variants, feed XML escaping/dedupe/source validation and private-value exclusion, weekly report windows, and the article arithmetic. Test actual sitemap symbols by passing the exported sitemap XML to scripts/verify-acquisition-nine.mjs. After approved deployment verify real mobile/desktop RSS, alert toggle on a test account, SVG/CSV downloads, newsletter destination, actual production ads, and analytics where available. Preview is not production, and free infrastructure usage may still create normal variable request costs at scale.

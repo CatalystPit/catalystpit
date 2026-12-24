@@ -65,7 +65,7 @@ export default function FilingStory({ story }) {
         <section id="research-tools" style={{ scrollMarginTop: 80 }}>
           <h2 style={{ fontSize: 24, marginTop: 30 }}>Continue your research</h2>
           <ul style={{ paddingLeft: 24 }}>{story.links.map(([label, href]) => <li key={href}><a href={href} style={link}>{label}</a></li>)}</ul>
-          <p><a href="/watchlist" style={link}>Sign in to save stocks to your free watchlist</a> or <a href="/research/feed.xml" style={link}>follow research via RSS</a>.</p>
+          <p><a href="/watchlist" style={link}>Sign in to save stocks to your free watchlist</a> or <a data-google-vignette="false" href="/research/feed.xml" style={link}>follow research via RSS</a>. <a data-google-vignette="false" href="https://newsletter.catalystpit.com/?utm_source=catalystpit&utm_medium=website&utm_campaign=filing_story" style={link}>Get the free market brief</a>.</p>
         </section>
         <aside style={{ borderTop: '1px solid var(--cp-border)', marginTop: 24 }}>
           <h2 style={{ fontSize: 24 }}>More filing research</h2>
@@ -77,3 +77,4 @@ export default function FilingStory({ story }) {
     <Footer />
   </>;
 }
+

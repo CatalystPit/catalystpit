@@ -10,6 +10,7 @@ import { tickerTitleMeta, tickerDescription, tickerStructuredData } from '../../
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
 import StockAnswers from './StockAnswers';
+import { stockFeedPath } from '../../../lib/seo/acquisition-nine.mjs';
 import { tickerEventLinks } from '../../../lib/seo/catalyst-evidence.mjs';
 import { tickerEditorialLinks } from '../../../lib/seo/editorial-links.mjs';
 
@@ -201,11 +202,12 @@ export async function generateMetadata({ params }) {
   // it was just built to fit, and Google truncates away the clause the whole change exists to add.
   // The brand still reaches openGraph and twitter below, which is where a brand impression happens.
   const titleMeta = tickerTitleMeta(view);
-  const title = titleMeta?.text || `${sym} · Stock Price, News, Insider & Congress Trades`;
+  const title = titleMeta?.text || `${sym} Security Research`;
   const description = tickerDescription(view)
-    || `${sym} stock quote, key stats, market news, insider trades, and congressional trades, all on one page.`;
+    || `Free research for ${sym}. Explore the available security information and original SEC source links where reported.`;
   return {
     ...base,
+    alternates: { ...base.alternates, types: { 'application/rss+xml': [{url:canonical(stockFeedPath(sym)),title:sym+' SEC disclosure updates'}] } },
     title: titleMeta?.absolute ? { absolute: title } : title,
     description,
     ...(indexable ? {} : { robots: { index: false, follow: true } }),

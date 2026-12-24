@@ -13,7 +13,7 @@ export default async function Historical(){
   const s=await readHistoricalStudy();
   return <CatalystLayout><h1>{title}</h1><p>How long after a reported event date does a material Form 8-K appear in the filing catalogue? Catalyst Pit Research measures observed filing timing across all covered issuers over three consecutive, complete 30-day UTC windows.</p>
     {s?<section style={panel}><p><strong>{s.filings.toLocaleString('en-US')} verified filings across {s.issuers.toLocaleString('en-US')} distinct SEC issuer CIKs</strong>, {s.from} through {s.to} UTC.</p>
-      <p><a style={link} href={path+'/report.csv'}>Download study data (CSV)</a></p>
+      <p><a style={link} data-google-vignette="false" download href={path+'/report.csv'}>Download study data (CSV)</a></p>
       <div style={{overflowX:'auto'}}><table style={{width:'100%',minWidth:560,borderCollapse:'collapse',fontSize:14}}><thead><tr><th style={cell}>Measure</th>{s.windows.map(w=><th key={w.from} style={cell}>{w.from} – {w.to}</th>)}</tr></thead><tbody>
         {[['Filings','filings'],['Distinct SEC issuers','issuers'],['Distinct stock symbols','symbols'],['Same calendar day','sameDay'],['1–4 calendar days','oneToFour'],['5+ calendar days','fivePlus'],['Median calendar days','median']].map(([label,key])=><tr key={key}><th style={cell} scope="row">{label}</th>{s.windows.map(w=><td key={w.from} style={cell}>{w[key]??'Unavailable'}</td>)}</tr>)}
       </tbody></table></div><h2>Most reported material item categories in each period</h2>

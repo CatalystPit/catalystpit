@@ -20,9 +20,9 @@ export default function ResearchShare({ title, url }) {
   }
   return <div role="group" aria-label="Share this research" style={{ margin: '20px 0', display: 'flex', flexWrap: 'wrap', gap: 8 }}>
     <button type="button" onClick={copy} style={item}>Copy link</button>
-    <a href={targets.x}
+    <a data-google-vignette="false" href={targets.x}
       target="_blank" rel="noopener noreferrer" style={item}>Share on X</a>
-    <a href={targets.facebook}
+    <a data-google-vignette="false" href={targets.facebook}
       target="_blank" rel="noopener noreferrer" style={item}>Share on Facebook</a>
     <span role="status" style={{ overflowWrap: 'anywhere', alignSelf: 'center', fontSize: 14 }}>{status}</span>
   </div>;

@@ -205,6 +205,8 @@ const CHECKS = [
     label: 'Organic discovery recovery, dated quotes, SEC item co-report study and exclusion cohorts', script: 'verify-organic-recovery.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'distribution-assets',
     label: 'Stock-wide public disclosure graphics, weekly buying and issuer activity distribution', script: 'verify-distribution-assets.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'acquisition-nine',
+    label: 'All-stock source-linked disclosure RSS, weekly report and original article', script: 'verify-acquisition-nine.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-followup',
     label: 'All-ticker acquisition queue, measured AI panel and public sharing campaigns', script: 'verify-growth-followup.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-ops',
