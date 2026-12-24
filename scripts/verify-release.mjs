@@ -62,6 +62,8 @@ const CHECKS = [
     cmd: ['npx', 'next', 'build'], env: 'build', needsEnvFile: '.env.build.local' },
   { group: 1, kind: 'live', fast: true, name: 'stale-candles-sql',
     label: 'the shipped staleness SQL parses and executes', script: 'verify-stale-candles-sql.mjs' },
+  { group: 1, kind: 'fixture', fast: true, name: 'ops-recovery',
+    label: 'market-wide successor coverage and insider alert failure recovery', script: 'verify-ops-recovery.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'stale-candles-workload',
     label: 'indexed staleness query preserves full results in a partial archive and retains coverage alarm', script: 'verify-stale-candles-workload.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'seed-failure-classes',

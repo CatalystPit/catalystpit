@@ -27,7 +27,7 @@ import { neon } from '@neondatabase/serverless';
 import { pickSessionDates } from '../src/lib/market/session-quorum.mjs';
 import { lastCompletedSession } from '../src/lib/market/market-session.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../src/lib/licensing/providers.mjs';
-import { buildStaleCandlesQuery, staleRowToSignals, candleArchiveCoverage, candleCoverageNote } from '../src/lib/market/stale-candles.mjs';
+import { buildStaleCandlesQuery, staleRowToSignals, candleArchiveCoverage, candleCoverageNote, missingReviewedSuccessors } from '../src/lib/market/stale-candles.mjs';
 import {
   classifyStaleness, summariseStaleness, STALE_SESSION_LIMIT, STALE_LIQUID_BREAK_AT,
 } from '../src/lib/market/volume-staleness.mjs';
@@ -77,7 +77,7 @@ const classed = rows.map((r) => {
   };
 });
 
-const v = summariseStaleness(classed, { ran: true });
+const v = summariseStaleness(classed, { ran: true, missingSuccessors: missingReviewedSuccessors(latest, priced, classed, new Set(allT)) });
 
 console.log(`\n  latest completed licensed session: ${latest}`
   + (maxDate !== latest ? `  (max(date) is ${maxDate} and does NOT clear quorum)` : '  (= max(date) today)'));

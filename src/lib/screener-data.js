@@ -35,7 +35,7 @@ import { isSicDescription } from './sic-descriptions.mjs';
 import { resolveClassifications, secTickerIndex } from './market/sec-classification.mjs';
 import { sessionVolume } from './market/session-volume.mjs';
 import { classifyStaleness, resolveSessionFacts, summariseStaleness } from './market/volume-staleness.mjs';
-import { buildStaleCandlesQuery, staleRowToSignals } from './market/stale-candles.mjs';
+import { buildStaleCandlesQuery, staleRowToSignals, missingReviewedSuccessors } from './market/stale-candles.mjs';
 import { pickSessionDates } from './market/session-quorum.mjs';
 // ⚠️ YTD, BETA AND HISTORICAL EXTREMES HAVE ONE AUTHORITY — see docs/metric-authority.md. YTD was
 // measured from the first close OF the year, beta paired returns by position, and 'all time' meant
@@ -46,6 +46,7 @@ import { isRenderableTicker } from './security-identity.mjs';
 import { isExchangeTestSymbol } from './ticker-symbol.mjs';
 import { readSecurityIdentity, refreshSecurityIdentity, filerNameMap } from './security-identity';
 import { applyCorporateActions } from './corporate-actions.mjs';
+import { CORPORATE_ACTIONS } from './corporate-actions.mjs';
 // ⚠️ THE ELIGIBILITY AND SIGN RULE IS IMPORTED, NEVER RESTATED. Every ticker page already applied it;
 // this aggregate did not, which is how LONA's $9.9bn warrant exercise came to rank the public default
 // /screener. One rule, one file, two callers.
@@ -1563,6 +1564,15 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // been here to widen the universe — and it is now ALSO what bounds the staleness lookup below.
   const candleTickers = (await db.selectDistinct({ ticker: tickerDailyCandles.ticker }).from(tickerDailyCandles)).map((r) => r.ticker);
   candleTickers.forEach((t) => addTicker(t));
+  // SEC 6-K and the exchange notice can establish identity before the licensed
+  // feed has bars. Add the reviewed successor to the existing screener/seed universe.
+  for (const a of CORPORATE_ACTIONS) if (a.name && a.formerTicker && a.effectiveDate <= (poly?.date ?? lastCompletedSession()) &&
+    (universe.has(a.formerTicker) || universe.has(a.ticker) || poly?.map.has(a.ticker))) {
+    addTicker(a.ticker);
+    nameByT.set(a.ticker, a.name);
+    if (a.assetType) typeByT.set(a.ticker, a.assetType);
+  }
+
 
   // ⚠️ ONE BOUNDED QUERY, AND ONLY FOR THE SECURITIES THAT NEED JUDGING. Securities WITH a current bar
   // need no staleness signal at all, so this covers only those without one — 421 rows on 2026-12-19,
@@ -2103,7 +2113,7 @@ export async function rebuildScreener({ maxCandleTickers = 2500, budgetMs = REBU
   // security is current. Reporting that as a success would put a green clock on the exact run where
   // the product is most likely to be serving stale figures.
   const staleness = summariseStaleness(staleSeen, poly
-    ? { ran: true }
+    ? { ran: true, missingSuccessors: missingReviewedSuccessors(poly.date, poly.map, staleSeen, universe) }
     : { ran: false, reason: 'the licensed EOD read returned no session' });
   if (!staleness.ok) console.log(`[screener] STALE SECURITIES: ${staleness.note}`);
   return {

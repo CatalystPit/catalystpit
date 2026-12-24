@@ -259,7 +259,7 @@ export const STALE_LIQUID_BREAK_AT = 90;
  * @param {Array<{ticker: string, staleness: string, liquid: boolean, eligible: boolean,
  *                gapSessions: number|null}>} rows  one entry per security with no current bar
  */
-export function summariseStaleness(rows, { ran = true, reason = null } = {}) {
+export function summariseStaleness(rows, { ran = true, reason = null, missingSuccessors = [] } = {}) {
   // ⚠️ "NOTHING WAS FOUND" AND "NOTHING WAS LOOKED AT" ARE NOT THE SAME HEARTBEAT, and the first
   // version could not tell them apart. The rebuild only classifies securities when it has a market
   // snapshot; without one it skips the block, `staleSeen` stays empty, and an empty list summarised to
@@ -292,7 +292,8 @@ export function summariseStaleness(rows, { ran = true, reason = null } = {}) {
   const sym = (a) => a.map((r) => r.ticker).join(' ');
   const broken = unresolvedLiquid.length > STALE_LIQUID_BREAK_AT;
   return {
-    ok: unresolvedEligible.length === 0 && !broken,
+    ok: unresolvedEligible.length === 0 && !broken && missingSuccessors.length === 0,
+    missingSuccessors,
     ran: true,
     total: list.length,
     byClass,
@@ -300,11 +301,11 @@ export function summariseStaleness(rows, { ran = true, reason = null } = {}) {
     watching: watching.map((r) => r.ticker),
     unresolvedLiquid: unresolvedLiquid.length,
     broken,
-    note: unresolvedEligible.length
+    note: (missingSuccessors.length ? `verified successor(s) awaiting licensed current bar: ${missingSuccessors.join(' ')} · ` : '') + (unresolvedEligible.length
       ? `${unresolvedEligible.length} tradeable securities with no current bar: ${sym(unresolvedEligible)}`
       : broken
         ? `${unresolvedLiquid.length} liquid securities unresolved (break threshold ${STALE_LIQUID_BREAK_AT})`
         : `${list.length} without a current bar · ${unresolvedLiquid.length} liquid unresolved`
-          + (watching.length ? ` · watching ${sym(watching)}` : ''),
+          + (watching.length ? ` · watching ${sym(watching)}` : '')),
   };
 }

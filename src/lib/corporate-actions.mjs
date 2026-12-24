@@ -156,6 +156,25 @@ export const CORPORATE_ACTIONS = [
       + 'and nothing here deletes them — only the active screener_stocks row is removed, which is the '
       + 'same thing rebuildScreener’s own prune does to any delisted symbol.',
   },
+  {
+    ticker: 'OMSW', action: 'renamed', effectiveDate: '2026-12-08',
+    name: 'Ohmyswift Limited', formerName: 'Ohmyhome Limited', formerTicker: 'OMH',
+    assetType: 'Stock', cusip: 'G6S44B103', formerCusip: 'G6S38M131',
+    evidence: [
+      'https://www.sec.gov/Archives/edgar/data/1944902/000121390026126674/ea031428401ex99-1.htm',
+      'https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-910',
+    ],
+    note: 'Class A ordinary shares began trading as OMSW on December 8, 2026. No predecessor prices are copied.',
+  },
+  {
+    ticker: 'OMH', action: 'retired', effectiveDate: '2026-12-08',
+    successorTicker: 'OMSW', cusip: 'G6S38M131', successorCusip: 'G6S44B103', retire: true,
+    evidence: [
+      'https://www.sec.gov/Archives/edgar/data/1944902/000121390026126674/ea031428401ex99-1.htm',
+      'https://www.nasdaqtrader.com/TraderNews.aspx?id=ECA2026-910',
+    ],
+    note: 'Nasdaq replaced OMH with OMSW; preserve the historical ticker and its original evidence.',
+  },
 ];
 
 /**
@@ -175,6 +194,7 @@ export const CORPORATE_ACTIONS = [
 export function applyCorporateActionsToSymbolList(list) {
   if (!Array.isArray(list) || !list.length) return list;
   const byTicker = new Map(CORPORATE_ACTIONS.map((a) => [a.ticker, a]));
+  const present = new Set(list.map(row => String(row?.ticker || '').toUpperCase()));
   const out = [];
   for (const row of list) {
     const t = String(row?.ticker || '').toUpperCase();
@@ -184,6 +204,10 @@ export function applyCorporateActionsToSymbolList(list) {
     // no longer trades as though a reader could still buy it.
     if (a?.retire) continue;
     out.push(a?.name ? { ...row, ticker: t, name: a.name } : row);
+  }
+  for (const a of CORPORATE_ACTIONS) {
+    if (a.name && a.formerTicker && present.has(a.formerTicker) && !present.has(a.ticker))
+      out.push({ ticker: a.ticker, name: a.name });
   }
   return out;
 }
@@ -216,8 +240,12 @@ export async function applyCorporateActions(db, sql) {
       // All three name surfaces, because all three are read independently: identityOf prefers the
       // master, the Screener reads its own copy, and screener_meta feeds the provenance-gated read.
       const r1 = await db.execute(sql`
-        update security_identity set name = ${a.name}, source = 'corporate_action', updated_at = now()
-         where ticker = ${t} and (name is distinct from ${a.name} or source is distinct from 'corporate_action')`);
+        insert into security_identity (ticker, name, source, updated_at)
+        select ${t}, ${a.name}, 'corporate_action', now()
+        where exists (select 1 from screener_stocks where ticker = ${t})
+           or exists (select 1 from security_identity where ticker = ${t})
+        on conflict (ticker) do update set name = excluded.name, source = excluded.source, updated_at = now()
+        where security_identity.name is distinct from excluded.name or security_identity.source is distinct from excluded.source`);
       const r2 = await db.execute(sql`
         update screener_stocks set company = ${a.name}
          where ticker = ${t} and company is distinct from ${a.name}`);

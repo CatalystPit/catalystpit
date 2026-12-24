@@ -1,3 +1,5 @@
+import { deliveryFailure } from './insider-delivery.mjs';
+
 // A job contains only user and trade IDs. Reload the watchlist and amendments before delivery.
 export function emailJobs(rows, watchers) {
   const byTicker = new Map();
@@ -52,17 +54,23 @@ export async function stagePage({ redis, cursorKey, queue, load, now }) {
 export async function drainQueue({ redis, queue, limit, deliver, timeLeft }) {
   const jobs = await redis('ZRANGE', queue, 0, limit - 1);
   let sent = 0, failed = 0, skipped = 0;
+  const failureCodes = {};
   for (const job of jobs) {
     if (!timeLeft()) break;
     try {
       if (await deliver(JSON.parse(job))) sent++;
       else skipped++;
       await redis('ZREM', queue, job);
-    } catch {
+    } catch (err) {
       failed++;
+      const { code, stop } = deliveryFailure(err);
+      failureCodes[code] = (failureCodes[code] || 0) + 1;
       // Retry behind other recipients, including when the first 300 addresses all fail.
       await redis('ZADD', queue, 'XX', Date.now(), job);
+      // Shared provider or database outage: preserve all pending jobs and stop
+      // wasting identical attempts. The existing cron will retry next run.
+      if (stop) break;
     }
   }
-  return { sent, failed, skipped, pending: await redis('ZCARD', queue), ok: failed === 0 };
+  return { sent, failed, skipped, pending: await redis('ZCARD', queue), ok: failed === 0, failureCodes };
 }
