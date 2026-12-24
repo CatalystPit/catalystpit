@@ -31,6 +31,43 @@ const published = '2026-12-22';
 export const FILING_STORIES = [
   {
     news: true,
+    slug: 'matinas-pipe-financing-december-2026',
+    title: 'Matinas BioPharma $5.5 million financing: common shares, preferred shares and closing conditions',
+    description: 'MTNB proposed $5.5M financing on Dec 23, 2026: two closings, conversion shares and anti-dilution terms.',
+    published: '2026-12-23',
+    answer: 'Matinas BioPharma (MTNB) disclosed an agreement for a proposed $5.5 million private placement. The first tranche comprises approximately $4 million of common stock; the second comprises $1.5 million of convertible preferred stock. Both closings were conditional in the December 23 Form 8-K. The announced gross proceeds are not cash already received, and the preferred conversion shares are not common shares already issued.',
+    table: {
+      caption: 'Financing terms as disclosed on December 23, 2026',
+      headings: ['Measure', 'Disclosed terms', 'Interpretation'],
+      rows: [
+        ['Common stock', '3,322,255 shares at $1.204', 'Approximately $4 million in first-tranche gross proceeds'],
+        ['Preferred stock', '1,500 shares at $1,000 stated value', '$1.5 million in second-tranche gross proceeds'],
+        ['Initial conversion shares', 'Up to 1,245,846 common shares', 'Potential future common shares, not issued common stock'],
+        ['Combined potential common shares', '4,568,101', 'Sum of initial common and potential conversion shares; excludes other instruments'],
+        ['Expected first closing', 'On or before December 31, 2026', 'Subject to closing conditions'],
+        ['Expected second closing', 'January 2027', 'Subject to closing conditions'],
+        ['Existing Series C / warrant price reset', '$5.25 to $1.204', 'Anti-dilution terms, not a separate cash raise'],
+      ],
+    },
+    sections: [
+      { heading: 'Has Matinas already received the $5.5 million?', paragraphs: [
+        'The filing reports an agreement reached December 22 and announced December 23. It describes expected gross proceeds before expenses, with separate expected closing dates. It does not confirm receipt of those proceeds. Later closing disclosures are the relevant evidence of completion.',
+      ] },
+      { heading: 'What is the potential common-share impact?', paragraphs: [
+        'Adding the planned first-tranche common issuance (3,322,255) and the initially convertible amount (1,245,846) yields 4,568,101 potentially issued common shares from these two components. That is a conditional share count, not a dilution percentage. Calculating actual dilution requires a verified pre-transaction share denominator and any other subsequent changes.',
+        'The filing also identifies a reset of the conversion price on existing Series C preferred shares and the exercise price of existing warrants issued in February 2025. That is additional capital-structure context; the reset does not by itself establish that any warrants were exercised.',
+      ] },
+      { heading: 'What should readers verify next?', paragraphs: [
+        'Check subsequent closing notices, the preferred designation and any resale registration before treating the announced shares as outstanding or freely tradable. The CFO transition described in Item 5.02 is also tied to the initial closing. Reporting a financing agreement and actually completing it are separate events.',
+      ] },
+    ],
+    method: 'Read the financing and related securities provisions in the December 23 Form 8-K. The combined potential common share count is a simple sum of the two specifically disclosed components, not the company’s fully diluted share count. No price move, forecast, recommendation or completed financing is inferred.',
+    sources: [['Matinas BioPharma Form 8-K, December 23, 2026', 'https://www.sec.gov/Archives/edgar/data/1582554/000149315226058007/form8-k.htm']],
+    links: [['MTNB stock research', '/ticker/MTNB'], ['Material SEC 8-K filings', '/filings/material-8k'], ['All-market material filing monitor', '/catalysts'], ['Co-reported material disclosure items', '/research/data']],
+  },
+
+  {
+    news: true,
     slug: 'hb-fuller-ams-acquisition-financing-december-2026',
     title: 'H.B. Fuller closes £659 million AMS acquisition: what the debt filing says',
     description: 'FUL completed its AMS purchase on December 22, 2026. Separate the £659 million acquisition price, $600 million incremental loan and management’s synergy target.',

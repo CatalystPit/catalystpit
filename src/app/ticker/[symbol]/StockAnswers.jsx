@@ -1,3 +1,5 @@
+import ResearchShare from '../../research/ResearchShare';
+import { canonical } from '../../../lib/seo';
 import { cohortPath,isResearchEquity } from '../../../lib/seo/universe-research.mjs';
 import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
 export default function StockAnswers({view}) {
@@ -16,6 +18,8 @@ export default function StockAnswers({view}) {
         </dd>
       </div>)}
     </dl>}
+    <ResearchShare title={view.symbol+' research on Catalyst Pit'} url={canonical('/ticker/'+view.symbol)} />
+    <p style={{fontSize:14,lineHeight:1.5,margin:'8px 0'}}><a href="https://newsletter.catalystpit.com/" style={{color:'var(--cp-green)',fontWeight:600}}>Get the free market brief</a> · <a href="/research/feed.xml" style={{color:'var(--cp-green)'}}>Follow original filing research via RSS</a></p>
     <p style={{fontSize:13,marginBottom:0}}>{industryUrl&&<><a href={industryUrl} style={{color:'var(--cp-green)'}}>{industry} stocks</a> · </>}{sectorUrl&&<><a href={sectorUrl} style={{color:'var(--cp-green)'}}>{sector} sector</a> · </>}<a href="/research/stocks" style={{color:'var(--cp-green)'}}>All stocks A–Z</a> · <a href="/research/industries" style={{color:'var(--cp-green)'}}>All stock classifications</a> · <a href="/research/compare" style={{color:'var(--cp-green)'}}>Compare stocks</a> · <a href="/research/historical-disclosures" style={{color:'var(--cp-green)'}}>Historical SEC research</a> · <a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a></p>
   </section>;
 }

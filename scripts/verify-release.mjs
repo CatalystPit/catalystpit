@@ -203,6 +203,8 @@ const CHECKS = [
     label: 'Universe-wide stock answers, original disclosure statistics, cutoff-safe insider report, evidence and discoverability', script: 'verify-market-wide-search-growth.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'organic-recovery',
     label: 'Organic discovery recovery, dated quotes, SEC item co-report study and exclusion cohorts', script: 'verify-organic-recovery.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'growth-followup',
+    label: 'All-ticker acquisition queue, measured AI panel and public sharing campaigns', script: 'verify-growth-followup.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-ops',
     label: 'Universal alphabetical coverage, SEC topic dataset, measured organic acquisition and bot-log reporting', script: 'verify-growth-ops.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'universe-research',
