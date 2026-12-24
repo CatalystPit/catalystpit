@@ -1,22 +1,17 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { sql } from 'drizzle-orm';
-import { EQUITY_TYPES } from '../market/security-type.mjs';
+import { readEquityDirectoryRows } from './equity-directory.server.mjs';
 import { indexableSymbols } from '../ticker-resolve.server.mjs';
 import { buildDirectory, historicalStudy } from './universe-research.mjs';
 const cachedDirectory=unstable_cache(async()=>{
-  const {db}=await import('../db.js');
-  const [result,eligible]=await Promise.all([
-    db.execute(sql`select s.ticker,coalesce(m.name,s.company) as name,s.sector,s.industry,s.country,s.asset_type
-      from screener_stocks s left join security_identity m on m.ticker=s.ticker
-      where s.asset_type in (${sql.join([...EQUITY_TYPES].map(t=>sql`${t}`),sql.raw(','))}) and coalesce(m.name,s.company) is not null`),
-    indexableSymbols({fallbackToKnown:false}),
-  ]);
-  const rows=(result.rows??[]).map(r=>[r.ticker,r.name,r.sector,r.industry,r.country,r.asset_type]);
+  const profiles=await readEquityDirectoryRows();
+  const eligible=await indexableSymbols({fallbackToKnown:false,equityRows:profiles});
+  const rows=profiles.map(r=>[r.ticker,r.name,r.sector,r.industry,r.country,r.asset_type]);
   if(!rows.length||!eligible.length)throw Error('Stock classification source unavailable');
   // Compact, single-copy payload; don't cache a second copy of each stock in each cohort.
   return {rows,eligible};
-},['universe-research-directory-v2'],{revalidate:21600});
+},['universe-research-directory-v3'],{revalidate:21600});
 export async function readResearchDirectory(){
   if(!process.env.DATABASE_URL)return null;
   try{const {rows,eligible}=await cachedDirectory();return buildDirectory(rows.map(([ticker,name,sector,industry,country,asset_type])=>({ticker,name,sector,industry,country,asset_type})),eligible);}catch(e){console.error('[research directory]',e.message);return null;}

@@ -65,6 +65,8 @@ ok('just below the floor is not indexable',
   judge({ ...elig({}), institutionalHolders: MIN_CORROBORATING_FILERS - 1 }) === false);
 ok('a name plus news alone is indexable', judge(elig({ news: true })) === true);
 ok('a name with NONE of the five is not indexable', judge(elig({})) === false);
+ok('an affirmed named classified equity profile qualifies without a disclosure', judge({...elig({}),equityProfile:true})===true);
+ok('a missing name cannot be rescued by an equity profile flag', judge({...elig({}),hasCompanyName:false,equityProfile:true})===false);
 // ⚠️ A NAME IS THE GATE, not one of the facts. A page that cannot say which company it is about has
 // nothing to be a research page about, whatever else we hold.
 ok('no company name is never indexable, however much data there is',
@@ -132,10 +134,12 @@ for (const [label, re] of [
   ok(`the bulk query asks ${label}`, re.test(block));
 }
 // ⚠️ AND IT MUST NOT ASK FOR CANDLES. That source is what made the old set too wide.
-const bulkBlock = resolveSrc.split('export async function indexableSymbols')[1]?.split('export async function knownSymbols')[0] || '';
+const bulkBlock = resolveSrc.split('export async function readIndexableInventory')[1]?.split('export async function knownSymbols')[0] || '';
 ok('the bulk query does NOT count ticker_daily_candles',
   !/ticker_daily_candles/.test(bulkBlock));
-ok('the bulk query does NOT count screener_stocks', !/screener_stocks/.test(bulkBlock));
+// The new named-equity path does read screener classification, but cannot count arbitrary screener
+// rows; the real shared predicate requires a valid company name and affirmatively classified equity.
+ok('the bulk query uses the shared restricted equity profile, never a blanket screener union', /readEquityDirectoryRows\(/.test(bulkBlock) && /indexabilityInventory\(/.test(bulkBlock) && !/SELECT DISTINCT ticker FROM screener_stocks/.test(bulkBlock));
 // A failure must not empty the sitemap's ticker half.
 const fallback = MUTATE === 'hardfail' ? 'return [];' : (bulkBlock.match(/catch \(err\) \{[\s\S]*?(return [^\n]*)/) || [])[1] || '';
 ok('a failure falls back to the wider set rather than to nothing',

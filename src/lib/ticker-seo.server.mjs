@@ -104,7 +104,8 @@ import { eodCutoffIso } from './entitlement-rules.mjs';
 // annual they are subtracted from stayed pre-split (see checkPerShareAgainstEarnings), and both are
 // now withheld rather than restated. v8 entries are valid HTML holding a positive EPS for a company
 // that lost $31M — exactly the shape of entry this list exists to evict.
-export const TICKER_BUNDLE_SHAPE = 'v10';
+// v11 includes the affirmed named-equity overview eligibility flag in the internal bundle.
+export const TICKER_BUNDLE_SHAPE = 'v11';
 
 /**
  * ⚠️ THE CUTOFF IS AN ARGUMENT, WHICH IS TO SAY IT IS PART OF THE CACHE KEY.

@@ -3,6 +3,9 @@ import { unstable_cache } from 'next/cache';
 import { sql } from 'drizzle-orm';
 import { db } from './db.js';
 import { MIN_CORROBORATING_FILERS } from './ticker-seo-view.mjs';
+import { canonicalSymbol } from './ticker-alias.mjs';
+import { indexabilityInventory } from './seo/equity-profile.mjs';
+import { readEquityDirectoryRows } from './seo/equity-directory.server.mjs';
 
 // DOES THE SERVER-RENDERED TICKER PAGE FOR THIS SYMBOL CONTAIN ANYTHING?
 //
@@ -171,8 +174,9 @@ export async function tickerLastModified({ strict = false } = {}) {
         if (!SITEMAP_SYMBOL.test(t) || !/^\d{4}-\d{2}-\d{2}$/.test(d)) continue;
         // A stored date in the future would advertise a modification that has not happened.
         if (d > today) continue;
-        const prev = out.get(t);
-        if (!prev || d > prev) out.set(t, d);
+        const canonical = canonicalSymbol(t);
+        const prev = out.get(canonical);
+        if (!prev || d > prev) out.set(canonical, d);
       }
     }
   } catch (err) {
@@ -215,7 +219,7 @@ export async function tickerLastModified({ strict = false } = {}) {
  * ⚠️ ticker_daily_candles IS ABSENT ON PURPOSE. A close exists for 14,422 symbols; counting it would
  * reinstate exactly the set this function exists to exclude.
  */
-export async function indexableSymbols({ limit = 50000, fallbackToKnown = true } = {}) {
+export async function readIndexableInventory({equityRows} = {}) {
   // Named, first — the gate every candidate must pass.
   const named = sql`SELECT ticker FROM security_identity WHERE name IS NOT NULL AND name <> ''`;
   // Then the five research datasets, each asked separately for the same planner reason knownSymbols
@@ -240,21 +244,19 @@ export async function indexableSymbols({ limit = 50000, fallbackToKnown = true }
     sql`SELECT DISTINCT unnest(tickers) AS ticker FROM primary_events
          WHERE cluster_id IS NULL AND display_ready`,
   ];
+  const [namedRes,profiles,...researchRes] = await Promise.all([
+    db.execute(named), equityRows??readEquityDirectoryRows(), ...research.map(q=>db.execute(q)),
+  ]);
+  const rows = result => result?.rows ?? result ?? [];
+  return indexabilityInventory(rows(namedRes), researchRes.flatMap(rows), profiles);
+}
+
+/** Full canonical evidence inventory plus affirmatively named and classified stock/ADR profiles.
+ * Price-only, anonymous/non-equity instruments and malformed names remain excluded. */
+export async function indexableSymbols({ limit = 50000, fallbackToKnown = true, equityRows } = {}) {
   try {
-    const [namedRes, ...researchRes] = await Promise.all([named, ...research].map((q) => db.execute(q)));
-    const names = new Set();
-    for (const r of (namedRes?.rows ?? namedRes ?? [])) {
-      const t = String(r.ticker ?? '');
-      if (SITEMAP_SYMBOL.test(t)) names.add(t);
-    }
-    const out = new Set();
-    for (const res of researchRes) {
-      for (const r of (res?.rows ?? res ?? [])) {
-        const t = String(r.ticker ?? '');
-        if (names.has(t)) out.add(t);
-      }
-    }
-    return [...out].sort().slice(0, limit);
+    const inventory=await readIndexableInventory({equityRows});
+    return inventory.symbols.slice(0,limit);
   } catch (err) {
     // ⚠️ FALLS BACK TO THE WIDER SET RATHER THAN TO NOTHING. A sitemap missing its ticker pages
     // entirely is a worse outcome than one that is briefly too generous, and the next revalidation

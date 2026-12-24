@@ -27,6 +27,7 @@ import { returnBlocked, BLOCK_COPY } from './price-continuity.mjs';
 // The second such module, and it qualifies on the same terms: importless, no I/O, and it decides
 // whether a figure may be published — so it has to run where the figure is built.
 import { valueIsIrreconcilable } from './insider-price-sanity.mjs';
+import { equityProfileFromView, publicIdentityName } from './seo/equity-profile.mjs';
 
 // ── coercion helpers ────────────────────────────────────────────────────────
 // Postgres hands back numerics as strings and dates in whatever shape the driver chose. Everything
@@ -212,13 +213,10 @@ function identityOf(symbol, row, master, meta) {
   // ⚠️ THE CONTAMINATION TEST APPLIES TO WHICHEVER COLUMN THE NAME CAME FROM. The master is the
   // source screener_stocks.company is written FROM, so a bad name would arrive through both; running
   // the test on the chosen name rather than on one column keeps the gate in front of the HTML.
-  const describes = [row.industry, row.sector, row.country, row.asset_type];
-  const uncontaminated = (v) => (v != null && !describes.some((d) => d != null && String(d) === String(v)))
-    ? str(v) : null;
   // Master first, the screener's copy second. Not a new hierarchy — it is the one
   // screener-data.js's companyIdentity() already applies, read at its source instead of one
   // rebuild later. Measured over the 15,815 symbols carrying both: zero disagreements.
-  const companyName = uncontaminated(masterName) ?? uncontaminated(row.company);
+  const companyName = publicIdentityName(row, masterName);
   return {
     symbol: str(row.ticker) || symbol,
     companyName,
@@ -896,6 +894,9 @@ export const MIN_CORROBORATING_FILERS = 20;
  */
 export function isIndexableTicker(eligibility) {
   if (!eligibility?.hasCompanyName) return false;
+  // A verified named screener stock/ADR has its own public identity and coverage profile, even
+  // before a first observed disclosure. This is not a price-only or broad known-symbol bypass.
+  if (eligibility.equityProfile === true) return true;
   if (INDEX_DATASETS.some((k) => eligibility.datasets?.[k] === true)) return true;
   // Institutional ownership qualifies only when enough independent filers corroborate the symbol.
   return (eligibility.institutionalHolders ?? 0) >= MIN_CORROBORATING_FILERS;
@@ -914,6 +915,7 @@ export function buildEligibility(view) {
   return {
     hasIdentity: !!id,
     hasCompanyName: !!id?.companyName,
+    equityProfile: !!equityProfileFromView(view),
     exchange,
     isUsExchange: !!exchange && US_EXCHANGES.has(exchange),
     assetType: id?.assetType ?? null,

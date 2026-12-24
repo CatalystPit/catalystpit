@@ -207,6 +207,10 @@ const CHECKS = [
     label: 'Stock-wide public disclosure graphics, weekly buying and issuer activity distribution', script: 'verify-distribution-assets.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'acquisition-nine',
     label: 'All-stock source-linked disclosure RSS, weekly report and original article', script: 'verify-acquisition-nine.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'equity-eligibility',
+    label: 'All named stock/ADR profiles, canonical coverage, unsupported symbol guard', script: 'verify-equity-eligibility.mjs', pure: true },
+  { group: 5, kind: 'live', fast: true, name: 'equity-eligibility-live',
+    label: 'Whole actual equity inventory, eligibility parity and bounded real page bundles (read-only)', script: 'verify-equity-eligibility-live.mjs', server: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-followup',
     label: 'All-ticker acquisition queue, measured AI panel and public sharing campaigns', script: 'verify-growth-followup.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-ops',
@@ -353,7 +357,7 @@ for (const c of CHECKS.filter(want)) {
     // DATABASE_URL in particular contains an `&`, which is why shell sourcing was never safe here.
     r = await run(c.cmd[0], c.cmd.slice(1), parseEnvFile('.env.build.local'));
   } else {
-    const hook = c.db ? DB_HOOK : HOOK;
+    const hook = c.db ? DB_HOOK : c.server ? './scripts/lib/server-stub-hook.mjs' : HOOK;
     const envFile = c.pure ? '' : '--env-file=.env.local';
     r = await run('node', [`--import ${hook}`, envFile, `scripts/${c.script}`].filter(Boolean), {});
   }
