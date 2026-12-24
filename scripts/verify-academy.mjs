@@ -38,6 +38,9 @@ for(const l of LESSONS){
   assert.ok(l.readingWords>=950);
   assert.equal(l.deepDive.paragraphs.length,3);
   assert.equal(l.previewVideo.length,6);assert.equal(l.video.length,28);assert.ok(videoScript(l).split(/\s+/).length>=1200);
+  assert.equal(l.opening, l.title + (/[.!?]$/.test(l.title)?'':'.') + ' Welcome to Catalyst Pit Academy.');
+  assert.ok(videoScript(l).startsWith(l.opening+'\n\n'));
+  assert.equal(videoScript(l).split('\n\n').length,29);
   assert.equal(extendedGroups(l).length,5);assert.deepEqual(extendedGroups(l).flat(),l.video.slice(6));
  });
  check(l.slug+' source authority',()=>{

@@ -28,7 +28,7 @@ export function videoSchema(lesson,canonical) {
   return {'@context':'https://schema.org','@type':'VideoObject',name:lesson.title,
     description:lesson.summary,thumbnailUrl:[video.thumbnailUrl],uploadDate:video.uploadDate,
     duration:'PT'+video.durationSeconds+'S',embedUrl:video.embedUrl,url:canonical(lessonVideoPath(lesson)),
-    publisher:org(canonical),inLanguage:'en-US',transcript:lesson.video.join(' '),isAccessibleForFree:true};
+    publisher:org(canonical),inLanguage:'en-US',transcript:[lesson.opening,...lesson.video].join(' '),isAccessibleForFree:true};
 }
 // Content is authored, not user-provided, but escaping also prevents unexpected script markup.
 export const jsonLd = schema => JSON.stringify(schema).replace(/</g,'\\u003c');

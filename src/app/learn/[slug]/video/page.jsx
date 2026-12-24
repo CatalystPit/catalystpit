@@ -23,7 +23,7 @@ export default async function WatchPage({params}){
    <h1>{lesson.title} — video lesson</h1>
    <iframe className={styles.player} src={video.embedUrl} title={lesson.title+' — narrated lesson'} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
    <p>{lesson.summary} <a className={styles.link} href={video.watchUrl}>Watch on YouTube</a>.</p>
-   <h2>Full video transcript</h2>{lesson.video.map((p,i)=><p key={i}>{p}</p>)}
+   <h2>Full video transcript</h2>{[lesson.opening,...lesson.video].map((p,i)=><p key={i}>{p}</p>)}
    <p><a className={styles.primary} href={lessonPath(lesson)}>Read the detailed lesson and complete the practice</a></p>
    <h2>Sources</h2><ul>{lesson.sourceLinks.map(s=><li key={s.href}><a className={styles.link} href={s.href}>{s.label}</a></li>)}</ul>
  </article></AcademyShell>;

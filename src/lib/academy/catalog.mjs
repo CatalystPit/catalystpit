@@ -18,6 +18,7 @@ export const MODULES = [
   {id:'technical',title:'Price charts and technical indicators',description:'Understand OHLC, RSI, and moving averages without assuming predictions.'},
   {id:'fundamentals',title:'Valuation, statements and earnings',description:'Interpret the actual filed financial numbers with comparable periods and scope.'},
 ];
+export const lessonOpening = title => title + (/[.!?]$/.test(title) ? '' : '.') + ' Welcome to Catalyst Pit Academy.';
 const wordCount = text => text.trim().split(/\s+/).filter(Boolean).length;
 export const LESSONS = [...PART_01,...PART_02,...PART_03].map((lesson,i) => {
   const deepDive=DEEP_DIVES[lesson.slug];
@@ -26,7 +27,7 @@ export const LESSONS = [...PART_01,...PART_02,...PART_03].map((lesson,i) => {
     deepDive.title,...deepDive.paragraphs,lesson.mistake,lesson.practice.prompt,...lesson.practice.steps,...lesson.quiz.flat(),
   ].join(' '));
   if(!Object.hasOwn(ACADEMY_TITLES,lesson.slug))throw new Error('Missing Academy route title: '+lesson.slug);
-  return Object.freeze({...lesson,title:ACADEMY_TITLES[lesson.slug],deepDive,previewVideo:lesson.video,video:[...lesson.video,...extendedNarration(lesson,deepDive)],number:i+1,readingWords,readingMinutes:Math.max(1,Math.ceil(readingWords/165)),
+  return Object.freeze({...lesson,title:ACADEMY_TITLES[lesson.slug],opening:lessonOpening(ACADEMY_TITLES[lesson.slug]),deepDive,previewVideo:lesson.video,video:[...lesson.video,...extendedNarration(lesson,deepDive)],number:i+1,readingWords,readingMinutes:Math.max(1,Math.ceil(readingWords/165)),
     sourceLinks:lesson.sources.map(key=>({label:SOURCES[key][0],href:SOURCES[key][1]})),
   });
 });
@@ -34,7 +35,7 @@ export const lessonPath = lesson => academyLessonPath(lesson.slug);
 export const lessonVideoPath = lesson => academyWatchPath(lesson.slug);
 export const getLesson = slug => LESSONS.find(lesson=>lesson.slug===slug) || null;
 export const moduleLessons = id => LESSONS.filter(lesson=>lesson.module===id);
-export const videoScript = lesson => lesson.video.join('\n\n');
+export const videoScript = lesson => [lesson.opening,...lesson.video].join('\n\n');
 export const courseStats = Object.freeze({
   lessons:LESSONS.length,questions:LESSONS.reduce((n,l)=>n+l.quiz.length,0),
   words:LESSONS.reduce((n,l)=>n+l.readingWords,0),
