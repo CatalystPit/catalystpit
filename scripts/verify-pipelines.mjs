@@ -667,13 +667,14 @@ if (process.env.DATABASE_URL) {
       L(`  --   ${j.name} has no heartbeat yet (${j.eventDriven ? 'event-driven, nothing to wait for' : 'still inside its grace period'})`);
       continue;
     }
-    const lastMs = new Date(b.last_success_at).getTime();
+    const lastMs = b.last_success_at == null ? NaN : new Date(b.last_success_at).getTime();
     const age = (Date.now() - lastMs) / 36e5;
     // ⚠️ THE SUITE AND /api/health MUST ASK THE SAME QUESTION. They used to disagree by construction
     // — the route had a weekend excuse, this file had the same one spelled differently — and either
     // could pass while the other failed. Both now call jobIsLate.
     const silence = jobSilence(j, lastMs);
-    if (j.activeWindow && !inActiveWindow(j.activeWindow) && !jobIsLate(j, lastMs)) {
+    const failing = jobIsFailing(j, b.consecutive_failures);
+    if (j.activeWindow && Number.isFinite(lastMs) && !inActiveWindow(j.activeWindow) && !jobIsLate(j, lastMs) && !failing) {
       L(`  --   ${j.name} idle by design (cron window shut; ${silence.hours}h of session silence)`);
       continue;
     }
@@ -686,15 +687,17 @@ if (process.env.DATABASE_URL) {
     // The verdict is still computed with the same rule /api/health uses, and still printed — it is
     // just reported as OPERATIONAL STATE rather than counted as a code failure. `--gate-ops` restores
     // the old behaviour for anyone who wants it in a monitoring context.
-    const late = jobIsLate(j, lastMs);
-    const detail = `${silence.windowed ? `${silence.hours}h in-window, ` : ''}${age.toFixed(1)}h ago`;
-    if (late && !process.argv.includes('--gate-ops')) {
+    const late = Number.isFinite(lastMs) ? jobIsLate(j, lastMs) : neverRanIsLate(j);
+    const unhealthy = late || failing;
+    const detail = (Number.isFinite(lastMs) ? `${silence.windowed ? `${silence.hours}h in-window, ` : ''}${age.toFixed(1)}h ago` : 'never succeeded')
+      + ` · ${b.consecutive_failures ?? 0} consecutive failures`;
+    if (unhealthy && !process.argv.includes('--gate-ops')) {
       opsLate.push(`${j.name}: ${detail}${b.note ? ` · note "${String(b.note).slice(0, 60)}"` : ''}`);
-      L(`  ops  ⚠️ ${j.name} is LATE against its ${j.maxAgeHours}h budget — ${detail} (operational, not a code regression)`);
+      L(`  ops  ⚠️ ${j.name} is ${failing ? 'FAILING' : 'LATE'} against its ${j.maxAgeHours}h budget — ${detail} (operational, not a code regression)`);
       continue;
     }
     ok(`${j.name} succeeded within ${j.maxAgeHours}h${silence.windowed ? ' of session time' : ''}`,
-      !late, detail);
+      !unhealthy, detail);
   }
 } else {
   L('\n(skipping live heartbeat ages — no DATABASE_URL; run with --env-file=.env.local)');

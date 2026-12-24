@@ -5,6 +5,7 @@ import * as orm from 'drizzle-orm';
 import * as tables from '../src/lib/schema.js';
 import * as crypto from 'node:crypto';
 import * as customRules from '../src/lib/alerts/custom-alert-rules.mjs';
+import * as delivery from '../src/lib/alerts/insider-delivery.mjs';
 import * as queue from '../src/lib/alerts/watchlist-queue.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -37,7 +38,7 @@ assert.equal((await scans.evaluateAlerts()).fired,0);
 const ledger=fixture('lib/evidence-alerts.js','ensureEvidenceAlertTables,alreadySent,channelKey,insiderAccessionKey',deps);
 await ledger.ensureEvidenceAlertTables();
 let emails=[];
-const worker=fixture('app/api/cron/insider-alerts/route.js','load,deliver',{...deps,...ledger,...queue,createHash:crypto.createHash,randomUUID:crypto.randomUUID,SITE_URL:'https://example.invalid',
+const worker=fixture('app/api/cron/insider-alerts/route.js','load,deliver',{...deps,...ledger,...queue,...delivery,createHash:crypto.createHash,randomUUID:crypto.randomUUID,SITE_URL:'https://example.invalid',
 clerkClient:async()=>({users:{getUser:async()=>({primaryEmailAddressId:'m',emailAddresses:[{id:'m',emailAddress:'test@example.invalid'}]})}}),
 fetch:async (url,o)=>{emails.push(JSON.parse(o.body).html.split('<li>').length-1);return Response.json({id:'ok'})}});
 const now='2026-01-03T00:00:00Z';

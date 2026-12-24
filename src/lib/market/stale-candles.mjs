@@ -20,6 +20,7 @@
 // builder VALIDATES ITS OWN INPUTS AND THROWS — the date against a date shape, every ticker against
 // the symbol shape, and the source list against a fixed allow-list. Both callers' inputs come from
 // our own tables, but "it came from our database" is the premise that has gone wrong here before.
+import { CORPORATE_ACTIONS } from '../corporate-actions.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
 
 /** Calendar days a security may still print bars after a removal filing before the filing stops
@@ -82,6 +83,14 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
     if (!candidates.length) throw new Error('stale-candles: candidates is empty — the caller should skip the query');
     symbols = `ARRAY[${[...new Set(candidates)].map((t) => `'${t}'`).join(',')}]::text[]`;
   }
+  // Reviewed exchange evidence also covers issuers that file 6-K rather than 8-K.
+  // Bound the evidence to the actual cessation date; a reused symbol cannot inherit it.
+  const pairs = CORPORATE_ACTIONS.filter(a => a.retire && a.successorTicker);
+  for (const a of pairs) {
+    if (!SYM_RE.test(a.ticker) || !SYM_RE.test(a.successorTicker) || !DATE_RE.test(a.effectiveDate))
+      throw new Error('invalid reviewed symbol replacement');
+  }
+  const reviewed = pairs.map(a => `('${a.ticker}','${a.successorTicker}','${a.effectiveDate}'::date)`).join(',');
   const SRC = sourceList();
   const D = `'${sessionDate}'::date`;
   // A partially ingested day can leave thousands of candidates. Do not aggregate each
@@ -109,6 +118,11 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
              where source = any(${SRC}) and date <= ${D}
              group by date order by date desc limit 400) d),
   last_bar as (${lastBar}),
+  reviewed(ticker, successor, effective) as (values ${reviewed}),
+  verified_successor as (
+    select l.ticker, r.successor from last_bar l join reviewed r on r.ticker = l.ticker
+      where l.d < r.effective and r.effective <= ${D}
+        and r.effective - l.d <= ${WIND_DOWN_DAYS}),
   -- The CIK behind the ticker today, so a reassigned symbol cannot inherit the previous issuer's
   -- delisting. A ticker's filing history is not the security's history.
   cik_now as (
@@ -228,8 +242,8 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
          case when ev.f25_ok then 'form_25' when ev.acq_ok then 'acquisition' else null end as delist_kind,
          -- An unresolved listing deficiency: reported, never promoted to a delisting on its own.
          ev.deficiency as listing_deficiency,
-         (sc.ticker is not null) as symbol_changed,
-         sc.successors,
+         (sc.ticker is not null or vs.ticker is not null) as symbol_changed,
+         coalesce(vs.successor, sc.successors) as successors,
          (f8k.ticker is not null or f4.ticker is not null) as issuer_filing,
          -- A foreign private issuer files 6-K and 20-F, neither of which we ingest, so every test
          -- above is BLIND for it rather than false. Saying so is the difference between "we could not
@@ -245,6 +259,7 @@ export function buildStaleCandlesQuery({ sessionDate, candidates = null }) {
     left join i201 on i201.ticker = l.ticker
     left join i501 on i501.ticker = l.ticker
     left join succ sc on sc.ticker = l.ticker
+    left join verified_successor vs on vs.ticker = l.ticker
     left join f8k on f8k.ticker = l.ticker
     left join f4 on f4.ticker = l.ticker
     -- ⚠️ EVIDENCE OF REMOVAL, NOT THE PRESENCE OF AN ITEM CODE, defined ONCE and read by every
@@ -298,3 +313,16 @@ export const staleRowToSignals = (r) => ({
   lastClose: r.last_close == null ? null : Number(r.last_close),
   avg30: r.avg30 == null ? null : Number(r.avg30),
 });
+
+// A reviewed recent rename must not turn a missing active successor into a clean check.
+// The predecessor's values never become the successor's prices or volume. A missing
+// successor stays visible until data lands or there is evidence of another retirement.
+export function missingReviewedSuccessors(session, priced, staleRows = [], knownTickers = null) {
+  const stale = new Map(staleRows.map(r => [r.ticker, r.staleness]));
+  return CORPORATE_ACTIONS.filter(a => a.retire && a.successorTicker &&
+    a.effectiveDate <= session &&
+    (!knownTickers || knownTickers.has(a.ticker) || knownTickers.has(a.successorTicker)) &&
+    !priced.has(a.successorTicker) &&
+    !['symbol_changed', 'delisted'].includes(stale.get(a.successorTicker)))
+    .map(a => a.successorTicker);
+}

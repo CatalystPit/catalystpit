@@ -41,6 +41,7 @@ import { tickerDailyCandles } from '../schema.js';
 import { getDailyBars, getSecurity } from './tiingo.mjs';
 import { tiingoDailyToCanonical, assertCanonicalCandles } from './candles.mjs';
 import { LICENSED_CANDLE_SOURCES } from '../licensing/providers.mjs';
+import { CORPORATE_ACTIONS } from '../corporate-actions.mjs';
 import { lastCompletedSession } from './market-session.mjs';
 import { AppendBudgetEnded, pacedAppendRequest, runAppendWorkers } from './eod-pacing.mjs';
 import {
@@ -321,12 +322,17 @@ export async function recordSeedAttempt(ticker, { outcome, reason = null, rows =
  */
 export async function seedQueue({ limit = SEED_BATCH, now = null } = {}) {
   const clock = now ? sql`${now}::timestamptz` : sql`now()`;
+  const successors = CORPORATE_ACTIONS.filter(a => a.name && a.formerTicker &&
+    a.effectiveDate <= lastCompletedSession());
+  const reviewed = sql.join(successors.map(a => sql`select ${a.ticker}::text, ${a.effectiveDate}::timestamptz, 100
+    where exists (select 1 from ticker_daily_candles where ticker = ${a.formerTicker})`), sql` union all `);
   const r = await db.execute(sql`
     with known as (
       select e.ticker, max(e.filed_at) as filed, 0 as priority
         from eightk_filings e where e.filed_at > now() - interval '120 days' group by e.ticker
       union all
       select s.ticker, null::timestamptz, ${sql.raw(SEED_PRIORITY_SQL)} from screener_stocks s
+      ${successors.length ? sql`union all ${reviewed}` : sql``}
     ),
     candidate as (
       select k.ticker, max(k.filed) as filed, max(k.priority) as priority from known k

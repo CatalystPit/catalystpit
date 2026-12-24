@@ -43,5 +43,16 @@ try {
   // Current, future, unknown and duplicate symbols exercise the latest-row bound.
   assert.deepEqual((await pg.query(buildStaleCandlesQuery({sessionDate:session,candidates:['T0','FUT','UNLICENSED','NONEXISTENT']}))).rows,[]);
   assert.match(scoped,/where c\.ticker = t\.ticker and c\.source = any\([\s\S]*?order by c\.date desc limit 1/,'scoped form has a single latest-row lookup rather than a history aggregate');
+  // A foreign issuer's reviewed 6-K and Nasdaq replacement must explain the old
+  // symbol's cessation without making an unrelated gap or a ticker reuse disappear.
+  await pg.exec(`insert into ticker_daily_candles values
+    ('OMH','2026-12-07',2,100000,'${LICENSED_CANDLE_SOURCES[0]}'),
+    ('OTHER','2026-12-07',2,100000,'${LICENSED_CANDLE_SOURCES[0]}');`);
+  const replacement = (await pg.query(buildStaleCandlesQuery({sessionDate:session,candidates:['OMH','OTHER']}))).rows;
+  assert.equal(replacement.find(r=>r.ticker==='OMH').successors,'OMSW');
+  assert.equal(replacement.find(r=>r.ticker==='OMH').symbol_changed,true);
+  assert.equal(replacement.find(r=>r.ticker==='OTHER').symbol_changed,false);
+  await pg.exec(`insert into ticker_daily_candles values ('OMH','2026-12-16',4,100000,'${LICENSED_CANDLE_SOURCES[0]}');`);
+  assert.equal((await pg.query(buildStaleCandlesQuery({sessionDate:session,candidates:['OMH']}))).rows[0].symbol_changed,false);
   console.log('PASS: real scoped SQL equals unbounded results at 60% coverage; strict archive alarm retained, no symbols truncated');
 } finally { await pg.close(); }
