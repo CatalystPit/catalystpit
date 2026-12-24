@@ -40,7 +40,7 @@ export default function DisclosureCard({symbol,cards,url}){
       ctx.fillStyle='#FFFFFF';ctx.font='700 28px system-ui,sans-serif';ctx.fillText('Source-linked public research • Not investment advice',80,bottom+7);
       ctx.font='28px system-ui,sans-serif';ctx.fillText(url,80,bottom+60);
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw Error('PNG unavailable');
-      const obj=URL.createObjectURL(blob),a=document.createElement('a');a.href=obj;a.download='CatalystPit-'+symbol+'-'+card.id+'.png';a.click();
+      const obj=URL.createObjectURL(blob),a=document.createElement('a');a.href=obj;a.setAttribute('data-google-vignette','false');a.download='CatalystPit-'+symbol+'-'+card.id+'.png';a.click();
       setTimeout(()=>URL.revokeObjectURL(obj),1000);setStatus('PNG prepared for download');
     }catch{setStatus('Image download unavailable; copy the research link instead.');}
   }

@@ -35,6 +35,7 @@ export default function AlertToggle({ symbol, variant = 'text', onNotice = null 
   const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const [subs, setSubs] = useState(UNKNOWN_SUBS);
   const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
   const on = subs.tickers.has(sym);
 
   useEffect(() => {
@@ -50,18 +51,21 @@ export default function AlertToggle({ symbol, variant = 'text', onNotice = null 
     e.stopPropagation();          // scan rows and watchlist rows have their own click
     if (busy) return;
     setBusy(true);
+    setFailure('');
     try {
       const next = await toggleAlert(sym);
-      setOn(next);
+      // The shared client updates the confirmed set and emits to all controls.
+      setSubs(await loadAlertSubs());
       onNotice?.(next ? `Alerting on ${sym}` : `Alerts off for ${sym}`);
     } catch (err) {
       // ⚠️ THE CONTROL DOES NOT MOVE ON A REFUSAL. A non-Pro click must not leave "Alert On"
       // sitting there implying a subscription the server refused to create.
+      setFailure(err.message || 'Could not set alert');
       onNotice?.(err.message);
     } finally { setBusy(false); }
   };
 
-  const label = on ? 'Alert On' : 'Alert';
+  const label = failure ? 'Retry alert' : on ? 'Alert On' : 'Alert';
   // ⚠️ THE CAVEAT TRAVELS WITH THE CONTROL, NOT ONLY WITH THE INBOX. The same line appears at the
   // foot of the bell's alert list, but that list only renders once alerts exist — someone who has
   // just switched a ticker on would otherwise never have been told what the promise is worth.
@@ -72,7 +76,7 @@ export default function AlertToggle({ symbol, variant = 'text', onNotice = null 
   const action = on
     ? `Stop monitoring ${sym} for new public evidence`
     : `Monitor ${sym} for new public evidence`;
-  const title = `${action}\n${caveat}`;
+  const title = `${failure ? failure + "\n" : ""}${action}\n${caveat}`;
 
   // ⚠️ UNKNOWN RENDERS NOTHING AT ALL, in every variant. An inline placeholder in the scan row or the
   // watchlist row would reserve width and then be replaced, which is the layout shift this is meant to

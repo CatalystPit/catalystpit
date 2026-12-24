@@ -1,9 +1,11 @@
 import { pageMeta,canonical,SITE_NAME } from '../../../lib/seo';
 import { readMarketIntelligence,readPublicInsiderActivity,readCongressPurchaseRanks } from '../../../lib/seo/market-intelligence.server.mjs';
+import ResearchShare from '../ResearchShare';
+import { weeklyReportPath } from '../../../lib/seo/acquisition-nine.mjs';
 import CatalystLayout,{link,panel} from '../../catalysts/CatalystLayout';
 export const revalidate=900;
 const title='Insider buying today and this week, congressional purchases and SEC filing statistics';
-const description='Original Catalyst Pit analysis of verified material SEC filings across covered securities, with two completed seven-day disclosure windows, filing counts by item code the latest public Form 4 purchase and sale statistics, seven-day insider buying rankings and congressional purchases.';
+const description='Original Catalyst Pit analysis of verified material SEC filings across covered securities, with two completed seven-day disclosure windows, filing counts by item code, the latest public Form 4 purchase and sale statistics, seven-day insider buying rankings and congressional purchases.';
 export const metadata=pageMeta({title,description,path:'/research/market-intelligence'});
 const number=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US'):'Unavailable';
 const money=n=>typeof n==='number'&&Number.isFinite(n)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:2}).format(n):'Unavailable';
@@ -56,7 +58,10 @@ export default async function MarketIntelligence(){
     {report?<section style={panel}>
       <h2>Material Form 8-K activity</h2>
       <p><strong>{number(report.latest.filings)} qualifying SEC filings across {number(report.latest.symbols)} distinct stock symbols</strong> in {range(report.latest)}. Prior seven days: {number(report.prior.filings)} filings across {number(report.prior.symbols)} symbols ({range(report.prior)}).</p>
-      <p><a href="/research/market-intelligence/report.csv" style={link}>Download disclosure statistics (CSV)</a> · <a href="/catalysts" style={link}>Inspect original filings by date</a></p>
+      <p><a data-google-vignette="false" download href="/research/market-intelligence/report.csv" style={link}>Download disclosure statistics (CSV)</a> · <a href="/catalysts" style={link}>Inspect original filings by date</a></p>
+      <img src={weeklyReportPath} alt="Latest and prior completed seven-day material SEC Form 8-K disclosure activity" width="720" height="440" style={{display:'block',maxWidth:'100%',height:'auto'}}/>
+      <p><a data-google-vignette="false" download="CatalystPit-weekly-SEC-report.svg" href={weeklyReportPath} style={link}>Save the weekly report graphic</a> · <a data-google-vignette="false" href="https://newsletter.catalystpit.com/?utm_source=catalystpit&utm_medium=website&utm_campaign=weekly_report" style={link}>Get the free market brief</a></p>
+      <ResearchShare title={'Weekly SEC disclosure activity through '+report.latest.to} url={canonical('/research/market-intelligence')}/>
       <h3>Filings by SEC item code</h3>
       <div style={{overflowX:'auto'}}><table style={table}><thead><tr><th style={cell}>SEC item</th><th style={cell}>Latest 7 days</th><th style={cell}>Prior 7 days</th></tr></thead><tbody>{[...new Map([...report.prior.topics,...report.latest.topics].map(t=>[t.code,t])).values()].sort((a,b)=>(report.latest.topics.find(t=>t.code===b.code)?.count||0)-(report.latest.topics.find(t=>t.code===a.code)?.count||0)||a.code.localeCompare(b.code)).map(t=><tr key={t.code}><th scope="row" style={cell}>{t.code} — {t.label}</th><td style={cell}>{number(report.latest.topics.find(x=>x.code===t.code)?.count||0)}</td><td style={cell}>{number(report.prior.topics.find(x=>x.code===t.code)?.count||0)}</td></tr>)}</tbody></table></div>
       <h3>Most frequently disclosed symbols</h3>
