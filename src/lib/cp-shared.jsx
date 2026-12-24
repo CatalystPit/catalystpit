@@ -1162,7 +1162,7 @@ export function TopNav({ active }) {
    * Because this list is non-empty, the More control now always exists, so its width is always
    * reserved by the overflow maths. See the alwaysMore argument to useNavOverflow.
    */
-  const MENU_ONLY = ["Charts", "Compare", "Earnings", "ETFs", "Short Interest", "Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
+  const MENU_ONLY = ["Academy", "Charts", "Compare", "Earnings", "ETFs", "Short Interest", "Market Discovery", "Dividends", "Fear & Greed", "Heatmap", "Watchlist", "Portfolio"];
   const [menuOpen, setMenuOpen] = useState(false);
   const burgerRef = useRef(null);
   const openSearch = () => {
@@ -1233,7 +1233,8 @@ export function TopNav({ active }) {
   useEffect(() => { if (overflowed.length === 0) setMoreOpen(false); }, [overflowed.length]);
   const linkColor = (l) => active === l ? "#FFFFFF" : "rgba(255,255,255,0.75)";
   // Most links map to /<lowercased>; multi-word names get an explicit path.
-  const hrefFor = (l) => (l === "Pit Consensus" ? "/consensus"
+  const hrefFor = (l) => (l === "Academy" ? "/learn"
+    : l === "Pit Consensus" ? "/consensus"
     : l === "Earnings" ? "/earnings-calendar"
     : l === "Short Interest" ? "/short-interest"
     : l === "Market Discovery" ? "/market-discovery"
@@ -2149,6 +2150,7 @@ export function Footer() {
   const pathname=usePathname();
   const intent=featureIntent(pathname);
   const links = [
+    {label:"Catalyst Pit Academy", href:"/learn"},
     {label:"Form 4 guide", href:"/research"},
     {label:"Research tools", href:"/research/tools"},
     {label:"Features", href:"/pricing#features"},

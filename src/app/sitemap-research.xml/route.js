@@ -14,6 +14,7 @@ const priorityPaths = new Set([
 const dates = new Map(FILING_STORIES.map(story => [storyPath(story), story.published]));
 const researchSitemapEntries = () => INDEXABLE_ROUTES
   .filter(({ path }) => path === '/research' || path.startsWith('/research/')
+    || path === '/learn' || path.startsWith('/learn/')
     || path.startsWith('/filings/') || priorityPaths.has(path))
   .map(({ path }) => ({ url: canonical(path), date: dates.get(path) }));
 

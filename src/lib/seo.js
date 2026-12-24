@@ -1,3 +1,4 @@
+import { ACADEMY_ROUTES } from './academy/catalog.mjs';
 import { PUBLIC_SCREENS } from './screener-presets.mjs';
 import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 // One definition of the canonical site identity, imported by robots, sitemap, the root layout and
@@ -71,6 +72,7 @@ export const canonical = (path = '/') => {
 //
 // /dividends is the single best-indexable page we have. It was reachable only by crawling links.
 export const INDEXABLE_ROUTES = [
+  ...ACADEMY_ROUTES,
   ...PUBLIC_SCREENS.map(({ slug }) => ({ path: '/research/screens/' + slug, priority: 0.6, changeFrequency: 'daily' })),
   { path: '/catalysts', priority: 0.8, changeFrequency: 'hourly' },
   { path: '/research/market-intelligence', priority: 0.8, changeFrequency: 'daily' },

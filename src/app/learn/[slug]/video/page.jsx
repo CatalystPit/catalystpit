@@ -1,0 +1,30 @@
+import {notFound} from 'next/navigation';
+import {canonical,pageMeta} from '../../../../lib/seo';
+import {LESSONS,getLesson,getPublishedVideo,lessonPath,lessonVideoPath} from '../../../../lib/academy/catalog.mjs';
+import {breadcrumbSchema,videoSchema,jsonLd} from '../../../../lib/academy/schema.mjs';
+import AcademyShell from '../../AcademyShell';
+import styles from '../../academy.module.css';
+// A watch page exists only after an independently verified public video is registered.
+// Do not ship placeholder watch pages, invented IDs, or VideoObject for files unavailable to crawlers.
+export const dynamic='force-static';
+export const dynamicParams=false;
+export function generateStaticParams(){return LESSONS.filter(getPublishedVideo).map(l=>({slug:l.slug}));}
+export async function generateMetadata({params}){
+ const lesson=getLesson((await params).slug);
+ if(!lesson||!getPublishedVideo(lesson))return {title:'Video not available',robots:{index:false,follow:false}};
+ return pageMeta({title:lesson.title+' — narrated video lesson',description:lesson.summary,path:lessonVideoPath(lesson)});
+}
+export default async function WatchPage({params}){
+ const lesson=getLesson((await params).slug),video=lesson&&getPublishedVideo(lesson);
+ if(!video)notFound();
+ return <AcademyShell><article className={styles.article}>
+   <script type="application/ld+json" dangerouslySetInnerHTML={{__html:jsonLd([videoSchema(lesson,canonical),breadcrumbSchema(canonical,lesson,true)])}}/>
+   <nav className={styles.bread} aria-label="Breadcrumb"><a href="/learn">Academy</a><span aria-hidden="true">/</span><a href={lessonPath(lesson)}>{lesson.title}</a><span aria-hidden="true">/</span><span aria-current="page">Video</span></nav>
+   <h1>{lesson.title} — video lesson</h1>
+   <iframe className={styles.player} src={video.embedUrl} title={lesson.title+' — narrated lesson'} allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen referrerPolicy="strict-origin-when-cross-origin"/>
+   <p>{lesson.summary} <a className={styles.link} href={video.watchUrl}>Watch on YouTube</a>.</p>
+   <h2>Full video transcript</h2>{lesson.video.map((p,i)=><p key={i}>{p}</p>)}
+   <p><a className={styles.primary} href={lessonPath(lesson)}>Read the detailed lesson and complete the practice</a></p>
+   <h2>Sources</h2><ul>{lesson.sourceLinks.map(s=><li key={s.href}><a className={styles.link} href={s.href}>{s.label}</a></li>)}</ul>
+ </article></AcademyShell>;
+}

@@ -1,3 +1,4 @@
+import { ACADEMY_DESCRIPTIONS } from './academy/catalog.mjs';
 import { INDEXABLE_ROUTES, canonical, SITE_NAME } from './seo.js';
 import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 
@@ -43,6 +44,7 @@ import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
  * user would be quoting us inventing one.
  */
 export const ROOM_SUMMARY = {
+  ...ACADEMY_DESCRIPTIONS,
   '/': 'US market catalysts, filings and disclosures with source links.',
   '/news': 'Market news by security with linked ticker research.',
   '/insiders': 'SEC Form 4 insider trades, with separate trade and filing dates.',
