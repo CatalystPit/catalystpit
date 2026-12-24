@@ -2,7 +2,8 @@
 
 import TickerAuthLink from '../components/TickerAuthLink';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, usePathname } from 'next/navigation';
+import { featureIntent } from './seo/search-intents.mjs';
 import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
 import AccountMenu from '../components/AccountMenu';
 import { selectTerminalSymbol, onTerminalRoute } from './terminalSymbolBus';
@@ -2144,8 +2145,11 @@ const FOOTER_RESEARCH = [
 ];
 
 export function Footer() {
+  const pathname=usePathname();
+  const intent=featureIntent(pathname);
   const links = [
     {label:"Form 4 guide", href:"/research"},
+    {label:"Research tools", href:"/research/tools"},
     {label:"Features", href:"/pricing#features"},
     {label:"Pricing", href:"/pricing"},
     {label:"Privacy",  href:"/privacy"},
@@ -2172,6 +2176,11 @@ export function Footer() {
   return (
     <div style={{background:C.navBg, marginTop:20, padding:"24px",
       display:"flex", flexDirection:"column", gap:18}}>
+      {intent&&<section aria-label="Research guide" style={{color:'rgba(255,255,255,0.86)',maxWidth:850,lineHeight:1.6,fontSize:13}}>
+        <h2 style={{fontSize:15,color:'#fff',margin:'0 0 5px',fontWeight:700}}>{intent.question}</h2>
+        <p style={{margin:'0 0 5px'}}>{intent.answer}</p>
+        <a href="/research/tools" style={{color:'#fff',textDecoration:'underline'}}>Explore all research tools</a>
+      </section>}
       {/* ⚠️ A <nav> WITH ITS OWN LABEL, SO IT IS NOT READ AS MORE LEGAL BOILERPLATE. These are
           destinations; the row below is site administration. See FOOTER_RESEARCH for the measured
           reason each one is here. */}

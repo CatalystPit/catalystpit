@@ -1,5 +1,8 @@
 // Existing read-only CI credential. No writes, network provider calls, per-stock crawl, or new job.
 import assert from 'node:assert/strict';
+import {stockSearchAnswers} from '../src/lib/seo/stock-search-answers.mjs';
+import {candidateInventory,TICKER_INTENT_FAMILIES} from './lib/search-demand.mjs';
+import {INDEXABLE_ROUTES,SITE_URL} from '../src/lib/seo.js';
 import { readEquityIdentitySnapshot, directoryRow } from '../src/lib/seo/equity-directory.server.mjs';
 import { readIndexableInventory } from '../src/lib/ticker-resolve.server.mjs';
 import { buildDirectory } from '../src/lib/seo/universe-research.mjs';
@@ -43,7 +46,7 @@ for(let i=0;i<raw.length;i++){
   const v=buildPublicView(r.ticker,{identity:r,master:r.master_name?{name:r.master_name}:null});
   const e=buildEligibility(v);
   assert.equal(e.equityProfile,!!profile,`row/public eligibility divergence: ${r.ticker}`);sameRule++;
-  if(profile){accepted++;assert(isIndexableTicker(e));assert(eligible.has(profile.symbol));assert(publicEquityCoverage(v));assert(stockFeedPath(profile.symbol));}
+  if(profile){accepted++;assert(stockSearchAnswers(v).some(a=>a.id==='ticker-identity'&&a.answer.includes(profile.symbol)),r.ticker);assert(isIndexableTicker(e));assert(eligible.has(profile.symbol));assert(publicEquityCoverage(v));assert(stockFeedPath(profile.symbol));}
   else excludedInvalid++;
 }
 assert(raw.length>1000,'empty or implausible equity snapshot');
@@ -58,3 +61,7 @@ const pick=(xs,n)=>Array.from({length:Math.min(n,xs.length)},(_,i)=>xs[Math.floo
 const samples=[...new Set([...pick(priorMissing.map(s=>s.symbol),12),...pick(inventory.legacy,8)])];
 for(const symbol of samples){const b=await getTickerBundle(symbol);assert(b,`bundle unavailable ${symbol}`);assert(isIndexableTicker(b.eligibility),`actual page noindex ${symbol}`);if(!old.has(symbol))assert(publicEquityCoverage(b.public),`missing real coverage profile ${symbol}`);}
 console.log('PRODUCTION COVERAGE '+JSON.stringify({priorCanonical:old.size,priorDirectory:previousDirectory.size,priorDirectoryOnly:previousDirectoryOnly.length,nowCanonical:eligible.size,nowDirectory:after.total,unresolvedPreviousDirectory:unresolvedPrevious.length,unresolvedDirectory:after.total-after.indexable,previouslyEligibleLost:inventory.legacy.filter(s=>!eligible.has(s)).length,actualIdentityRowsChecked:sameRule,validEquityProfiles:accepted,invalidOrUnnamedRowsExcluded:excludedInvalid,actualFullBundlesVerified:samples.length,exampleNewSymbols:pick(previousDirectoryOnly.sort(),8)}));
+
+const intents=candidateInventory([...inventory.symbols.map(s=>SITE_URL+'/ticker/'+s),...INDEXABLE_ROUTES.map(r=>SITE_URL+r.path)],SITE_URL);
+assert.equal(intents.ticker.length,eligible.size);assert(intents.features.every(f=>f.indexableCandidate));
+console.log('SEARCH INTENT COVERAGE '+JSON.stringify({actualEligibleTickers:intents.ticker.length,actualProfileRowsChecked:sameRule,proposedTickerQueries:intents.ticker.length*TICKER_INTENT_FAMILIES.length,allPublicFeatureQuestions:intents.features.length,allCoreIndexableRoutes:INDEXABLE_ROUTES.length,realBundlesVerified:samples.length}));

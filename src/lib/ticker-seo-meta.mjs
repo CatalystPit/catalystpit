@@ -16,6 +16,8 @@
 // SITE_NAME comes from the one canonical definition beside the canonical() helper, not a second copy.
 import { SITE_NAME } from './seo.js';
 import { displayCompanyName, shortCompanyName } from './company-name.mjs';
+import { equityProfileFromView } from './seo/equity-profile.mjs';
+import { latestSearchCatalyst } from './seo/stock-search-answers.mjs';
 
 const DESC_MAX = 158;      // what Google renders before truncating on desktop; not a hard limit
 
@@ -152,6 +154,15 @@ function coverageDescription(view, identity) {
       if (has(view,'performance')) items.push('historical performance');
     }
   }
+  // Actual recent filing category and filing date, not a generic keyword or price-causation claim.
+  const event = latestSearchCatalyst(view);
+  const recent = event && Date.now()-Date.parse(event.date+'T00:00:00Z') <= 7*86400000;
+  if(recent){
+    const clause='SEC 8-K: '+event.topics[0]+' ('+event.date+')';
+    const at=items[0]?.startsWith('last close')?1:0;
+    const candidate=[...items.slice(0,at),clause];
+    if((head+oxford(candidate)+'.').length<=DESC_MAX)items.splice(at,0,clause);
+  }
   const kept = [];
   for (const item of items) {
     if ((head + oxford([...kept, item]) + '.').length <= DESC_MAX) kept.push(item);
@@ -235,6 +246,12 @@ export function tickerDescription(view) {
     : label;
   const optimized = coverageDescription(view, head);
   if (optimized) return optimized;
+
+  const profile=equityProfileFromView(view);
+  if(profile&&!researchCategories(view).length&&!has(view,'market')){
+    const core=head+' '+researchLabel(view).toLowerCase()+': company profile and available research coverage.';
+    if(core.length<=DESC_MAX)return core;
+  }
 
   const have = researchCategories(view).map(([, l]) => l);
   // ⚠️ NOT A FIXED SENTENCE. A page with no congressional trades must not advertise congressional

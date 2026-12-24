@@ -5,9 +5,10 @@ import { disclosureCards } from '../../../lib/seo/distribution-assets.mjs';
 import { canonical } from '../../../lib/seo';
 import { cohortPath,isResearchEquity } from '../../../lib/seo/universe-research.mjs';
 import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
+import { stockSearchAnswers } from '../../../lib/seo/stock-search-answers.mjs';
 import { publicEquityCoverage } from '../../../lib/seo/equity-profile.mjs';
 export default function StockAnswers({view}) {
-  const answers=stockAnswers(view);
+  const answers=[...stockAnswers(view),...stockSearchAnswers(view)];
   if(!view?.symbol) return null;
   const profile=publicEquityCoverage(view);
   const classified=isResearchEquity(view.identity?.assetType)&&!!view.identity?.companyName;
