@@ -1,9 +1,9 @@
 import { pageMeta,canonical,SITE_NAME } from '../../../lib/seo';
-import { readMarketIntelligence,readPublicInsiderActivity } from '../../../lib/seo/market-intelligence.server.mjs';
+import { readMarketIntelligence,readPublicInsiderActivity,readCongressPurchaseRanks } from '../../../lib/seo/market-intelligence.server.mjs';
 import CatalystLayout,{link,panel} from '../../catalysts/CatalystLayout';
 export const revalidate=900;
-const title='Stock market disclosure statistics and insider buying report';
-const description='Original Catalyst Pit analysis of verified material SEC filings across covered securities, with two completed seven-day disclosure windows, filing counts by item code and the latest public Form 4 purchase and sale statistics.';
+const title='Insider buying today and this week, congressional purchases and SEC filing statistics';
+const description='Original Catalyst Pit analysis of verified material SEC filings across covered securities, with two completed seven-day disclosure windows, filing counts by item code the latest public Form 4 purchase and sale statistics, seven-day insider buying rankings and congressional purchases.';
 export const metadata=pageMeta({title,description,path:'/research/market-intelligence'});
 const number=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US'):'Unavailable';
 const money=n=>typeof n==='number'&&Number.isFinite(n)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:2}).format(n):'Unavailable';
@@ -12,7 +12,7 @@ const cell={padding:'7px 10px',borderBottom:'1px solid var(--cp-border)',textAli
 const table={width:'100%',borderCollapse:'collapse',fontSize:14};
 function Activity({activity}){
   if(!activity)return <p>Public Form 4 activity report is currently unavailable; this does not mean no insider trades were filed.</p>;
-  return <section style={panel}>
+  return <section id="insider-buying-today" style={panel}>
     <h2>Insider buying and selling: {activity.day}</h2>
     <p>Latest available public filing day, not the transaction day. The market-wide totals use the existing Form 4 economic-record and price reconciliation rules.</p>
     <div style={{overflowX:'auto'}}>
@@ -28,12 +28,30 @@ function Activity({activity}){
     <p><a style={link} href="/insiders">Full insider tracker</a> · <a style={link} href="/insiders/ceo-cfo-buying">CEO and CFO buying</a> · <a style={link} href="/insiders/cluster-buys">Cluster buying</a></p>
   </section>;
 }
+function WeeklyBuying({weekly}){
+  return <section id="insider-buying-week" style={panel}>
+    <h2>Stocks with the largest insider purchases this week</h2>
+    {weekly?<><p>Seven calendar filing dates ending on the latest available public filing day: {weekly.from} through {weekly.to}, inclusive. {number(weekly.symbols)} symbols had qualifying purchase records; {number(weekly.rankedSymbols)} had positive reconciled purchase values. All recorded symbols were considered before ranking.</p>
+    <p>Ranked by the sum of publicly visible, price-reconciled Form 4 purchase records only. Excludes derivative transactions, duplicate economic records and superseded filings. Values may be partial; unmatched prices are excluded rather than treated as zero. Filed dates are not trade dates.</p>
+    {weekly.rows.length?<div style={{overflowX:'auto'}}><table style={table}><thead><tr><th style={cell}>Security</th><th style={cell}>Reconciled purchases</th><th style={cell}>Reconciled / recorded lines</th><th style={cell}>Source example</th></tr></thead><tbody>{weekly.rows.map(r=><tr key={r.ticker}><th scope="row" style={cell}><a style={link} href={'/ticker/'+encodeURIComponent(r.ticker)}>{r.ticker}</a></th><td style={cell}>{money(r.value)}</td><td style={cell}>{number(r.reconciled)} / {number(r.lines)}</td><td style={cell}>{r.filingUrl?<a style={link} href={r.filingUrl}>SEC Form 4</a>:'Unavailable'}</td></tr>)}</tbody></table></div>:<p>No positive reconciled purchase values are available for this window.</p>}</>:<p>The public weekly ranking is unavailable. No zero values are inferred.</p>}
+    <p><a style={link} href="/insiders">Research the full Form 4 tracker</a></p>
+  </section>;
+}
+function CongressionalBuying({rows}){
+  return <section id="congressional-purchases" style={panel}>
+    <h2>Most reported congressional purchases by security</h2>
+    <p>Recorded purchases with transaction dates in the existing rolling 30-day Congress window. This is a count of reported purchase records, not dollars, number of lawmakers, or a live trading signal. Reporting delays mean the latest transactions may be missing. All reported instruments, including options where present, are included.</p>
+    {rows===null?<p>Congressional rankings are temporarily unavailable.</p>:rows.length?<ol>{rows.map(r=><li key={r.ticker}><a style={link} href={'/ticker/'+encodeURIComponent(r.ticker)}>{r.ticker}</a> — {number(r.buys)} reported purchase records</li>)}</ol>:<p>No reported purchase records in the available window.</p>}
+    <p><a style={link} href="/politicians">Explore the original congressional disclosure tracker</a></p>
+  </section>;
+}
 export default async function MarketIntelligence(){
-  const [report,activity]=await Promise.all([readMarketIntelligence(),readPublicInsiderActivity()]);
+  const [report,activity,congress]=await Promise.all([readMarketIntelligence(),readPublicInsiderActivity(),readCongressPurchaseRanks()]);
   const schema=report?{'@context':'https://schema.org','@type':'Dataset',name:title,description,url:canonical('/research/market-intelligence'),creator:{'@type':'Organization',name:SITE_NAME,url:canonical('/')},temporalCoverage:report.prior.from+'/'+report.latest.to,isBasedOn:canonical('/catalysts'),distribution:{'@type':'DataDownload',encodingFormat:'text/csv',contentUrl:canonical('/research/market-intelligence/report.csv')}}:null;
   return <CatalystLayout>
     {schema&&<script type="application/ld+json" dangerouslySetInnerHTML={{__html:JSON.stringify(schema)}}/>}
     <h1>Market intelligence: SEC filing statistics and insider buying</h1>
+    <p><a style={link} href="#insider-buying-today">Latest public insider buying</a> · <a style={link} href="#insider-buying-week">Seven-day insider purchases</a> · <a style={link} href="#congressional-purchases">Congressional purchases</a> · <a style={link} href="/research/catalyst-monitor">Institutional accumulation evidence</a> · <a style={link} href="/research/data#issuer-activity">Free widgets and data</a></p>
     <p>Original market-wide disclosure research from Catalyst Pit. Explore where corporate filing activity is concentrated, from the largest companies to smaller issuers, using the same verified evidence available on individual stock research pages.</p>
     {report?<section style={panel}>
       <h2>Material Form 8-K activity</h2>
@@ -49,6 +67,9 @@ export default async function MarketIntelligence(){
       <p>We count unique verified SEC Form 8-K accession numbers with qualifying material items, accepted within each complete UTC date window. Every covered symbol is eligible; no market-cap or popularity whitelist is applied. A single filing can contain multiple items and count once in each applicable item category, so item counts do not sum to total filings. Amendments are distinct accession numbers. Counts describe the Catalyst Pit ingested catalogue, not every EDGAR submission; late ingestion or corrections can revise the report. No price causation or investment signal is inferred.</p>
     </section>:<p>The verified SEC filing report is currently unavailable. We do not publish zero as a substitute for missing data.</p>}
     <Activity activity={activity}/>
+    <WeeklyBuying weekly={activity?.weekly}/>
+    <CongressionalBuying rows={congress}/>
+    <section style={panel}><h2>Institutional accumulation and net additions</h2><p>Explore the existing evidence board for securities with comparable reporting managers making net additions alongside material SEC filings. The comparison is between reported quarters, not current ownership or a complete 13F ranking.</p><a style={link} href="/research/catalyst-monitor">View institutional-position evidence</a></section>
     <h2>More market-wide research</h2>
     <p><a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a> · <a style={link} href="/market-discovery">Price and volume rankings</a> · <a style={link} href="/politicians">Congressional trades</a> · <a style={link} href="/institutions">Institutional positions</a> · <a style={link} href="/earnings-calendar">Earnings calendar</a></p>
     <h2>Cite the report</h2>

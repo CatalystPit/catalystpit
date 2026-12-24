@@ -55,7 +55,15 @@ export function publicInsiderActivity(raw){
   const rank=(rows)=>(rows||[]).filter(r=>typeof r.value==='number'&&Number.isFinite(r.value)&&r.value>0)
     .map(r=>({ticker:r.ticker,executive:r.executive,role:r.role,value:r.value,lines:r.lines,filings:r.filings,
       filed:r.filed,filingUrl:typeof r.filingUrl==='string'&&/^https:\/\/(www\.)?sec\.gov\//i.test(r.filingUrl)?r.filingUrl:null}));
+  const w=raw.weekly;
+  // Rank only positive reconciled dollars; count all visible purchase symbols.
+  const weekly=w?.from&&w?.to&&w.to===raw.day?{
+    from:w.from,to:w.to,symbols:Number(w.symbols),rankedSymbols:Number(w.rankedSymbols),
+    rows:(w.rows||[]).filter(r=>Number.isFinite(Number(r.value))&&Number(r.value)>0)
+      .map(r=>({ticker:r.ticker,lines:Number(r.lines),reconciled:Number(r.reconciled),value:Number(r.value),
+        filingUrl:typeof r.filing_url==='string'&&/^https:\/\/(www\.)?sec\.gov\//i.test(r.filing_url)?r.filing_url:null}))
+  }:null;
   return {day:raw.day,buys:side(raw.buys),sells:side(raw.sells),
     topBuys:rank(raw.top?.buys),topSells:rank(raw.top?.sells),
-    days:(raw.dayOptions||[]).map(d=>({day:d.day,buys:d.buys,sells:d.sells}))};
+    days:(raw.dayOptions||[]).map(d=>({day:d.day,buys:d.buys,sells:d.sells})),...(weekly?{weekly}:{})};
 }
