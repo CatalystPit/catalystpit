@@ -4,6 +4,7 @@ import TickerAuthLink from '../components/TickerAuthLink';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { featureIntent } from './seo/search-intents.mjs';
+import PublicGrowthLinks from '../app/research/PublicGrowthLinks';
 import { SignedIn, SignedOut, useAuth } from '@clerk/nextjs';
 import AccountMenu from '../components/AccountMenu';
 import { selectTerminalSymbol, onTerminalRoute } from './terminalSymbolBus';
@@ -2181,6 +2182,7 @@ export function Footer() {
         <p style={{margin:'0 0 5px'}}>{intent.answer}</p>
         <a href="/research/tools" style={{color:'#fff',textDecoration:'underline'}}>Explore all research tools</a>
       </section>}
+      <PublicGrowthLinks key={pathname} pathname={pathname} />
       {/* ⚠️ A <nav> WITH ITS OWN LABEL, SO IT IS NOT READ AS MORE LEGAL BOILERPLATE. These are
           destinations; the row below is site administration. See FOOTER_RESEARCH for the measured
           reason each one is here. */}

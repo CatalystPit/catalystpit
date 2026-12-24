@@ -14,6 +14,18 @@ export default function Standards() {
       <li><a style={link} href="/research/industries">Sector and industry research</a> uses named stock classifications from the security master and screener. <a style={link} href="/research/compare">Comparisons</a> reuse the same public stock research figures, not derived rankings. Multiple share classes can appear separately.</li>
       <li><a style={link} href="/research/historical-disclosures">Historical disclosure study</a> defines its dates, accession-level sample, time calculation, limitations and downloadable aggregate data. It does not claim that disclosure timing predicts investment returns.</li>
     </ul>
+    <section id="cite-research" style={{scrollMarginTop:90}}>
+      <h2>Cite, verify and share Catalyst Pit research</h2>
+      <p>For a stock-specific fact, link the canonical ticker research page or the direct link beside the answer. Include the displayed source date, reporting period and the original filing when available. Live research pages can change; record the date you accessed the page. For a dated research article, cite the headline, Catalyst Pit Research, publication date and its canonical article URL.</p>
+      <ul>
+        <li><a style={link} href="/research/stocks">Find any covered stock or ADR</a> — identity, available dated data and direct answer links.</li>
+        <li><a style={link} href="/research">Original filing analysis</a> — dated articles with calculations and links to primary documents.</li>
+        <li><a style={link} href="/research/data">Research datasets and visualizations</a> — download the available public SEC-derived reports and retain the associated methodology and reporting window.</li>
+        <li><a style={link} href="/research/tools">Market-wide research tools</a> — find the relevant stock screener, disclosures, earnings, charts and other public research.</li>
+        <li><a style={link} href="/research/feed.xml">Original research RSS</a> — follow new articles without creating an account.</li>
+      </ul>
+      <p>For journalists, researchers or educators: editorial inquiries, interview requests, data questions and correction evidence can be sent to <a style={link} href="mailto:contact@catalystpit.com">contact@catalystpit.com</a>. Please identify the specific research or reporting period. Linking is welcome; this is not authorization to redistribute licensed market quotes or underlying vendor datasets. We do not sell links or promise editorial coverage.</p>
+    </section>
     <h2>Corrections</h2><p>Report errors with the page URL, specific figure or statement, and primary evidence to <a href="mailto:contact@catalystpit.com" style={link}>contact@catalystpit.com</a>. Refer to the original source if a discrepancy is found.</p>
     <p><a style={link} href="/research">Original research</a> · <a style={link} href="/catalysts">SEC filing research</a> · <a style={link} href="/disclaimer">Disclaimer</a></p>
   </CatalystLayout>;
