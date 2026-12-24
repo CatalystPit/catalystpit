@@ -721,7 +721,7 @@ export const DAILY_TOP_N = 5;
  * @param {'filing'|'trade'} [o.dateField='filing']
  * @param {?string} [o.cutoff]  eodCutoffIso(tier) — ISO instant, or null for Pro/Elite
  */
-export async function insiderDailyActivity({ mode = 'latest', dateField = 'filing', cutoff = null } = {}) {
+export async function insiderDailyActivity({ mode = 'latest', dateField = 'filing', cutoff = null, includeWeek = false } = {}) {
   // ⚠️ AN EXPLICIT DATE IS A FOURTH MODE, because a SHARED LINK has to reproduce the day it was
   // shared about. "?day=latest" means something different tomorrow; "?day=2026-12-04" does not,
   // and a post that still resolves to the day it quotes a week later is the difference between a
@@ -750,6 +750,33 @@ export async function insiderDailyActivity({ mode = 'latest', dateField = 'filin
         // beyond their cutoff would be an empty page with a confident date on it.
         : sql`(select max(${DF}) from deduped where visible)`;
 
+  // Optional market-wide seven-calendar-day view, using the very same visible,
+  // deduplicated economic records and price reconciliation as the daily report.
+  // The aggregate is computed before the presentation limit; no per-stock reads.
+  const weekly = includeWeek === true && basis === 'filing' && !explicit && m === 'latest';
+  const WEEK_CTE = weekly ? sql`
+    , week_by_symbol as (
+      select ticker, count(*)::int as lines,
+             count(*) filter (where price_state = 'reconciled')::int as reconciled,
+             sum(total_value) filter (where price_state = 'reconciled') as value,
+             (array_agg(filing_url order by filing_date desc, id desc)
+                 filter (where price_state = 'reconciled'))[1] as filing_url
+        from deduped
+       where visible and action = 'BUY'
+         and filing_date between (select day from target)-6 and (select day from target)
+       group by ticker
+    ), week_summary as (
+      select json_build_object(
+        'from', (select day from target)-6,
+        'to', (select day from target),
+        'symbols', (select count(*)::int from week_by_symbol),
+        'rankedSymbols', (select count(*)::int from week_by_symbol where value > 0),
+        'rows', (select coalesce(json_agg(t order by t.value desc, t.ticker), '[]'::json)
+                   from (select ticker, lines, reconciled, value, filing_url
+                           from week_by_symbol where value > 0
+                          order by value desc, ticker limit 15) t)
+      ) as j
+    )` : sql``;
   const res = await db.execute(sql`
     with bounds as (
       -- ⚠️ NOT current_date. The database runs UTC, so from 19:00 ET onwards current_date is
@@ -923,6 +950,7 @@ export async function insiderDailyActivity({ mode = 'latest', dateField = 'filin
          group by ${DF} order by ${DF} desc limit ${sql.raw(String(DAILY_DAY_OPTIONS))}
       ) o
     )
+    ${WEEK_CTE}
     select (select day from target)                                     as day,
            (select et_today from bounds)                                as et_today,
            -- Metadata about EXISTENCE, not content: a Free caller is told a newer filing day is
@@ -934,7 +962,7 @@ export async function insiderDailyActivity({ mode = 'latest', dateField = 'filin
            (select j from top_buys)                                     as top_buys,
            (select j from top_sells)                                    as top_sells,
            (select j from day_options)                                  as day_options,
-           a.*
+           a.* ${weekly ? sql`, (select j from week_summary) as weekly` : sql``}
       from agg a
   `);
 
@@ -981,6 +1009,7 @@ export async function insiderDailyActivity({ mode = 'latest', dateField = 'filin
     top: { buys: list(r.top_buys), sells: list(r.top_sells) },
     dayOptions: (typeof r.day_options === 'string' ? JSON.parse(r.day_options || '[]') : (r.day_options ?? []))
       .map((o) => ({ day: day(o.day), buys: i(o.buys), sells: i(o.sells) })),
+    ...(weekly ? { weekly: typeof r.weekly === 'string' ? JSON.parse(r.weekly) : r.weekly ?? null } : {}),
     scanDays: DAILY_SCAN_DAYS,
   };
 }

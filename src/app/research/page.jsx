@@ -29,8 +29,8 @@ export default function FormGuide() {
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
         <section aria-labelledby="latest-filing-research">
           <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
-          <p><a style={link} href="/research/market-intelligence">Market-wide disclosure statistics and insider buying report</a> · <a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a></p>
-          <p><a style={link} href="/research/stocks">All stocks A–Z</a> · <a style={link} href="/research/catalyst-topics">SEC filings by topic</a> · <a style={link} href="/research/data">Downloadable research datasets</a></p>
+          <p><a style={link} href="/research/market-intelligence">Market-wide insider buying today and this week, congressional purchases and SEC statistics</a> · <a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a></p>
+          <p><a style={link} href="/research/stocks">All stocks A–Z</a> · <a style={link} href="/research/catalyst-topics">SEC filings by topic</a> · <a style={link} href="/research/data">Downloadable research datasets</a> · <a style={link} href="/research/data#issuer-activity">Free embeddable SEC activity chart</a></p>
           <p><a style={link} href="/research/industries">Sector and industry research</a> · <a style={link} href="/research/compare">Compare stocks</a> · <a style={link} href="/research/historical-disclosures">Historical SEC disclosure study</a></p>
           <p><a style={link} href="/catalysts">Market-wide SEC filing dossiers</a> · <a style={link} href="/research/editorial-standards">Research standards and corrections</a></p>
           <FilingStoryList />

@@ -13,7 +13,7 @@ function EvidenceBoard({board}){
   if(!board)return <p>Cross-source evidence is currently unavailable; this is not evidence of a quiet market.</p>;
   return <>
     <p>Published evidence board{stamp(board.builtAt)?' built '+stamp(board.builtAt):''}. These ranked views consider the entire existing evidence board before limiting display rows. They are not a scan of every listed symbol with no evidence, and are not trade recommendations.</p>
-    {Object.values(board.views||{}).map(v=><section key={v.view} style={panel}>
+    {Object.values(board.views||{}).map(v=><section key={v.view} id={v.view} style={panel}>
       <h3>{v.label}</h3><p>{v.blurb}</p>
       <p>{v.matched} matched of {v.considered} evidence-board rows; {v.rows.length} shown. <a href="/scan" style={link}>Full Pit Scan</a></p>
       {v.rows.map(row=><article key={row.ticker} style={{borderTop:'1px solid var(--cp-border)',paddingTop:10,marginTop:10}}>
@@ -42,7 +42,7 @@ export default async function CatalystMonitor(){
     {recent&&<section style={panel}><h2>Recently filing securities across the market</h2>
       <p>{recent.length.toLocaleString('en-US')} distinct covered ticker symbols with qualifying material filings over the past seven days. The newest 30 distinct symbols are shown, with all of their observed material item codes in that window. No market-cap or popularity cutoff. <a style={link} href="/catalysts">Every filing by date</a> · <a style={link} href="/research/catalyst-topics">All observed topics</a>.</p>
       <ul style={{paddingLeft:22}}>{recent.slice(0,30).map(r=><li key={r.symbol} style={{padding:'6px 0'}}><a style={link} href={'/ticker/'+encodeURIComponent(r.symbol)}>{r.symbol} — {r.company}</a> · {r.filings} filing{r.filings===1?'':'s'} · {r.topics.map(t=>t.label).join('; ')} · <a style={link} href={r.latest.path}>Latest dossier, {day(r.latest.filedAt)}</a></li>)}</ul>
-      <p><a style={link} href="/research/data">Underlying verified 8-K records and co-reported item study</a> · <a style={link} href="/sitemap-catalysts.xml">Recently changed canonical ticker research index</a>.</p>
+      <p><a style={link} href="/research/data">Underlying verified 8-K records and co-reported item study</a> · <a style={link} href="/research/data#issuer-activity">Free security-level dataset and widget</a> · <a style={link} href="/sitemap-catalysts.xml">Recently changed canonical ticker research index</a>.</p>
     </section>}
     <h2>Independent evidence across disclosures and market activity</h2>
     <EvidenceBoard board={board}/>

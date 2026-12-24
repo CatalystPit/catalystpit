@@ -144,8 +144,10 @@ export async function mostTradedStocks({ window = '30d', limit = 12, sort = 'tra
     .orderBy(
       sort === 'recent' ? sql`max(${congressTrades.transactionDate}) desc`
       : sort === 'value' ? sql`coalesce(sum(${congressTrades.amountMid}),0) desc`
+      : sort === 'buys' ? sql`count(*) filter (where ${congressTrades.action} = 'BUY') desc`
       : sql`count(*) desc`,
       sql`count(distinct ${congressTrades.memberSlug}) desc`,
+      congressTrades.ticker,
     )
     .limit(limit);
   return rows;
