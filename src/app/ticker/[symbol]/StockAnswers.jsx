@@ -5,15 +5,28 @@ import { disclosureCards } from '../../../lib/seo/distribution-assets.mjs';
 import { canonical } from '../../../lib/seo';
 import { cohortPath,isResearchEquity } from '../../../lib/seo/universe-research.mjs';
 import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
+import { publicEquityCoverage } from '../../../lib/seo/equity-profile.mjs';
 export default function StockAnswers({view}) {
   const answers=stockAnswers(view);
   if(!view?.symbol) return null;
+  const profile=publicEquityCoverage(view);
   const classified=isResearchEquity(view.identity?.assetType)&&!!view.identity?.companyName;
   const industry=classified?view.identity?.industry:null;
   const sector=classified?view.identity?.sector:null;
   const industryUrl=cohortPath('industry',industry),sectorUrl=cohortPath('sector',sector);
   return <section aria-label={view.symbol+' research answers'} style={{padding:'16px',marginTop:14,border:'1px solid var(--cp-border)',borderRadius:8,background:'var(--cp-white)',overflowWrap:'anywhere'}}>
     <h2 style={{fontSize:19,margin:'0 0 12px'}}>{view.symbol} research{answers.length?': available price, disclosure and financial answers':' directory and related resources'}</h2>
+    {profile&&<section aria-label={profile.symbol+' stock research coverage'} style={{marginBottom:16,padding:12,border:'1px solid var(--cp-border)',borderRadius:6}}>
+      <h3 style={{fontSize:16,margin:'0 0 8px'}}>{profile.name} ({profile.symbol}) — company and coverage</h3>
+      <dl style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,180px),1fr))',gap:8,margin:0}}>
+        {profile.fields.map(([label,value])=><div key={label}><dt style={{fontWeight:600,fontSize:13}}>{label}</dt><dd style={{margin:'2px 0',fontSize:14}}>{value}</dd></div>)}
+      </dl>
+      <h4 style={{fontSize:14,margin:'12px 0 6px'}}>Research currently available</h4>
+      <dl style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,220px),1fr))',gap:6,margin:0}}>
+        {profile.statuses.map(s=><div key={s.label} style={{display:'flex',justifyContent:'space-between',gap:8,fontSize:13}}><dt>{s.label}</dt><dd style={{margin:0,fontWeight:600}}>{s.available?'Available':'Not shown'}</dd></div>)}
+      </dl>
+      <p style={{fontSize:13,lineHeight:1.5,margin:'10px 0 0'}}>Availability reflects the public research on this page, not all company activity. Missing information does not mean there were no trades, filings, holdings or news. Source dates appear with reported facts. <a href="https://www.sec.gov/edgar/search/" style={{color:'var(--cp-green)'}}>Search original SEC filings</a>.</p>
+    </section>}
     {answers.length>0&&<dl style={{margin:0,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))'}}>
       {answers.map(a=><div key={a.id} style={{border:'1px solid var(--cp-border)',padding:12,borderRadius:6}}>
         <dt style={{fontWeight:700,fontSize:15}}>{a.question}</dt><dd style={{margin:'6px 0 0',lineHeight:1.55,fontSize:14}}>{a.answer}

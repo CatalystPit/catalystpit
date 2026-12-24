@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
 import { canonicalSymbol } from '../ticker-alias.mjs';
 import { isIngestableSymbol, tickerPath } from '../ticker-symbol.mjs';
-import { displayCompanyName } from '../company-name.mjs';
 import { verifiedFiling } from './catalyst-evidence.mjs';
-import { EQUITY_TYPES } from '../market/security-type.mjs';
-const EQUITIES=new Set([...EQUITY_TYPES].map(t=>t.toLowerCase()));
-export const isResearchEquity=type=>EQUITIES.has(String(type??'').toLowerCase());
+import { equityProfileFromRow } from './equity-profile.mjs';
+export { isResearchEquity } from './equity-profile.mjs';
 
 const classification = v => {
   const s = String(v ?? '').trim().replace(/\s+/g, ' ');
@@ -34,10 +32,10 @@ export function buildDirectory(rows, eligible = []) {
   const allowed = new Set(eligible.map(canonicalSymbol)), stocks = new Map();
   for (const row of rows) {
     const raw = String(row.ticker ?? '').trim().toUpperCase(), symbol = canonicalSymbol(raw);
-    if (!isIngestableSymbol(symbol) || !isResearchEquity(row.asset_type)) continue;
+    const profile=equityProfileFromRow(row);
+    if (!profile) continue;
     const sector = classification(row.sector), industry = classification(row.industry);
-    const name = displayCompanyName(row.name);
-    if (!name || name.toUpperCase() === symbol || [row.sector,row.industry,row.country,row.asset_type].some(s=>s && String(s).trim().toLowerCase() === name.toLowerCase())) continue;
+    const name = profile.name;
     if (stocks.has(symbol) && raw !== symbol) continue;
     stocks.set(symbol,{symbol,name,sector,industry,href:tickerPath(symbol),indexable:allowed.has(symbol)});
   }

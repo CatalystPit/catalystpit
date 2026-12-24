@@ -42,7 +42,8 @@ for (const [i, symbol] of universe.entries()) {
   assert.ok(!/real.time|live price/i.test(desc));
   assert.equal(desc.includes('last close'), i % 2 === 1);
   descriptions++;
-  // Test real page eligibility without assuming that financial-only or quote-only pages are indexable.
+  // Fresh news always qualifies. The new policy also qualifies an affirmatively named and
+  // classified equity overview; a quote alone without the verified equity identity still cannot.
   const freshNews = { symbol, identity, coverage: { news: 1 } };
   assert.ok(isIndexableTicker(buildEligibility(freshNews)));
   assert.ok(tickerTitleMeta(freshNews).text.includes('News'));
@@ -50,7 +51,8 @@ for (const [i, symbol] of universe.entries()) {
   newsEligible++;
   lastModified.set(symbol, i % 2 ? '2026-12-23' : '2026-12-22');
   const quoteOnly = { symbol, identity, coverage: { market: 1 } };
-  assert.ok(!isIndexableTicker(buildEligibility(quoteOnly)));
+  assert.ok(isIndexableTicker(buildEligibility(quoteOnly)));
+  assert.ok(!isIndexableTicker(buildEligibility({...quoteOnly,identity:{...identity,assetType:null}})));
   assert.ok(!tickerTitleMeta(quoteOnly).text.includes('Research'));
   assert.ok(!tickerDescription(quoteOnly).includes('SEC financials'));
   const performance = { ...quoteOnly, coverage: { market: 1, performance: 5 } };
@@ -60,7 +62,7 @@ for (const [i, symbol] of universe.entries()) {
 check(titles === n, n + ' arbitrary stock ticker titles use actual research coverage; no allowlist');
 check(descriptions === n, n + ' descriptions contain only actual public datasets and fit budget');
 check(newsEligible === n, n + ' arbitrary tickers become eligible with a news item even with no market row');
-check(sparse === n, n + ' sparse quote-only pages do not fabricate research or bypass indexability');
+check(sparse === n, n + ' named stock profiles qualify while unclassified quote-only pages do not fabricate research or bypass indexability');
 for (const assetType of ['ETF', 'Warrant', null]) {
   const view = { symbol: 'TEST', identity: { companyName: 'Example Fund', assetType }, coverage: { news: 1 } };
   const title = tickerTitleMeta(view).text;
@@ -113,3 +115,4 @@ for (const [name, directory] of [['llms.txt', llmsTxt()], ['llms-full.txt', llms
   check(directory.includes(canonical('/sitemap-catalysts.xml')) && directory.includes(canonical('/sitemap-research.xml')) && directory.includes(canonical('/research/feed.xml')), name + ' lists research indexes');
 }
 console.log(count + ' organic growth checks passed.');
+
