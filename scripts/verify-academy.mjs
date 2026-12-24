@@ -5,6 +5,8 @@ import { extendedGroups } from '../src/lib/academy/narration.mjs';
 import { LESSONS, MODULES, ACADEMY_ROUTES, ACADEMY_DESCRIPTIONS, courseStats, getLesson, lessonPath,
   lessonVideoPath, lessonNeighbors, relatedLessons, moduleLessons, getPublishedVideo, normalizePublicVideo, videoScript } from '../src/lib/academy/catalog.mjs';
 import { breadcrumbSchema, courseSchema, lessonSchema, videoSchema, jsonLd } from '../src/lib/academy/schema.mjs';
+import { publicReaderContext,newsletterLink } from '../src/lib/seo/public-growth.mjs';
+import { ACADEMY_TITLES } from '../src/lib/academy/routes.mjs';
 import { INDEXABLE_ROUTES,canonical } from '../src/lib/seo.js';
 import { ROOM_SUMMARY, llmsTxt, llmsFullTxt } from '../src/lib/llms-directory.mjs';
 let checks=0;
@@ -15,7 +17,12 @@ check('authored video visual parity',()=>{
  assert.deepEqual(Object.keys(VISUALS),EXPECTED);
  for(const l of LESSONS){assert.equal(VISUALS[l.slug].length,6);assert.ok(VISUALS[l.slug].every(v=>v.length===3&&v[0]&&v[1]&&v[2].length));assert.equal(fullVisuals(l).length,l.video.length);}
 });
-check('distinct titles',()=>assert.equal(new Set(LESSONS.map(l=>l.title)).size,20));
+check('distinct titles',()=>{assert.equal(new Set(LESSONS.map(l=>l.title)).size,20);assert.deepEqual(Object.keys(ACADEMY_TITLES),EXPECTED);});
+check('growth distribution for Academy and privacy guard',()=>{
+ assert.equal(publicReaderContext('/learn').kind,'education');
+ for(const l of LESSONS){const c=publicReaderContext(lessonPath(l));assert.equal(c.kind,'education');assert.equal(c.title,l.title);assert.ok(newsletterLink(c));if(!getPublishedVideo(l))assert.equal(publicReaderContext(lessonVideoPath(l)),null);}
+ for(const p of ['/learn/unknown','/learn/what-is-rsi?private=1','/learn/%2e%2e/account','/learn/what-is-rsi/other'])assert.equal(publicReaderContext(p),null);
+});
 check('course depth',()=>{assert.equal(courseStats.lessons,20);assert.equal(courseStats.questions,60);assert.ok(courseStats.words>=20000);});
 check('complete module grouping',()=>assert.deepEqual(MODULES.flatMap(m=>moduleLessons(m.id).map(l=>l.slug)),EXPECTED));
 const routes = new Set(INDEXABLE_ROUTES.map(r=>r.path));

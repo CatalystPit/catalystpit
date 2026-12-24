@@ -9,7 +9,7 @@ export default function PublicGrowthLinks({pathname}){
  const [status,setStatus]=useState('');
  // Ticker answer pages already render the ticker-specific RSS, alert and share controls.
  if(!c||c.kind==='ticker')return null;
- const url=c.kind==='feature'?canonical(c.path):null;
+ const url=c.kind==='feature'||c.kind==='education'?canonical(c.path):null;
  const targets=url?researchShareTargets(url,c.title):null;
  async function copy(){const text=citationText(url,c.title);try{await navigator.clipboard.writeText(text);setStatus('Citation copied');}catch{setStatus(text);}}
  return <section key={pathname} aria-label="Follow and cite public research" style={{maxWidth:850,color:'rgba(255,255,255,0.86)',fontSize:13,lineHeight:1.5}}>

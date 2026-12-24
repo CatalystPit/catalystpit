@@ -1,4 +1,4 @@
-import { ACADEMY_ROUTES } from './academy/catalog.mjs';
+import { ACADEMY_ROUTES } from './academy/routes.mjs';
 import { PUBLIC_SCREENS } from './screener-presets.mjs';
 import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 // One definition of the canonical site identity, imported by robots, sitemap, the root layout and
