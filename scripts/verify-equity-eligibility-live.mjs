@@ -1,3 +1,4 @@
+import {publicReaderContext,publicFeatureDistributionPaths} from '../src/lib/seo/public-growth.mjs';
 // Existing read-only CI credential. No writes, network provider calls, per-stock crawl, or new job.
 import assert from 'node:assert/strict';
 import {stockSearchAnswers} from '../src/lib/seo/stock-search-answers.mjs';
@@ -65,3 +66,7 @@ console.log('PRODUCTION COVERAGE '+JSON.stringify({priorCanonical:old.size,prior
 const intents=candidateInventory([...inventory.symbols.map(s=>SITE_URL+'/ticker/'+s),...INDEXABLE_ROUTES.map(r=>SITE_URL+r.path)],SITE_URL);
 assert.equal(intents.ticker.length,eligible.size);assert(intents.features.every(f=>f.indexableCandidate));
 console.log('SEARCH INTENT COVERAGE '+JSON.stringify({actualEligibleTickers:intents.ticker.length,actualProfileRowsChecked:sameRule,proposedTickerQueries:intents.ticker.length*TICKER_INTENT_FAMILIES.length,allPublicFeatureQuestions:intents.features.length,allCoreIndexableRoutes:INDEXABLE_ROUTES.length,realBundlesVerified:samples.length}));
+
+assert([...eligible].every(symbol=>publicReaderContext('/ticker/'+symbol)?.kind==='ticker'),'eligible ticker missing distribution context');
+assert(publicFeatureDistributionPaths().every(path=>INDEXABLE_ROUTES.some(r=>r.path===path)),'feature distribution path not in canonical registry');
+console.log('MASTER GROWTH COVERAGE '+JSON.stringify({actualEligibleTickers:eligible.size,publicFeatureDistributionPaths:publicFeatureDistributionPaths().length,coreIndexablePaths:INDEXABLE_ROUTES.length}));

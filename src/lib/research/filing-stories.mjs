@@ -28,7 +28,55 @@ const millions = n => '$' + (n / 10).toFixed(1) + 'M';
 const shareOfProceeds = n => (100 * n / strategyTotal).toFixed(1) + '%';
 const published = '2026-12-22';
 
+// December 18 and 21, 2026, disclosed in three identified Form 4s. Integer cents preserve the
+// displayed weighted-average prices, not unreported execution-level prices or fees.
+export const ESOA_PURCHASES = Object.freeze([
+  {owner:'Marshall Reynolds',date:'Dec 21',signed:'Dec 23',shares:100000,priceCents:865,ownership:'Direct',balance:1325373},
+  {owner:'Douglas Reynolds',date:'Dec 18',signed:'Dec 23',shares:10800,priceCents:817,ownership:'Indirect — children',balance:447947},
+  {owner:'Douglas Reynolds',date:'Dec 21',signed:'Dec 23',shares:1500,priceCents:851,ownership:'Indirect — children',balance:449447},
+  {owner:'Patrick Farrell',date:'Dec 18',signed:'Dec 22',shares:3475,priceCents:817,ownership:'Direct',balance:15934},
+]);
+const esoaShares=ESOA_PURCHASES.reduce((sum,r)=>sum+r.shares,0);
+const esoaCents=ESOA_PURCHASES.reduce((sum,r)=>sum+r.shares*r.priceCents,0);
+const esoaSharePct=(100*ESOA_PURCHASES[0].shares/esoaShares).toFixed(1);
+const esoaFarrellPct=(100*ESOA_PURCHASES[3].shares/(ESOA_PURCHASES[3].balance-ESOA_PURCHASES[3].shares)).toFixed(1);
+const esoaMarshallPct=(100*ESOA_PURCHASES[0].shares/(ESOA_PURCHASES[0].balance-ESOA_PURCHASES[0].shares)).toFixed(1);
+const exactUsd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
 export const FILING_STORIES = [
+  {
+    news:true,
+    slug:'esoa-insider-purchases-december-2026',
+    title:'Energy Services of America insider purchases: one director accounted for 86% of shares',
+    description:'Three ESOA Form 4s report 115,775 purchased shares over December 18 and 21, 2026. Compare ownership balances and the estimated $994,392 purchase value.',
+    published:'2026-12-24',
+    answer:'Three Energy Services of America (ESOA) reporting owners disclosed four common-stock purchase rows dated December 18 and 21, 2026. The selected transactions total '+count(esoaShares)+' shares and an estimated '+usd(esoaCents/100)+' using the displayed Form 4 prices. Director Marshall Reynolds accounted for '+esoaSharePct+'% of the shares. The filings distinguish direct positions from shares held indirectly through children.',
+    table:{
+      caption:'Four code P acquisitions from the three specified SEC Form 4s, December 2026',
+      headings:['Reporting owner','Trade / signature date','Shares','Reported price','Estimated value','Ownership and balance after row'],
+      rows:ESOA_PURCHASES.map(r=>[r.owner,r.date+' / '+r.signed,count(r.shares),exactUsd(r.priceCents/100),exactUsd(r.shares*r.priceCents/100),r.ownership+' · '+count(r.balance)])
+    },
+    sections:[
+      {heading:'Who accounted for most of the disclosed purchases?',paragraphs:[
+        'Marshall Reynolds reported 100,000 shares at a weighted-average $8.65 on December 21, with a subsequent direct balance of 1,325,373 shares. That one row represents '+esoaSharePct+'% of the selected purchase shares. The dollar amounts are estimates based on the price displayed in each filing, not exact execution-level proceeds.',
+        'Douglas Reynolds reported 10,800 and 1,500 shares held indirectly through children at $8.17 and $8.51. These are two separate reported purchase rows, not increases in his direct holding.'
+      ]},
+      {heading:'How did the direct positions change?',paragraphs:[
+        'For Patrick Farrell, the 3,475-share purchase and reported post-transaction direct balance of 15,934 imply a prior direct balance of 12,459; the purchase was '+esoaFarrellPct+'% of that prior balance. The equivalent single-row calculation for Marshall Reynolds is '+esoaMarshallPct+'%. This compares the change in each selected directly held balance, not ownership of the whole company.',
+        'The two Douglas Reynolds indirect purchase balances progress from 447,947 to 449,447 shares after the reported rows. Do not combine those balances or add the separately reported retirement-account holding as another purchase.'
+      ]},
+      {heading:'Why exclude 3,299 shares from the purchase totals?',paragraphs:[
+        'Douglas Reynolds also reported a December 23 transaction coded F for 3,299 shares surrendered in connection with tax settlement on a restricted stock award. It is not a code P purchase. The reported direct balance in that row belongs to a different ownership form than the purchases through children.',
+        'These three filings describe selected disclosed transactions, not every ESOA trade or every change to the reporting owners’ interests. They do not establish any motive or predict future performance.'
+      ]}
+    ],
+    method:'Select the four Table I common-stock acquisitions coded P in the three linked original SEC Form 4s. Table dates use the transaction and signature dates from the signed forms, not inferred EDGAR acceptance timestamps. Multiply shares by displayed price to cents, add the four estimates and round the total to the nearest dollar in the summary. Weighted averages are as reported; execution-level prices and fees are unavailable. Compare a directly held balance only with its own pre-row balance, and exclude the code F tax settlement, non-transaction balances and other ownership vehicles.',
+    sources:[
+      ['Marshall Reynolds Form 4 (signed December 23)', 'https://www.sec.gov/Archives/edgar/data/1357971/000110465926140490/xslF345X06/tm2632662-1_4seq1.xml'],
+      ['Douglas Reynolds Form 4 (signed December 23)', 'https://www.sec.gov/Archives/edgar/data/1357971/000110465926140492/xslF345X06/tm2632662-2_4seq1.xml'],
+      ['Patrick Farrell Form 4 (signed December 22)', 'https://www.sec.gov/Archives/edgar/data/1357971/000110465926139953/xslF345X06/tm2632574-1_4seq1.xml']
+    ],
+    links:[['ESOA stock research','/ticker/ESOA'],['Insider trading tracker','/insiders'],['Insider cluster buying','/insiders/cluster-buys'],['Research methodology','/research/editorial-standards']]
+  },
   {
     news: true,
     slug: 'united-bancorp-repeat-insider-purchases-december-2026',
@@ -361,8 +409,8 @@ export function storyArticleSchema(story, canonical, siteName) {
     '@context': 'https://schema.org', '@type': story.news === true ? 'NewsArticle' : 'Article',
     headline: story.title, description: story.description, datePublished: story.published,
     mainEntityOfPage: canonical(storyPath(story)),
-    author: { '@type': 'Organization', name: siteName + ' Research', url: canonical('/research/editorial-standards') },
-    publisher: { '@type': 'Organization', name: siteName, url: canonical('/') },
+    author: { '@type': 'Organization', name: 'Catalyst Pit Research', url: canonical('/research/editorial-standards') },
+    publisher: { '@type': 'Organization', '@id': canonical('/')+'#organization', name: siteName, url: canonical('/') },
     citation: story.sources.map(([, url]) => url),
   };
 }

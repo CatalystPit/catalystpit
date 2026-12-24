@@ -1,12 +1,13 @@
 import { isValidSymbol, isIngestableSymbol } from '../ticker-symbol.mjs';
 import { canonicalSymbol } from '../ticker-alias.mjs';
+import { publicFeatureTitle } from './public-growth.mjs';
 // Public campaign labels only. Never put a user ID, portfolio, login or quote in a URL.
 export const SOCIAL_CHANNELS = ['youtube','instagram','facebook','x','linkedin'];
 export function campaignLink(raw, source, campaign = 'research_distribution') {
   if (!SOCIAL_CHANNELS.includes(source) || !/^[a-z0-9_]{1,64}$/.test(campaign)) throw Error('Invalid public campaign label');
   const url = new URL(raw);
   if (url.protocol !== 'https:' || url.hostname !== 'www.catalystpit.com' || url.port || url.username || url.password ||
-      url.search || url.hash || !/^\/(?:ticker\/[^/]+|research(?:\/[a-z0-9.-]+)*)$/.test(url.pathname))
+      url.search || url.hash || (!publicFeatureTitle(url.pathname)&&!/^\/(?:ticker\/[^/]+|research(?:\/[a-z0-9.-]+)*)$/.test(url.pathname)))
     throw Error('Expected a canonical public ticker or research URL');
   if (url.pathname.startsWith('/ticker/')) {
     const symbol=url.pathname.slice(8);

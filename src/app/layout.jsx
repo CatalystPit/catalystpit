@@ -85,6 +85,7 @@ const ORG_LD = {
   '@type': 'Organization',
   '@id': `${SITE_URL}/#organization`,
   name: SITE_NAME,
+  alternateName: 'Catalyst Pit',
   url: SITE_URL,
   logo: `${SITE_URL}/icon`,
   description: 'Market intelligence covering insider trades, Congressional trading, institutional 13F activity, SEC filings and market news.',
@@ -97,6 +98,7 @@ const SITE_LD = {
   '@type': 'WebSite',
   '@id': `${SITE_URL}/#website`,
   name: SITE_NAME,
+  alternateName: 'Catalyst Pit',
   url: SITE_URL,
   publisher: { '@id': `${SITE_URL}/#organization` },
   potentialAction: {

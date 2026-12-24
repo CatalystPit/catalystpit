@@ -7,6 +7,7 @@ import { cohortPath,isResearchEquity } from '../../../lib/seo/universe-research.
 import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
 import { stockSearchAnswers } from '../../../lib/seo/stock-search-answers.mjs';
 import { publicEquityCoverage } from '../../../lib/seo/equity-profile.mjs';
+import { answerAnchor } from '../../../lib/seo/public-growth.mjs';
 export default function StockAnswers({view}) {
   const answers=[...stockAnswers(view),...stockSearchAnswers(view)];
   if(!view?.symbol) return null;
@@ -29,9 +30,10 @@ export default function StockAnswers({view}) {
       <p style={{fontSize:13,lineHeight:1.5,margin:'10px 0 0'}}>Availability reflects the public research on this page, not all company activity. Missing information does not mean there were no trades, filings, holdings or news. Source dates appear with reported facts. <a href="https://www.sec.gov/edgar/search/" style={{color:'var(--cp-green)'}}>Search original SEC filings</a>.</p>
     </section>}
     {answers.length>0&&<dl style={{margin:0,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))'}}>
-      {answers.map(a=><div key={a.id} style={{border:'1px solid var(--cp-border)',padding:12,borderRadius:6}}>
+      {answers.map(a=><div key={a.id} id={answerAnchor(a.id)} style={{scrollMarginTop:100,border:'1px solid var(--cp-border)',padding:12,borderRadius:6}}>
         <dt style={{fontWeight:700,fontSize:15}}>{a.question}</dt><dd style={{margin:'6px 0 0',lineHeight:1.55,fontSize:14}}>{a.answer}
           {a.links.length>0&&<div style={{marginTop:6,display:'flex',gap:10,flexWrap:'wrap'}}>{a.links.map(l=><a key={l.url} href={l.url} style={{color:'var(--cp-green)',textDecoration:'underline'}}>{l.label}</a>)}</div>}
+          <a href={'#'+answerAnchor(a.id)} style={{display:'inline-block',marginTop:6,color:'var(--cp-muted)',textDecoration:'underline',fontSize:12}} aria-label={'Direct link to answer: '+a.question}>Link to this answer</a>
         </dd>
       </div>)}
     </dl>}
@@ -47,6 +49,6 @@ export default function StockAnswers({view}) {
         <a data-google-vignette="false" href="/research/feed.xml" style={{color:'var(--cp-green)'}}>All original research RSS</a>
       </div>
     </section>
-    <p style={{fontSize:13,marginBottom:0}}>{industryUrl&&<><a href={industryUrl} style={{color:'var(--cp-green)'}}>{industry} stocks</a> · </>}{sectorUrl&&<><a href={sectorUrl} style={{color:'var(--cp-green)'}}>{sector} sector</a> · </>}<a href="/research/stocks" style={{color:'var(--cp-green)'}}>All stocks A–Z</a> · <a href="/research/industries" style={{color:'var(--cp-green)'}}>All stock classifications</a> · <a href="/research/compare" style={{color:'var(--cp-green)'}}>Compare stocks</a> · <a href="/research/historical-disclosures" style={{color:'var(--cp-green)'}}>Historical SEC research</a> · <a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a></p>
+    <p style={{fontSize:13,marginBottom:0}}>{industryUrl&&<><a href={industryUrl} style={{color:'var(--cp-green)'}}>{industry} stocks</a> · </>}{sectorUrl&&<><a href={sectorUrl} style={{color:'var(--cp-green)'}}>{sector} sector</a> · </>}<a href="/research/stocks" style={{color:'var(--cp-green)'}}>All stocks A–Z</a> · <a href="/research/industries" style={{color:'var(--cp-green)'}}>All stock classifications</a> · <a href="/research/compare" style={{color:'var(--cp-green)'}}>Compare stocks</a> · <a href="/research/historical-disclosures" style={{color:'var(--cp-green)'}}>Historical SEC research</a> · <a href="/research/market-intelligence" style={{color:'var(--cp-green)'}}>Market-wide disclosure statistics</a> · <a href="/research/catalyst-monitor" style={{color:'var(--cp-green)'}}>Cross-source catalyst monitor</a> · <a href="/research/editorial-standards" style={{color:'var(--cp-green)'}}>Research methodology</a> · <a href="/research/editorial-standards#cite-research" style={{color:'var(--cp-green)'}}>Cite this research</a></p>
   </section>;
 }
