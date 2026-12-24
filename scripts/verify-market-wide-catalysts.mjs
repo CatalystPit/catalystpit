@@ -61,9 +61,14 @@ check('ticker links come from verified public projection, not a hard-coded list'
 });
 check('original dated news only, methodology is excluded, dates never fabricated',()=>{
   const stories=newsStories(now);
-  assert.equal(stories.length,5);assert(stories.every(s=>s.news&&s.sources.length));
+  assert.deepEqual(stories.map(s=>s.slug).sort(), [
+    'aar-mro-acquisition-financing-december-2026', 'borr-insider-buying-december-2026',
+    'capital-one-cars-com-acquisition-december-2026', 'hb-fuller-ams-acquisition-financing-december-2026',
+    'matinas-pipe-financing-december-2026', 'strategy-mstr-stock-sale-proceeds-december-2026',
+  ]);assert(stories.every(s=>s.news&&s.sources.length));
   const x=newsSitemapXml(canonical,SITE_NAME,now);
-  assert.equal([...x.matchAll(/<news:news>/g)].length,5);
+  assert.equal([...x.matchAll(/<news:news>/g)].length,6);
+  assert(x.includes('/research/matinas-pipe-financing-december-2026'));
   assert(!x.includes('short-interest-vs-short-sale-volume')); assert(!x.includes('/catalysts/'));
   assert.equal(newsStories(Date.parse('2026-12-26T00:00:00Z')).length,0);
   for(const story of FILING_STORIES)assert.equal(storyArticleSchema(story,canonical,SITE_NAME)['@type'],story.news?'NewsArticle':'Article');
