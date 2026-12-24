@@ -79,6 +79,8 @@ export const INDEXABLE_ROUTES = [
   { path: '/research/catalyst-topics', priority: 0.7, changeFrequency: 'hourly' },
   { path: '/research/data', priority: 0.7, changeFrequency: 'daily' },
   { path: '/research/industries', priority: 0.7, changeFrequency: 'daily' },
+  { path: '/research/tools', priority: 0.6, changeFrequency: 'monthly' },
+  { path: '/research/technical-analysis', priority: 0.7, changeFrequency: 'monthly' },
   { path: '/research/compare', priority: 0.7, changeFrequency: 'weekly' },
   { path: '/research/historical-disclosures', priority: 0.7, changeFrequency: 'daily' },
   { path: '/research/editorial-standards', priority: 0.5, changeFrequency: 'monthly' },

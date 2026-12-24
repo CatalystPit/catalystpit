@@ -69,6 +69,8 @@ export const ROOM_SUMMARY = {
   '/research/catalyst-topics': 'Recent material SEC filing research by reported item code.',
   '/research/data': 'SEC filing CSV, 8-K item pairs, historical study, security activity CSV and chart.',
   '/research/industries': 'Sector and industry directory with stock links and SEC evidence.',
+  '/research/tools': 'Search and research tools by question, with account boundaries and source timing.',
+  '/research/technical-analysis': 'Stock charts, historical price and volume, technical screening, and the limitations of filing annotations.',
   '/research/compare': 'Compare covered stocks with dated public metrics.',
   '/research/historical-disclosures': '90-day SEC filing timing study and CSV.',
   '/research/editorial-standards': 'Publisher, dossier boundaries, source dates and corrections.',
@@ -85,7 +87,7 @@ export const ROOM_SUMMARY = {
   '/market-discovery': '15 rankings: completed-session price, volume, highs/lows, RSI, disclosures, earnings, ex-dividends. Common stocks >$1, 100K+ average daily shares.',
   '/politicians': 'House and Senate member stock disclosures, with securities and dates.',
   '/institutions': 'SEC 13F managers and their latest reported quarter-end positions.',
-  '/consensus': 'Agreement between insider Form 4 and institutional 13F activity, with filing dates.',
+  '/consensus': 'Agreement and conflict among reported insider and institutional evidence.',
   '/dividends': 'Declared dividends: ex-date, payment date, amount and frequency; no estimates.',
   '/screener': 'US-listed securities with SEC XBRL fundamentals traceable to filings.',
   '/heatmap': 'US equities sized by market cap and colored by day, week, month or year return.',
@@ -113,9 +115,9 @@ export const ENTITY_PATTERNS = [
     example: '/ticker/NVDA',
     text: 'Research on one security: completed-session price performance, SEC-derived fundamentals, '
       + 'recent Form 4 insider transactions, 13F institutional ownership, congressional disclosures, '
-      + 'recent SEC filings, short interest and declared dividends. Exists for every symbol we hold '
-      + 'at least one of those datasets for; a symbol with a name and nothing else is served noindex '
-      + 'and is not listed in the sitemap.',
+      + 'recent SEC filings, short interest and declared dividends where available. Exists for verified named stock/ADR '
+      + 'profiles; other securities need the existing verified name and research-evidence gate. '
+      + 'Unknown, unsupported or noncanonical symbols are not advertised.',
   },
   {
     key: 'ticker-insiders',
@@ -183,6 +185,7 @@ export function preamble() {
     '- **Form 4 reporting can lag a transaction by two business days.** Trade and filing dates are separate.',
     '- **A 13F is a quarter-end snapshot**, filed up to 45 days later, not current holdings or a transaction. Recent-quarter coverage is incomplete while filings arrive.',
     '- **The newest insider filing day is withheld from anonymous readers** until the next session close.',
+    '- Use canonical ticker pages for dated answers; use the research tools guide for market-wide questions.',
     '- **A missing figure is missing on purpose.** Unavailable values are not estimated; missing is not zero.',
     '',
     '## There is no public API',
@@ -192,10 +195,13 @@ export function preamble() {
 }
 
 /** The rooms, in the editorial order INDEXABLE_ROUTES already states. */
-function roomSection() {
+function roomSection(compact = false) {
+  // The short directory uses the actual article titles for brevity; the full directory
+  // retains the exact published descriptions. Both point at the identical canonical URLs.
+  const titles = compact ? new Map(FILING_STORIES.map(story => [storyPath(story),story.title])) : new Map();
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
-    const text = ROOM_SUMMARY[path];
+    const text = titles.get(path) || ROOM_SUMMARY[path];
     // ⚠️ SKIPPED, NOT STUBBED. A route with no description reaches this only if the suite's key-set
     // assertion was removed; emitting the bare path with no explanation would be the undescribed URL
     // that assertion exists to prevent, so it is left out entirely.
@@ -271,7 +277,7 @@ function citationSection() {
  * agent that wants the inventory asks for the long form.
  */
 export function llmsTxt() {
-  return `${[preamble(), roomSection(), indexSection(), citationSection()].join('\n\n')}\n`;
+  return `${[preamble(), roomSection(true), indexSection(), citationSection()].join('\n\n')}\n`;
 }
 
 /**

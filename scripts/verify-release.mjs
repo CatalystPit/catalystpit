@@ -207,6 +207,8 @@ const CHECKS = [
     label: 'Stock-wide public disclosure graphics, weekly buying and issuer activity distribution', script: 'verify-distribution-assets.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'acquisition-nine',
     label: 'All-stock source-linked disclosure RSS, weekly report and original article', script: 'verify-acquisition-nine.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'search-intents',
+    label: 'Whole ticker search intent inventory, real public facts, feature routing and measured query opportunities', script: 'verify-search-intents.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'equity-eligibility',
     label: 'All named stock/ADR profiles, canonical coverage, unsupported symbol guard', script: 'verify-equity-eligibility.mjs', pure: true },
   { group: 5, kind: 'live', fast: true, name: 'equity-eligibility-live',
