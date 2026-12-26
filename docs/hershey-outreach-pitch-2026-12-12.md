@@ -29,7 +29,7 @@ and the [2016 board overhaul](https://fortune.com/2016/08/10/hershey-trust-overh
 >
 > Hi [name],
 >
-> You covered the Milton Hershey School Trust's Hershey sale in [month]. I run a site that holds
+> You covered the Milton Hershey School Trust's Hershey sale in [month]. Catalyst Pit is a research platform that holds
 > the complete Form 4 record, and one detail may be useful if you return to it.
 >
 > Since 16 March the trust has 185 reported sale dates, and the total on every one of them is
@@ -45,7 +45,7 @@ and the [2016 board overhaul](https://fortune.com/2016/08/10/hershey-trust-overh
 >
 > Happy to send the day-by-day table as a spreadsheet. No attribution needed.
 >
-> [name]
+> Catalyst Pit
 
 ## Rules for sending
 

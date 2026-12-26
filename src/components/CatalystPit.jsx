@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
 import ConsensusTeaser from "./ConsensusTeaser";
 import { isRenderableTicker } from "../lib/security-identity.mjs";
-import { buildHomeModel, isEmptyModel } from "../lib/home-model.mjs";
+import { isEmptyModel } from "../lib/home-model.mjs";
+import { loadHomeStreams } from "../lib/home-refresh.mjs";
 import { deskSelection } from "../lib/impact";
 import HeatMap from "./HeatMap";
 import FearGreedCard from "./FearGreedCard";
@@ -166,49 +167,6 @@ const partyStyle = (party) => {
   return { fg: C.muted, bg: C.surface, abbr: 'IND' };
 };
 
-const fetchAll = async () => {
-  try {
-    // Tape + market-snapshot prices stay on the market-cache reader. pit_snapshot (B1)
-    // drives stories/catalysts/insiders/congress in ONE read; the per-API fetches below
-    // are the fallback for the deploy→first-cron gap or a cron failure.
-    const [tape, marketSnap, snap, filings] = await Promise.all([
-      fetchKey("ticker_tape"),
-      fetchKey("market_snapshot"),
-      fetchKey("pit_snapshot"),
-      fetchFilings(),
-    ]);
-
-    const usingSnapshot = !!snap && (Array.isArray(snap.insiders) || Array.isArray(snap.stories));
-    let stories, insiderData, politicianData, clusterData;
-    if (usingSnapshot) {
-      stories = snap.stories || [];
-      insiderData = { trades: snap.insiders || [] };
-      politicianData = { trades: snap.congress || [] };
-      clusterData = null;                          // catalysts arrive pre-built in the snapshot
-    } else {
-      [stories, insiderData, politicianData, clusterData] = await Promise.all([
-        fetchNews(), fetchInsiders(), fetchPoliticians(), fetchClusters(),
-      ]);
-    }
-
-    // ⚠️ THE SHAPING MOVED TO lib/home-model.mjs SO THE SERVER CAN RUN IT TOO.
-    //
-    // Everything from the raw blobs to the rendered view model used to live here, inside an async
-    // function that only ever executed in an effect — which is why the server rendered headings and
-    // nav and nothing else. app/page.jsx now calls the SAME buildHomeModel against the SAME cached
-    // pit_snapshot and hands the result in as initialData, so the research is in the HTML before
-    // any script runs. This call site is unchanged in behaviour: same inputs, same output, and the
-    // default clock is Date.now() exactly as the inline version used.
-    return buildHomeModel({
-      tape, marketSnap, stories, insiderData, politicianData, clusterData,
-      snapCatalysts: usingSnapshot ? snap?.catalysts : null, usingSnapshot, filings,
-    });
-  } catch (e) {
-    console.error('[CatalystPit] fetchAll error:', e);
-    return null;
-  }
-};
-
 // The MARKETS card's indices. Module scope so the memo below has a stable dependency — rebuilt each
 // render it would re-key the quote subscription on every paint.
 const IDX_SYMS = ['SPY', 'QQQ', 'DIA', 'UVXY'];
@@ -233,40 +191,45 @@ const IDX_SYMS = ['SPY', 'QQQ', 'DIA', 'UVXY'];
  * market-data-licensed and resolved per viewer by /api/quotes, so they stay exactly where they
  * were — in the effect, behind the entitlement. initialData carries public disclosure evidence only.
  */
-export default function CatalystPit({ initialData = null, initialConsensus = null }) {
+export default function CatalystPit({ initialData = null, initialConsensus = null, latestResearch = [] }) {
   const [data, setData] = useState(initialData);
-  // ⚠️ SKELETONS ONLY WHEN THERE IS GENUINELY NOTHING TO SHOW. Starting this true with server data
-  // already in hand would replace a rendered page with placeholder bars for one frame — a visible
-  // flash of nothing, caused by the very change meant to fill the page.
+  const [tape, setTape] = useState([]);
+  const [tapePending, setTapePending] = useState(true);
   const [loading, setLoading] = useState(!initialData);
+  const [refreshing, setRefreshing] = useState(false);
   const [lastUp, setLastUp] = useState(null);
-  // Whether anything REAL is on screen yet, read inside loadData without making it a dependency.
   const hasData = useRef(!isEmptyModel(initialData));
+  const generation = useRef(0);
+  const inFlight = useRef(false);
 
-  const loadData = useCallback(async ({ showSkeleton = false } = {}) => {
-    // The ↻ button asks for the skeleton deliberately — it is the only feedback a manual refresh
-    // has. The automatic refresh does not, because swapping present content for bars is worse than
-    // letting it change in place.
-    if (showSkeleton || !hasData.current) setLoading(true);
-    const d = await fetchAll();
-    // ⚠️ A FAILED REFRESH MUST NOT ERASE A RENDERED PAGE. fetchAll returns a well-formed EMPTY
-    // model when its requests fail, so this used to be `if (d)` and that was safe only while the
-    // first render had nothing in it to lose. With the server rendering the research, an empty
-    // answer would wipe four catalyst cards, ten Form 4 rows and six disclosures off a page that
-    // was already correct — and present it as a quiet market. Keeping what is on screen is the
-    // honest outcome: we failed to refresh, the market did not go silent.
-    if (d && !(hasData.current && isEmptyModel(d))) {
-      setData(d);
-      hasData.current = !isEmptyModel(d);
-      setLastUp(new Date());
+  const loadData = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    const id = ++generation.current;
+    setRefreshing(true); setTapePending(true);
+    if (!hasData.current) setLoading(true);
+    try {
+      const d = await loadHomeStreams({fetchKey,fetchFilings,fetchNews,fetchInsiders,fetchPoliticians,fetchClusters,
+        onTape: rows => { if (generation.current === id) setTape(rows); },
+        onTapeSettled: () => { if (generation.current === id) setTapePending(false); }});
+      if (generation.current !== id) return;
+      // A failed refresh cannot turn earlier public evidence into an empty market.
+      if (d && !(hasData.current && isEmptyModel(d))) {
+        setData(d); hasData.current = !isEmptyModel(d); setLastUp(new Date());
+      }
+    } catch (err) {
+      console.error("[CatalystPit] research refresh failed", err);
+    } finally {
+      if (generation.current === id) {
+        inFlight.current = false; setLoading(false); setRefreshing(false);
+      }
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {
     loadData();
     const id = setInterval(loadData, 15 * 60 * 1000);
-    return () => clearInterval(id);
+    return () => { clearInterval(id); generation.current++; inFlight.current = false; };
   }, [loadData]);
 
   // ── ⚠️ THE FRONT DOOR ASKED FOR FOUR SYMBOLS AND DISPLAYED TWENTY ──────────
@@ -293,8 +256,8 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
   // fails closed. Nothing in this component may widen what a reader receives; it only displays what
   // the server chose, and labels it from the freshness the server stamped.
   const tapeSyms = useMemo(
-    () => (data?.tickers || []).map((t) => t.sym).filter((s) => s && s !== '?'),
-    [data?.tickers],
+    () => tape.map((t) => t.sym).filter((s) => s && s !== '?'),
+    [tape],
   );
   const quoteSyms = useMemo(() => [...new Set([...IDX_SYMS, ...tapeSyms])], [tapeSyms]);
   const { quotes: idxQuotes } = useRealtimeQuotes(quoteSyms);
@@ -307,7 +270,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
   // ⚠️ maybeN, NOT safeN OR `|| 0`. A null percentage must stay null all the way to the badge, which
   // renders it as a dash. Number(null) is 0 and Number.isFinite(0) is true, which is exactly how a
   // missing change became a flat red 0.00% twice already in this codebase.
-  const tickersPriced = useMemo(() => (data?.tickers || []).map((t) => {
+  const tickersPriced = useMemo(() => tape.map((t) => {
     const q = idxQuotes?.[t.sym];
     const price = Number(q?.price);
     if (!q || !Number.isFinite(price)) return t;
@@ -324,7 +287,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
     // precisely the figure that needs it — and keeping a STALE basis would attribute today's move
     // to Friday. The server stamps which session its figure describes; this carries that through.
     return { ...t, price, chg, chgBasis: q.changeBasis ?? null, freshness: q.freshness ?? null };
-  }), [data?.tickers, idxQuotes]);
+  }), [tape, idxQuotes]);
 
   // ── WHAT THE FRONT DOOR LEADS WITH ────────────────────────────────────────
   //
@@ -501,6 +464,11 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             <a href="/research/feed.xml" style={{color:C.muted, fontSize:12}}>Research RSS</a>
           </div>
 
+          {latestResearch.length>0&&<section aria-label="Latest original SEC research" style={{padding:'12px 16px',background:C.white,border:'1px solid '+C.border,borderRadius:8}}>
+            <h2 style={{fontSize:14,margin:'0 0 8px'}}>Latest original SEC research</h2>
+            {latestResearch.map(story=><div key={story.path} style={{margin:'6px 0',fontSize:13}}><a href={story.path} style={{color:C.green,fontWeight:600}}>{story.title}</a> <time dateTime={story.published} style={{color:C.muted,whiteSpace:'nowrap'}}>{story.published}</time></div>)}
+            <nav aria-label="Public disclosure guides" style={{display:'flex',flexWrap:'wrap',gap:12,fontSize:13,marginTop:10}}><a href="/insiders" style={{color:C.green}}>Insider trades</a><a href="/politicians" style={{color:C.green}}>Congress trades</a><a href="/research" style={{color:C.green}}>Form 4 guide</a><a href="/research/stock-act-disclosures" style={{color:C.green}}>STOCK Act guide</a><a href="/research/stocks" style={{color:C.green}}>All stocks A–Z</a><a href="/research/industries" style={{color:C.green}}>Sectors and industries</a></nav>
+          </section>}
           {/* TOP STORIES */}
           <div style={{background:C.white, border:`1px solid ${C.border}`, borderRadius:8, overflow:"hidden"}}>
             <div style={{padding:"10px 16px", borderBottom:`1px solid ${C.border}`,
@@ -525,7 +493,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
                     minutes ago. Each card carries its own age; this one is labelled as the
                     section's. */}
                 Section updated {timeStr} ET
-                <button onClick={() => loadData({ showSkeleton: true })} style={{background:"transparent", border:"none",
+                <button onClick={loadData} disabled={refreshing} aria-label={refreshing ? "Refreshing research" : "Refresh research"} aria-busy={refreshing} style={{background:"transparent", border:"none",
                   color:C.muted, cursor:"pointer", fontSize:11, padding:"2px 6px",
                   borderRadius:4, fontFamily:"'DM Sans',sans-serif"}}
                   onMouseEnter={e => { e.currentTarget.style.color = C.green; }}
@@ -717,7 +685,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
 
           <CatalystBriefCard/>
 
-          <MarketSnapshotCard tickers={tickersPriced} loading={loading}
+          <MarketSnapshotCard tickers={tickersPriced} loading={tapePending}
             freshness={priceFreshness} delayMinutes={priceDelayMinutes}/>
 
           <WatchlistHomeCard/>

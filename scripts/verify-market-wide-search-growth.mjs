@@ -77,7 +77,7 @@ const server=read('src/lib/seo/market-intelligence.server.mjs');
 assert(server.includes("cachedInsiders(eodCutoffIso('guest'))"));assert(server.includes('publicInsiderActivity(await insiderDailyActivity'));
 assert(!server.includes('fetch('));
 const page=read('src/app/ticker/[symbol]/page.jsx'), client=read('src/app/ticker/[symbol]/TickerPage.jsx');
-assert(page.includes('answerSection={<StockAnswers view={view} />}'));assert(client.indexOf('{answerSection}')>client.indexOf('<TickerResearch symbol='));
+assert(page.includes('answerSection={<StockAnswers view={view} insidersPage={insidersPage} />}'));assert(client.indexOf('{answerSection}')>client.indexOf('<TickerResearch symbol='));
 const seo=read('src/lib/seo.js'),llms=read('src/lib/llms-directory.mjs'),hub=read('src/app/research/page.jsx');
 for(const path of ['/research/market-intelligence','/research/catalyst-monitor']){
   assert(seo.includes("path: '"+path+"'"));assert(llms.includes("'"+path+"':"));assert(hub.includes('href="'+path+'"'));

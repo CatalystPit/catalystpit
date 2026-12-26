@@ -173,7 +173,7 @@ function LockedMemberCard() {
 // ctCut freshness predicate it must be paired with — so the member cards are IN the HTML before
 // any JavaScript runs. Measured on production beforehand: 264 words, zero ticker links, and a
 // <table> element with no rows inside it.
-export default function PoliticiansList({ initialList = null, initialOverview = null }) {
+export default function PoliticiansList({ initialList = null, initialOverview = null, initialTransactions = null }) {
   const [members, setMembers] = useState(initialList?.members ?? null);
   const [meta, setMeta] = useState(initialList?.meta ?? null);
   const [lockedCount, setLockedCount] = useState(initialList?.lockedCount ?? 0);
@@ -255,8 +255,8 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 2 }}>
             <Dot /><span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: C.muted, letterSpacing: '1px' }}>STOCK ACT · HOUSE + SENATE</span>
           </div>
-          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 600, color: C.ink, margin: '0 0 2px', lineHeight: 1.08, letterSpacing: '-0.5px' }}>Politicians</h1>
-          <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 8px', lineHeight: 1.3, fontWeight: 300 }}>Congressional stock trades disclosed under the STOCK Act. See how each trade has performed since.</p>
+          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 600, color: C.ink, margin: '0 0 2px', lineHeight: 1.08, letterSpacing: '-0.5px' }}>Congressional stock trades</h1>
+          <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 8px', lineHeight: 1.3, fontWeight: 300 }}>Read publicly disclosed House and Senate transactions. Covered securities transactions over $1,000 are generally reportable by the earlier of 30 days after awareness or 45 days after the trade. Reported amount ranges are not exact values. <a href="/research/stock-act-disclosures" style={{color:C.green}}>How to read a STOCK Act report</a>.</p>
           <EntitySearch
             endpoint="/api/politicians?ac="
             placeholder="Search a politician by name…"
@@ -301,6 +301,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
         {/* ⚠️ THE PINNED TICKER, NOT THE CHARTED ONE. The chart always has a name; the table filters
             only on one the reader actually chose. */}
         <CongressTransactions
+          initial={initialTransactions}
           ticker={tickerPinned ? selectedTicker : null}
           onSelectTicker={selectTicker}
           onClearTicker={() => setTickerPinned(false)}
@@ -370,7 +371,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
           <div>
             <div style={{ fontSize: 13, fontWeight: 600, color: C.ink, marginBottom: 4 }}>About Congressional Trading Disclosures</div>
             <div style={{ fontSize: 12, color: C.muted, fontWeight: 300, lineHeight: 1.6 }}>
-              Members of Congress must disclose stock transactions under the STOCK Act, typically within 45 days. Click any member to see their full trade history and how each trade has performed since. This is not financial advice.
+              Covered congressional securities transactions are reported under financial disclosure rules; reporting and transaction dates differ. Click any member to see their full trade history and how each trade has performed since. This is not financial advice.
             </div>
           </div>
         </div>
@@ -380,3 +381,4 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
     </div>
   );
 }
+

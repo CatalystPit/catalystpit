@@ -125,7 +125,7 @@ export class Session {
      * no marker a real caller could spoof. The prompt still renders and is still asserted against;
      * only its telemetry is dropped, which is the half a test has no business creating.
      */
-    await this.send('Network.setBlockedURLs', { urls: ['*/api/internal/conversion*'] });
+    await this.send('Network.setBlockedURLs', { urls: ['*/api/internal/conversion*','*googlesyndication.com/*','*doubleclick.net/*','*google-analytics.com/*','*googletagmanager.com/*','*adtrafficquality.google/*'] });
     return this;
   }
 

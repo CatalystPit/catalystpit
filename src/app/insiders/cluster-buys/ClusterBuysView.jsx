@@ -52,7 +52,8 @@ const td = { padding: '10px 12px', fontSize: 13, color: C.text, borderBottom: `1
 const tdNum = { ...td, textAlign: 'right', fontFamily: "'DM Sans',sans-serif", whiteSpace: 'nowrap' };
 
 export default function ClusterBuysView({ data }) {
-  const clusters = data?.clusters ?? [];
+  const available = Array.isArray(data?.clusters);
+  const clusters = available ? data.clusters : [];
   const windowDays = data?.windowDays ?? 30;
   const minInsiders = data?.minInsiders ?? 3;
   const qualifying = data?.qualifying ?? 0;
@@ -96,7 +97,7 @@ export default function ClusterBuysView({ data }) {
             A searcher arriving from "cluster buys" or "multiple insiders buying the same stock"
             gets the count, the criteria and the date before anything else — not a chart, not a
             filter bar, and not a definition they did not ask for. */}
-        {clusters.length ? (
+        {!available ? <p role="status" style={{fontSize:16,color:C.muted}}>The cluster-purchase snapshot is temporarily unavailable. No absence of activity can be inferred. <a href="/insiders" style={{color:C.green}}>Open the insider tracker</a>.</p> : clusters.length ? (
           <p style={{ fontSize: 16, color: C.text, lineHeight: 1.55, margin: '0 0 6px', fontWeight: 400 }}>
             <strong>{plural(qualifying, 'US-listed company has', 'US-listed companies have')}</strong> had
             {' '}{minInsiders} or more insiders buy stock on the open market in the last {windowDays} days,
@@ -317,3 +318,4 @@ export default function ClusterBuysView({ data }) {
     </div>
   );
 }
+

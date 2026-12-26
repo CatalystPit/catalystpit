@@ -512,8 +512,9 @@ L('\n=== EVERY SURFACE CALLS THE SAME DESK ===');
   // identical function on the server and put the research in the HTML. The guarantees are the same
   // ones; only the file that has to honour them changed.
   const model = read('src/lib/home-model.mjs');
+  const refresh = read('src/lib/home-refresh.mjs');
   ok('the homepage selection still reaches the card builder',
-    /buildHomeModel\(/.test(home) && /filingCards/.test(model));
+    /await loadHomeStreams\(/.test(home) && /const research=buildHomeModel\(\{stories,insiderData,politicianData,clusterData,\s*snapCatalysts:.*usingSnapshot,filings\}\)/.test(refresh) && /filingCards/.test(model));
   // No publisher artwork is fetched or stored for a filing card.
   ok('filing cards carry no borrowed image',
     mut('borrowsimage') ? false : /imageUrl: null/.test(model));

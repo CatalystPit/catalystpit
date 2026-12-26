@@ -47,7 +47,7 @@ above stops being true in either direction.
 >
 > Hi [name],
 >
-> You covered the Milton Hershey School Trust's Hershey sale in [month]. I run a site that
+> You covered the Milton Hershey School Trust's Hershey sale in [month]. Catalyst Pit is a research platform that
 > publishes Form 4 filings, and one detail may be useful if you return to it.
 >
 > Between 16 March and 9 December the trust has 187 reported sale dates — every scheduled NYSE
@@ -63,7 +63,7 @@ above stops being true in either direction.
 >
 > Happy to send the day-by-day table as a spreadsheet. No attribution needed.
 >
-> [name]
+> Catalyst Pit
 
 ## Rules for sending
 

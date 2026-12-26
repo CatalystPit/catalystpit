@@ -300,9 +300,10 @@ L('\n=== ONE MAPPING, NOT TWO — THE REASON THE EXTRACTION HAPPENED ===');
   const cp = code('src/components/CatalystPit.jsx');
   ok('the client no longer contains a copy of the mapping',
     mut('twomaps') ? false : !/const tapeArr = toArr\(tape/.test(cp) && !/const storiesArr =/.test(cp));
-  ok('…it calls the shared builder instead', /return buildHomeModel\(\{/.test(cp));
+  const refresh=code('src/lib/home-refresh.mjs');
+  ok('…it calls the shared builder through independent streams', /loadHomeStreams\(\{/.test(cp) && /buildHomeModel\(\{stories/.test(refresh));
   ok('…and still passes the snapshot\'s pre-built catalysts through',
-    /snapCatalysts: usingSnapshot \? snap\?\.catalysts : null/.test(cp));
+    /snapCatalysts:usingSnapshot\?snap\.catalysts:null/.test(refresh));
   ok('the helpers the model needs are exported from import-free modules, not re-implemented',
     /export \{ toArr \} from '\.\/home-model\.mjs'/.test(code('src/lib/cp-shared.jsx'))
       && /export \{ safeN \} from '\.\/num\.mjs'/.test(code('src/lib/cp-shared.jsx')));
@@ -410,11 +411,12 @@ L('\n=== WHAT MUST NOT HAVE BEEN TOUCHED ===');
       && /<FearGreedCard\/>/.test(cp));
   ok('the automatic 15-minute refresh still runs',
     /setInterval\(loadData, 15 \* 60 \* 1000\)/.test(cp));
-  ok('…and the manual refresh still shows its skeleton, so it still gives feedback',
-    /loadData\(\{ showSkeleton: true \}\)/.test(cp));
+  ok('…and manual refresh provides accessible feedback without hiding existing rows',
+    /onClick=\{loadData\}/.test(cp) && /disabled=\{refreshing\}/.test(cp) && /aria-busy=\{refreshing\}/.test(cp) && /if \(!hasData.current\) setLoading\(true\)/.test(cp));
 }
 
 L('');
 L(`${pass} passed, ${fails.length} failed`);
 if (fails.length) { L('FAILED:'); fails.forEach((f) => L(`  - ${f}`)); process.exit(1); }
 L('EVERY HOMEPAGE SSR CHECK PASSED');
+

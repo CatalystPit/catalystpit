@@ -17,6 +17,9 @@ const codes = [
   ['P', 'Purchase', 'The insider bought securities on the market or in a private deal. Check the price and the footnotes.'],
   ['S', 'Sale', 'The insider sold securities on the market or privately. Group sales by transaction date to compare days.'],
   ['C', 'Conversion', 'One security converted into another. Check both tables before counting an increase in common shares as a purchase.'],
+  ['A', 'Award or grant', 'Company equity compensation under Rule 16b-3; not evidence of a cash purchase.'],
+  ['M', 'Exercise or conversion', 'A derivative exercise or conversion exempt under Rule 16b-3; inspect both tables.'],
+  ['F', 'Tax or exercise settlement', 'Shares delivered or withheld to settle tax or exercise obligations; do not count as an ordinary sale.'],
 ];
 export default function FormGuide() {
   return <>
@@ -27,6 +30,8 @@ export default function FormGuide() {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--cp-green)', letterSpacing: 1 }}>CATALYST PIT RESEARCH · DEC 19, 2026</div>
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
+        <p>SEC Form 4 reports changes in beneficial ownership by covered company insiders, generally within two business days of a reportable transaction. Read the transaction date, code, share count, price, post-transaction balance and ownership type together. A grant, conversion or option exercise can increase shares without a cash purchase; a sale can be planned. Verify the original filing and footnotes before interpreting the transaction.</p>
+        <p><a style={link} href="/research/stock-act-disclosures">How to read congressional STOCK Act disclosures</a> · <a style={link} href="/research/research-platforms">Compare stock research platforms</a></p>
         <p><a style={link} href="/learn">Catalyst Pit Academy — 20 free, in-depth stock market lessons</a> with worked examples, original sources, exercises and knowledge checks.</p>
         <section aria-labelledby="latest-filing-research">
           <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
@@ -71,6 +76,11 @@ export default function FormGuide() {
         <p>For each purchase row, multiply the number of shares in column 4 by the price in column 5. Add those amounts. Column 6 shows the balance after each transaction. Adding those balances would repeatedly count shares Berkshire already held.</p>
         <p>On December 18 the largest row was about $160.1 million. Two more rows brought Friday’s total to <strong>$196.57 million</strong>. Divide that by $308.42 million across all three days and Friday accounts for 63.7% of the spending.</p>
         <a style={link} href="/research/berkshire-delta-december-2026">See all three days of Delta purchases →</a>
+        <h2 style={heading}>Form 4 questions</h2>
+        <h3>Is a Rule 10b5-1 trade discretionary?</h3>
+        <p>Review the form checkbox, plan adoption date when reported, and transaction footnotes. The checkbox indicates a plan intended to meet the rule’s affirmative-defense conditions; an unchecked box alone does not establish discretion, motive or legality.</p>
+        <h3>Does an insider purchase mean the stock will rise?</h3>
+        <p>No. Consider the reported price, size relative to prior holdings, ownership type and other evidence. See <a style={link} href="/insiders/cluster-buys">cluster purchases</a> and <a style={link} href="/insiders/ceo-cfo-buying">CEO and CFO purchases</a> for the defined windows.</p>
         <h2 style={heading}>Try it on another filing</h2>
         <p>Open the <a style={link} href="/insiders/ceo-cfo-buying">CEO and CFO purchase tracker</a>. Pick a company, open the linked Form 4 and compare the trade date with the filing date. Check the footnotes for weighted prices and indirect ownership.</p>
         <p>Use a <a style={link} href="/watchlist">free watchlist</a> to follow the company. You can also <a style={link} href="/pricing">compare Free and Pro</a>.</p>

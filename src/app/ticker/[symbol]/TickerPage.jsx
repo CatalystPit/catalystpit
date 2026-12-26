@@ -266,7 +266,7 @@ function NextEarningsLine({ next }) {
 }
 
 // ── HERO (always visible, above tabs): identity + key stats + TradingView chart ──
-function Hero({ data, earnings, consensus, onTab }) {
+function Hero({ data, earnings, consensus, onTab, publicSummary }) {
   const m = data.metric || {};
   // ⚠️ THE SERVER DECIDES THIS NOW. It is the only place that holds the Item 2.02 announcement
   // history and the licensed-calendar check; re-deriving it here from filing dates is what produced
@@ -294,12 +294,14 @@ function Hero({ data, earnings, consensus, onTab }) {
               <span className="cp-tkr" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: C.green }}>{data.symbol}</span>
             </span>
             <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{data.name}</span>
+            <span style={{fontSize:13,color:C.muted}}>Stock research</span>
           </h1>
           <span style={{ marginLeft: 'auto', alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 10 }}><AlertToggle symbol={data.symbol} variant="button" /><WatchlistStar symbol={data.symbol} /></span>
         </div>
         <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, marginTop: 4, letterSpacing: '0.5px' }}>
           {data.exchange || '—'}{data.industry ? ` · ${data.industry}` : ''}
         </div>
+        {publicSummary&&<p style={{fontSize:13,lineHeight:1.5,color:C.muted,margin:"8px 0"}}>{publicSummary}</p>}
         {nextEarnings && <NextEarningsLine next={nextEarnings} />}
         {/* ⚠️ THE DATA ARRIVES AS A PROP, FETCHED BEFORE THIS EVER MOUNTED. The panel still knows
             how to fetch for itself (nothing else renders it today, but it is a standalone
@@ -1164,10 +1166,10 @@ function TabContent({ tab, data, insider, gov, earnings, short, onTab, peers, in
   return <BuildingStub label={t.label} />;
 }
 
-function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus, peers, industry }) {
+function ValidView({ data, tab, onTab, insider, gov, earnings, short, consensus, peers, industry, publicSummary }) {
   return (
     <>
-      <Hero data={data} earnings={earnings} consensus={consensus} onTab={onTab} />
+      <Hero data={data} earnings={earnings} consensus={consensus} onTab={onTab} publicSummary={publicSummary} />
       <div id="ticker-research-tabs" style={{scrollMarginTop:80}}><TabBar active={tab} onSelect={onTab} /></div>
       <TabContent tab={tab} data={data} insider={insider} gov={gov} earnings={earnings} short={short} onTab={onTab} peers={peers} industry={industry} />
     </>
@@ -1218,7 +1220,7 @@ function LoadingShell() {
  * derived claim. A fact we do not hold is simply absent, and a symbol we hold nothing for renders the
  * old skeleton — an empty card with confident headings would be worse than a loading state.
  */
-function TickerSeoShell({ symbol, ssr }) {
+function TickerSeoShell({ symbol, ssr, publicSummary }) {
   const id = ssr?.identity;
   if (!id) return <LoadingShell />;
 
@@ -1267,7 +1269,9 @@ function TickerSeoShell({ symbol, ssr }) {
         <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', fontWeight: 400 }}>
           <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: C.green }}>{symbol}</span>
           {companyName ? <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{companyName}</span> : null}
+          <span style={{fontSize:13,color:C.muted}}>Stock research</span>
         </h1>
+        {publicSummary&&<p style={{fontSize:13,lineHeight:1.5,color:C.muted,margin:"8px 0"}}>{publicSummary}</p>}
         {facts.length ? (
           <div style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 11, color: C.dim, marginTop: 6, letterSpacing: '0.5px' }}>
             {[id.exchange, id.industry].filter(Boolean).join(' · ') || null}
@@ -1736,7 +1740,7 @@ function NotFound({ symbol }) {
 // outcome a failed fetch has always produced: the panel does not render, and the page is not held.
 const FIRST_PAINT_GATE_MS = 3000;
 
-function TickerBody({ symbol, ssr }) {
+function TickerBody({ symbol, ssr, publicSummary }) {
   const router = useRouter();
   const params = useSearchParams();
   // A tab id from the URL is only honoured while its feature is available; a link to a disabled
@@ -1868,10 +1872,10 @@ function TickerBody({ symbol, ssr }) {
   // failed would sit on the loading shell until the consensus deadline expired and only then admit
   // the failure — up to three seconds of pretending to load something that is not coming.
   if (error) return <div style={{ background: C.white, border: `1px solid ${C.border}`, borderRadius: 8, padding: '40px 16px', textAlign: 'center', color: C.red, fontSize: 13 }}>Failed to load {symbol}: {error}</div>;
-  if (loading || earnings == null || consensus === undefined) return <TickerSeoShell symbol={symbol} ssr={ssr} />;
+  if (loading || earnings == null || consensus === undefined) return <TickerSeoShell symbol={symbol} ssr={ssr} publicSummary={publicSummary} />;
   // A symbol the vendor cannot price is not necessarily one we know nothing about. If our own data
   // named it, keep showing that rather than replacing a real company with "No filings yet".
-  if (!data?.valid) return ssr?.identity ? <TickerSeoShell symbol={symbol} ssr={ssr} /> : <NotFound symbol={data?.symbol || symbol} />;
+  if (!data?.valid) return ssr?.identity ? <TickerSeoShell symbol={symbol} ssr={ssr} publicSummary={publicSummary} /> : <NotFound symbol={data?.symbol || symbol} />;
   // ⚠️ OUR IDENTITY WINS OVER THE VENDOR'S. resolveValidity in /api/ticker falls back to the bare
   // symbol as the "name" whenever the provider has no profile, so hydration could replace
   // "Liberty Global Ltd." with "LBTY". The provider is the LAST rank in the identity hierarchy
@@ -1883,7 +1887,7 @@ function TickerBody({ symbol, ssr }) {
     exchange: data.exchange || ssr.identity.exchange,
     industry: data.industry || ssr.identity.industry,
   } : data;
-  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} consensus={consensus} peers={ssr?.peers||[]} industry={ssr?.identity?.industry||merged.industry} />;
+  return <ValidView data={merged} tab={tab} onTab={onTab} insider={insider} gov={gov} earnings={earnings} short={short} consensus={consensus} peers={ssr?.peers||[]} industry={ssr?.identity?.industry||merged.industry} publicSummary={publicSummary} />;
 }
 
 /**
@@ -1995,7 +1999,7 @@ function FilingStory({ symbol }) {
   </a>;
 }
 
-export default function TickerPage({ symbol, ssr = null, insidersPage = false, eventLinks = [], editorialLinks = [], answerSection = null }) {
+export default function TickerPage({ symbol, ssr = null, insidersPage = false, eventLinks = [], editorialLinks = [], answerSection = null, publicSummary = null }) {
   const fut = resolveFutures(symbol);
   return (
     <div style={{ fontFamily: "'DM Sans',sans-serif", background: C.bg, color: C.text, minHeight: '100vh' }}>
@@ -2008,8 +2012,8 @@ export default function TickerPage({ symbol, ssr = null, insidersPage = false, e
         ) : (
           <>
             <FilingStory symbol={symbol} />
-            <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} />}>
-              <TickerBody symbol={symbol} ssr={ssr} />
+            <Suspense fallback={<TickerSeoShell symbol={symbol} ssr={ssr} publicSummary={publicSummary} />}>
+              <TickerBody symbol={symbol} ssr={ssr} publicSummary={publicSummary} />
             </Suspense>
             {/* ⚠️ OUTSIDE THE SUSPENSE BOUNDARY, AND THAT IS THE WHOLE POINT. Everything inside it is
                 replaced on hydration, and Googlebot runs JavaScript — so research rendered only in

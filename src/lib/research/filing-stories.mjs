@@ -44,6 +44,29 @@ const esoaMarshallPct=(100*ESOA_PURCHASES[0].shares/(ESOA_PURCHASES[0].balance-E
 const exactUsd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2}).format(n);
 export const FILING_STORIES = [
   {
+    news:true, slug:'ionis-astrazeneca-agreement-december-2026',
+    title:'Ionis and AstraZeneca: $374 million scheduled payments and conditional milestones',
+    shortTitle:'Ionis–AstraZeneca agreement terms',
+    description:'Ionis December 23 Form 8-K distinguishes scheduled payments, approval and sales milestones.',
+    published:'2026-12-26',
+    answer:'Ionis disclosed an amendment to its AstraZeneca eplontersen collaboration on December 23, 2026. The agreement provides for $374 million in two $187 million installments scheduled for 2026 and mid-2027, plus $50 million conditional on US approval in cardiomyopathy and up to $575 million in sales milestones. Scheduled and conditional payments are not evidence of cash already received.',
+    table:{caption:'Payment and milestone terms described in the December 23 Form 8-K', headings:['Term','Amount','Interpretation'],rows:[
+      ['Scheduled installments','$187 million + $187 million','2026 and mid-2027; not a receipt confirmation'],
+      ['US approval milestone','$50 million','Contingent on US approval in cardiomyopathy'],
+      ['Sales milestones','Up to $575 million','Contingent on achievement of sales milestones'],
+      ['Royalties','Up to mid-single digits','Revised percentage of eplontersen net sales']
+    ]},
+    sections:[
+      {heading:'What changed in the agreement?',paragraphs:['Ionis subsidiary Akcea and AstraZeneca entered into the December 23 amendment following an opt-out effective August 1, 2026. After the ongoing clinical and transition activities are complete, AstraZeneca is to assume worldwide development, regulatory, manufacturing, commercialization and medical-affairs responsibilities for eplontersen. The issuer says the amendment itself will be included with its annual Form 10-K.']},
+      {heading:'Are the milestones guaranteed revenue?',paragraphs:['No. The scheduled installments are separate from regulatory and commercial milestones. The latter depend on the conditions described in the filing. Do not add contingent payments to received cash or recognized revenue.']},
+      {heading:'What should researchers verify next?',paragraphs:['Review subsequent disclosures and financial statements for actual cash receipts, recognition timing, regulatory developments and milestone achievement. This filing does not establish why the stock traded at any price.']}
+    ],
+    method:'Read the December 23 Form 8-K and distinguish the scheduled installments from the conditional approval and sales milestones. The $374 million total is the sum of two stated $187 million installments. No market return or cash receipt is inferred.',
+    sources:[['Ionis Form 8-K — December 23, 2026','https://www.sec.gov/Archives/edgar/data/874015/000114036126049478/ef20088499_8k.htm']],
+    links:[['IONS stock research','/ticker/IONS'],['Material 8-K disclosures','/filings/material-8k'],['SEC filing analysis','/research'],['Research source methodology','/research/editorial-standards']]
+  },
+
+  {
     news:true,
     slug:'esoa-insider-purchases-december-2026',
     title:'Energy Services of America insider purchases: one director accounted for 86% of shares',

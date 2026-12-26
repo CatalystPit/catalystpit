@@ -1548,7 +1548,7 @@ export function TickerTape({tickers, freshness = null, delayMinutes = null}) {
         </div>
       ) : (
         <div style={{padding:"0 16px", fontFamily:"'DM Sans',sans-serif",
-          fontSize:11, color:C.dim, letterSpacing:"0.5px"}}>Loading market data…</div>
+          fontSize:11, color:C.dim, letterSpacing:"0.5px"}}><a href="/markets" style={{color:C.green}}>Market overview</a> · Quotes appear when available.</div>
       )}
       {/* The badge floats over the moving tape behind a fade. On a phone the fade was too narrow to
           clear the text under it, so "DELAYED" sat directly on top of a price — measured at 320 and
@@ -1752,11 +1752,11 @@ export function MarketSnapshotCard({tickers, loading=false, freshness=null, dela
         <span style={{marginLeft:"auto", fontFamily:"'DM Sans',sans-serif", fontSize:9,
           color:C.muted, letterSpacing:"0.8px"}}>{priceFreshnessLabel(freshness, delayMinutes)}</span>
       </div>
-      {loading || !hasData ? Array(6).fill(0).map((_, i) => (
+      {!hasData ? (loading ? Array(6).fill(0).map((_, i) => (
         <div key={i} style={{padding:"9px 14px", borderBottom:`1px solid ${C.surface}`}}>
           <Skel h={12} mb={0}/>
         </div>
-      )) : tickers.map((t, i) => (
+      )) : <p style={{padding:"9px 14px",margin:0,fontSize:12,color:C.muted}}>Quotes unavailable. <a href="/markets" style={{color:C.green}}>Open market overview</a>.</p>) : tickers.map((t, i) => (
         <div key={i} className="hov" onClick={() => { if (t.sym && t.sym !== "?") router.push(`/ticker/${encodeURIComponent(t.sym)}`); }}
           style={{display:"flex", justifyContent:"space-between",
           alignItems:"center", padding:"9px 14px",
@@ -2138,6 +2138,8 @@ export function LockedCta({ compact = false }) {
  * Adding a nav-linked room would be padding; adding an unlinked one is fixing a hole.
  */
 const FOOTER_RESEARCH = [
+  { label: 'All stocks A–Z', href: '/research/stocks' },
+  { label: 'Stock sectors and industries', href: '/research/industries' },
   { label: 'Insider cluster buys', href: '/insiders/cluster-buys' },
   { label: 'CEO & CFO purchases', href: '/insiders/ceo-cfo-buying' },
   { label: 'Material 8-K filings', href: '/filings/material-8k' },

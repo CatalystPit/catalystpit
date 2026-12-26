@@ -380,8 +380,9 @@ console.log('\n── the exclusions are counted and published, not applied sile
         && /plural\(win\.purchases/.test(v) && /flag\.blank\.toLocaleString/.test(v));
   ok('the corroboration sentence branches on there being any corroboration',
     mut('fakecorroboration') ? false
-      : /flagTotal && flag\.blank === flagTotal/.test(v)
-        && /it corroborates the\s*\n?\s*title rule neither way/.test(v));
+      : /!flagTotal \? <> Checkbox corroboration counts are not available for this window\.<\/> : flag\.blank === flagTotal \?/.test(v)
+        && /it corroborates the\s*\n?\s*title rule neither way/.test(v)
+        && /agreement is published rather than assumed/.test(v));
 }
 
 // ── ⚠️ THIS SECTION ASSERTED A GATE THAT DOES NOT EXIST ────────────────────

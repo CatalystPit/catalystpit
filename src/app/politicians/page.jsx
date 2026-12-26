@@ -1,5 +1,7 @@
 import PoliticiansList from './PoliticiansList';
 import { pageMeta } from '../../lib/seo';
+import { eodCutoffIso } from '../../lib/entitlements';
+import { readCongressTradesPage, publicCongressTable } from '../../lib/congress-trades-page';
 import { readPoliticiansRoom, readCongressOverviewRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
@@ -28,9 +30,11 @@ export default async function PoliticiansPage() {
   // ⚠️ SETTLED INDEPENDENTLY. The roster and the discovery panels are different queries answering
   // different questions; one failing must not cost the other, exactly as the heatmap settles its
   // board and its movers apart.
-  const [initialList, initialOverview] = await Promise.all([
+  const [initialList, initialOverview, initialTransactions] = await Promise.all([
     readPoliticiansRoom({ now: Date.now() }).catch(() => null),
     readCongressOverviewRoom().catch(() => null),
+    // Guest disclosure cutoff, same query and pagination as the API; ISR replaces the default guest fetch.
+    readCongressTradesPage(new URLSearchParams({sort:"transaction",dir:"desc",page:"0",pageSize:"25"}),eodCutoffIso("guest")).then(publicCongressTable).catch(()=>null),
   ]);
-  return <PoliticiansList initialList={initialList} initialOverview={initialOverview} />;
+  return <PoliticiansList initialList={initialList} initialOverview={initialOverview} initialTransactions={initialTransactions} />;
 }
