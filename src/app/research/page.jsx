@@ -27,6 +27,7 @@ export default function FormGuide() {
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(schema) }} />
         <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--cp-green)', letterSpacing: 1 }}>CATALYST PIT RESEARCH · DEC 19, 2026</div>
         <h1 style={{ margin: '14px 0', fontSize: 'clamp(30px, 5vw, 46px)', lineHeight: 1.12 }}>How to read SEC Form 4</h1>
+        <p><a style={link} href="/learn">Catalyst Pit Academy — 20 free, in-depth stock market lessons</a> with worked examples, original sources, exercises and knowledge checks.</p>
         <section aria-labelledby="latest-filing-research">
           <h2 id="latest-filing-research" style={heading}>Latest filing research</h2>
           <p><a style={link} href="/research/market-intelligence">Market-wide insider buying today and this week, congressional purchases and SEC statistics</a> · <a style={link} href="/research/catalyst-monitor">Cross-source catalyst monitor</a></p>

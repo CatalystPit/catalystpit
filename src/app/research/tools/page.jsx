@@ -9,6 +9,7 @@ export default function ResearchTools(){
   <section aria-label="Research tools by question" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))',gap:10}}>
    {FEATURE_INTENTS.map(d=><article key={d.path} style={{...panel,margin:0}}><h2 style={{fontSize:18,margin:'0 0 6px'}}><a href={d.path} style={link}>{d.title}</a></h2><p style={{fontWeight:650,margin:'0 0 6px'}}>{d.question}</p><p style={{margin:0}}>{d.answer}</p>{d.related.length>0&&<p style={{fontSize:13,marginBottom:0}}>Related: {d.related.map((p,i)=><span key={p}>{i>0?' · ':''}<a href={p} style={link}>{FEATURE_INTENTS.find(r=>r.path===p)?.title||({'/charts':'Chart workspace','/compare':'Comparison workspace','/watchlist':'Watchlist','/portfolio':'Portfolio'}[p]||'Research guide')}</a></span>)}</p>}</article>)}
   </section>
+  <h2>Learn how to use these tools</h2><p><a style={link} href="/learn">Catalyst Pit Academy</a> teaches market fundamentals, technical analysis, source verification and stock research; <a style={link} href="/learn/how-to-use-a-stock-screener">learn how to use a stock screener</a> with a reproducible exercise.</p>
   <h2>Ready-to-use stock screens</h2><p>Open an existing screen for the actual criteria, dated matches and links to the companies shown.</p>
   <ul>{PUBLIC_SCREENS.map(d=><li key={d.slug}><a style={link} href={'/research/screens/'+d.slug}>{d.heading}</a></li>)}</ul>
   <h2>Research workspaces and saved tools</h2>

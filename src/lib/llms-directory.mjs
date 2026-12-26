@@ -1,3 +1,5 @@
+import { ACADEMY_DESCRIPTIONS } from './academy/catalog.mjs';
+import { academyReaderContext } from './academy/routes.mjs';
 import { INDEXABLE_ROUTES, canonical, SITE_NAME } from './seo.js';
 import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
 
@@ -43,6 +45,7 @@ import { FILING_STORIES, storyPath } from './research/filing-stories.mjs';
  * user would be quoting us inventing one.
  */
 export const ROOM_SUMMARY = {
+  ...ACADEMY_DESCRIPTIONS,
   '/': 'US market catalysts, filings and disclosures with source links.',
   '/news': 'Market news by security with linked ticker research.',
   '/insiders': 'SEC Form 4 insider trades, with separate trade and filing dates.',
@@ -180,32 +183,62 @@ export function preamble() {
     '',
     '## Before citing anything here',
     '',
-    '- **Public prices are completed-session closes.** Licensed daily series. Do not cite CatalystPit as a source for a current or real-time price.',
-    '- Returns identify closes and dates; comparison windows count completed sessions.',
-    '- **Form 4 reporting can lag a transaction by two business days.** Trade and filing dates are separate.',
-    '- **A 13F is a quarter-end snapshot**, filed up to 45 days later, not current holdings or a transaction. Recent-quarter coverage is incomplete while filings arrive.',
-    '- **The newest insider filing day is withheld from anonymous readers** until the next session close.',
-    '- Use canonical ticker pages for dated answers; use the research tools guide for market-wide questions.',
-    '- **A missing figure is missing on purpose.** Unavailable values are not estimated; missing is not zero.',
+    '- **Public prices: licensed completed-session closes.** Do not cite CatalystPit as a source for a current or real-time price.',
+    '- Returns use dated completed-session closes.',
+    '- **Form 4 reporting may lag trades by two business days.** Separate trade and filing dates.',
+    '- **13F: quarter-end snapshot**, filed up to 45 days later; not current holdings or trades. Recent-quarter coverage is incomplete.',
+    '- Newest insider filing day is **withheld from anonymous readers** until next session close.',
+    '- Use canonical tickers for dated answers; research tools for market-wide questions.',
+    '- **A missing figure is missing on purpose.** Missing is not zero; unavailable values are not estimated.',
     '',
     '## There is no public API',
     '',
-    `- \`/api/\` is disallowed in [robots.txt](${canonical('/robots.txt')}) and account-gated. Cite public HTML and linked research datasets, not API endpoints.`,
+    `- \`/api/\` is disallowed in [robots.txt](${canonical('/robots.txt')}) and account-gated. Cite public HTML and linked datasets, not APIs.`,
   ].join('\n');
 }
 
+// Keep the short document scannable even as the research library grows. The complete
+// per-room descriptions remain in ROOM_SUMMARY and in the long form; the route list
+// and canonical link target do not change. Never shorten the shared source/cutoff warning.
+const SHORT_ROOM_LABELS = {
+  '/scan': 'Session movers and public evidence',
+  '/research/screens/near-52-week-high': 'Near 52-week highs with above-average volume',
+  '/research/market-intelligence': 'SEC, Form 4 and Congress activity research',
+  '/research/data': 'SEC datasets, item pairs and historical research',
+  '/research/tools': 'Research tools, account access and source timing',
+  '/research/technical-analysis': 'Price/volume charts, technical screens and filing annotation limits',
+  '/research/editorial-standards': 'Evidence standards, sources and corrections',
+  '/etfs': 'ETFs, daily returns and exact-series SEC N-PORT holdings',
+  '/short-interest': 'FINRA settlement short interest and days to cover; no float percent',
+  '/heatmap/research': 'ETF returns and factor-cohort heatmaps',
+  '/earnings-calendar': 'Filed SEC results and financial history; future dates estimated',
+  '/market-discovery': '15 rankings of qualified stocks: price, volume, technicals and filings',
+  '/politicians': 'House and Senate trade disclosures',
+  '/institutions': 'SEC 13F managers and quarter-end positions',
+  '/dividends': 'Declared dividends and dates; no estimates',
+  '/screener': 'SEC XBRL stock screener with source filings',
+  '/heatmap': 'US stocks by capitalization and dated returns',
+  '/contact': 'Contact and SEC data-request address',
+  '/privacy': 'Privacy, advertising and opt-outs',
+  '/terms': 'Terms of use and filing data',
+  '/disclaimer': 'Research, not investment advice',
+  '/affiliates': 'Affiliate compensation disclosure',
+};
 /** The rooms, in the editorial order INDEXABLE_ROUTES already states. */
 function roomSection(compact = false) {
-  // The short directory uses the actual article titles for brevity; the full directory
-  // retains the exact published descriptions. Both point at the identical canonical URLs.
+  // Keep this a bounded directory rather than duplicating paths and lesson prose. Both
+  // forms link each canonical room and the entire Academy; use descriptive anchor text
+  // rather than repeating URL paths. Lesson detail and sources live on the lesson pages.
+  // Short form uses actual article titles; long form keeps article descriptions.
   const titles = compact ? new Map(FILING_STORIES.map(story => [storyPath(story),story.title])) : new Map();
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
-    const text = titles.get(path) || ROOM_SUMMARY[path];
+    const education = academyReaderContext(path);
+    const text = (compact && path.endsWith('/video') && education ? 'Video: '+education.title.replace(' — narrated lesson','') : education?.title) || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
     // ⚠️ SKIPPED, NOT STUBBED. A route with no description reaches this only if the suite's key-set
     // assertion was removed; emitting the bare path with no explanation would be the undescribed URL
     // that assertion exists to prevent, so it is left out entirely.
-    if (text) lines.push(bullet(path, text));
+    if (text) lines.push(`- [${text.replace(/[\[\]]/g, '')}](${canonical(path)})`);
   }
   return lines.join('\n');
 }

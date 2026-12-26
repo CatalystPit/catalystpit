@@ -1,5 +1,6 @@
 // One public reader-routing authority. No user identity, saved filters, URL query, vendor call,
 // account tracking or new data fetch. Unknown paths and private workspaces fail closed.
+import { academyReaderContext } from '../academy/routes.mjs';
 import { FEATURE_INTENTS, WORKSPACE_INTENTS } from './search-intents.mjs';
 import { PUBLIC_SCREENS } from '../screener-presets.mjs';
 import { isIngestableSymbol } from '../ticker-symbol.mjs';
@@ -17,6 +18,8 @@ const actualTicker=path=>{
 };
 export function publicReaderContext(path){
  if(typeof path!=='string'||path.includes('?')||path.includes('#')||path.includes('%')||path.includes('\\'))return null;
+ const academy=academyReaderContext(path);
+ if(academy)return academy;
  if(fixed.has(path))return {kind:'feature',title:fixed.get(path),campaign:'feature_research',path};
  if(actualTicker(path))return {kind:'ticker',title:actualTicker(path)+' stock research',campaign:'stock_research',path};
  // These paths may be rendered only by the actual public route. Do not claim they are indexable
