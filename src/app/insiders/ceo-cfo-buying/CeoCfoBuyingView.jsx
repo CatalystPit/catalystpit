@@ -62,7 +62,8 @@ const tdNum = { ...td, textAlign: 'right', fontFamily: "'DM Sans',sans-serif", w
 const tdDate = { ...td, fontSize: 12, color: C.muted, whiteSpace: 'nowrap' };
 
 export default function CeoCfoBuyingView({ data }) {
-  const companies = data?.companies ?? [];
+  const available = Array.isArray(data?.companies);
+  const companies = available ? data.companies : [];
   const windowDays = data?.windowDays ?? 30;
   const qualifying = data?.qualifying ?? 0;
   const excl = data?.roleExclusions ?? { formerOfficerFilings: 0, unitScopedFilings: 0 };
@@ -124,7 +125,7 @@ export default function CeoCfoBuyingView({ data }) {
             Someone arriving from "CEO buying stock" or "CFO insider purchase" gets the count, the
             criteria and the date before a chart, a filter bar or a definition they did not ask
             for. Every number in it is computed from the rows below, not written in by hand. */}
-        {companies.length ? (
+        {!available ? <p role="status" style={{fontSize:16,color:C.muted}}>The officer-purchase snapshot is temporarily unavailable. No absence of activity can be inferred. <a href="/insiders" style={{color:C.green}}>Open the insider tracker</a>.</p> : companies.length ? (
           <>
             <p style={{ fontSize: 16, color: C.text, lineHeight: 1.55, margin: '0 0 8px', fontWeight: 400 }}>
               <strong>{plural(qualifying, 'US-listed company has', 'US-listed companies have')}</strong> had
@@ -299,12 +300,12 @@ export default function CeoCfoBuyingView({ data }) {
               <strong>The office is read from the title on the filing.</strong> Form 4 also has an
               officer checkbox, and it cannot answer this question: in this window it is blank on{' '}
               {flagTotal ? <>{flag.blank.toLocaleString('en-US')} of {flagTotal.toLocaleString('en-US')}</>
-                : 'almost all'} of these purchases. The title text is filled in every time.
+                : 'an unmeasured number'} of these purchases. The title text is the basis of the officer rule.
               {/* ⚠️ THE CORROBORATION SENTENCE BRANCHES, because for the last three months there
                   has been none to report — the checkbox is blank on every recent row — and writing
                   "it agrees on 0 purchases and contradicts none" would dress an absence of
                   evidence up as a clean bill of health. */}
-              {flagTotal && flag.blank === flagTotal ? (
+              {!flagTotal ? <> Checkbox corroboration counts are not available for this window.</> : flag.blank === flagTotal ? (
                 <> Across this window it is blank on every one of them, so it corroborates the
                   title rule neither way: the office here rests on the filed title alone.</>
               ) : (
@@ -330,7 +331,7 @@ export default function CeoCfoBuyingView({ data }) {
             </li>
             <li>
               <strong>What those two rules removed from this window:</strong>{' '}
-              {excl.formerOfficerFilings || excl.unitScopedFilings ? (
+              {!available ? <>Snapshot unavailable; exclusions cannot be counted.</> : excl.formerOfficerFilings || excl.unitScopedFilings ? (
                 <>
                   {plural(excl.formerOfficerFilings, 'purchase', 'purchases')} by a former officer and
                   {' '}{plural(excl.unitScopedFilings, 'purchase', 'purchases')} by a division&rsquo;s
@@ -345,14 +346,14 @@ export default function CeoCfoBuyingView({ data }) {
             <li>
               <strong>Purchases are transaction lines, not filings.</strong> A Form 4 reports each
               purchase separately, so one filing often carries several &mdash; a day&rsquo;s buying
-              split across price tranches. Over this {windowDays}-day window the officer purchases
+              split across price tranches. {available ? <>Over this {windowDays}-day window the officer purchases
               are {plural(win.purchases, 'line', 'lines')} inside{' '}
               {plural(win.form4s, 'Form 4', 'Form 4s')}
               {busiest && busiest.form4s && busiest.purchases > busiest.form4s ? (
                 <>, and for the heaviest buyer on this page, {busiest.ticker}, the difference is{' '}
                   {plural(busiest.purchases, 'purchase', 'purchases')} inside{' '}
                   {plural(busiest.form4s, 'filing', 'filings')}</>
-              ) : null}. Both numbers are shown rather than one labelled ambiguously.
+              ) : null}. Both numbers are shown rather than one labelled ambiguously.</> : <>Counts are unavailable for this window.</>}
             </li>
             <li>
               <strong>Shares and Value are summed over the purchases we can check</strong> &mdash;
@@ -462,3 +463,4 @@ export default function CeoCfoBuyingView({ data }) {
     </div>
   );
 }
+

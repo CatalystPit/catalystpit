@@ -31,6 +31,7 @@ export default function StockAnswers({view,insidersPage=false}) {
       </dl>
       <p style={{fontSize:13,lineHeight:1.5,margin:'10px 0 0'}}>Availability reflects the public research on this page, not all company activity. Missing information does not mean there were no trades, filings, holdings or news. Source dates appear with reported facts. <a href="https://www.sec.gov/edgar/search/" style={{color:'var(--cp-green)'}}>Search original SEC filings</a>.</p>
     </section>}
+    {!answers.length&&<dl style={{margin:"0 0 12px"}}><dt style={{fontWeight:700}}>Where can I verify {view.symbol} disclosures?</dt><dd style={{margin:"6px 0",lineHeight:1.55}}>No dated research answers are available in this view. This does not establish that insiders or members of Congress made no transactions. Check the <a href="https://www.sec.gov/edgar/search/" style={{color:"var(--cp-green)"}}>original SEC filings</a> and the <a href="/politicians" style={{color:"var(--cp-green)"}}>congressional disclosure tracker</a> for reported records.</dd></dl>}
     {answers.length>0&&<dl style={{margin:0,display:'grid',gap:12,gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,300px),1fr))'}}>
       {answers.map(a=><div key={a.id} id={answerAnchor(a.id)} style={{scrollMarginTop:100,border:'1px solid var(--cp-border)',padding:12,borderRadius:6}}>
         <dt style={{fontWeight:700,fontSize:15}}>{a.question}</dt><dd style={{margin:'6px 0 0',lineHeight:1.55,fontSize:14}}>{a.answer}

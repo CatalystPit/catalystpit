@@ -294,6 +294,7 @@ function Hero({ data, earnings, consensus, onTab, publicSummary }) {
               <span className="cp-tkr" style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: C.green }}>{data.symbol}</span>
             </span>
             <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{data.name}</span>
+            <span style={{fontSize:13,color:C.muted}}>Stock research</span>
           </h1>
           <span style={{ marginLeft: 'auto', alignSelf: 'center', display: 'inline-flex', alignItems: 'center', gap: 10 }}><AlertToggle symbol={data.symbol} variant="button" /><WatchlistStar symbol={data.symbol} /></span>
         </div>
@@ -1268,6 +1269,7 @@ function TickerSeoShell({ symbol, ssr, publicSummary }) {
         <h1 style={{ margin: 0, display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap', fontWeight: 400 }}>
           <span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 26, fontWeight: 700, color: C.green }}>{symbol}</span>
           {companyName ? <span style={{ fontSize: 18, fontWeight: 600, color: C.ink }}>{companyName}</span> : null}
+          <span style={{fontSize:13,color:C.muted}}>Stock research</span>
         </h1>
         {publicSummary&&<p style={{fontSize:13,lineHeight:1.5,color:C.muted,margin:"8px 0"}}>{publicSummary}</p>}
         {facts.length ? (

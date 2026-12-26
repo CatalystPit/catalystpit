@@ -485,10 +485,10 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
   useEffect(() => {
     loadDir('', 0);
     (async () => { try { const r = await fetch('/api/me/admin'); const j = r.ok ? await r.json() : null; setAdmin(!!j?.admin); } catch {} })();
-    (async () => { try { const r = await fetch('/api/institutions?view=latest-filings'); const j = r.ok ? await r.json() : null; setLatest(j?.filings || []); } catch { setLatest([]); } })();
+    (async () => { try { const r = await fetch('/api/institutions?view=latest-filings'); const j = r.ok ? await r.json() : null; if (Array.isArray(j?.filings)) setLatest(j.filings); else if (initialLatest==null) setLatest([]); } catch { if(initialLatest==null)setLatest([]); } })();
     // The cross-manager change feed. Separate request so a slow activity query can never hold up
     // the filings tab, the heatmap or the directory — each section fills as its own data lands.
-    (async () => { try { const r = await fetch('/api/institutions?view=activity'); const j = r.ok ? await r.json() : null; setActivity(j?.activity || []); } catch { setActivity([]); } })();
+    (async () => { try { const r = await fetch('/api/institutions?view=activity'); const j = r.ok ? await r.json() : null; if (Array.isArray(j?.activity)) setActivity(j.activity); else if (initialActivity==null) setActivity([]); } catch { if(initialActivity==null)setActivity([]); } })();
     (async () => { try { const r = await fetch('/api/institutions?view=corporate'); const j = r.ok ? await r.json() : null; setCorporate(j?.portfolios || []); } catch {} })();
     (async () => { try { const r = await fetch('/api/institutions?view=corporate-activity'); const j = r.ok ? await r.json() : null; setCorpActivity(j?.events || []); } catch {} })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -687,3 +687,4 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
     </div>
   );
 }
+

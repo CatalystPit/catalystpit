@@ -211,6 +211,8 @@ const CHECKS = [
     label: 'Stock-wide public disclosure graphics, weekly buying and issuer activity distribution', script: 'verify-distribution-assets.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'acquisition-nine',
     label: 'All-stock source-linked disclosure RSS, weekly report and original article', script: 'verify-acquisition-nine.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'visibility-roadmap',
+    label: 'Independent homepage streams, public directory discovery, tool methodology and missing-data truth', script: 'verify-visibility-roadmap.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'sitewide-growth',
     label: 'Public ticker summaries, source-linked guides, current research and discovery paths', script: 'verify-sitewide-growth.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-master',
