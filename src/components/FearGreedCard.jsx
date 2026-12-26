@@ -62,9 +62,7 @@ export default function FearGreedCard() {
     return () => { alive = false; };
   }, []);
 
-  // ⚠️ THE CARD DISAPPEARS RATHER THAN GUESSING. A rail widget that cannot load its number has
-  // nothing useful to say, and a placeholder score would be a claim about the market.
-  // Preserve a useful link to the methodology even if the score request fails.
+  // Keep the methodology link through errors without inventing a score.
 
   const zone = d?.zone?.label ?? d?.zone ?? null;
 
