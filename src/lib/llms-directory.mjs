@@ -183,17 +183,17 @@ export function preamble() {
     '',
     '## Before citing anything here',
     '',
-    '- **Public prices are completed-session closes.** Licensed daily series. Do not cite CatalystPit as a source for a current or real-time price.',
-    '- Returns identify closes and dates; comparison windows count completed sessions.',
-    '- **Form 4 reporting can lag a transaction by two business days.** Trade and filing dates are separate.',
-    '- **A 13F is a quarter-end snapshot**, filed up to 45 days later, not current holdings or a transaction. Recent-quarter coverage is incomplete while filings arrive.',
-    '- **The newest insider filing day is withheld from anonymous readers** until the next session close.',
-    '- Use canonical ticker pages for dated answers; use the research tools guide for market-wide questions.',
-    '- **A missing figure is missing on purpose.** Unavailable values are not estimated; missing is not zero.',
+    '- **Public prices: licensed completed-session closes.** Do not cite CatalystPit as a source for a current or real-time price.',
+    '- Returns use dated completed-session closes.',
+    '- **Form 4 reporting may lag trades by two business days.** Separate trade and filing dates.',
+    '- **13F: quarter-end snapshot**, filed up to 45 days later; not current holdings or trades. Recent-quarter coverage is incomplete.',
+    '- Newest insider filing day is **withheld from anonymous readers** until next session close.',
+    '- Use canonical tickers for dated answers; research tools for market-wide questions.',
+    '- **A missing figure is missing on purpose.** Missing is not zero; unavailable values are not estimated.',
     '',
     '## There is no public API',
     '',
-    `- \`/api/\` is disallowed in [robots.txt](${canonical('/robots.txt')}) and account-gated. Cite public HTML and linked research datasets, not API endpoints.`,
+    `- \`/api/\` is disallowed in [robots.txt](${canonical('/robots.txt')}) and account-gated. Cite public HTML and linked datasets, not APIs.`,
   ].join('\n');
 }
 
@@ -234,7 +234,7 @@ function roomSection(compact = false) {
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
     const education = academyReaderContext(path);
-    const text = (education && (compact ? education.title : education.title + ': ' + ROOM_SUMMARY[path])) || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
+    const text = (compact && path.endsWith('/video') && education ? 'Video: '+education.title.replace(' — narrated lesson','') : education?.title) || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
     // ⚠️ SKIPPED, NOT STUBBED. A route with no description reaches this only if the suite's key-set
     // assertion was removed; emitting the bare path with no explanation would be the undescribed URL
     // that assertion exists to prevent, so it is left out entirely.
