@@ -2,14 +2,17 @@ import {adsAllowedOnPath} from '../src/lib/adsense.mjs';
 import {GLOSSARY} from '../src/lib/academy/glossary.mjs';
 import {EXAM_QUESTIONS,EXAM_CASES,CASE_SOLUTIONS,PROJECT_PAGES,scoreKnowledge} from '../src/lib/academy/assessments.mjs';
 import assert from 'node:assert/strict';
+import {GET as researchSitemap} from '../src/app/sitemap-research.xml/route.js';
+import {robotsRules} from '../src/app/robots.txt/route.js';
 import { VISUALS } from './academy/visuals.mjs';
 import { fullVisuals } from './academy/long-visuals.mjs';
 import { extendedGroups } from '../src/lib/academy/narration.mjs';
-import { LESSONS, MODULES, ACADEMY_ROUTES, ACADEMY_DESCRIPTIONS, courseStats, getLesson, lessonPath,
+import { LESSONS, MODULES, ACADEMY_ROUTES, ACADEMY_DESCRIPTIONS, CONTENT_UPDATED, courseStats, getLesson, lessonPath,
   lessonVideoPath, lessonNeighbors, lessonActionLinks, relatedLessons, moduleLessons, getPublishedVideo, normalizePublicVideo, videoScript } from '../src/lib/academy/catalog.mjs';
-import { breadcrumbSchema, courseSchema, lessonSchema, videoSchema, jsonLd } from '../src/lib/academy/schema.mjs';
+import { breadcrumbSchema, courseSchema, lessonSchema, videoSchema, assessmentSchema, jsonLd } from '../src/lib/academy/schema.mjs';
 import { publicReaderContext,newsletterLink } from '../src/lib/seo/public-growth.mjs';
-import { ACADEMY_TITLES } from '../src/lib/academy/routes.mjs';
+import { LESSON_ANSWERS } from '../src/lib/academy/answers.mjs';
+import { ACADEMY_TITLES, ASSESSMENT_ROUTES } from '../src/lib/academy/routes.mjs';
 import { INDEXABLE_ROUTES,canonical } from '../src/lib/seo.js';
 import { ROOM_SUMMARY, llmsTxt, llmsFullTxt } from '../src/lib/llms-directory.mjs';
 let checks=0;
@@ -74,6 +77,7 @@ for(const l of LESSONS){
   assert.deepEqual(schema['@type'],['Article','LearningResource']);
   assert.equal(schema.mainEntityOfPage,canonical(lessonPath(l)));
   assert.equal(schema.isAccessibleForFree,true);
+  assert.equal(schema.abstract,l.answer);assert.ok(l.answer.split(/\s+/).length>=30);
   assert.deepEqual(schema.citation,l.sourceLinks.map(s=>s.href));
   const crumbs=breadcrumbSchema(canonical,l);
   assert.equal(crumbs.itemListElement.at(-1).item,canonical(lessonPath(l)));
@@ -102,10 +106,25 @@ check('below-video navigation resolves both edges and every ordered lesson',()=>
  }
 });
 check('course structured data',()=>{
- const s=courseSchema(canonical);assert.equal(s.hasPart.length,20);assert.equal(s.isAccessibleForFree,true);
+ const s=courseSchema(canonical);assert.equal(s.hasPart.length,22);assert.deepEqual(s.hasPart.map(p=>p.url),[...LESSONS.map(l=>canonical(lessonPath(l))),...Object.keys(ASSESSMENT_ROUTES).map(canonical)]);
+ for(const part of s.hasPart){assert.equal(part.isAccessibleForFree,true);assert.ok(part['@id']);}assert.equal(s.isAccessibleForFree,true);
  assert.equal(s.provider.name,'CatalystPit');assert.ok(!('aggregateRating' in s));
  assert.equal(s.hasPart[0].url,canonical('/learn/what-is-the-stock-market'));
  assert.equal(JSON.parse(jsonLd({test:'</script>'})).test,'</script>');assert.ok(!jsonLd({test:'</script>'}).includes('</script>'));
+});
+check('answer-first coverage',()=>{assert.deepEqual(Object.keys(LESSON_ANSWERS),EXPECTED);assert.equal(new Set(Object.values(LESSON_ANSWERS)).size,20);for(const l of LESSONS)assert.equal(l.answer,LESSON_ANSWERS[l.slug]);assert.ok(short.includes('Catalyst Pit Academy (no login)'));assert.ok(full.includes('Catalyst Pit Academy (no login)'));});
+check('assessment schema linkage',()=>{for(const [path,info] of Object.entries(ASSESSMENT_ROUTES)){const [s,b]=assessmentSchema(path,info,canonical);assert.equal(s.isAccessibleForFree,true);assert.equal(s['@id'],courseSchema(canonical).hasPart.find(p=>p.url===canonical(path))['@id']);assert.equal(b.itemListElement.at(-1).item,canonical(path));}});
+check('actual research sitemap and public crawler policy',()=>{
+ const rules=robotsRules.rules.find(r=>r.userAgent==='*');
+ assert.ok(rules.allow.includes('/'));for(const {path} of ACADEMY_ROUTES)assert.ok(!rules.disallow.some(p=>path.startsWith(p)),path);
+ for(const path of ['/account','/watchlist','/portfolio','/admin','/api/'])assert.ok(rules.disallow.includes(path),path);
+});
+const sitemapResponse=researchSitemap(),sitemapText=await sitemapResponse.text();
+check('served research sitemap contains every public Academy URL once',()=>{
+ assert.equal(sitemapResponse.status,200);
+ const urls=[...sitemapText.matchAll(/<loc>([^<]+)<\/loc>/g)].map(m=>m[1]);
+ for(const {path} of ACADEMY_ROUTES){const url=canonical(path);assert.equal(urls.filter(u=>u===url).length,1,url);if(!path.endsWith('/video'))assert.ok(sitemapText.includes('<loc>'+url+'</loc><lastmod>'+CONTENT_UPDATED+'</lastmod>'),path);}
+ assert.deepEqual(urls.filter(u=>u.includes('/learn')).sort(),ACADEMY_ROUTES.map(r=>canonical(r.path)).sort());
 });
 check('invalid lookup',()=>{assert.equal(getLesson('not-a-lesson'),null);assert.equal(getLesson('../stocks'),null);});
 check('video publication contract',()=>{

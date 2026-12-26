@@ -5,6 +5,7 @@ import { DEEP_DIVES } from './deep-dives.mjs';
 import { extendedNarration } from './narration.mjs';
 import { REVISED_LESSONS } from './revised-lessons.mjs';
 import { FINAL_MEDIA } from './final-media.mjs';
+import { LESSON_ANSWERS } from './answers.mjs';
 import {ACADEMY_TITLE,ACADEMY_TITLES,ACADEMY_ROUTES,ASSESSMENT_ROUTES,PUBLIC_VIDEOS,normalizePublicVideo,academyVideoForSlug,academyPublicVideoForSlug,academyLessonPath,academyWatchPath} from './routes.mjs';
 export {ACADEMY_TITLE,ACADEMY_ROUTES,ASSESSMENT_ROUTES,PUBLIC_VIDEOS,normalizePublicVideo,FINAL_MEDIA};
 export const ACADEMY_SUMMARY = 'Free 20-lesson stock market and financial research course, from market foundations through financial statements, valuation, ownership disclosures, technical analysis, portfolio risk and derivatives. Includes practice, a final exam and a research capstone.';
@@ -24,7 +25,9 @@ const wordCount = text => text.trim().split(/\s+/).filter(Boolean).length;
 const legacy = [...PART_01,...PART_02].slice(0,10);
 export const LESSONS = [...legacy,...REVISED_LESSONS].map((lesson,i) => {
   if(!Object.hasOwn(ACADEMY_TITLES,lesson.slug))throw new Error('Missing Academy route title: '+lesson.slug);
-  const base={...lesson,title:ACADEMY_TITLES[lesson.slug],number:i+1,media:FINAL_MEDIA[lesson.slug]};
+  const answer=LESSON_ANSWERS[lesson.slug];
+  if(!answer)throw new Error('Missing Academy answer: '+lesson.slug);
+  const base={...lesson,title:ACADEMY_TITLES[lesson.slug],answer,number:i+1,media:FINAL_MEDIA[lesson.slug]};
   if(!base.media||base.media.number!==base.number)throw new Error('Final media mismatch: '+lesson.slug);
   if(lesson.revised){
     const readingWords=wordCount([lesson.summary,...lesson.objectives,...lesson.chapters.flatMap(c=>c.topics.flatMap(t=>[t.title,...t.visual,t.speech])),lesson.exercise.prompt.speech,lesson.exercise.solution.speech,...lesson.quiz.flat()].join(' '));
