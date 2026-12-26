@@ -50,3 +50,11 @@
 .warning { border-inline-start:4px solid #bb7a2c; padding-left:13px; }
 @media(max-width:600px) { .wrap{padding:22px 15px 36px;} .article h2{font-size:23px;} .hero{padding:20px;} .nav{gap:7px;} }
 @media(prefers-reduced-motion:reduce) { .shell * { scroll-behavior:auto!important; } }
+.thumbnail{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:7px;margin-bottom:13px;background:#09141e;}
+.videoBox{margin:24px 0;overflow:hidden;border:1px solid var(--cp-border);border-radius:10px;background:var(--cp-white);}
+.videoCaption{padding:0 14px;font-size:14px!important;}
+.keypoints{background:var(--cp-white);border:1px solid var(--cp-border);border-radius:8px;padding:12px 20px 12px 35px;}
+.assessmentText{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font:inherit;}
+.examOptions{display:grid;gap:8px;margin:12px 0;}
+.examOptions label{display:flex;gap:10px;align-items:start;padding:10px;border:1px solid var(--cp-border);border-radius:7px;cursor:pointer;}
+.examOptions input{margin-top:6px;accent-color:#228a60;}

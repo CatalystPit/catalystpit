@@ -1,3 +1,4 @@
+import { LEGACY_REDIRECTS } from './src/lib/academy/routes.mjs';
 /** @type {import('next').NextConfig} */
 
 // ⚠️ FAIL FAST, BY NAME, WHEN THE CLERK PUBLISHABLE KEY IS ABSENT AT BUILD TIME.
@@ -86,6 +87,7 @@ const nextConfig = {
 
   async redirects() {
     return [
+      ...Object.entries(LEGACY_REDIRECTS).flatMap(([oldSlug,newSlug])=>[{source:`/learn/${oldSlug}`,destination:`/learn/${newSlug}`,permanent:true},{source:`/learn/${oldSlug}/video`,destination:`/learn/${newSlug}`,permanent:true}]),
       // ⚠️ THE RETIRED TERMINAL, REDIRECTED AT THE EDGE RATHER THAN BY RENDERING A PAGE.
       //
       // The branch replaced app/terminal/page.jsx with a `redirect('/markets')` call, which works but

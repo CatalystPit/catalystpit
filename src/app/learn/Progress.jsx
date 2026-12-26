@@ -12,13 +12,13 @@ function write(v) {
   window.dispatchEvent(new Event(CHANGE));return true;
 }
 export function CourseProgress({slugs}) {
-  const [count,setCount]=useState(0);
+  const [count,setCount]=useState(0),[next,setNext]=useState(slugs[0]);
   useEffect(()=>{
-    const sync=()=>{const done=read();setCount(slugs.filter(s=>done.has(s)).length);};
+    const sync=()=>{const done=read();setCount(slugs.filter(s=>done.has(s)).length);setNext(slugs.find(s=>!done.has(s))||null);};
     sync();window.addEventListener(CHANGE,sync);window.addEventListener('storage',sync);
     return()=>{window.removeEventListener(CHANGE,sync);window.removeEventListener('storage',sync);};
   },[slugs]);
-  return <div><label htmlFor="academy-progress">{count} of {slugs.length} lessons completed on this browser</label><br/><progress id="academy-progress" className={styles.progress} max={slugs.length} value={count}/><p className={styles.small}>Progress is optional and stored only in this browser. No sign-in is needed.</p></div>;
+  return <div><p><a className={styles.primary} href={next?"/learn/"+next:"/learn/final-exam"}>{count===0?"Start course":next?"Continue learning":"Take the final exam"}</a></p><label htmlFor="academy-progress">{count} of {slugs.length} lessons completed on this browser</label><br/><progress id="academy-progress" className={styles.progress} max={slugs.length} value={count}/><p className={styles.small}>Progress is optional and stored only in this browser. No sign-in is needed.</p></div>;
 }
 export function CompleteLesson({slug}) {
   const [completed,setCompleted]=useState(false),[error,setError]=useState(false);

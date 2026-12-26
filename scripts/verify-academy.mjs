@@ -1,3 +1,5 @@
+import {GLOSSARY} from '../src/lib/academy/glossary.mjs';
+import {EXAM_QUESTIONS,EXAM_CASES,CASE_SOLUTIONS,PROJECT_PAGES,scoreKnowledge} from '../src/lib/academy/assessments.mjs';
 import assert from 'node:assert/strict';
 import { VISUALS } from './academy/visuals.mjs';
 import { fullVisuals } from './academy/long-visuals.mjs';
@@ -11,25 +13,26 @@ import { INDEXABLE_ROUTES,canonical } from '../src/lib/seo.js';
 import { ROOM_SUMMARY, llmsTxt, llmsFullTxt } from '../src/lib/llms-directory.mjs';
 let checks=0;
 function check(name, fn){try{fn();checks++;}catch(e){console.error(name);throw e;}}
-const EXPECTED=['what-is-the-stock-market','how-the-stock-market-works','how-to-start-investing','what-is-day-trading','day-trading-vs-swing-trading','what-is-an-etf','what-are-dividends','what-is-market-capitalization','how-to-research-a-stock','how-to-use-a-stock-screener','what-is-insider-buying','how-to-track-congressional-stock-trades','what-is-institutional-ownership','what-is-a-stock-catalyst','how-to-read-candlestick-charts','what-is-rsi','what-are-moving-averages','what-is-the-pe-ratio','how-to-read-financial-statements','what-is-an-earnings-report'];
+const EXPECTED=['what-is-the-stock-market','how-the-stock-market-works','how-to-start-investing','what-is-day-trading','day-trading-vs-swing-trading','what-is-an-etf','what-are-dividends','what-is-market-capitalization','how-to-research-a-stock','how-to-use-a-stock-screener','how-to-read-financial-statements','stock-valuation-and-fundamental-analysis','earnings-reports-and-stock-catalysts','insider-trading-and-insider-buying-analysis','congressional-stock-trading-analysis','institutional-ownership-analysis','technical-analysis-masterclass','economics-and-financial-markets','portfolio-construction-and-risk-management','options-short-selling-and-leverage'];
 check('approved course order and all 20 topics',()=>assert.deepEqual(LESSONS.map(l=>l.slug),EXPECTED));
-check('authored video visual parity',()=>{
- assert.deepEqual(Object.keys(VISUALS),EXPECTED);
- for(const l of LESSONS){assert.equal(VISUALS[l.slug].length,6);assert.ok(VISUALS[l.slug].every(v=>v.length===3&&v[0]&&v[1]&&v[2].length));assert.equal(fullVisuals(l).length,l.video.length);}
+check('legacy renderer parity plus separately authored revised chapters',()=>{
+ for(const l of LESSONS.filter(l=>!l.revised)){assert.equal(VISUALS[l.slug].length,6);assert.ok(VISUALS[l.slug].every(v=>v.length===3&&v[0]&&v[1]&&v[2].length));assert.equal(fullVisuals(l).length,l.video.length);}
+ for(const l of LESSONS.filter(l=>l.revised)){assert.ok(l.chapters.length>=4);assert.ok(l.chapters.every(c=>c.title&&c.topics.length>=2&&c.topics.every(t=>t.title&&t.speech.length>100&&t.visual.length>=2)));assert.ok(l.exercise.prompt.speech&&l.exercise.solution.speech);}
 });
 check('distinct titles',()=>{assert.equal(new Set(LESSONS.map(l=>l.title)).size,20);assert.deepEqual(Object.keys(ACADEMY_TITLES),EXPECTED);});
 check('growth distribution for Academy and privacy guard',()=>{
  assert.equal(publicReaderContext('/learn').kind,'education');
- for(const l of LESSONS){const c=publicReaderContext(lessonPath(l));assert.equal(c.kind,'education');assert.equal(c.title,l.title);assert.ok(newsletterLink(c));if(!getPublishedVideo(l))assert.equal(publicReaderContext(lessonVideoPath(l)),null);}
+ for(const l of LESSONS){const c=publicReaderContext(lessonPath(l));assert.equal(c.kind,'education');assert.equal(c.title,l.title);assert.ok(newsletterLink(c));if(getPublishedVideo(l)?.visibility!=='public')assert.equal(publicReaderContext(lessonVideoPath(l)),null);}
  for(const p of ['/learn/unknown','/learn/what-is-rsi?private=1','/learn/%2e%2e/account','/learn/what-is-rsi/other'])assert.equal(publicReaderContext(p),null);
 });
-check('course depth',()=>{assert.equal(courseStats.lessons,20);assert.equal(courseStats.questions,60);assert.ok(courseStats.words>=20000);});
+check('course depth',()=>{assert.equal(courseStats.lessons,20);assert.equal(GLOSSARY.length,20);assert.ok(GLOSSARY.every(g=>g.length>=3&&g.every(t=>t.length===2&&t.every(Boolean))));assert.equal(courseStats.questions,60);assert.ok(courseStats.words>=42000);});
 check('complete module grouping',()=>assert.deepEqual(MODULES.flatMap(m=>moduleLessons(m.id).map(l=>l.slug)),EXPECTED));
 const routes = new Set(INDEXABLE_ROUTES.map(r=>r.path));
 const workspaceLinks = new Set(['/charts','/compare','/watchlist','/portfolio']);
 const short=llmsTxt(),full=llmsFullTxt();
 for(const l of LESSONS){
  check(l.slug+' content',()=>{
+  assert.equal(l.quiz.length,3);assert.ok(l.quiz.every(q=>q.length===3&&q.every(Boolean)));assert.ok(l.objectives.length>=3);assert.ok(l.readingWords>=950);if(l.revised){assert.ok(l.readingWords>=3000);assert.ok(l.exercise.prompt.visual.length&&l.exercise.solution.visual.length);return;}
   assert.equal(l.sections.length,5);
   assert.ok(l.sections.every(s=>s.length===3&&s.slice(1).every(p=>p.split(/\s+/).length>=23)));
   assert.equal(l.objectives.length,3);assert.equal(l.example.steps.length,3);
@@ -47,7 +50,7 @@ for(const l of LESSONS){
   assert.ok(l.sourceLinks.length>=2);
   assert.equal(new Set(l.sourceLinks.map(s=>s.href)).size,l.sourceLinks.length);
   for(const s of l.sourceLinks){const u=new URL(s.href);assert.equal(u.protocol,'https:');
-   assert.ok(['www.investor.gov','www.sec.gov','ethics.house.gov','www.senate.gov','www.fidelity.com'].includes(u.hostname),u.href);
+   assert.ok(['www.investor.gov','www.sec.gov','ethics.house.gov','www.senate.gov','www.fidelity.com','pages.stern.nyu.edu','www.apple.com','www.ethics.senate.gov','disclosures-clerk.house.gov','www.bls.gov','www.federalreserve.gov','home.treasury.gov','www.bea.gov','www.theocc.com','www.optionseducation.org'].includes(u.hostname),u.href);
    assert.ok(s.label.length>5);}
  });
  check(l.slug+' internal links',()=>{
@@ -74,7 +77,7 @@ for(const l of LESSONS){
   const crumbs=breadcrumbSchema(canonical,l);
   assert.equal(crumbs.itemListElement.at(-1).item,canonical(lessonPath(l)));
   const video=getPublishedVideo(l);
-  if(video){assert.ok(routes.has(lessonVideoPath(l)));assert.equal(videoSchema(l,canonical)['@type'],'VideoObject');}
+  if(video?.visibility==='public'){assert.ok(routes.has(lessonVideoPath(l)));assert.equal(videoSchema(l,canonical)['@type'],'VideoObject');assert.ok(!('transcript' in videoSchema(l,canonical)));}
   else {assert.ok(!routes.has(lessonVideoPath(l)));assert.equal(videoSchema(l,canonical),null);}
  });
 }
@@ -82,7 +85,7 @@ check('exact sitemap and AI directory keys',()=>{
  assert.equal(new Set(INDEXABLE_ROUTES.map(r=>r.path)).size,INDEXABLE_ROUTES.length);
  assert.deepEqual([...Object.keys(ACADEMY_DESCRIPTIONS)].sort(),ACADEMY_ROUTES.map(r=>r.path).sort());
  assert.deepEqual([...Object.keys(ROOM_SUMMARY)].sort(),[...routes].sort());
- assert.equal(ACADEMY_ROUTES.filter(r=>!r.path.endsWith('/video')).length,21);
+ assert.equal(ACADEMY_ROUTES.filter(r=>!r.path.endsWith('/video')).length,23);
 });
 check('course structured data',()=>{
  const s=courseSchema(canonical);assert.equal(s.hasPart.length,20);assert.equal(s.isAccessibleForFree,true);
@@ -92,13 +95,19 @@ check('course structured data',()=>{
 });
 check('invalid lookup',()=>{assert.equal(getLesson('not-a-lesson'),null);assert.equal(getLesson('../stocks'),null);});
 check('video publication contract',()=>{
- const fixture={verifiedPublic:true,verifiedTranscript:true,youtubeId:'aBcD_ef-Gh1',uploadDate:'2026-12-24',durationSeconds:132,thumbnailUrl:'https://i.ytimg.com/vi/aBcD_ef-Gh1/hqdefault.jpg'};
+ const fixture={verifiedChannelMetadata:true,visibility:'unlisted',youtubeId:'aBcD_ef-Gh1',uploadDate:'2026-12-26',durationSeconds:132,thumbnailUrl:'https://i.ytimg.com/vi/aBcD_ef-Gh1/maxresdefault.jpg',expectedSourceSha256:'a'.repeat(64)};
  assert.equal(normalizePublicVideo(fixture).watchUrl,'https://www.youtube.com/watch?v=aBcD_ef-Gh1');
- assert.equal(normalizePublicVideo({...fixture,verifiedPublic:false}),null);
- assert.equal(normalizePublicVideo({...fixture,verifiedTranscript:false}),null);
- assert.equal(normalizePublicVideo({...fixture,youtubeId:'fake'}),null);
- assert.equal(normalizePublicVideo({...fixture,thumbnailUrl:'https://unverified.test/img.jpg'}),null);
- assert.equal(normalizePublicVideo({...fixture,durationSeconds:0}),null);
- assert.equal(normalizePublicVideo({...fixture,uploadDate:'not-a-date'}),null);
+ for(const bad of [{verifiedChannelMetadata:false},{visibility:'private'},{youtubeId:'fake'},{thumbnailUrl:'https://unverified.test/img.jpg'},{durationSeconds:0},{uploadDate:'not-a-date'},{expectedSourceSha256:'bad'}])assert.equal(normalizePublicVideo({...fixture,...bad}),null);
+ assert.equal(normalizePublicVideo(fixture).verifiedTranscript,false);
+});
+check('all 20 unique owner uploads, final media duration and lesson number',()=>{
+ assert.equal(new Set(LESSONS.map(l=>getPublishedVideo(l)?.youtubeId)).size,20);
+ for(const l of LESSONS){const v=getPublishedVideo(l);assert.ok(v);assert.equal(Number(v.channelTitle.match(/Lesson (\d+)$/)[1]),l.number);assert.ok(Math.abs(v.durationSeconds-l.media.durationSeconds)<=1);assert.equal(v.expectedSourceSha256,l.media.sha256);}
+ assert.deepEqual(LESSONS.filter(l=>getPublishedVideo(l).visibility==='public').map(l=>l.number),[1,2]);
+});
+check('assessment routes, scoring and reader discovery',()=>{
+ for(const p of ['/learn/final-exam','/learn/research-project']){assert.ok(routes.has(p));assert.ok(short.includes(canonical(p)));assert.ok(full.includes(canonical(p)));assert.equal(publicReaderContext(p).kind,'education');}
+ assert.equal(EXAM_QUESTIONS.length,20);assert.equal(scoreKnowledge({}),0);assert.equal(scoreKnowledge(Object.fromEntries(EXAM_QUESTIONS.map(q=>[q.number,q.answer]))),40);
+ assert.equal(EXAM_CASES.length,4);assert.equal(CASE_SOLUTIONS.length,7);assert.equal(PROJECT_PAGES.length,4);
 });
 console.log('Academy: '+checks+' checks passed across '+LESSONS.length+' lessons, '+courseStats.words+' editorial words and '+courseStats.questions+' knowledge checks.');

@@ -234,7 +234,7 @@ function roomSection(compact = false) {
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
     const education = academyReaderContext(path);
-    const text = education?.title || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
+    const text = (education && (compact ? education.title : education.title + ': ' + ROOM_SUMMARY[path])) || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
     // ⚠️ SKIPPED, NOT STUBBED. A route with no description reaches this only if the suite's key-set
     // assertion was removed; emitting the bare path with no explanation would be the undescribed URL
     // that assertion exists to prevent, so it is left out entirely.

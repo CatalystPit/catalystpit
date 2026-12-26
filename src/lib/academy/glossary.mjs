@@ -1,0 +1,22 @@
+export const GLOSSARY=[
+ [['Share','A unit of residual ownership in a company.'],['Primary market','Issuance of securities by an issuer.'],['Secondary market','Trading existing securities among investors.'],['Total return','Price change plus distributions relative to initial investment.']],
+ [['Bid','Highest quoted price to buy.'],['Ask','Lowest quoted price to sell.'],['Spread','Difference between ask and bid.'],['Liquidity','Ability to trade at reasonable cost and size.']],
+ [['Diversification','Spreading exposure across distinct risks.'],['Time horizon','Period over which an investment thesis is evaluated.'],['Risk budget','Limit on the amount and nature of risk assumed.']],
+ [['Slippage','Difference between expected and actual execution.'],['Intraday','Within a single trading session.'],['Position size','Units or value of a holding.']],
+ [['Swing trade','Position held across sessions to capture a price move.'],['Gap risk','Risk of a price jump across execution levels.'],['Invalidation','Evidence that undermines a trading thesis.']],
+ [['ETF','Exchange-traded fund holding a portfolio or strategy.'],['NAV','Net asset value per share.'],['Expense ratio','Annual operating expenses as a proportion of fund assets.']],
+ [['Dividend','Distribution to shareholders.'],['Ex-dividend date','Date when new buyers generally no longer receive the upcoming distribution.'],['Payout ratio','Dividends relative to the selected earnings or cash-flow measure.']],
+ [['Market capitalization','Share price multiplied by shares outstanding.'],['Enterprise value','Value of operating assets inferred from equity and relevant claims less nonoperating cash.'],['Float','Shares available to trade, subject to provider definitions.']],
+ [['Thesis','Testable research claim with evidence and invalidation.'],['Catalyst','An event that may affect expectations or valuation.'],['Look-ahead bias','Using information unavailable at the decision time.']],
+ [['Screen','Rule-based filter of a security universe.'],['Universe','Defined set of eligible securities.'],['Missing value','Unreported or unavailable metric; not zero.']],
+ [['Accrual accounting','Recognition of economic events independent of cash settlement.'],['EBIT','Earnings before interest and taxes.'],['CFO','Cash flow from operating activities.']],
+ [['DCF','Discounted cash flow valuation.'],['WACC','Weighted average cost of capital.'],['Terminal value','Estimated value beyond the explicit forecast period.']],
+ [['Consensus','Aggregate analyst expectations measured at a specified time.'],['Guidance','Issuer outlook for future results.'],['Surprise','Difference between actual and comparable expected results.']],
+ [['Form 4','SEC disclosure of specified insider transactions.'],['Transaction code P','Open-market or private purchase, subject to filing footnotes.'],['Beneficial ownership','Ownership interest as defined by applicable disclosure rules.']],
+ [['PTR','Periodic transaction report for covered congressional disclosures.'],['Value range','Reported bounds rather than exact transaction value.'],['Disclosure lag','Elapsed time between event and public reporting.']],
+ [['Form 13F','Quarterly report of specified securities held by qualifying managers.'],['Reporting period','Date at which disclosed holdings are measured.'],['Amendment','Subsequent filing that corrects or supplements a report.']],
+ [['RSI','Momentum oscillator calculated over a chosen lookback.'],['Moving average','Average price over a defined period.'],['Drawdown','Decline from a prior peak.']],
+ [['Inflation','Change in the general price level.'],['Real yield','Nominal yield adjusted for inflation expectations.'],['Modified duration','First-order bond price sensitivity to a yield change.']],
+ [['Correlation','Standardized measure of co-movement.'],['Portfolio volatility','Dispersion of portfolio returns.'],['Concentration risk','Exposure concentrated in a name, sector or common factor.']],
+ [['Option premium','Price paid or received for an option contract.'],['Strike price','Contract exercise price.'],['Short sale','Sale of borrowed securities, later purchased to close; losses can be unbounded.']]
+];
