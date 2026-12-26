@@ -88,6 +88,7 @@ const ORG_LD = {
   alternateName: 'Catalyst Pit',
   url: SITE_URL,
   logo: `${SITE_URL}/icon`,
+  publishingPrinciples: `${SITE_URL}/research/editorial-standards`,
   description: 'Market intelligence covering insider trades, Congressional trading, institutional 13F activity, SEC filings and market news.',
 };
 

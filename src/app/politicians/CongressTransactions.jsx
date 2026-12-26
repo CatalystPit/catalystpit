@@ -1,6 +1,9 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { C } from '../../lib/cp-shared';
+import { useAuth } from '@clerk/nextjs';
+import { isRenderableTicker } from '../../lib/security-identity.mjs';
+import { tickerPath } from '../../lib/ticker-symbol.mjs';
 import { fmtDate, partyStyle, chamberLabel, Chip } from './ui';
 import { formatDisclosureDelay, formatDisclosedAmount, formatSeat, tradeDirection, isLateDisclosure } from '../../lib/disclosure';
 
@@ -33,17 +36,27 @@ const COLUMNS = [
   { key: 'source', label: 'Source', sort: null },
 ];
 
-export default function CongressTransactions({ ticker, onSelectTicker, onClearTicker }) {
+export default function CongressTransactions({ ticker, onSelectTicker, onClearTicker, initial = null }) {
   const [f, setF] = useState({ q: '', action: '', chamber: '', party: '', owner: '', minValue: '', maxDelay: '', late: false });
   const [sort, setSort] = useState('transaction');
   const [dir, setDir] = useState('desc');
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(initial);
+  const [loading, setLoading] = useState(!initial);
+  const [failed,setFailed]=useState(false);
+  const {isLoaded,isSignedIn}=useAuth();
+  const seeded=useRef(!!initial);
+  const seq=useRef(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
+    if(!isLoaded)return;
+    if(seeded.current){
+      seeded.current=false;
+      if(!isSignedIn&&!ticker&&page===0&&pageSize===25&&sort==='transaction'&&dir==='desc'&&Object.values(f).every(v=>v===''||v===false))return;
+    }
+    const id=++seq.current;
+    setLoading(true);setFailed(false);
     const p = new URLSearchParams({ sort, dir, page: String(page), pageSize: String(pageSize) });
     if (ticker) p.set('ticker', ticker);
     for (const [k, v] of Object.entries(f)) {
@@ -53,10 +66,11 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
     try {
       const r = await fetch(`/api/congress-trades?${p}`);
       const j = r.ok ? await r.json() : null;
-      setData(j && !j.error ? j : null);
-    } catch { setData(null); }
-    setLoading(false);
-  }, [f, sort, dir, page, pageSize, ticker]);
+      if(id!==seq.current)return;
+      if(j&&!j.error)setData(j);else{setData(null);setFailed(true);}
+    } catch { if(id!==seq.current)return;setData(null);setFailed(true); }
+    if(id===seq.current)setLoading(false);
+  }, [f, sort, dir, page, pageSize, ticker,isLoaded,isSignedIn]);
 
   useEffect(() => { load(); }, [load]);
   // Any change to the filters, the sort or the selected ticker invalidates the current page number.
@@ -101,7 +115,7 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
           )}
         </span>
         <span style={{ fontSize: 11.5, color: C.muted }}>
-          {loading ? 'Loading.' : `${total.toLocaleString('en-US')} ${total === 1 ? 'transaction' : 'transactions'}${ticker ? ` in ${ticker}` : ''}`}
+          {loading ? 'Updating transactions…' : failed ? 'Transactions unavailable' : `${total.toLocaleString('en-US')} ${total === 1 ? 'transaction' : 'transactions'}${ticker ? ` in ${ticker}` : ''}`}
           {ticker && (
             <button type="button" onClick={() => (onClearTicker ? onClearTicker() : onSelectTicker?.(null))}
               style={{ marginLeft: 8, border: 'none', background: 'transparent', color: C.green, cursor: 'pointer', fontSize: 11.5, fontFamily: "'DM Sans',sans-serif" }}>
@@ -157,9 +171,9 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
             </thead>
             <tbody>
               {loading && !rows.length ? (
-                <tr><td colSpan={COLUMNS.length} style={{ padding: '34px 10px', textAlign: 'center', color: C.muted, fontSize: 12.5 }}>Loading.</td></tr>
+                <tr><td colSpan={COLUMNS.length} style={{ padding: '34px 10px', textAlign: 'center', color: C.muted, fontSize: 12.5 }}>Retrieving reported transactions…</td></tr>
               ) : !rows.length ? (
-                <tr><td colSpan={COLUMNS.length} style={{ padding: '34px 10px', textAlign: 'center', color: C.muted, fontSize: 12.5 }}>No transactions match these filters.</td></tr>
+                <tr><td colSpan={COLUMNS.length} style={{ padding: '34px 10px', textAlign: 'center', color: C.muted, fontSize: 12.5 }}>{failed ? "Transaction data is unavailable. Change filters or try again shortly." : "No transactions match these filters."}</td></tr>
               ) : rows.map((t, i) => {
                 const dirn = tradeDirection(t);
                 const ps = partyStyle(t.party);
@@ -176,11 +190,11 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
                       </div>
                     </td>
                     <td style={TD}>
-                      {t.ticker ? (
-                        <button type="button" onClick={() => onSelectTicker?.(t.ticker)}
+                      {isRenderableTicker(t.ticker) ? (
+                        <><a href={tickerPath(t.ticker)} style={{color:C.green,fontWeight:700}}>{t.ticker}</a> <button type="button" aria-label={'Chart '+t.ticker} onClick={() => onSelectTicker?.(t.ticker)}
                           style={{ border: 'none', background: 'transparent', color: C.green, fontWeight: 700, fontSize: 12.5, cursor: 'pointer', padding: 0, fontFamily: "'DM Sans',sans-serif" }}>
-                          {t.ticker}
-                        </button>
+                          Chart
+                        </button></>
                       ) : <span style={{ color: C.dim }}>not listed</span>}
                       <div title={t.assetDescription || ''} style={{ fontSize: 10.5, color: C.muted, marginTop: 2, maxWidth: 210, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {t.assetDescription || ''}
@@ -227,3 +241,4 @@ export default function CongressTransactions({ ticker, onSelectTicker, onClearTi
     </div>
   );
 }
+

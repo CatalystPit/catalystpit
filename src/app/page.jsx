@@ -2,6 +2,7 @@ import { pageMeta } from '../lib/seo';
 import { buildHomeModel } from '../lib/home-model.mjs';
 import { readPitSnapshot, readConsensusTop, readHomeFilings } from '../lib/home-server.mjs';
 import HomeClient from './HomeClient';
+import { FILING_STORIES, storyPath } from '../lib/research/filing-stories.mjs';
 
 // Server wrapper: a 'use client' file cannot export metadata, so the page's own title,
 // description and canonical live here and the interactive component sits alongside.
@@ -64,5 +65,6 @@ export default async function Page() {
     }, { now: Date.now() })
     : null;
 
-  return <HomeClient initialData={initialData} initialConsensus={consensus} />;
+  const latestResearch=FILING_STORIES.slice(0,3).map(story=>({path:storyPath(story),title:story.title,published:story.published}));
+  return <HomeClient initialData={initialData} initialConsensus={consensus} latestResearch={latestResearch} />;
 }

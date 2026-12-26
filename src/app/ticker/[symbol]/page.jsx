@@ -10,6 +10,8 @@ import { tickerTitleMeta, tickerDescription, tickerStructuredData } from '../../
 import { isIndexableTicker } from '../../../lib/ticker-seo-view.mjs';
 import TickerPage from './TickerPage';
 import StockAnswers from './StockAnswers';
+import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
+import { researchSummary } from '../../../lib/seo/sitewide-growth.mjs';
 import { stockFeedPath } from '../../../lib/seo/acquisition-nine.mjs';
 import { tickerEventLinks } from '../../../lib/seo/catalyst-evidence.mjs';
 import { tickerEditorialLinks } from '../../../lib/seo/editorial-links.mjs';
@@ -283,7 +285,7 @@ export default async function Page({ params }) {
       {ld ? (
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       ) : null}
-      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} eventLinks={tickerEventLinks(view)} editorialLinks={tickerEditorialLinks(sym)} answerSection={<StockAnswers view={view} />} />
+      <TickerPage symbol={sym} ssr={view} insidersPage={insidersPage} eventLinks={tickerEventLinks(view)} editorialLinks={tickerEditorialLinks(sym)} publicSummary={researchSummary(view,stockAnswers(view))} answerSection={<StockAnswers view={view} insidersPage={insidersPage} />} />
     </>
   );
 }

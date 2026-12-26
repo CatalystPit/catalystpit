@@ -70,7 +70,8 @@ check('original dated news only, methodology is excluded, dates never fabricated
   assert.equal([...x.matchAll(/<news:news>/g)].length,6);
   assert(x.includes('/research/matinas-pipe-financing-december-2026'));
   assert(!x.includes('short-interest-vs-short-sale-volume')); assert(!x.includes('/catalysts/'));
-  assert.equal(newsStories(Date.parse('2026-12-26T00:00:00Z')).length,0);
+  assert.deepEqual(newsStories(Date.parse('2026-12-26T00:00:00Z')).map(s=>s.slug),['ionis-astrazeneca-agreement-december-2026']);
+  assert.equal(newsStories(Date.parse('2026-12-28T00:00:00Z')).length,0);
   for(const story of FILING_STORIES)assert.equal(storyArticleSchema(story,canonical,SITE_NAME)['@type'],story.news?'NewsArticle':'Article');
 });
 check('targeted refresh canonicalizes aliases, ignores invalid input and is a no-op on quiet runs',()=>{

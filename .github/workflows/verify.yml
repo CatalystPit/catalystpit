@@ -175,6 +175,12 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Sitewide browser lab (only this visibility review)
+        if: github.event_name == 'pull_request' && github.head_ref == 'growth/sitewide-discovery-dec26'
+        timeout-minutes: 10
+        run: |
+          node scripts/verify-visibility-browser.mjs https://catalystpit-git-growth-sitewid-70d7af-bcoghill88-7673s-projects.vercel.app
+          node scripts/audit-visibility-inventory.mjs https://catalystpit-git-growth-sitewid-70d7af-bcoghill88-7673s-projects.vercel.app
       - name: Prepare the disposable database
         env:
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
@@ -187,6 +193,7 @@ jobs:
           node --env-file=.env.local scripts/lib/mirror-raw-tables.mjs
       - name: Full gate
         env:
+          PREVIEW_URL: ${{ github.event_name == 'pull_request' && github.head_ref == 'growth/sitewide-discovery-dec26' && 'https://catalystpit-git-growth-sitewid-70d7af-bcoghill88-7673s-projects.vercel.app' || '' }}
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
           DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
@@ -226,3 +233,4 @@ jobs:
             scripts/monitor-stale-securities.mjs || true
           node --import ./scripts/lib/node-resolve-hook.mjs --env-file=.env.local \
             scripts/verify-pipelines.mjs || true
+

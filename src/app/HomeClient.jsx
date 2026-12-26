@@ -39,6 +39,6 @@ import CatalystPit from '../components/CatalystPit'
 // runs the SAME buildHomeModel the browser runs, and passes the result straight through here. These
 // props are the whole mechanism; this file stays a two-line boundary because a 'use client' file
 // cannot export metadata and a server component cannot use hooks.
-export default function HomeClient({ initialData = null, initialConsensus = null }) {
-  return <CatalystPit initialData={initialData} initialConsensus={initialConsensus} />
+export default function HomeClient({ initialData = null, initialConsensus = null, latestResearch = [] }) {
+  return <CatalystPit initialData={initialData} initialConsensus={initialConsensus} latestResearch={latestResearch} />
 }
