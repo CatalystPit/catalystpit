@@ -1,6 +1,7 @@
 import { pageMeta,canonical,SITE_NAME } from '../../../lib/seo';
 import { readMarketIntelligence,readPublicInsiderActivity,readCongressPurchaseRanks } from '../../../lib/seo/market-intelligence.server.mjs';
 import ResearchShare from '../ResearchShare';
+import { PURCHASE_WIDGET,purchaseWidgetEmbed,weeklyPurchaseWidget } from '../../../lib/seo/weekly-purchase-widget.mjs';
 import { weeklyReportPath } from '../../../lib/seo/acquisition-nine.mjs';
 import CatalystLayout,{link,panel} from '../../catalysts/CatalystLayout';
 export const revalidate=900;
@@ -36,6 +37,7 @@ function WeeklyBuying({weekly}){
     {weekly?<><p>Seven calendar filing dates ending on the latest available public filing day: {weekly.from} through {weekly.to}, inclusive. {number(weekly.symbols)} symbols had qualifying purchase records; {number(weekly.rankedSymbols)} had positive reconciled purchase values. All recorded symbols were considered before ranking.</p>
     <p>Ranked by the sum of publicly visible, price-reconciled Form 4 purchase records only. Excludes derivative transactions, duplicate economic records and superseded filings. Values may be partial; unmatched prices are excluded rather than treated as zero. Filed dates are not trade dates.</p>
     {weekly.rows.length?<div style={{overflowX:'auto'}}><table style={table}><thead><tr><th style={cell}>Security</th><th style={cell}>Reconciled purchases</th><th style={cell}>Reconciled / recorded lines</th><th style={cell}>Source example</th></tr></thead><tbody>{weekly.rows.map(r=><tr key={r.ticker}><th scope="row" style={cell}><a style={link} href={'/ticker/'+encodeURIComponent(r.ticker)}>{r.ticker}</a></th><td style={cell}>{money(r.value)}</td><td style={cell}>{number(r.reconciled)} / {number(r.lines)}</td><td style={cell}>{r.filingUrl?<a style={link} href={r.filingUrl}>SEC Form 4</a>:'Unavailable'}</td></tr>)}</tbody></table></div>:<p>No positive reconciled purchase values are available for this window.</p>}</>:<p>The public weekly ranking is unavailable. No zero values are inferred.</p>}
+    {weeklyPurchaseWidget(weekly,canonical)&&<><h3>Share or embed this ranking</h3><p>Publishers may cite this dated Catalyst Pit graphic, based on the same public Form 4 ranking above. The image is rolling; retain the period and original SEC links for historical citations.</p><img src={PURCHASE_WIDGET} width="720" height="440" alt="Seven-day public Form 4 purchase ranking" style={{display:'block',maxWidth:'100%',height:'auto'}} loading="lazy"/><p><a data-google-vignette="false" download="CatalystPit-weekly-purchases.svg" href={PURCHASE_WIDGET} style={link}>Save graphic</a></p><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:13}}>{purchaseWidgetEmbed(canonical)}</pre></>}
     <p><a style={link} href="/insiders">Research the full Form 4 tracker</a></p>
   </section>;
 }
