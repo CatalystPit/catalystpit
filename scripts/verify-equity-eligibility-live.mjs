@@ -1,3 +1,4 @@
+import {distributionInventory} from './lib/distribution-evidence.mjs';
 import {publicReaderContext,publicFeatureDistributionPaths} from '../src/lib/seo/public-growth.mjs';
 // Existing read-only CI credential. No writes, network provider calls, per-stock crawl, or new job.
 import assert from 'node:assert/strict';
@@ -70,3 +71,10 @@ console.log('SEARCH INTENT COVERAGE '+JSON.stringify({actualEligibleTickers:inte
 assert([...eligible].every(symbol=>publicReaderContext('/ticker/'+symbol)?.kind==='ticker'),'eligible ticker missing distribution context');
 assert(publicFeatureDistributionPaths().every(path=>INDEXABLE_ROUTES.some(r=>r.path===path)),'feature distribution path not in canonical registry');
 console.log('MASTER GROWTH COVERAGE '+JSON.stringify({actualEligibleTickers:eligible.size,publicFeatureDistributionPaths:publicFeatureDistributionPaths().length,coreIndexablePaths:INDEXABLE_ROUTES.length}));
+
+// Exercise the actual (not generated) resolved eligible securities and fixed public route registry.
+const realDestinations=[...new Set([...inventory.symbols.map(s=>SITE_URL+'/ticker/'+s),...INDEXABLE_ROUTES.map(r=>SITE_URL+r.path)])];
+const distribution=distributionInventory(realDestinations,SITE_URL);
+assert.equal(distribution.length,realDestinations.length,'actual canonical distribution coverage');
+for(const row of distribution)for(const [source,link] of Object.entries(row.links)){const u=new URL(link);assert.equal(u.searchParams.get('utm_source'),source);u.search='';assert.equal(u.href,row.url);}
+console.log('REAL DISTRIBUTION COVERAGE '+JSON.stringify({destinations:distribution.length,tickers:eligible.size,links:distribution.length*5}));
