@@ -318,7 +318,7 @@ L('⚠️ 9 — advertising is excluded from pages where it does not belong');
   // ad on '/account/billing' — the one page where it would matter most, because that is where a
   // member goes to manage the subscription that removes advertising.
   for (const path of ['/account', '/account/billing', '/sign-in', '/sign-up/verify', '/checkout',
-    '/billing/portal', '/api/me/plan']) {
+    '/billing/portal', '/api/me/plan', '/learn', '/learn/what-is-the-stock-market', '/learn/what-is-the-stock-market/video', '/learn/final-exam', '/learn/research-project']) {
     ok(`⚠️ no advertising on ${path}`, adsAllowedOnPath(path) === false);
   }
   // …and it must not have become a blanket refusal, which would satisfy every check above while
@@ -331,7 +331,7 @@ L('⚠️ 9 — advertising is excluded from pages where it does not belong');
   ok('⚠️ a prefix match, so sub-routes of an excluded page are excluded too',
     AD_EXCLUDED_PREFIXES.every((x) => adsAllowedOnPath(`${x}/anything/deeper`) === false));
   ok('…and a lookalike path is NOT excluded by accident',
-    adsAllowedOnPath('/accounts-receivable') === true && adsAllowedOnPath('/billings') === true);
+    adsAllowedOnPath('/accounts-receivable') === true && adsAllowedOnPath('/billings') === true && adsAllowedOnPath('/learning') === true);
   ok('garbage in means no advertising, not a crash',
     adsAllowedOnPath(null) === false && adsAllowedOnPath('') === false
     && adsAllowedOnPath(undefined) === false);

@@ -1,3 +1,4 @@
+import {adsAllowedOnPath} from '../src/lib/adsense.mjs';
 import {GLOSSARY} from '../src/lib/academy/glossary.mjs';
 import {EXAM_QUESTIONS,EXAM_CASES,CASE_SOLUTIONS,PROJECT_PAGES,scoreKnowledge} from '../src/lib/academy/assessments.mjs';
 import assert from 'node:assert/strict';
@@ -86,6 +87,10 @@ check('exact sitemap and AI directory keys',()=>{
  assert.deepEqual([...Object.keys(ACADEMY_DESCRIPTIONS)].sort(),ACADEMY_ROUTES.map(r=>r.path).sort());
  assert.deepEqual([...Object.keys(ROOM_SUMMARY)].sort(),[...routes].sort());
  assert.equal(ACADEMY_ROUTES.filter(r=>!r.path.endsWith('/video')).length,23);
+});
+check('no site ads interrupt any Academy learning route',()=>{
+ for(const r of ACADEMY_ROUTES)assert.equal(adsAllowedOnPath(r.path),false,r.path);
+ for(const p of ['/','/screener','/ticker/AAPL','/learning'])assert.equal(adsAllowedOnPath(p),true,p);
 });
 check('course structured data',()=>{
  const s=courseSchema(canonical);assert.equal(s.hasPart.length,20);assert.equal(s.isAccessibleForFree,true);
