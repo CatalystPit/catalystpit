@@ -95,14 +95,14 @@ check('course structured data',()=>{
 });
 check('invalid lookup',()=>{assert.equal(getLesson('not-a-lesson'),null);assert.equal(getLesson('../stocks'),null);});
 check('video publication contract',()=>{
- const fixture={verifiedChannelMetadata:true,visibility:'unlisted',youtubeId:'aBcD_ef-Gh1',uploadDate:'2026-12-26',durationSeconds:132,thumbnailUrl:'https://i.ytimg.com/vi/aBcD_ef-Gh1/maxresdefault.jpg',expectedSourceSha256:'a'.repeat(64)};
+ const fixture={verifiedChannelMetadata:true,verifiedAnonymousPlayer:true,visibility:'unlisted',youtubeId:'aBcD_ef-Gh1',uploadDate:'2026-12-26',durationSeconds:132,thumbnailUrl:'https://i.ytimg.com/vi/aBcD_ef-Gh1/maxresdefault.jpg',expectedSourceSha256:'a'.repeat(64)};
  assert.equal(normalizePublicVideo(fixture).watchUrl,'https://www.youtube.com/watch?v=aBcD_ef-Gh1');
- for(const bad of [{verifiedChannelMetadata:false},{visibility:'private'},{youtubeId:'fake'},{thumbnailUrl:'https://unverified.test/img.jpg'},{durationSeconds:0},{uploadDate:'not-a-date'},{expectedSourceSha256:'bad'}])assert.equal(normalizePublicVideo({...fixture,...bad}),null);
+ for(const bad of [{verifiedChannelMetadata:false},{verifiedAnonymousPlayer:false},{visibility:'private'},{youtubeId:'fake'},{thumbnailUrl:'https://unverified.test/img.jpg'},{durationSeconds:0},{uploadDate:'not-a-date'},{expectedSourceSha256:'bad'}])assert.equal(normalizePublicVideo({...fixture,...bad}),null);
  assert.equal(normalizePublicVideo(fixture).verifiedTranscript,false);
 });
 check('all 20 unique owner uploads, final media duration and lesson number',()=>{
  assert.equal(new Set(LESSONS.map(l=>getPublishedVideo(l)?.youtubeId)).size,20);
- for(const l of LESSONS){const v=getPublishedVideo(l);assert.ok(v);assert.equal(Number(v.channelTitle.match(/Lesson (\d+)$/)[1]),l.number);assert.ok(Math.abs(v.durationSeconds-l.media.durationSeconds)<=1);assert.equal(v.expectedSourceSha256,l.media.sha256);}
+ for(const l of LESSONS){const v=getPublishedVideo(l);assert.ok(v);assert.equal(Number(v.channelTitle.match(/Lesson (\d+)$/)[1]),l.number);assert.equal(v.durationSeconds,l.media.durationSeconds);assert.equal(v.verifiedAnonymousPlayer,true);assert.ok(Math.abs(v.channelDurationSeconds-v.durationSeconds)<=1);assert.equal(v.expectedSourceSha256,l.media.sha256);}
  assert.deepEqual(LESSONS.filter(l=>getPublishedVideo(l).visibility==='public').map(l=>l.number),[1,2]);
 });
 check('assessment routes, scoring and reader discovery',()=>{

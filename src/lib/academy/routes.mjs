@@ -32,7 +32,7 @@ export const ASSESSMENT_ROUTES = Object.freeze({
 });
 export const PUBLIC_VIDEOS = Object.freeze(Object.fromEntries(Object.entries(YOUTUBE_VIDEOS).filter(([,v])=>v.visibility==='public')));
 export function normalizePublicVideo(v) {
- if(!v || v.verifiedChannelMetadata!==true || !['public','unlisted'].includes(v.visibility) || !/^[\w-]{11}$/.test(v.youtubeId||'') || !/^\d{4}-\d{2}-\d{2}$/.test(v.uploadDate||'') || !Number.isFinite(Date.parse(v.uploadDate)) || !/^[a-f0-9]{64}$/.test(v.expectedSourceSha256||'') || !Number.isInteger(v.durationSeconds) || v.durationSeconds<1 || v.thumbnailUrl!=='https://i.ytimg.com/vi/'+v.youtubeId+'/maxresdefault.jpg')return null;
+ if(!v || v.verifiedChannelMetadata!==true || v.verifiedAnonymousPlayer!==true || !['public','unlisted'].includes(v.visibility) || !/^[\w-]{11}$/.test(v.youtubeId||'') || !/^\d{4}-\d{2}-\d{2}$/.test(v.uploadDate||'') || !Number.isFinite(Date.parse(v.uploadDate)) || !/^[a-f0-9]{64}$/.test(v.expectedSourceSha256||'') || !Number.isInteger(v.durationSeconds) || v.durationSeconds<1 || v.thumbnailUrl!=='https://i.ytimg.com/vi/'+v.youtubeId+'/maxresdefault.jpg')return null;
  const transcript=v.verifiedTranscript===true && typeof v.transcript==='string' && v.transcript.trim()?v.transcript:null;
  return {...v,verifiedTranscript:!!transcript,transcript,embedUrl:'https://www.youtube-nocookie.com/embed/'+v.youtubeId,watchUrl:'https://www.youtube.com/watch?v='+v.youtubeId};
 }
