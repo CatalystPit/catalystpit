@@ -6,7 +6,7 @@ import { VISUALS } from './academy/visuals.mjs';
 import { fullVisuals } from './academy/long-visuals.mjs';
 import { extendedGroups } from '../src/lib/academy/narration.mjs';
 import { LESSONS, MODULES, ACADEMY_ROUTES, ACADEMY_DESCRIPTIONS, courseStats, getLesson, lessonPath,
-  lessonVideoPath, lessonNeighbors, relatedLessons, moduleLessons, getPublishedVideo, normalizePublicVideo, videoScript } from '../src/lib/academy/catalog.mjs';
+  lessonVideoPath, lessonNeighbors, lessonActionLinks, relatedLessons, moduleLessons, getPublishedVideo, normalizePublicVideo, videoScript } from '../src/lib/academy/catalog.mjs';
 import { breadcrumbSchema, courseSchema, lessonSchema, videoSchema, jsonLd } from '../src/lib/academy/schema.mjs';
 import { publicReaderContext,newsletterLink } from '../src/lib/seo/public-growth.mjs';
 import { ACADEMY_TITLES } from '../src/lib/academy/routes.mjs';
@@ -91,6 +91,15 @@ check('exact sitemap and AI directory keys',()=>{
 check('no site ads interrupt any Academy learning route',()=>{
  for(const r of ACADEMY_ROUTES)assert.equal(adsAllowedOnPath(r.path),false,r.path);
  for(const p of ['/','/screener','/ticker/AAPL','/learning'])assert.equal(adsAllowedOnPath(p),true,p);
+});
+check('below-video navigation resolves both edges and every ordered lesson',()=>{
+ for(let i=0;i<LESSONS.length;i++){
+   const l=LESSONS[i],links=lessonActionLinks(l);
+   assert.deepEqual(links.previous,i===0?{href:'/learn',label:'Back to curriculum'}:{href:lessonPath(LESSONS[i-1]),label:'Previous lesson: '+LESSONS[i-1].title});
+   assert.deepEqual(links.next,i===LESSONS.length-1?{href:'/learn/final-exam',label:'Next: Final examination'}:{href:lessonPath(LESSONS[i+1]),label:'Next lesson: '+LESSONS[i+1].title});
+   assert.ok(routes.has(links.previous.href));assert.ok(routes.has(links.next.href));
+   if(i>0)assert.equal(lessonActionLinks(LESSONS[i-1]).next.href,lessonPath(l));
+ }
 });
 check('course structured data',()=>{
  const s=courseSchema(canonical);assert.equal(s.hasPart.length,20);assert.equal(s.isAccessibleForFree,true);

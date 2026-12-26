@@ -1,8 +1,7 @@
 import {notFound} from 'next/navigation';
-import Link from 'next/link';
-import {CompleteLesson} from '../../Progress';
+import LessonActions from '../../LessonActions';
 import {canonical,pageMeta} from '../../../../lib/seo';
-import {LESSONS,getLesson,getPublishedVideo,lessonPath,lessonVideoPath,lessonNeighbors} from '../../../../lib/academy/catalog.mjs';
+import {LESSONS,getLesson,getPublishedVideo,lessonPath,lessonVideoPath} from '../../../../lib/academy/catalog.mjs';
 import {breadcrumbSchema,videoSchema,jsonLd} from '../../../../lib/academy/schema.mjs';
 import AcademyShell from '../../AcademyShell';
 import styles from '../../academy.module.css';
@@ -20,13 +19,12 @@ export async function generateMetadata({params}){
 export default async function WatchPage({params}){
  const lesson=getLesson((await params).slug),video=lesson&&getPublishedVideo(lesson);
  if(!video||video.visibility!=='public')notFound();
- const {next}=lessonNeighbors(lesson);
  return <AcademyShell><article className={styles.article}>
    <script type="application/ld+json" dangerouslySetInnerHTML={{__html:jsonLd([videoSchema(lesson,canonical),breadcrumbSchema(canonical,lesson,true)])}}/>
    <nav className={styles.bread} aria-label="Breadcrumb"><a href="/learn">Academy</a><span aria-hidden="true">/</span><a href={lessonPath(lesson)}>{lesson.title}</a><span aria-hidden="true">/</span><span aria-current="page">Video</span></nav>
    <h1>{lesson.title} — video lesson</h1>
    <LessonVideo lesson={lesson} video={video} watch/>
-   <nav className={styles.videoActions} aria-label="Continue course"><CompleteLesson key={lesson.slug} slug={lesson.slug}/><Link className={styles.primary} href={next?lessonPath(next):'/learn/final-exam'}>{next?'Next lesson: '+next.title:'Next: Final examination'} <span aria-hidden="true"> →</span></Link></nav>
+   <LessonActions lesson={lesson}/>
    <p>{lesson.summary}</p>
    {video.verifiedTranscript&&<><h2>Verified video transcript</h2><p>{video.transcript}</p></>}
    <p><a className={styles.primary} href={lessonPath(lesson)}>Read the detailed lesson and complete the practice</a></p>

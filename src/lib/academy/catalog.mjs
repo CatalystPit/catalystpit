@@ -50,6 +50,14 @@ export function lessonNeighbors(lesson) {
   const index = LESSONS.findIndex(l=>l.slug===lesson.slug);
   return {previous:index>0?LESSONS[index-1]:null,next:index<LESSONS.length-1?LESSONS[index+1]:null};
 }
+// All reading and dedicated watch pages use the same ordered navigation destinations.
+export function lessonActionLinks(lesson) {
+  const {previous,next}=lessonNeighbors(lesson);
+  return {
+    previous:previous?{href:lessonPath(previous),label:'Previous lesson: '+previous.title}:{href:'/learn',label:'Back to curriculum'},
+    next:next?{href:lessonPath(next),label:'Next lesson: '+next.title}:{href:'/learn/final-exam',label:'Next: Final examination'},
+  };
+}
 export const getPublishedVideo = lesson => {
   const v=academyVideoForSlug(lesson.slug);
   // Reject accidental association with a different source revision.
