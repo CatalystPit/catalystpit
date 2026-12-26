@@ -18,7 +18,7 @@ export default function AcademyPage() {
     <p className={styles.lede}>Learn how markets work, how to read public filings and financial statements, and how to evaluate stock research with evidence. Start with the basics or go directly to the topic you need.</p>
     <div className={styles.stats}><span>{courseStats.lessons} lessons</span><span>{courseStats.questions} knowledge checks</span><span>{Math.floor(courseStats.videoSeconds/3600)} hours {Math.floor(courseStats.videoSeconds%3600/60)} minutes of video</span>{availableVideos>0&&<span>{availableVideos} video lessons</span>}</div>
     
-    <p className={styles.small}>No subscription or account required. Examples are hypothetical unless linked to an original public filing. This course does not provide personalized investment advice or promise returns.</p>
+    <p className={styles.small}>All 20 lessons, videos, knowledge checks, final examination and research project are free to access without signing in. Examples are hypothetical unless linked to an original public filing. This course does not provide personalized investment advice or promise returns.</p>
     <CourseProgress slugs={LESSONS.map(l=>l.slug)}/><div className={styles.neighbors}><a href="/learn/final-exam">Final examination · 100 points</a><a href="/learn/research-project">Applied equity research project · 100 points</a></div>
    </header>
    <nav aria-label="Course modules" className={styles.nav}>{MODULES.map(m=><a key={m.id} href={'#'+m.id}>{m.title}</a>)}</nav>

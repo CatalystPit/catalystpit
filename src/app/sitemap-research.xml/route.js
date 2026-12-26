@@ -1,4 +1,5 @@
 import { canonical, INDEXABLE_ROUTES } from '../../lib/seo.js';
+import { ACADEMY_ROUTES, CONTENT_UPDATED } from '../../lib/academy/catalog.mjs';
 import { FILING_STORIES, storyPath } from '../../lib/research/filing-stories.mjs';
 
 export const dynamic = 'force-static';
@@ -11,7 +12,7 @@ const priorityPaths = new Set([
   '/earnings-calendar', '/market-discovery', '/screener', '/scan', '/heatmap/research',
   '/dividends', '/markets', '/fear-greed', '/catalysts',
 ]);
-const dates = new Map(FILING_STORIES.map(story => [storyPath(story), story.published]));
+const dates = new Map([...FILING_STORIES.map(story => [storyPath(story), story.published]), ...ACADEMY_ROUTES.filter(r=>!r.path.endsWith('/video')).map(r=>[r.path,CONTENT_UPDATED])]);
 const researchSitemapEntries = () => INDEXABLE_ROUTES
   .filter(({ path }) => path === '/research' || path.startsWith('/research/')
     || path === '/learn' || path.startsWith('/learn/')

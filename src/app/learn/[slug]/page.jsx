@@ -39,7 +39,7 @@ export default async function LessonPage({params}){
  return <AcademyShell><article className={styles.article}>
  <script type="application/ld+json" dangerouslySetInnerHTML={{__html:jsonLd([lessonSchema(l,canonical),breadcrumbSchema(canonical,l)])}}/>
  <nav aria-label="Breadcrumb" className={styles.bread}><a href="/">Home</a><span aria-hidden="true">/</span><Link prefetch={false} href="/learn">Academy</Link><span aria-hidden="true">/</span><span aria-current="page">Lesson {l.number}</span></nav>
- <header><div className={styles.kicker}>Lesson {l.number} of {LESSONS.length} · {mod.title}</div><h1>{l.title}</h1><p className={styles.lede}>{l.summary}</p><p className={styles.small}>Updated <time dateTime={CONTENT_UPDATED}>{CONTENT_UPDATED}</time> · {l.readingMinutes} min read · {formatRuntime(video?.durationSeconds??l.media.durationSeconds)} video</p></header>
+ <header><div className={styles.kicker}>Lesson {l.number} of {LESSONS.length} · {mod.title}</div><h1>{l.title}</h1><p className={styles.lede}>{l.answer}</p><p className={styles.small}>Free lesson · No sign-in required · Updated <time dateTime={CONTENT_UPDATED}>{CONTENT_UPDATED}</time> · {l.readingMinutes} min read · {formatRuntime(video?.durationSeconds??l.media.durationSeconds)} video</p></header>
  <LessonVideo lesson={l} video={video}/>
  <LessonActions lesson={l}/>
  <section className={styles.box} aria-labelledby="objectives"><h2 id="objectives">What you will learn</h2><ul>{l.objectives.map(x=><li key={x}>{x}</li>)}</ul></section>
