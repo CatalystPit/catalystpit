@@ -203,11 +203,40 @@ Needs `ticker_as_filed` (additive, nullable) first, so every original string is 
 *Rollback:* `update insider_trades set ticker = ticker_as_filed, ticker_as_filed = null where
 ticker_as_filed is not null`.
 
-**5c — the fourth evidence tier.** Once 5a has data, extend `economicRankSql` and
-`isOneEconomicTransaction` together — the parity harness requires identical verdicts — so that
-accessions sharing a reporting person merge on evidence. **Medline's assertion then flips from
-"flagged uncertain" to "merged", and its test comment says so**, which is why that change will be
-deliberate rather than a surprise.
+**5c — the fourth evidence tier.** ⚠️ **THE EVIDENCE DOES NOT SAY WHAT THIS PLAN ASSUMED, AND MEDLINE
+IS NOT FIXED BY IT.** 5a's data is in; `scripts/verify-ownership-evidence.mjs` asks it directly, with
+no new rule in the way, because a rule checked against itself proves nothing. Measured over the 148
+currently-uncertain multi-accession groups:
+
+| | |
+|---|---|
+| full evidence | **147** groups — share a reporting person **47**, provably disjoint **100** |
+| partial evidence | 1 group — stays uncertain |
+| value the 47 double-count | **$160,624,158** |
+
+**Medline is not among the 47.** All five of its uncertain groups have full evidence and **zero**
+reporting persons in common, and the owner sets say why — its 2026-11-23 block was filed layer by layer
+down one ownership chain:
+
+```
+…478552  BX Mozart ML-2 Holdco L.P.                14,236,437 shares   9 owners
+…478553  BCP 8 Holdings Mozart Manager L.L.C.      14,236,437 shares   7 owners   DISJOINT
+…054231  TC Group Cayman Investment Holdings, L.P. 10,970,262 shares   6 owners
+…054234  CP Circle ML Holdco GP, LLC               10,970,262 shares   9 owners   DISJOINT
+…054235  Carlyle Group Inc.                        10,970,262 shares   9 owners   DISJOINT
+…054236  Carlyle Mozart Coinvestment Holdings L.P. 10,970,262 shares   5 owners   DISJOINT
+```
+
+Each submission names a different layer's signatories — the partnership, its general partner, the
+manager, the ultimate parent. They are affiliated **by chain of control**, which a Form 4 expresses in
+its footnotes and relationship fields, not by naming a person in common. So a shared-reporting-person
+tier is the wrong test for Medline, and `verify-ownership-evidence` now asserts the opposite of what it
+was written to assert: **Medline must REMAIN uncertain on this evidence**, so that a later loosening
+cannot quietly merge a chain of control nothing has established.
+
+So 5c is still worth doing, for what it actually does: 47 groups merged on evidence, and **100 groups
+moved out of "cannot tell" into a stated independence**. It is not the Medline correction. ~$1.98bn
+stays flagged.
 
 ---
 
@@ -215,8 +244,22 @@ deliberate rather than a surprise.
 
 - **Medline is still over-counted by about $1.98bn**, flagged `econ_uncertain`, not corrected. The
   mechanism ships; the evidence arrives with 5a.
-- **499 malformed issuer symbols remain**, ratcheted so a new one fails the gate. No new filing can
-  acquire one — `resolveIssuerSymbol` has run at ingest since before this release.
+- **459 malformed issuer symbols remain** (was 499). ⚠️ **AND THE CLAIM THAT "NO NEW FILING CAN ACQUIRE
+  ONE" WAS FALSE.** `resolveIssuerSymbol` did run at ingest — and manufactured a new malformed symbol
+  every time it was asked, because it did not await its universe lookup, so a Promise reached the
+  insert and was serialised as the string `{}`. 41 such rows were written between 2026-12-16 and
+  2026-12-18. Fixed in PR #17 (`ced9129`), deployed 2026-12-20; the resolver is async, and a lookup
+  answering with anything but a string or null now raises.
+
+  Backfill 5b corrected **40** of those 41 on 2026-12-20 — `CRD.A` 16, `VTEX` 12, `WSO` 6, `HEI` 3,
+  `SVC` 1, `SIRI` 1, `BIO` 1 — each preserving `{}` in `ticker_as_filed`. The 41st is **superseded**
+  (accession `0000025475-26-000100`, superseded by `…000104`) and is deliberately left as it is: a
+  superseded row is the record of what was filed at the time, and the amendment that replaced it is
+  what every surface reads.
+
+  The 459 remaining are refusals, not omissions: 405 ambiguous share classes (230 of them Zillow —
+  the filings say Class C, Zillow's Class C trades as `Z` and `ZG` is Class A), 53 CIKs absent from
+  SEC's `company_tickers.json`, 1 security we do not carry.
 - **Branch protection IS active, through repository ruleset 30045383 — not through the legacy
   branch-protection API.** ⚠️ This section previously said `main` was unprotected and gave a
   `PUT …/branches/main/protection` call to run. **Both were wrong, and acting on them would have
