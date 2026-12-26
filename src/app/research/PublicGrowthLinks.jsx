@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { canonical } from '../../lib/seo';
 import { publicReaderContext, newsletterLink, citationText } from '../../lib/seo/public-growth.mjs';
+import { relatedResearch } from '../../lib/seo/sitewide-growth.mjs';
 import { researchShareTargets } from '../../lib/seo/share-links.mjs';
 const linkStyle={color:'#fff',textDecoration:'underline',display:'inline-flex',alignItems:'center',minHeight:44,fontSize:13};
 export default function PublicGrowthLinks({pathname}){
@@ -22,6 +23,7 @@ export default function PublicGrowthLinks({pathname}){
        <a style={linkStyle} data-google-vignette="false" href={targets.x} target="_blank" rel="noopener noreferrer">Share on X</a>
        <a style={linkStyle} data-google-vignette="false" href={targets.facebook} target="_blank" rel="noopener noreferrer">Share on Facebook</a></>}
    </div>
+   <nav aria-label="Related public research" style={{display:'flex',flexWrap:'wrap',gap:'0 18px'}}>{relatedResearch(pathname).map(([label,href])=><a key={href} style={linkStyle} href={href}>{label}</a>)}</nav>
    {targets&&<span role="status" style={{overflowWrap:'anywhere'}}>{status}</span>}
  </section>;
 }

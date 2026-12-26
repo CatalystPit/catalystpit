@@ -233,7 +233,7 @@ const IDX_SYMS = ['SPY', 'QQQ', 'DIA', 'UVXY'];
  * market-data-licensed and resolved per viewer by /api/quotes, so they stay exactly where they
  * were — in the effect, behind the entitlement. initialData carries public disclosure evidence only.
  */
-export default function CatalystPit({ initialData = null, initialConsensus = null }) {
+export default function CatalystPit({ initialData = null, initialConsensus = null, latestResearch = [] }) {
   const [data, setData] = useState(initialData);
   // ⚠️ SKELETONS ONLY WHEN THERE IS GENUINELY NOTHING TO SHOW. Starting this true with server data
   // already in hand would replace a rendered page with placeholder bars for one frame — a visible
@@ -501,6 +501,11 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
             <a href="/research/feed.xml" style={{color:C.muted, fontSize:12}}>Research RSS</a>
           </div>
 
+          {latestResearch.length>0&&<section aria-label="Latest original SEC research" style={{padding:'12px 16px',background:C.white,border:'1px solid '+C.border,borderRadius:8}}>
+            <h2 style={{fontSize:14,margin:'0 0 8px'}}>Latest original SEC research</h2>
+            {latestResearch.map(story=><div key={story.path} style={{margin:'6px 0',fontSize:13}}><a href={story.path} style={{color:C.green,fontWeight:600}}>{story.title}</a> <time dateTime={story.published} style={{color:C.muted,whiteSpace:'nowrap'}}>{story.published}</time></div>)}
+            <nav aria-label="Public disclosure guides" style={{display:'flex',flexWrap:'wrap',gap:12,fontSize:13,marginTop:10}}><a href="/insiders" style={{color:C.green}}>Insider trades</a><a href="/politicians" style={{color:C.green}}>Congress trades</a><a href="/research" style={{color:C.green}}>Form 4 guide</a><a href="/research/stock-act-disclosures" style={{color:C.green}}>STOCK Act guide</a></nav>
+          </section>}
           {/* TOP STORIES */}
           <div style={{background:C.white, border:`1px solid ${C.border}`, borderRadius:8, overflow:"hidden"}}>
             <div style={{padding:"10px 16px", borderBottom:`1px solid ${C.border}`,

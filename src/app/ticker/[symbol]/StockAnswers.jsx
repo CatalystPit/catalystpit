@@ -7,8 +7,9 @@ import { cohortPath,isResearchEquity } from '../../../lib/seo/universe-research.
 import { stockAnswers } from '../../../lib/seo/stock-answers.mjs';
 import { stockSearchAnswers } from '../../../lib/seo/stock-search-answers.mjs';
 import { publicEquityCoverage } from '../../../lib/seo/equity-profile.mjs';
+import { relatedResearch } from '../../../lib/seo/sitewide-growth.mjs';
 import { answerAnchor } from '../../../lib/seo/public-growth.mjs';
-export default function StockAnswers({view}) {
+export default function StockAnswers({view,insidersPage=false}) {
   const answers=[...stockAnswers(view),...stockSearchAnswers(view)];
   if(!view?.symbol) return null;
   const profile=publicEquityCoverage(view);
@@ -18,6 +19,7 @@ export default function StockAnswers({view}) {
   const industryUrl=cohortPath('industry',industry),sectorUrl=cohortPath('sector',sector);
   return <section aria-label={view.symbol+' research answers'} style={{padding:'16px',marginTop:14,border:'1px solid var(--cp-border)',borderRadius:8,background:'var(--cp-white)',overflowWrap:'anywhere'}}>
     <h2 style={{fontSize:19,margin:'0 0 12px'}}>{view.symbol} research{answers.length?': available price, disclosure and financial answers':' directory and related resources'}</h2>
+    <nav aria-label={view.symbol+' related disclosure research'} style={{display:'flex',gap:'8px 14px',flexWrap:'wrap',marginBottom:14,fontSize:14}}>{insidersPage&&<a href={'/ticker/'+view.symbol+'/insiders'} style={{color:'var(--cp-green)'}}>Full {view.symbol} insider history</a>}{answers.some(a=>a.id==='congress')&&<a href={'#'+answerAnchor('congress')} style={{color:'var(--cp-green)'}}>{view.symbol} congressional disclosure</a>}{relatedResearch('/ticker/'+view.symbol).map(([label,href])=><a key={href} href={href} style={{color:'var(--cp-green)',textDecoration:'underline'}}>{label}</a>)}</nav>
     {profile&&<section aria-label={profile.symbol+' stock research coverage'} style={{marginBottom:16,padding:12,border:'1px solid var(--cp-border)',borderRadius:6}}>
       <h3 style={{fontSize:16,margin:'0 0 8px'}}>{profile.name} ({profile.symbol}) — company and coverage</h3>
       <dl style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,180px),1fr))',gap:8,margin:0}}>

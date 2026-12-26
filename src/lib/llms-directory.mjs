@@ -72,6 +72,8 @@ export const ROOM_SUMMARY = {
   '/research/catalyst-topics': 'Recent material SEC filing research by reported item code.',
   '/research/data': 'SEC filing CSV, 8-K item pairs, historical study, security activity CSV and chart.',
   '/research/industries': 'Sector and industry directory with stock links and SEC evidence.',
+  '/research/research-platforms': 'Compare Finviz, Quiver and Catalyst Pit research workflows.',
+  '/research/stock-act-disclosures': 'STOCK Act deadlines, PTR fields and disclosure limits.',
   '/research/tools': 'Search and research tools by question, with account boundaries and source timing.',
   '/research/technical-analysis': 'Stock charts, historical price and volume, technical screening, and the limitations of filing annotations.',
   '/research/compare': 'Compare covered stocks with dated public metrics.',
@@ -116,9 +118,9 @@ export const ENTITY_PATTERNS = [
     key: 'ticker',
     pattern: '/ticker/<SYMBOL>',
     example: '/ticker/NVDA',
-    text: 'Research on one security: completed-session price performance, SEC-derived fundamentals, '
-      + 'recent Form 4 insider transactions, 13F institutional ownership, congressional disclosures, '
-      + 'recent SEC filings, short interest and declared dividends where available. Exists for verified named stock/ADR '
+    text: 'Security research: completed-session prices, SEC fundamentals, '
+      + 'Form 4 trades, 13F holdings, congressional disclosures, '
+      + 'SEC filings, short interest and dividends where available. Exists for verified named stock/ADR '
       + 'profiles; other securities need the existing verified name and research-evidence gate. '
       + 'Unknown, unsupported or noncanonical symbols are not advertised.',
   },
@@ -138,9 +140,9 @@ export const ENTITY_PATTERNS = [
     // is a name slug — /politicians/nancy-pelosi — and it 404s. An agent that guesses it will cite a
     // URL that does not exist; one told the identifier can construct the right URL from the Biographical
     // Directory of the United States Congress, which is the same key the disclosures themselves use.
-    text: 'One member of Congress: the securities they disclosed, the transaction and filing dates, '
-      + 'and the delay between them. The path segment is the member\'s Bioguide ID (the identifier '
-      + 'used by the Biographical Directory of the United States Congress), NOT a name slug — '
+    text: 'Congress member trades: transaction and filing dates, '
+      + 'and delay. The path uses the Bioguide ID (identifier '
+      + 'in the Biographical Directory), NOT a name slug — '
       + '/politicians/nancy-pelosi does not exist. Exists above a minimum disclosed-trade count.',
   },
   {
@@ -230,7 +232,7 @@ function roomSection(compact = false) {
   // forms link each canonical room and the entire Academy; use descriptive anchor text
   // rather than repeating URL paths. Lesson detail and sources live on the lesson pages.
   // Short form uses actual article titles; long form keeps article descriptions.
-  const titles = compact ? new Map(FILING_STORIES.map(story => [storyPath(story),story.title])) : new Map();
+  const titles = compact ? new Map(FILING_STORIES.map(story => [storyPath(story),story.shortTitle || story.title.split(':')[0]])) : new Map();
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
     const education = academyReaderContext(path);

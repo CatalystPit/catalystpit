@@ -64,7 +64,7 @@ export default function FearGreedCard() {
 
   // ⚠️ THE CARD DISAPPEARS RATHER THAN GUESSING. A rail widget that cannot load its number has
   // nothing useful to say, and a placeholder score would be a claim about the market.
-  if (state === 'error') return null;
+  // Preserve a useful link to the methodology even if the score request fails.
 
   const zone = d?.zone?.label ?? d?.zone ?? null;
 
@@ -91,13 +91,13 @@ export default function FearGreedCard() {
       </div>
 
       {state === 'loading' && (
-        <div style={{ padding: '30px 14px', textAlign: 'center', fontSize: 12, color: C.dim }}>Loading…</div>
+        <div style={{ padding: '30px 14px', textAlign: 'center', fontSize: 12, color: C.dim }}>Daily sentiment score pending. View the index and component methodology.</div>
       )}
 
-      {state === 'unavailable' && (
+      {(state === 'unavailable' || state === 'error') && (
         <div style={{ padding: '24px 14px', textAlign: 'center' }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: C.ink }}>INDEX UNAVAILABLE</div>
-          <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>Not enough components to publish a score.</div>
+          <div style={{ fontSize: 11, color: C.muted, marginTop: 4 }}>{state === 'error' ? 'Score could not be loaded. Open the index for details.' : 'Not enough components to publish a score.'}</div>
         </div>
       )}
 
