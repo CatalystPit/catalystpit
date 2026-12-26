@@ -7,6 +7,7 @@ import {GLOSSARY} from '../../../lib/academy/glossary.mjs';
 import {formatRuntime} from '../../../lib/academy/routes.mjs';
 import AcademyShell from '../AcademyShell';
 import {CompleteLesson} from '../Progress';
+import LessonActions from '../LessonActions';
 import {LessonVideo} from '../Video';
 import styles from '../academy.module.css';
 export const dynamic='force-static';
@@ -40,10 +41,7 @@ export default async function LessonPage({params}){
  <nav aria-label="Breadcrumb" className={styles.bread}><a href="/">Home</a><span aria-hidden="true">/</span><Link prefetch={false} href="/learn">Academy</Link><span aria-hidden="true">/</span><span aria-current="page">Lesson {l.number}</span></nav>
  <header><div className={styles.kicker}>Lesson {l.number} of {LESSONS.length} · {mod.title}</div><h1>{l.title}</h1><p className={styles.lede}>{l.summary}</p><p className={styles.small}>Updated <time dateTime={CONTENT_UPDATED}>{CONTENT_UPDATED}</time> · {l.readingMinutes} min read · {formatRuntime(video?.durationSeconds??l.media.durationSeconds)} video</p></header>
  <LessonVideo lesson={l} video={video}/>
- <nav className={styles.videoActions} aria-label="Continue course">
-  <CompleteLesson key={l.slug} slug={l.slug}/>
-  <Link className={styles.primary} href={next?lessonPath(next):'/learn/final-exam'}>{next?'Next lesson: '+next.title:'Next: Final examination'} <span aria-hidden="true"> →</span></Link>
- </nav>
+ <LessonActions lesson={l}/>
  <section className={styles.box} aria-labelledby="objectives"><h2 id="objectives">What you will learn</h2><ul>{l.objectives.map(x=><li key={x}>{x}</li>)}</ul></section>
  <nav className={styles.toc} aria-label="On this page">{titles.map((title,i)=><a key={i} href={'#section-'+(i+1)}>{title}</a>)}<a href="#practice">Practice</a><a href="#quiz">Knowledge check</a><a href="#sources">Sources</a></nav>
  {l.revised?<RevisedContent l={l}/>:<FoundationContent l={l}/>}
