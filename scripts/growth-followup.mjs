@@ -6,6 +6,7 @@ import {inventory,indexCoverageReport,searchOpportunities,parseRobots,robotsAllo
 import {growthFollowup,aiCoveragePanel,recordAiPanel} from './lib/growth-followup.mjs';
 import {candidateInventory,demandFamily} from './lib/search-demand.mjs';
 import {featureAiPlan,masterGrowthReview} from './lib/growth-master.mjs';
+import {distributionInventory,competitorEvidence} from './lib/distribution-evidence.mjs';
 const args=process.argv.slice(2),opt=k=>{const i=args.indexOf('--'+k);if(i<0)return null;if(!args[i+1]||args[i+1].startsWith('--'))throw Error('Missing value for '+k);return args[i+1];};
 const read=async k=>opt(k)?readFile(opt(k),'utf8'):null;
 const origin=new URL(opt('origin')||'https://www.catalystpit.com').origin;
@@ -39,7 +40,9 @@ const featurePanel=featureAiPlan(urls,origin);
 const featureAi=recordAiPanel(featurePanel,await read('feature-ai-observations')??'platform,query,outcome,observed_at,cited_urls\n',origin);
 const observedIntentQueues=performance.filter(p=>p.dimension==='query').map(p=>({engine:p.source,rows:p.opportunities.map(r=>({query:r.term,intent:demandFamily(r.term),impressions:r.impressions,clicks:r.clicks,position:r.position}))}));
 const master=masterGrowthReview({urls,origin,followup,ai,featureAi,observedIntentQueues,crawlerEligibility});
-const out={master,featureAi,searchIntents,observedIntentQueues,observedAt:new Date().toISOString(),reportPeriod:opt('period'),origin,sitemapIssues:audit.problems,crawlerEligibility,followup,panel,ai};
+const competitorGaps={ticker:competitorEvidence([ai],origin),feature:competitorEvidence([featureAi],origin)};
+if(opt('distribution-output'))await writeFile(opt('distribution-output'),JSON.stringify(distributionInventory(urls,origin),null,2)+'\n');
+const out={master,competitorGaps,featureAi,searchIntents,observedIntentQueues,observedAt:new Date().toISOString(),reportPeriod:opt('period'),origin,sitemapIssues:audit.problems,crawlerEligibility,followup,panel,ai};
 await writeFile(opt('output'),JSON.stringify(out,null,2)+'\n');
 console.log(JSON.stringify({summary:followup.summary,ai:ai.byPlatform,featureAi:featureAi.byPlatform,masterScope:master.scope,sitemapIssues:audit.problems.length,
   crawlerEligibility:crawlerEligibility?.map(r=>({agent:r.agent,checked:r.checkedUrls,blocked:r.blocked.length})),indexExamples:indexReports.map(r=>({reasons:r.reasons,scope:r.scope}))},null,2));
