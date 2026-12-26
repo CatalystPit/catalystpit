@@ -207,6 +207,8 @@ const CHECKS = [
     label: 'Universe-wide stock answers, original disclosure statistics, cutoff-safe insider report, evidence and discoverability', script: 'verify-market-wide-search-growth.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'organic-recovery',
     label: 'Organic discovery recovery, dated quotes, SEC item co-report study and exclusion cohorts', script: 'verify-organic-recovery.mjs', pure: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'distribution-evidence',
+    label: 'All canonical distribution links, actual AI source comparisons, weekly purchase graphic', script: 'verify-distribution-evidence.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'distribution-assets',
     label: 'Stock-wide public disclosure graphics, weekly buying and issuer activity distribution', script: 'verify-distribution-assets.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'acquisition-nine',
