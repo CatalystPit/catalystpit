@@ -45,7 +45,7 @@ try{
      await t.send('Network.setCacheDisabled',{cacheDisabled:true});
      // Do not load advertisements or analytics during an artificial performance run. Preserve actual
      // first-party application assets and signed-out reads; no interaction with account/admin actions.
-     await t.send('Network.setBlockedURLs',{urls:['*googlesyndication.com/*','*doubleclick.net/*','*google-analytics.com/*','*googletagmanager.com/*','*adtrafficquality.google/*']});
+     await t.send('Network.setBlockedURLs',{urls:['*/api/internal/conversion*','*googlesyndication.com/*','*doubleclick.net/*','*google-analytics.com/*','*googletagmanager.com/*','*adtrafficquality.google/*']});
      await t.send('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:900,deviceScaleFactor:1,mobile:width===390});
      if(width===390)await t.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
      await t.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__visibilityMetrics={lcp:null,cls:0,longTasks:0};for(const [type,fn] of [['largest-contentful-paint',e=>{window.__visibilityMetrics.lcp=e.startTime}],['layout-shift',e=>{if(!e.hadRecentInput)window.__visibilityMetrics.cls+=e.value}],['longtask',e=>{window.__visibilityMetrics.longTasks+=Math.max(0,e.duration-50)}]]){try{new PerformanceObserver(l=>l.getEntries().forEach(fn)).observe({type,buffered:true})}catch{}}`});

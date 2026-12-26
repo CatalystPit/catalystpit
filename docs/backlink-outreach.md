@@ -14,11 +14,10 @@ Catalyst Pit has organized recent material Form 8-K disclosures by the actual SE
 https://www.catalystpit.com/research/data
 https://www.catalystpit.com/research/historical-disclosures
 
-I thought the source-linked records might be useful for footnoted's filing research, especially when comparing disclosure types or finding filings beyond the most-covered stocks. The data page explains exclusions and coverage; this is not a claim that every filing is a price catalyst.
+We thought the source-linked records might be useful for footnoted's filing research, especially when comparing disclosure types or finding filings beyond the most-covered stocks. The data page explains exclusions and coverage; this is not a claim that every filing is a price catalyst.
 
 If the resource is useful for a story, you're welcome to cite the underlying SEC documents and our methodology. Feedback on the catalog is welcome.
 
-Benjamin
 Catalyst Pit
 
 ## 2. Data Is Plural — Jeremy Singer-Vine
@@ -34,10 +33,9 @@ For Data Is Plural, here's a free public-use research catalog of recent material
 
 https://www.catalystpit.com/research/data
 
-The dataset is a rolling observed catalog, not a complete census of all EDGAR filings; the page documents the method, companion historical analysis, and date bounds. It contains no licensed stock price data. I thought it might help researchers connect corporate disclosure timing to other datasets.
+The dataset is a rolling observed catalog, not a complete census of all EDGAR filings; the page documents the method, companion historical analysis, and date bounds. It contains no licensed stock price data. We thought it might help researchers connect corporate disclosure timing to other datasets.
 
 Thanks for considering it,
-Benjamin
 Catalyst Pit
 
 ## 3. Advisor Perspectives — editorial proposal
@@ -48,15 +46,14 @@ Subject: Article proposal — reading corporate disclosures without confusing fi
 
 Hello,
 
-I'd like to propose an educational article for advisors about interpreting public corporate disclosures and avoiding the common mistake of equating a Form 8-K filing date with the underlying event date. The article would explain the distinction, illustrate it with directly linked SEC filings, and show how to interpret multi-item accessions and reporting windows without mistaking an observed disclosure for a trading signal.
+We’d like to propose an educational article for advisors about interpreting public corporate disclosures and avoiding the common mistake of equating a Form 8-K filing date with the underlying event date. The article would explain the distinction, illustrate it with directly linked SEC filings, and show how to interpret multi-item accessions and reporting windows without mistaking an observed disclosure for a trading signal.
 
 The methodology and supporting historical study are available here: https://www.catalystpit.com/research/historical-disclosures. The underlying recent filing catalog is here: https://www.catalystpit.com/research/data.
 
-If the topic is appropriate, I would be happy to prepare a non-promotional article for editorial review under your submission guidelines.
+If the topic is appropriate, We would be happy to prepare a non-promotional article for editorial review under your submission guidelines.
 
 Best,
-Benjamin
 Catalyst Pit
 
 ## Workflow
-Check the public links and actual source documents, then check sent/draft correspondence before each approved send. Do not send duplicate introductions. Track replies, actual editorial citations and verified referring URLs in a private export (see growth-ops.md). No success is assumed simply because a pitch was sent.
+Use Catalyst Pit as the only sender display name and signature; never use the owner's personal name. Check the public links and actual source documents, then check sent/draft correspondence before each approved send. Do not send duplicate introductions. Track replies, actual editorial citations and verified referring URLs in a private export (see growth-ops.md). No success is assumed simply because a pitch was sent.

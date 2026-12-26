@@ -193,6 +193,7 @@ jobs:
           node --env-file=.env.local scripts/lib/mirror-raw-tables.mjs
       - name: Full gate
         env:
+          PREVIEW_URL: ${{ github.event_name == 'pull_request' && github.head_ref == 'growth/sitewide-discovery-dec26' && 'https://catalystpit-git-growth-sitewid-70d7af-bcoghill88-7673s-projects.vercel.app' || '' }}
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
           DATABASE_URL: ${{ secrets.DATABASE_URL_READONLY }}
           TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
