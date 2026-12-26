@@ -48,6 +48,9 @@ export const ADS_LOADER_SELECTOR = `script[src="${ADSENSE_SRC}"]`;
  */
 export const AD_EXCLUDED_PREFIXES = Object.freeze([
   '/account', '/sign-in', '/sign-up', '/checkout', '/billing', '/api',
+  // An observed #google_vignette interstitial blocked Start course. Keep the learning flow free
+  // of the site ad loader; other free research routes remain eligible.
+  '/learn',
 ]);
 
 /** Is advertising allowed on this path at all, before entitlement is even considered? */

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { ADSENSE_CLIENT, adSlotId } from '../../lib/adsense.mjs';
+import { ADSENSE_CLIENT, adSlotId, adsAllowedOnPath } from '../../lib/adsense.mjs';
 import {
   getAdsEligible, getAdsEligibleServerSnapshot, subscribeAdsEligible,
 } from '../../lib/ads-eligibility.mjs';
@@ -82,7 +82,7 @@ export default function AdSlot({
    * filled: null = AdSense has not decided, true = an ad is there, false = none is coming.
    */
   const [filled, setFilled] = useState(null);
-  const show = eligible === true && !!slot && filled !== false;
+  const show = eligible === true && !!slot && filled !== false && adsAllowedOnPath(pathname);
 
   /**
    * ⚠️ ONE HOST ELEMENT, MOVED RATHER THAN RECREATED.

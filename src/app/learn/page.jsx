@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { canonical,pageMeta } from '../../lib/seo';
 import { ACADEMY_TITLE,ACADEMY_SUMMARY,LESSONS,MODULES,moduleLessons,courseStats,lessonPath,getPublishedVideo } from '../../lib/academy/catalog.mjs';
 import { breadcrumbSchema,courseSchema,jsonLd } from '../../lib/academy/schema.mjs';
@@ -23,10 +24,10 @@ export default function AcademyPage() {
    <nav aria-label="Course modules" className={styles.nav}>{MODULES.map(m=><a key={m.id} href={'#'+m.id}>{m.title}</a>)}</nav>
    {MODULES.map(m=><section className={styles.module} id={m.id} aria-labelledby={'title-'+m.id} key={m.id}>
      <h2 id={'title-'+m.id}>{m.title}</h2><p>{m.description}</p>
-     <div className={styles.grid}>{moduleLessons(m.id).map(l=><a className={styles.lesson} key={l.slug} href={lessonPath(l)}>
-       {getPublishedVideo(l)&&<img className={styles.thumbnail} src={getPublishedVideo(l).thumbnailUrl} alt={l.title} width="1280" height="720" loading="lazy"/>}<div className={styles.kicker}>Lesson {String(l.number).padStart(2,'0')}</div><h3>{l.title}</h3><p>{l.summary}</p>
+     <div className={styles.grid}>{moduleLessons(m.id).map(l=><Link prefetch={false} className={styles.lesson} key={l.slug} href={lessonPath(l)}>
+       {getPublishedVideo(l)&&<img className={styles.thumbnail} src={getPublishedVideo(l).thumbnailUrl} alt={l.title} width="1280" height="720" loading="lazy" decoding="async"/>}<div className={styles.kicker}>Lesson {String(l.number).padStart(2,'0')}</div><h3>{l.title}</h3><p>{l.summary}</p>
        <div className={styles.lessonMeta}>{l.readingMinutes} min read · Practice &amp; quiz · {getPublishedVideo(l)?formatRuntime(getPublishedVideo(l).durationSeconds)+' video':'Video coming soon'}</div>
-     </a>)}</div>
+     </Link>)}</div>
    </section>)}
    <section className={styles.box}><h2>Put the lessons into practice</h2><p>Use the <a className={styles.link} href="/research/stocks">stock directory</a>, <a className={styles.link} href="/screener">screener</a>, <a className={styles.link} href="/etfs">ETF research</a>, <a className={styles.link} href="/insiders">insider disclosures</a>, <a className={styles.link} href="/politicians">congressional disclosures</a>, <a className={styles.link} href="/institutions">institutional holdings</a>, and <a className={styles.link} href="/catalysts">SEC event research</a> for paper-only exercises across covered securities. Coverage and observation dates vary.</p><p>Our <a className={styles.link} href="/research/editorial-standards">research standards</a> explain the source and methodology limits.</p></section>
   </AcademyShell>;
