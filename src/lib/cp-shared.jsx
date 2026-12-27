@@ -1497,7 +1497,7 @@ export function TickerTape({tickers, freshness = null, delayMinutes = null}) {
   }, [hasData]);
   return (
     <div style={{background:C.white, borderBottom:`1px solid ${C.border}`,
-      overflow:"hidden", padding:"7px 0", position:"sticky", top:50, zIndex:99}}>
+      overflow:"hidden", padding:"7px 0", position:"sticky", top:50, zIndex:99, boxSizing:"border-box", minHeight:31, lineHeight:"16px"}}>
       {hasData ? (
         <div style={{display:"flex", transform:`translateX(${pos%w}px)`,
           whiteSpace:"nowrap", willChange:"transform"}}>
@@ -1752,14 +1752,16 @@ export function MarketSnapshotCard({tickers, loading=false, freshness=null, dela
         <span style={{marginLeft:"auto", fontFamily:"'DM Sans',sans-serif", fontSize:9,
           color:C.muted, letterSpacing:"0.8px"}}>{priceFreshnessLabel(freshness, delayMinutes)}</span>
       </div>
+      {/* Match the six-row initial skeleton to a bounded scrolling quote rail. Keep every quote accessible without making the lower sidebar jump when the tape resolves. */}
+      <div role="region" aria-label="Market snapshot quotes" tabIndex={0} style={{height:234, overflowY:"auto"}}>
       {!hasData ? (loading ? Array(6).fill(0).map((_, i) => (
-        <div key={i} style={{padding:"9px 14px", borderBottom:`1px solid ${C.surface}`}}>
+        <div key={i} style={{height:39, boxSizing:"border-box", padding:"13px 14px", borderBottom:`1px solid ${C.surface}`}}>
           <Skel h={12} mb={0}/>
         </div>
       )) : <p style={{padding:"9px 14px",margin:0,fontSize:12,color:C.muted}}>Quotes unavailable. <a href="/markets" style={{color:C.green}}>Open market overview</a>.</p>) : tickers.map((t, i) => (
         <div key={i} className="hov" onClick={() => { if (t.sym && t.sym !== "?") router.push(`/ticker/${encodeURIComponent(t.sym)}`); }}
           style={{display:"flex", justifyContent:"space-between",
-          alignItems:"center", padding:"9px 14px",
+          alignItems:"center", height:39, boxSizing:"border-box", padding:"9px 14px",
           borderBottom:i < tickers.length - 1 ? `1px solid ${C.surface}` : "none",
           transition:"background 0.15s", cursor:"pointer"}}>
           <span style={{display:"flex", alignItems:"center", gap:8, minWidth:0}}>
@@ -1789,6 +1791,7 @@ export function MarketSnapshotCard({tickers, loading=false, freshness=null, dela
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }
