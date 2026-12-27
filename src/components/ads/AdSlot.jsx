@@ -144,7 +144,9 @@ export default function AdSlot({
       // ⚠️ SWALLOWED ON PURPOSE. A blocked or failed loader must not take a research page down with
       // it. Advertising is secondary to the product and never gets to throw inside it.
     }
-  }, [show, slot]);
+  // The below-fold portal mounts only after the anchor is decided. Re-run on that state change
+  // so the newly mounted ins actually gets its single push.
+  }, [show, slot, host]);
 
   // ⚠️ WATCHES THE ATTRIBUTE AdSense WRITES, NOT A TIMER. data-ad-status becomes 'filled' or
   // 'unfilled' once the script has decided; before that there is nothing to read and nothing to
@@ -162,7 +164,9 @@ export default function AdSlot({
     const obs = new MutationObserver(() => { if (read()) obs.disconnect(); });
     obs.observe(el, { attributes: true, attributeFilter: ['data-ad-status'] });
     return () => obs.disconnect();
-  }, [filled, slot]);
+  // The first effect can execute before the portal has mounted its ins. Observe the actual
+  // element after anchor resolution as well; do not guess fill state or add timers.
+  }, [filled, slot, show, host]);
 
   if (!show) return null;
   // ⚠️ NOTHING AT ALL WHILE THE POSITION IS UNDECIDED. Rendering the unit here and relocating it a

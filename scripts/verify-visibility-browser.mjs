@@ -34,6 +34,7 @@ try{
   return {send,events,close:async()=>{ws.close();await fetch('http://127.0.0.1:'+port+'/json/close/'+t.id).catch(()=>{});}};
  }
  const routes=['/','/screener','/insiders','/politicians','/institutions','/heatmap','/news','/ticker/AAPL','/research','/research/stocks','/research/stock-act-disclosures','/research/research-platforms'];
+ if(process.argv.includes('--distribution'))routes.push('/markets','/scan','/consensus','/etfs','/earnings-calendar','/dividends','/fear-greed','/short-interest','/filings/material-8k','/insiders/cluster-buys','/research/data','/research/market-intelligence','/learn','/learn/what-is-the-stock-market','/learn/options-short-selling-and-leverage','/learn/final-exam','/learn/research-project');
  const baseline=new Set(['/','/screener','/insiders','/politicians','/ticker/AAPL','/research']);
  const results=[];
  for(const [origin,phase] of [[BASE,'before'],[PREVIEW,'after']]){
@@ -45,7 +46,7 @@ try{
      await t.send('Network.setCacheDisabled',{cacheDisabled:true});
      // Do not load advertisements or analytics during an artificial performance run. Preserve actual
      // first-party application assets and signed-out reads; no interaction with account/admin actions.
-     await t.send('Network.setBlockedURLs',{urls:['*/api/internal/conversion*','*googlesyndication.com/*','*doubleclick.net/*','*google-analytics.com/*','*googletagmanager.com/*','*adtrafficquality.google/*']});
+     await t.send('Network.setBlockedURLs',{urls:['*/api/internal/conversion*','*/_vercel/insights/*','*youtube-nocookie.com/*','*youtube.com/embed/*','*googlesyndication.com/*','*doubleclick.net/*','*google-analytics.com/*','*googletagmanager.com/*','*adtrafficquality.google/*']});
      await t.send('Emulation.setDeviceMetricsOverride',{width,height:width===390?844:900,deviceScaleFactor:1,mobile:width===390});
      if(width===390)await t.send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
      await t.send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__visibilityMetrics={lcp:null,cls:0,longTasks:0};for(const [type,fn] of [['largest-contentful-paint',e=>{window.__visibilityMetrics.lcp=e.startTime}],['layout-shift',e=>{if(!e.hadRecentInput)window.__visibilityMetrics.cls+=e.value}],['longtask',e=>{window.__visibilityMetrics.longTasks+=Math.max(0,e.duration-50)}]]){try{new PerformanceObserver(l=>l.getEntries().forEach(fn)).observe({type,buffered:true})}catch{}}`});
@@ -54,13 +55,17 @@ try{
      const start=Date.now();let state;
      do{await sleep(350);const e=await t.send('Runtime.evaluate',{expression:'document.readyState',returnByValue:true}).catch(()=>null);state=e?.result?.value;}while(state!=='complete'&&Date.now()-start<14000);
      await sleep(1500);
-     const e=await t.send('Runtime.evaluate',{expression:`JSON.stringify({path:location.pathname,viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,h1:[...document.querySelectorAll('h1')].map(x=>x.innerText),canonical:document.querySelector('link[rel=canonical]')?.href,robots:document.querySelector('meta[name=robots]')?.content,loading:(document.body.innerText.match(/\\bloading\\b/gi)||[]).length,nav:performance.getEntriesByType('navigation')[0]?.toJSON(),fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,...window.__visibilityMetrics})`,returnByValue:true});
+     const e=await t.send('Runtime.evaluate',{expression:`JSON.stringify({path:location.pathname,viewport:innerWidth,scrollWidth:document.documentElement.scrollWidth,h1:[...document.querySelectorAll('h1')].map(x=>x.innerText),canonical:document.querySelector('link[rel=canonical]')?.href,robots:document.querySelector('meta[name=robots]')?.content,adSlots:[...document.querySelectorAll('ins.adsbygoogle')].map(x=>({inProtected:!!x.closest('[data-cp-noads]'),width:x.getBoundingClientRect().width})),widget:!!document.querySelector('img[src="/research/market-intelligence/weekly-purchases.svg"]'),loading:(document.body.innerText.match(/\\bloading\\b/gi)||[]).length,nav:performance.getEntriesByType('navigation')[0]?.toJSON(),fcp:performance.getEntriesByName('first-contentful-paint')[0]?.startTime,...window.__visibilityMetrics})`,returnByValue:true});
      const d=JSON.parse(e.result.value);
-     const row={phase,path,width,actualWidth:d.viewport,scrollWidth:d.scrollWidth,h1Count:d.h1.length,canonical:d.canonical,robots:d.robots,loading:d.loading,ttfb:d.nav?.responseStart,fcp:d.fcp,lcp:d.lcp,cls:d.cls,longTaskBlockingMs:d.longTasks};
+     const row={phase,path,width,actualWidth:d.viewport,scrollWidth:d.scrollWidth,h1Count:d.h1.length,canonical:d.canonical,robots:d.robots,loading:d.loading,adSlots:d.adSlots,widget:d.widget,ttfb:d.nav?.responseStart,fcp:d.fcp,lcp:d.lcp,cls:d.cls,longTaskBlockingMs:d.longTasks};
      results.push(row);console.log(JSON.stringify(row));
      assert.equal(d.path,path);assert.equal(d.h1.length,1,'single H1 '+path);
      assert(Math.abs(d.viewport-width)<=1,'actual viewport mismatch '+path);
-     if(phase==='after')assert(d.scrollWidth<=width+2,'horizontal page overflow '+path+' at '+width+': '+d.scrollWidth);
+     if(phase==='after'){
+      assert(d.scrollWidth<=width+2,'horizontal page overflow '+path+' at '+width+': '+d.scrollWidth);
+      assert(d.adSlots.every(x=>!x.inProtected&&x.width<=width+2),'slot inside protected area or wider than viewport '+path);
+      if(process.argv.includes('--distribution')&&path==='/research/market-intelligence')assert(d.widget,'weekly graphic missing '+path);
+     }
     }finally{await t.close();}
    }
   }
