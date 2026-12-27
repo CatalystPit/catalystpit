@@ -336,18 +336,10 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
   // rendered the reduced column set and then widened — a flash of fewer columns on every load, for
   // a gate that no longer exists. The filters fetch below still runs; only the tier part is dropped.
   const [activeCat, setActiveCat] = useState('Descriptive');
-  const [showFilters, setShowFilters] = useState(true);
-  // COLLAPSED BY DEFAULT ON PHONES. The panel is ~22 stacked dropdowns; open, it filled the entire
-  // first screen at 390px and the results table — the thing a reader came for — began about twenty
-  // controls down. The existing "Filters ▾" toggle in the toolbar is unchanged and reopens it.
-  //
-  // Set in an effect rather than in useState, so the server and the first client render agree and
-  // hydration does not mismatch. Desktop never runs the collapse.
-  useEffect(() => {
-    if (typeof window !== 'undefined' && window.matchMedia('(max-width: 860px)').matches) {
-      setShowFilters(false);
-    }
-  }, []);
+  // Keep the opening result table in the same place on every viewport. Filter metadata is
+  // fetched asynchronously, so an automatically expanded panel would insert a large block
+  // above the already-painted rows. A deliberate click opens the complete filter registry.
+  const [showFilters, setShowFilters] = useState(false);
   // ⚠️ initialData IS THE SERVER'S RENDER OF THE OPENING SCREEN. app/screener/page.jsx runs the same
   // unfiltered default this component opens with — no filters, sort insiderNet90d, descending,
   // page 0, through lib/screener-page.mjs, which imports the route's own SORT_MAP and nulls-last
@@ -648,7 +640,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
             </span>
           )}
           <input value={ticker} aria-label="Ticker prefix or comma-separated ticker list" onChange={(e) => { setPage(0); setTicker(e.target.value.toUpperCase()); }} placeholder="AAPL, MSFT…" title="One ticker: prefix search. Multiple tickers: exact matches." style={{ ...inputStyle, width: 155, maxWidth: '100%' }} />
-          <button onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
+          <button aria-expanded={showFilters} aria-controls="cp-screener-filters" onClick={() => setShowFilters((v) => !v)} style={{ ...selStyle, cursor: 'pointer', fontWeight: 600, color: showFilters ? C.green : C.muted }}>Filters {showFilters ? '▾' : '▸'}</button>
           {!loading && !data?.error && !tickerError && researchSymbols.length>=2 && <>
             <a href={comparisonLink(researchSymbols)} style={{...selStyle,textDecoration:'none',cursor:'pointer'}}>Compare first {researchSymbols.length}</a>
             <a href={workspaceLink(researchSymbols.slice(0,4))} style={{...selStyle,textDecoration:'none',cursor:'pointer'}}>Chart first {Math.min(4,researchSymbols.length)}</a>
@@ -694,8 +686,9 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
       )}
 
       {/* FILTER PANEL */}
+      {showFilters && !meta && <div id="cp-screener-filters" role="status" style={{padding:'12px 20px',background:C.surface}}>Loading filters…</div>}
       {showFilters && meta && (
-        <div style={{ background: C.surface, borderBottom: `1px solid ${C.border}`, padding: '7px 20px 9px' }}>
+        <div id="cp-screener-filters" style={{ background: C.surface, borderBottom: `1px solid ${C.border}`, padding: '7px 20px 9px' }}>
           <div style={{ maxWidth: 1760, margin: '0 auto' }}>
             <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap', marginBottom: 8 }}>
               {CATS.filter(cat => cat === 'All' || Object.values(meta).some(d => d.available && d.category === cat)).map((cat) => (
