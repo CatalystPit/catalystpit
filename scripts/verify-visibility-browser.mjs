@@ -13,7 +13,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let ready=false;
 for(let i=0;i<12;i++){
  const r=await fetch(PREVIEW+'/',{signal:AbortSignal.timeout(15000)}).catch(()=>null);
- if(r?.ok&&(await r.text()).includes('href="/research/stocks"')){ready=true;break;}
+ if(r?.ok){const html=await r.text();if(html.includes('href="/research/stocks"')&&(!process.argv.includes('--stability')||html.includes('aria-label="Market snapshot quotes"'))){ready=true;break;}}
  await sleep(10000);
 }
 assert(ready,'current branch preview not ready');
@@ -75,6 +75,11 @@ try{
         assert(opened,'screener filter controls failed to open '+width);
        }
        if(path==='/heatmap')assert(d.tiles>0,'heatmap has no rendered tiles '+width);
+       if(path==='/'){
+        const e=await t.send('Runtime.evaluate',{expression:`JSON.stringify((()=>{const rail=document.querySelector('[aria-label="Market snapshot quotes"]');return rail?{height:rail.getBoundingClientRect().height,scrollHeight:rail.scrollHeight,rows:rail.querySelectorAll('.hov').length,overflow:getComputedStyle(rail).overflowY}:null})())`,returnByValue:true});
+        const rail=JSON.parse(e.result.value);assert(rail&&Math.abs(rail.height-234)<=1&&rail.overflow==='auto','market snapshot rail not stable '+width);
+        if(rail.rows>6)assert(rail.scrollHeight>rail.height,'additional quote rows should be accessible by scrolling');console.log('Home quote rail '+width+' '+JSON.stringify(rail));
+       }
       }
       if((stability||process.argv.includes('--distribution'))&&path==='/research/market-intelligence')assert(d.widget,'weekly graphic missing '+path);
      }
