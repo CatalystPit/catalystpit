@@ -187,6 +187,12 @@ jobs:
         run: |
           node scripts/verify-visibility-browser.mjs https://catalystpit-git-growth-distrib-bfedb4-bcoghill88-7673s-projects.vercel.app --distribution
           node scripts/audit-visibility-inventory.mjs https://catalystpit-git-growth-distrib-bfedb4-bcoghill88-7673s-projects.vercel.app
+      - name: Layout stability review (matched desktop and mobile, no ad requests)
+        if: github.event_name == 'pull_request' && github.head_ref == 'growth/layout-stability-followup'
+        timeout-minutes: 15
+        run: |
+          node scripts/verify-visibility-browser.mjs https://catalystpit-git-growth-layout-eaf057-bcoghill88-7673s-projects.vercel.app --stability
+          node scripts/audit-visibility-inventory.mjs https://catalystpit-git-growth-layout-eaf057-bcoghill88-7673s-projects.vercel.app
       - name: Prepare the disposable database
         env:
           TEST_DATABASE_URL: postgres://postgres:disposable@127.0.0.1:5432/cptest
