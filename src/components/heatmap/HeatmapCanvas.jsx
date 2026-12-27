@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { C } from '../../lib/cp-shared';
 import { heatColor, layoutTiles, tileCoverage, fitBoardHeight, showsTicker, showsPct } from '../../lib/heatmap/heatmap-layout.mjs';
 
@@ -21,11 +21,18 @@ export default function HeatmapCanvas({
   const [hover, setHover] = useState(null);      // { row, rect }
   const wrap = useRef(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = wrap.current;
-    if (!el || typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver((es) => {
-      for (const e of es) setSize({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) });
+    if (!el) return undefined;
+    const measure = (w, h) => {
+      const next = {w: Math.round(w), h: Math.round(h)};
+      setSize(old => old.w === next.w && old.h === next.h ? old : next);
+    };
+    const first = el.getBoundingClientRect();
+    measure(first.width, first.height);
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(es => {
+      for (const e of es) measure(e.contentRect.width, e.contentRect.height);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -38,7 +45,7 @@ export default function HeatmapCanvas({
   // nothing about how many sectors were on the board, so at Top 500 the thinnest sector was given
   // 7.7px and its header painted past the bottom edge.
   const fittedH = useMemo(
-    () => (autoHeight && rows?.length ? fitBoardHeight(rows, size.w, { minHeight, maxHeight, weightMode }) : null),
+    () => (autoHeight && size.w >= 40 && rows?.length ? fitBoardHeight(rows, size.w, { minHeight, maxHeight, weightMode }) : null),
     [autoHeight, rows, size.w, minHeight, maxHeight, weightMode],
   );
   const boardH = fittedH ?? size.h;
@@ -53,11 +60,19 @@ export default function HeatmapCanvas({
 
   useEffect(() => { setHover(null); }, [rows, weightMode, boardH]);
 
-  return (
-    <div ref={wrap} style={{ position: 'relative', width: '100%',
+  // The server cannot know the viewport. Estimate the opening board height from the SAME
+  // geometry function in CSS container-width bands, then replace it with the exact measured
+  // width before the hydrated map paints. The fixed-height Terminal map is unchanged.
+  const openingHeight = useMemo(() => {
+    if (!autoHeight || !rows?.length) return {};
+    return Object.fromEntries([320,380,480,600,800,1024,1280,1460].map(w =>
+      ['--cp-hm-h'+w, fitBoardHeight(rows,w,{minHeight,maxHeight,weightMode})+'px']));
+  }, [autoHeight, rows, minHeight, maxHeight, weightMode]);
+  const surface = (
+    <div ref={wrap} className={autoHeight ? 'cp-hm-fit-surface' : undefined} style={{ position: 'relative', width: '100%',
       // When the map sizes itself, the box IS the fitted height — so the geometry the treemap
       // computed and the box the reader sees are the same number, and nothing can be clipped.
-      height: fittedH != null ? fittedH : '100%', minHeight: 0, overflow: 'hidden', background: C.bg }}>
+      height: fittedH != null ? fittedH : autoHeight && rows?.length ? 'var(--cp-hm-reserve, '+minHeight+'px)' : '100%', minHeight: 0, overflow: 'hidden', background: C.bg }}>
       {rows === null && <div style={{ padding: 20, textAlign: 'center', color: C.dim, fontSize: 12.5 }}>Loading heat map…</div>}
       {rows && rows.length === 0 && <div style={{ padding: 20, textAlign: 'center', color: C.muted, fontSize: 12.5 }}>{emptyLabel}</div>}
 
@@ -96,4 +111,15 @@ export default function HeatmapCanvas({
       {renderTooltip && hover && renderTooltip(hover.row, hover.rect)}
     </div>
   );
+  return autoHeight ? <div style={{width:'100%',containerType:'inline-size',...openingHeight}}>
+    <style>{`
+      .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h320); }
+      @container (min-width:350px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h380); } }
+      @container (min-width:430px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h480); } }
+      @container (min-width:540px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h600); } }
+      @container (min-width:700px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h800); } }
+      @container (min-width:910px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h1024); } }
+      @container (min-width:1150px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h1280); } }
+      @container (min-width:1370px) { .cp-hm-fit-surface { --cp-hm-reserve:var(--cp-hm-h1460); } }
+    `}</style>{surface}</div> : surface;
 }
