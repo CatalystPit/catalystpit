@@ -85,3 +85,13 @@ ordered JSON. Three bounded live EXPLAIN ANALYZE comparisons used the existing G
 reduced buffer work; the fixture prevents the application query from drifting. Measurements are
 not monthly billing savings. A separate session-count rewrite failed parity and performance
 and is deliberately excluded.
+
+## Scoped feed-state reads
+
+The primary source poll loop formerly selected the full feed_state table on each sweep and once
+more for the SEC projection. The table also contains unrelated job state. Bind the selected feed
+registry keys (including only-mode selection) in one SQL request per sweep; retain fresh reads,
+conditional HTTP headers, backoff and quota state. Load the SEC projection key directly using the
+existing single-key getter. The legacy full view remains available for other callers. Live read-only
+comparison found exact row parity for all registered keys, and the projection key existed. No new
+index, table, cache or polling frequency. Per-row sizes are a workload indicator, not billed bytes.

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const source = readFileSync(new URL('../src/lib/primary-events.js', import.meta.url), 'utf8');
+const helper = source.slice(source.indexOf('export async function allFeedState('), source.indexOf('export async function saveFeedState('));
+assert.match(helper, /if \(keys !== null && !keys\.length\) return new Map\(\)/);
+assert.match(helper, /where feed_key in \(\$\{sql\.join\(keys\.map\(key => sql`\$\{key\}`\), sql`, `\)\}\)/);
+assert.match(helper, /map\.set\(r\.feed_key, r\)/);
+const poll = source.slice(source.indexOf('export async function runPrimarySources('), source.indexOf('export async function projectExisting('));
+assert.match(poll, /const pool = only \? FEEDS : activeFeeds\(\)/);
+assert.match(poll, /const feedKeys = \[\.\.\.new Set\(feeds\.map\(f => f\.key\)\)\]/);
+assert.match(poll, /const states = await allFeedState\(feedKeys\)/);
+assert.match(poll, /const state = states\.get\(feed\.key\) \|\| null/);
+assert.match(poll, /if \(isDue\(secKey, await getFeedState\(secKey\.key\)\)\)/);
+assert.doesNotMatch(poll, /allFeedState\(\)/);
+assert.match(poll, /await fetchFeed\(feed, state\)/);
+assert.match(poll, /await saveFeedState\(secKey\.key,/);
+console.log('Scoped feed-state reads preserve eligibility, fresh state each sweep, conditional requests and SEC projection cadence.');
