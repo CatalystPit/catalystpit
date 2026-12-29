@@ -121,10 +121,13 @@ export async function getFeedState(key) {
   return (res.rows ?? res)[0] || null;
 }
 
-// One read for every feed. The cron runs each minute, so ten individual SELECTs per pass would be
-// ~14k pointless round trips a day; this is one.
-export async function allFeedState() {
-  const res = await db.execute(sql`select * from feed_state`);
+// One read for the requested feeds. The table also holds state for unrelated jobs, so a
+// full-table sweep would resend their rows on every short-interval polling pass.
+export async function allFeedState(keys = null) {
+  if (keys !== null && !keys.length) return new Map();
+  const res = keys === null
+    ? await db.execute(sql`select * from feed_state`)  // retain legacy callers' full view
+    : await db.execute(sql`select * from feed_state where feed_key in (${sql.join(keys.map(key => sql`${key}`), sql`, `)})`);
   const map = new Map();
   for (const r of res.rows ?? res) map.set(r.feed_key, r);
   return map;
@@ -380,11 +383,12 @@ export async function runPrimarySources({ only = null, budgetMs = 0, onNew = nul
   const pool = only ? FEEDS : activeFeeds();
   const feeds = only ? pool.filter((f) => f.key === only || f.source === only) : pool;
   const report = new Map();
+  const feedKeys = [...new Set(feeds.map(f => f.key))];
   let written = 0, sweeps = 0, folded = 0;
 
   do {
     sweeps++;
-    const states = await allFeedState();
+    const states = await allFeedState(feedKeys);
     let sweepWrote = 0;
 
     for (const feed of feeds) {
@@ -445,7 +449,7 @@ export async function runPrimarySources({ only = null, budgetMs = 0, onNew = nul
   // gated through the same feed_state machinery, on the same cadence as the source it mirrors.
   const secKey = { key: '_project_sec', everySec: 300 };
   let projected = { sec: 0, skipped: 'not due' };
-  if (isDue(secKey, (await allFeedState()).get(secKey.key))) {
+  if (isDue(secKey, await getFeedState(secKey.key))) {
     projected = await projectExisting();
     await saveFeedState(secKey.key, { ok: true, status: 200, seen: projected.sec, note: '8-K projection' });
   }

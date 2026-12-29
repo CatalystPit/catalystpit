@@ -29,7 +29,7 @@
       "schedule": "*/15 13-20 * * 1-5"
     },
     {
-      "path": "/api/cron/prewarm-tickers",
+      "path": "/api/cron/prewarm-tickers?history=1",
       "schedule": "0 */4 * * *"
     },
     {
@@ -107,10 +107,6 @@
     {
       "path": "/api/cron/congress-sync",
       "schedule": "0 * * * *"
-    },
-    {
-      "path": "/api/cron/enrich-options",
-      "schedule": "15,45 * * * *"
     },
     {
       "path": "/api/cron/enrich-insider-perf",
@@ -311,3 +307,4 @@
     }
   }
 }
+
