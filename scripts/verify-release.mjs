@@ -72,6 +72,10 @@ const CHECKS = [
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'eod-pacing',
     label: 'append workers overlap latency without exceeding licensed pacing or deadline', script: 'verify-eod-pacing.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'neon-prewarm',
+    label: 'lower scheduled database prewarm work without losing chart coverage or entitlement gates', script: 'verify-neon-prewarm.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'neon-cost-snapshot',
+    label: 'read-only query attribution with reset-aware exact deltas and no raw query text', script: 'verify-neon-cost-snapshot.mjs', pure: true },
 
   { group: 2, kind: 'fixture', fast: true, name: 'institution-clock',
     label: 'retrospective 13F breadth, licensed reactions and completed-session technicals', script: 'verify-institution-clock.mjs', pure: true },
@@ -412,4 +416,5 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
 

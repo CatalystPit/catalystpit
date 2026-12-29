@@ -29,7 +29,7 @@
       "schedule": "*/15 13-20 * * 1-5"
     },
     {
-      "path": "/api/cron/prewarm-tickers",
+      "path": "/api/cron/prewarm-tickers?history=1",
       "schedule": "0 */4 * * *"
     },
     {
@@ -311,3 +311,4 @@
     }
   }
 }
+
