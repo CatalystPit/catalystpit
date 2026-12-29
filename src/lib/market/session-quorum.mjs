@@ -38,7 +38,7 @@ export const SESSION_QUORUM_FLOOR = 50;
  * @param {number} limit how many sessions to return (2 for price + previous close)
  * @returns {string[]} dates, newest first
  */
-export function pickSessionDates(counted, limit = 2) {
+export function pickSessionDates(counted, limit = 2, { requireQuorum = false } = {}) {
   if (!counted?.length) return [];
   const sorted = counted.map((c) => Number(c.n)).sort((a, b) => a - b);
   const median = sorted[Math.floor(sorted.length / 2)] || 0;
@@ -47,5 +47,5 @@ export function pickSessionDates(counted, limit = 2) {
   // ⚠️ FALL BACK RATHER THAN RETURN NOTHING. If nothing clears the bar — a table only just seeded, or
   // a universe smaller than the floor — the newest dates are better than none. Returning [] here would
   // be the original bug's mirror image: every price blank instead of one row priced.
-  return (qualifying.length ? qualifying : counted).slice(0, limit).map((c) => c.date);
+  return (qualifying.length || requireQuorum ? qualifying : counted).slice(0, limit).map((c) => c.date);
 }

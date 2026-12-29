@@ -57,7 +57,8 @@ export async function GET(request) {
       // this the heartbeat would go quiet every Saturday and a 26h threshold would report a weekend
       // as an outage — while the refresh that actually ran here went unrecorded. The job is judged on
       // when it last succeeded, so every path that succeeds has to say so.
-      await beat('market-breadth', true, breadth?.universe, `via screener-technicals · ${breadth?.as_of_session}`);
+      await beat('market-breadth', breadth?.ok === true, breadth?.universe,
+        `via screener-technicals · ${breadth?.ok === true ? breadth.as_of_session : breadth?.reason || 'no verdict'}`);
     } catch (e) {
       console.log(`[screener-tech] breadth failed: ${e.message}`);
       await beat('market-breadth', false, 0, `via screener-technicals: ${e.message}`);

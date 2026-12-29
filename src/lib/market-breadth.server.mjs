@@ -12,11 +12,15 @@ import {
   WEEKS_52_DAYS, SMA_SHORT, SMA_LONG, UNIVERSE_ASSET_TYPE, UNIVERSE_EXCHANGES, buildBreadthPayload,
 } from './market-breadth.mjs';
 
+import { LICENSED_CANDLE_SOURCES } from './licensing/providers.mjs';
+import { pickSessionDates } from './market/session-quorum.mjs';
+import { isTradingDay, lastCompletedSession } from './market/market-session.mjs';
+
 let client = null;
 const conn = () => (client ||= neon(process.env.DATABASE_URL));
 
-export async function ensureBreadthTable() {
-  await conn()`
+export async function ensureBreadthTable(sql = conn()) {
+  await sql`
     CREATE TABLE IF NOT EXISTS market_breadth (
       id             integer PRIMARY KEY DEFAULT 1,
       as_of_session  date NOT NULL,
@@ -43,14 +47,11 @@ export async function ensureBreadthTable() {
 /**
  * Recompute the snapshot from stored daily candles.
  *
- * ⚠️ ONE STATEMENT, AND THE WINDOW IS PER TICKER. Each security's own latest session is its reference
- * point, so a name that did not trade on the market's last session is measured against ITS last close
- * and its own previous close — not silently compared across a gap, and not dropped for being quiet.
+ * All metrics use the same market-wide completed session and licensed closes.
  */
-export async function computeMarketBreadth() {
-  await ensureBreadthTable();
+export async function computeMarketBreadth({ sql = conn(), now = Date.now() } = {}) {
+  await ensureBreadthTable(sql);
   const t0 = Date.now();
-  const sql = conn();
 
   // ⚠️ THE WHOLE SNAPSHOT IS PINNED TO ONE MARKET SESSION, and it was not before.
   //
@@ -65,10 +66,18 @@ export async function computeMarketBreadth() {
   // Now the market's latest session is established FIRST, market-wide, and a security that did not print
   // that day is excluded from every metric and counted in not_trading. A snapshot that cannot say how
   // many of its universe failed to trade cannot be distinguished from one where everything traded flat.
-  const [sessions] = await sql`
-    WITH s AS (SELECT DISTINCT date FROM ticker_daily_candles ORDER BY date DESC LIMIT 2)
-    SELECT max(date)::text AS s1, min(date)::text AS s2 FROM s`;
-  if (!sessions?.s1 || !sessions?.s2) return { ok: false, reason: 'no-sessions', ms: Date.now() - t0 };
+  // Match the screener's existing market quorum, constrained to the completed exchange calendar.
+  // A thin weekend/holiday bar is real vendor data, not a U.S. market-wide session.
+  // Bound the date scan and refuse to overwrite the last good snapshot if two sessions are not known.
+  const completed = lastCompletedSession(now);
+  const counted = await sql`
+    SELECT date::text AS date, count(*)::int AS n FROM ticker_daily_candles
+     WHERE source = ANY(${LICENSED_CANDLE_SOURCES}) AND close > 0
+       AND date <= ${completed}::date AND date >= ${completed}::date - 45
+     GROUP BY date ORDER BY date DESC LIMIT 45`;
+  const [s1, s2] = pickSessionDates(counted.filter(r => isTradingDay(r.date)), 2, { requireQuorum: true });
+  if (!s1 || !s2 || s1 === s2) return { ok: false, reason: 'no-two-completed-sessions', ms: Date.now() - t0 };
+  const sessions = { s1, s2 };
 
   const [row] = await sql`
     WITH universe AS (
@@ -84,7 +93,7 @@ export async function computeMarketBreadth() {
              min(c.date) OVER (PARTITION BY c.ticker) AS first_date
         FROM ticker_daily_candles c
         JOIN universe u ON u.ticker = c.ticker
-       WHERE c.close > 0 AND c.date <= ${sessions.s1}::date
+       WHERE c.source = ANY(${LICENSED_CANDLE_SOURCES}) AND c.close > 0 AND c.date <= ${sessions.s1}::date
     ),
     -- ⚠️ THE 52-WEEK WINDOW ENDS AT THE MARKET SESSION, not at the ticker's own last print. A date range
     -- rather than a session count, because a session count drifts with holidays and halts.
@@ -151,7 +160,7 @@ export async function computeMarketBreadth() {
       count(*) FILTER (WHERE ok_s200 AND last_close = sma_long)::int                AS at_sma200
     FROM flags`;
 
-  if (!row || !row.as_of_session) return { ok: false, reason: 'no-candles', ms: Date.now() - t0 };
+  if (!row || !row.as_of_session || Number(row.adv_eligible) === 0) return { ok: false, reason: 'no-candles', ms: Date.now() - t0 };
 
   await sql`
     INSERT INTO market_breadth (id, as_of_session, prior_session, computed_at, universe,
