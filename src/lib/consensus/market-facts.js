@@ -53,10 +53,10 @@ const pct = (from, to) => (Number.isFinite(from) && Number.isFinite(to) && from 
 
 /** Daily closes/highs/lows for one ticker, oldest first. */
 async function loadBars(ticker, ctx = null) {
-  // ⚠️ SERVED FROM THE SAME PRELOADED CANDLES AS STRUCTURE. BAR_DAYS is 400 and the context holds
-  // 4,380, so the in-memory filter reproduces this query's rows exactly — one load, three readers.
+  // The batched market-bar family retains OHLC for the complete BAR_DAYS window plus margin.
+  // Legacy caller contexts may still supply full candles; otherwise query the original source.
   const through = lastCompletedSession();
-  const pre = ctx?.rows('price.candles', ticker);
+  const pre = (ctx?.rows('price.market-bars', ticker) ?? ctx?.rows('price.candles', ticker));
   if (pre) {
     const cutoff = new Date(Date.now() - BAR_DAYS * 86400000).toISOString().slice(0, 10);
     return pre.filter((r) => String(r.date) >= cutoff && String(r.date) <= through && isTradingDay(String(r.date)) && r.close != null && Number.isFinite(Number(r.close)))

@@ -108,7 +108,7 @@ export async function attachReactions(ticker, evidence, { now = Date.now(), ctx 
     // ⚠️ THIS WINDOW IS A SUBSET OF WHAT THE CONTEXT HOLDS, AND IT IS WHAT SIZES IT. Evidence is at most
     // HISTORY_WINDOW_DAYS old and the anchor pad is 12 days, so [fromISO, toISO] always falls
     // inside the preloaded range. Filtering in memory reproduces this query's rows exactly.
-    const preCandles = ctx?.rows('price.candles', ticker);
+    const preCandles = (ctx?.rows('price.reaction-closes', ticker) ?? ctx?.rows('price.candles', ticker));
     const preQuality = ctx?.rows('price.quality', ticker);
     const preBreaks = ctx?.rows('price.breaks', ticker);
     const [candleRes, qualityRes, bench] = await Promise.all([

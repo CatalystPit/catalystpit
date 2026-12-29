@@ -38,7 +38,7 @@
     },
     {
       "path": "/api/cron/pit-snapshot",
-      "schedule": "*/15 13-20 * * 1-5"
+      "schedule": "15,30,45 13-20 * * 1-5"
     },
     {
       "path": "/api/cron/pit-snapshot",

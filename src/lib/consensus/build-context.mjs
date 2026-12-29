@@ -28,12 +28,11 @@
 // memory, drops the chunk and moves on. Round trips become (candidates / CHUNK) x families rather
 // than candidates x families, and peak memory stays proportional to the chunk.
 //
-// ── ⚠️ ONE CANDLE LOAD SERVES THREE READERS ─────────────────────────────────
+// ── ⚠️ TWO DISJOINT PRICE WINDOWS SERVE TWO READERS ──────────────────────────
 //
-// Market structure reads 12 years, market facts read 400 days, and the reaction attach reads a
-// window derived from the evidence it is attaching to — at most 1,460 days of evidence age plus a
-// 12-day anchor pad. Both of the latter are strict subsets of the first, so all three are served
-// from one load and filtered in memory to the exact ranges their own queries used.
+// Market facts read 400 days of OHLC; reactions use only date and close over the longer evidence
+// window. Split the history at one conservative UTC boundary, never fetch volume, and keep the
+// full-history structure reader on its own independent query.
 
 import { CONSTANTS } from './consensus-v1.mjs';
 import { LICENSED_CANDLE_SOURCES_SQL as SRC } from '../licensing/providers.mjs';
@@ -175,12 +174,16 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
   if (!list.length) return new BuildContext(list, families);
 
   const W = WINDOWS;
+  // A single UTC date boundary defines both queries, even if the chunk crosses midnight.
+  // Market facts use wall-clock Date.now(), so pad that same clock for in-flight chunk work.
+  const marketFrom = new Date(Date.now() - (BAR_DAYS + CANDLE_BOUNDARY_MARGIN_DAYS) * 86400000).toISOString().slice(0, 10);
+  const through = lastCompletedSession();
 
   // Every load is independent; they go out together and the chunk waits once.
   const [
     consInsider, consCongress, consCatalyst, consInstitution,
     resInsider, resCongress, resCatalyst, res144, res13d, resPress, resBreadth,
-    candles, priceQuality, priceBreaks,
+    oldCloses, recentBars, priceQuality, priceBreaks,
   ] = await Promise.all([
     // ── consensus/evidence.js ────────────────────────────────────────────────
     db.execute(sql`
@@ -382,13 +385,25 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
        where rn <= ${W.breadthQuarters}
        order by ticker, quarter desc`),
 
-    // ── prices: one load, three readers ──────────────────────────────────────
+    // Disjoint date ranges: old sessions need only close for reactions; recent bars serve both.
+    // Full-history structure is deliberately NOT loaded; its independent query remains intact.
     db.execute(sql`
-      select ticker, date::text as date, open, high, low, close, volume
+      select ticker, date::text as date, close
         from ticker_daily_candles
        where ticker = any(${arr}::text[])
          and date >= (current_date - make_interval(days => ${W.candleDays}))
-         and date <= ${lastCompletedSession()}::date
+         and date < ${marketFrom}::date
+         and date <= ${through}::date
+         and source = any(${sql.raw(SRC)})
+         and extract(isodow from date) between 1 and 5
+       order by ticker, date asc`),
+    db.execute(sql`
+      select ticker, date::text as date, open, high, low, close
+        from ticker_daily_candles
+       where ticker = any(${arr}::text[])
+         and date >= (current_date - make_interval(days => ${W.candleDays}))
+         and date >= ${marketFrom}::date
+         and date <= ${through}::date
          and source = any(${sql.raw(SRC)})
          and extract(isodow from date) between 1 and 5
        order by ticker, date asc`),
@@ -412,7 +427,9 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
   families.set('resolve.sched13d', groupByTicker(rowsOf(res13d)));
   families.set('resolve.press', groupByTicker(rowsOf(resPress)));
   families.set('resolve.breadth', groupByTicker(rowsOf(resBreadth)));
-  families.set('price.candles', groupByTicker(rowsOf(candles)));
+  // Append the disjoint recent segment in date order. Both maps share recent row references.
+  families.set('price.reaction-closes', groupByTicker([...rowsOf(oldCloses), ...rowsOf(recentBars)]));
+  families.set('price.market-bars', groupByTicker(rowsOf(recentBars)));
   families.set('price.quality', groupByTicker(rowsOf(priceQuality)));
   families.set('price.breaks', groupByTicker(rowsOf(priceBreaks)));
 
