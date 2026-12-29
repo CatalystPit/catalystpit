@@ -1,5 +1,6 @@
 import { db } from '../db';
 import { pickSessionDates } from '../market/session-quorum.mjs';
+import { buildRecentSessionCountsQuery } from '../market/session-counts.mjs';
 import { sql } from 'drizzle-orm';
 import { TRADEABLE_ASSET_TYPES, RESOLVED_ASSET_TYPE_SQL, RESOLVED_ASSET_TYPE_JOIN } from '../heatmap/heatmap-universe.mjs';
 import { marketPhase, previousTradingDay, OPEN_MINUTE } from '../market/market-session.mjs';
@@ -172,9 +173,7 @@ export async function completedSessionMovers({ limit = 10 } = {}) {
    * measuring the newest date its own way". This file measured it its own way too. Now it asks the
    * shared helper, exactly as screener-data.js's licensedEod() does.
    */
-  const counts = await db.execute(sql`
-    select date::text as date, count(*)::int as n from ticker_daily_candles
-     group by date order by date desc limit 30`);
+  const counts = await db.execute(sql.raw(buildRecentSessionCountsQuery()));
   const dates = pickSessionDates(
     (counts.rows ?? counts).map((r) => ({ date: r.date, n: Number(r.n) })),
     2,

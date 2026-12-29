@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { db } from '../db.js';
 import { LICENSED_CANDLE_SOURCES_SQL } from '../licensing/providers.mjs';
 import { pickSessionDates } from './session-quorum.mjs';
+import { buildRecentSessionCountsQuery } from './session-counts.mjs';
 
 /**
  * THE LAST COMPLETED SESSION'S ACTUAL RETURN, FOR VISITORS WHO ARE NOT SERVED A LIVE PRICE.
@@ -34,9 +35,6 @@ import { pickSessionDates } from './session-quorum.mjs';
  * caller shows a dash for absent, which is what the UI already does for null.
  */
 
-/** How many recent dates to consider when identifying the last two real sessions. */
-const LOOKBACK_DATES = 30;
-
 /**
  * @param {string[]} symbols
  * @returns {Promise<Map<string, {close:number, prevClose:number, changePct:number, session:string, prevSession:string}>>}
@@ -50,11 +48,7 @@ export async function lastSessionChange(symbols) {
   // recent bars would compare a halted name's September close against its August one and present
   // the result beside today's movers as though both described the same day. One pair of dates for
   // everybody means every figure on the page describes the same session.
-  const counted = await db.execute(sql`
-    select date::text as date, count(*)::int as n
-      from ticker_daily_candles
-     where source = any(${sql.raw(LICENSED_CANDLE_SOURCES_SQL)})
-     group by date order by date desc limit ${LOOKBACK_DATES}`);
+  const counted = await db.execute(sql.raw(buildRecentSessionCountsQuery({ licensedOnly: true })));
   const dates = pickSessionDates((counted.rows ?? counted).map((r) => ({ date: r.date, n: Number(r.n) })), 2);
   if (dates.length < 2) return out;                 // one session is no change; say nothing
 

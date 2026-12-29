@@ -72,6 +72,8 @@ const CHECKS = [
     label: 'vendor refusals classify, no database needed', script: 'verify-seed-failure-classes.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'eod-pacing',
     label: 'append workers overlap latency without exceeding licensed pacing or deadline', script: 'verify-eod-pacing.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'neon-institution-session-workload',
+    label: 'actual SQL preserves institutional evidence and bounded session counts, including sparse archives', script: 'verify-neon-institution-session-workload.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'neon-prewarm',
     label: 'lower scheduled database prewarm work without losing chart coverage or entitlement gates', script: 'verify-neon-prewarm.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'neon-cost-snapshot',
