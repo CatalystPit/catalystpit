@@ -65,7 +65,7 @@ try {
   await db.exec(`INSERT INTO ticker_daily_candles SELECT current_date - n,'tiingo_split_adj' FROM generate_series(0,120) n;
     INSERT INTO ticker_daily_candles SELECT current_date - n,'polygon' FROM generate_series(0,60) n;`);
   await checkSessions('dense archive');
-  await db.exec(`INSERT INTO ticker_daily_candles VALUES('9999-01-01 BC','tiingo_split_adj');`);
+  await db.exec(`INSERT INTO ticker_daily_candles VALUES('4000-01-01 BC','tiingo_split_adj');`);
   await checkSessions('ancient archive text ordering');
   await db.exec(`DELETE FROM ticker_daily_candles WHERE source = 'tiingo_split_adj';`);
   await checkSessions('unlicensed only');
