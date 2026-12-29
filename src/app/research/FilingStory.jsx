@@ -9,7 +9,9 @@ const cell = { padding: '10px 12px', textAlign: 'left', borderBottom: '1px solid
 const displayDate = date => new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date + 'T00:00:00Z'));
 
 export function filingStoryMetadata(story) {
-  return pageMeta({ title: story.title, description: story.description, path: storyPath(story), ogType: 'article' });
+  // Search title stays concise; preserve the original headline for readers, schema and social.
+  const meta = pageMeta({ title: story.seoTitle ?? story.title, description: story.description, path: storyPath(story), ogType: 'article' });
+  return { ...meta, openGraph: { ...meta.openGraph, title: story.title }, twitter: { ...meta.twitter, title: story.title } };
 }
 
 export function FilingStoryList({ exclude = null }) {
@@ -77,4 +79,5 @@ export default function FilingStory({ story }) {
     <Footer />
   </>;
 }
+
 

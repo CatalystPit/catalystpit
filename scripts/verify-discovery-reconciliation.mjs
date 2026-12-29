@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {FILING_STORIES,storyArticleSchema} from '../src/lib/research/filing-stories.mjs';
 import {newsStories,newsSitemapXml} from '../src/lib/seo/news-discovery.mjs';
 import {changedEditorialUrls,submitUrls} from '../src/lib/seo/indexnow.mjs';
 import {recordAiPanel,validateAiPlan} from './lib/growth-followup.mjs';
@@ -47,4 +49,19 @@ const link={referringUrl:'https://research.example/article',targetUrl:urls[0],ob
 assert.equal(verifiedReferringLinks([link,link],urls,origin).links.length,1);
 assert.throws(()=>verifiedReferringLinks([{...link,status:'outreach-sent'}],urls,origin),/Invalid/);
 assert.throws(()=>verifiedReferringLinks([{...link,referringUrl:origin+'/research/own'}],urls,origin),/Invalid/);
+// The root title template appends the brand. The original editorial title must remain
+// the article headline and must never be clipped by the search-title budget.
+const template=readFileSync(new URL('../src/app/layout.jsx',import.meta.url),'utf8');
+assert.match(template,/template: '%s · CatalystPit'/);
+const component=readFileSync(new URL('../src/app/research/FilingStory.jsx',import.meta.url),'utf8');
+assert.match(component,/title: story\.seoTitle \?\? story\.title/);
+assert.match(component,/openGraph: \{ \.\.\.meta\.openGraph, title: story\.title \}/);
+const titles=new Set();
+for(const story of FILING_STORIES){
+ const title=story.seoTitle??story.title;
+ assert.ok(title.trim()===title&&(title+' · CatalystPit').length<70,story.slug);
+ assert.ok(!titles.has(title),story.slug);titles.add(title);
+ assert.equal(storyArticleSchema(story,canonical,'CatalystPit').headline,story.title);
+}
+console.log('PASS all registered editorial search titles under 70 characters (including brand), original article headlines retained');
 console.log('PASS editorial sitemap lifecycle, IndexNow receipts, AI citation consistency, 12,760 ticker reconciliation, measured CTR comparisons');
