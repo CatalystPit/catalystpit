@@ -248,12 +248,19 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
       -- 5.9s against 6.4s before, i.e. no regression; at the CHUNK maximum of 400 it is 10.7s
       -- against 9.1s. The cron publishes its own duration, so a chunk that grows into a problem
       -- says so on the heartbeat.
-      pairs as (select distinct cur, prev from tq2 where prev is not null),
-      filed_both as (
+      -- Materialize the comparable list once per distinct quarter pair. Otherwise the planner
+      -- can inline the CTE and re-probe fund_filings per holding.
+      pairs as materialized (select distinct cur, prev from tq2 where prev is not null),
+      filed_both as materialized (
         select p.cur, p.prev, f.cik
           from pairs p
           join fund_filings f on f.quarter = p.cur
          where exists (select 1 from fund_filings g where g.cik = f.cik and g.quarter = p.prev)),
+      quarter_disclosure as materialized (
+        select f.quarter, max(f.filed_date)::text as disclosed_at
+          from fund_filings f
+          join (select distinct cur from tq2) q on q.cur = f.quarter
+         group by f.quarter),
       per_fund as (
         select h.ticker, h.cik,
                sum(case when tq3.is_cur then h.shares else 0 end) as cur_sh,
@@ -270,7 +277,7 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
             on fb.cur = tq2.cur and fb.prev = tq2.prev and fb.cik = pf.cik)
       select tq2.ticker,
              tq2.cur::text as quarter_end,
-             (select max(f.filed_date) from fund_filings f where f.quarter = tq2.cur)::text as disclosed_at,
+             qd.disclosed_at,
              count(*) filter (where pf.comparable and pf.cur_sh > pf.prev_sh)::int as increased,
              count(*) filter (where pf.comparable and pf.cur_sh < pf.prev_sh and pf.cur_sh > 0)::int as reduced,
              count(*) filter (where pf.comparable and pf.prev_sh = 0 and pf.cur_sh > 0)::int as initiated,
@@ -278,7 +285,8 @@ export async function loadBuildContext(db, sql, tickers, { now = Date.now() } = 
              count(*) filter (where pf.cur_sh > 0)::int as holders,
              count(*) filter (where not pf.comparable and pf.prev_sh > 0 and pf.cur_sh = 0)::int as not_yet_reported
         from tq2 left join marked pf on pf.ticker = tq2.ticker
-       group by tq2.ticker, tq2.cur`),
+        left join quarter_disclosure qd on qd.quarter = tq2.cur
+       group by tq2.ticker, tq2.cur, qd.disclosed_at`),
 
     // ── evidence/resolve.js ──────────────────────────────────────────────────
     db.execute(sql`
