@@ -72,3 +72,16 @@ failure handling, mode routing, and authorization. The existing release gate inc
 
 The review batch does not establish the current cost or complete the account-level audit. No
 production query statistics were collected by its local fixtures. Actual billing impact is pending.
+
+## Live indexed evidence query
+
+The single-symbol fallback for press-release evidence was filtering recent rows with scalar
+`= ANY(tickers)`, which prevents PostgreSQL from using the existing GIN array index.
+Use `tickers && ARRAY[ticker]::text[]` instead (parameterized by Drizzle). No index creation,
+new storage or changed evidence window. The preloaded batched context, fields, ordering, limit,
+source-quality gate and evidence classifier remain untouched. Read-only live parity across ten
+symbols (large caps, smaller names, a dotted share class and a missing ticker) returned identical
+ordered JSON. Three bounded live EXPLAIN ANALYZE comparisons used the existing GIN index and
+reduced buffer work; the fixture prevents the application query from drifting. Measurements are
+not monthly billing savings. A separate session-count rewrite failed parity and performance
+and is deliberately excluded.

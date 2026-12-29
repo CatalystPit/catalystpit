@@ -459,7 +459,9 @@ export async function pressReleaseEvidence(ticker, { now = Date.now(), ctx = nul
     select seq, source, coalesce(source_headline, headline) as headline, summary,
            published_at, canonical_url, original_url, content_hash
       from primary_events
-     where ${ticker} = any(tickers)
+     -- An indexed array overlap is equivalent to scalar membership for a non-null ticker.
+     -- Reuse idx_primary_events_tickers (GIN), rather than scanning unrelated recent releases.
+     where tickers && ARRAY[${ticker}]::text[]
        and published_at >= (now() - make_interval(days => ${maxDays}))
      order by published_at desc, seq desc
      limit 60`);
