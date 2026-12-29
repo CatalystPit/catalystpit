@@ -23,6 +23,8 @@
 // and what the endpoint answered, and never that a page was indexed.
 
 import { recentCatalystRows } from './catalyst-discovery.mjs';
+import { newsStories } from './news-discovery.mjs';
+import { storyPath } from '../research/filing-stories.mjs';
 
 /**
  * The shared endpoint. A submission here is forwarded to every participating engine (Bing, Yandex,
@@ -148,6 +150,11 @@ export function changedEventUrls(events, { now = Date.now(), days = 2 } = {}) {
     .sort((a,b)=>b.filedAt.localeCompare(a.filedAt)).map(e=>`https://${INDEXNOW_HOST}${e.path}`);
 }
 
+// Same original editorial eligibility and date window as the news sitemap.
+export function changedEditorialUrls({now=Date.now(),stories}={}){
+  return [...new Set(newsStories(now,stories).map(s=>`https://${INDEXNOW_HOST}${storyPath(s)}`))];
+}
+
 /** One line for the heartbeat: what was sent and what the endpoint said. Never claims indexing. */
 export function indexNowNote(r, { windowDays } = {}) {
   if (!r) return 'no result';
@@ -161,3 +168,4 @@ export function indexNowNote(r, { windowDays } = {}) {
   if (r.rejected) parts.push(`${r.rejected} foreign URL(s) dropped`);
   return parts.join(' · ');
 }
+
