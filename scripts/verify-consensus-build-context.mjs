@@ -139,9 +139,9 @@ sec('THE LOADER');
     ['consensus.insider', 'consensus.congress', 'consensus.catalyst', 'consensus.institution',
       'resolve.insider', 'resolve.congress', 'resolve.catalyst', 'resolve.form144',
       'resolve.sched13d', 'resolve.press', 'resolve.breadth',
-      'price.candles', 'price.quality', 'price.breaks'].every((f) => c.has(f)));
+      'price.reaction-closes', 'price.market-bars', 'price.quality', 'price.breaks'].every((f) => c.has(f)));
   check('a covered ticker with no rows reads as empty, not missing',
-    c.rows('price.candles', 'AAA')?.length === 0);
+    c.rows('price.reaction-closes', 'AAA')?.length === 0 && c.rows('price.market-bars', 'AAA')?.length === 0 && c.rows('price.candles', 'AAA') === null);
 }
 {
   const db = { execute: async () => { throw new Error('nope'); } };
