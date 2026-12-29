@@ -76,7 +76,7 @@ export async function GET(request) {
     // protocol warns about and tells an engine nothing.
     let indexnow = null;
     try {
-      const [{ submitUrls, changedTickerUrls, changedEventUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified, indexableSymbols }, { recentEventDossiers }] =
+      const [{ submitUrls, changedTickerUrls, changedEventUrls, changedEditorialUrls, indexNowNote, DAILY_SUBMISSION_CAP }, { tickerLastModified, indexableSymbols }, { recentEventDossiers }] =
         await Promise.all([
           import('../../../../lib/seo/indexnow.mjs'),
           import('../../../../lib/ticker-resolve.server.mjs'),
@@ -88,7 +88,7 @@ export async function GET(request) {
       ]);
       // Fresh original disclosures share the existing submission budget; a catalog outage must not suppress ticker submissions.
       const events = await recentEventDossiers().catch(e=>{ console.error('[indexnow] event catalog unavailable',e?.message); return []; });
-      const urls = [...changedEventUrls(events,{days:WINDOW_DAYS}), ...changedTickerUrls(lastModified, { days: WINDOW_DAYS, eligibleSymbols })];
+      const urls = [...changedEditorialUrls(), ...changedEventUrls(events,{days:WINDOW_DAYS}), ...changedTickerUrls(lastModified, { days: WINDOW_DAYS, eligibleSymbols })];
       const r = await submitUrls(urls, { cap: DAILY_SUBMISSION_CAP });
       const note = indexNowNote(r, { windowDays: WINDOW_DAYS });
       console.log(`[indexnow] ${note}`);
@@ -109,3 +109,4 @@ export async function GET(request) {
     return Response.json({ ok: false, error: e.message }, { status: 500 });
   }
 }
+

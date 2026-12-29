@@ -1,4 +1,5 @@
 import { pathKind, monitoringQueries, parseCsv, stratifiedSample } from './search-observatory.mjs';
+import { isSiteCitation } from './citation-domain.mjs';
 const PLATFORMS=['chatgpt','gemini','claude','grok','perplexity','copilot'];
 const ownUrl=(raw,origin)=>{
   try{const u=new URL(raw);return u.origin===origin&&!u.hash&&!u.search&&!u.username&&!u.password?u.href:null;}catch{return null;}
@@ -69,7 +70,22 @@ export function aiCoveragePanel(followup,{demandCount=6,universeCount=12}={}){
   }))));
   return {all,platforms:PLATFORMS,panel,scope:'Frozen manual non-brand panel; measure actual citations only. Expected ticker URL is a research target, not an expected citation.'};
 }
+// A frozen plan is separate from observations; previously observed outcomes never carry
+// forward into a new period. Ad hoc prompt cohorts must also be explicitly registered.
+export function validateAiPlan(plan,origin){
+  if(!Array.isArray(plan))throw Error('AI plan must be an array');
+  const keys=new Set();
+  return plan.map(p=>{
+    if(!PLATFORMS.includes(p.platform)||typeof p.query!=='string'||!p.query.trim()||p.query!==p.query.trim())throw Error('Invalid AI plan prompt');
+    const key=p.platform+'\n'+p.query;
+    if(keys.has(key))throw Error('Duplicate AI plan prompt');
+    keys.add(key);
+    for(const target of [p.expectedTickerUrl,p.expectedFeatureUrl])if(target!=null&&!ownUrl(target,origin))throw Error('Invalid AI plan target');
+    return {...p,outcome:'not-tested',observedAt:null,citedUrls:[]};
+  });
+}
 export function recordAiPanel(panel,csv,origin){
+  panel=validateAiPlan(panel,origin);
   const known=new Map(panel.map(p=>[p.platform+'\n'+p.query,p])),seen=new Set();
   for(const row of parseCsv(csv)){
     const key=row.platform+'\n'+row.query;
@@ -78,7 +94,7 @@ export function recordAiPanel(panel,csv,origin){
     seen.add(key);
     const urls=(row.citedurls??'').split(';').filter(Boolean).map(s=>new URL(s));
     if(urls.some(u=>!['https:','http:'].includes(u.protocol)||u.username||u.password))throw Error('Invalid source URL');
-    const citedHere=urls.some(u=>u.origin===origin);
+    const citedHere=urls.some(u=>isSiteCitation(u,origin));
     if((row.outcome==='cited')!==citedHere)throw Error('Outcome contradicts observed source links');
     known.set(key,{...known.get(key),outcome:row.outcome,observedAt:new Date(row.observedat).toISOString(),citedUrls:urls.map(u=>u.href)});
   }
@@ -88,3 +104,4 @@ export function recordAiPanel(panel,csv,origin){
     return {platform,planned:rows.length,tested,cited,citationRateAmongTested:tested?cited/tested:null};
   })};
 }
+

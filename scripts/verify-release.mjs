@@ -225,6 +225,8 @@ const CHECKS = [
     label: 'All named stock/ADR profiles, canonical coverage, unsupported symbol guard', script: 'verify-equity-eligibility.mjs', pure: true },
   { group: 5, kind: 'live', fast: true, name: 'equity-eligibility-live',
     label: 'Whole actual equity inventory, eligibility parity and bounded real page bundles (read-only)', script: 'verify-equity-eligibility-live.mjs', server: true },
+  { group: 5, kind: 'fixture', fast: true, name: 'discovery-reconciliation',
+    label: 'Editorial discovery, citation identity and full ticker reconciliation', script: 'verify-discovery-reconciliation.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-followup',
     label: 'All-ticker acquisition queue, measured AI panel and public sharing campaigns', script: 'verify-growth-followup.mjs', pure: true },
   { group: 5, kind: 'fixture', fast: true, name: 'growth-ops',
@@ -410,3 +412,4 @@ if (failed.length) {
   console.log();
 }
 process.exit(failed.length ? 1 : 0);
+
