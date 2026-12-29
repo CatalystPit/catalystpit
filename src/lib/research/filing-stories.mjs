@@ -45,6 +45,7 @@ const exactUsd=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'
 export const FILING_STORIES = [
   {
     news:true, slug:'ionis-astrazeneca-agreement-december-2026',
+    seoTitle: "Ionis–AstraZeneca: $374M scheduled, $625M milestones",
     title:'Ionis and AstraZeneca: $374 million scheduled payments and conditional milestones',
     shortTitle:'Ionis–AstraZeneca agreement terms',
     description:'Ionis December 23 Form 8-K distinguishes scheduled payments, approval and sales milestones.',
@@ -69,6 +70,7 @@ export const FILING_STORIES = [
   {
     news:true,
     slug:'esoa-insider-purchases-december-2026',
+    seoTitle: "ESOA insider buying: director bought 100,000 shares",
     title:'Energy Services of America insider purchases: one director accounted for 86% of shares',
     description:'Three ESOA Form 4s report 115,775 purchased shares over December 18 and 21, 2026. Compare ownership balances and the estimated $994,392 purchase value.',
     published:'2026-12-24',
@@ -103,6 +105,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'united-bancorp-repeat-insider-purchases-december-2026',
+    seoTitle: "United Bancorp: seven insiders’ December stock buys",
     title: 'United Bancorp: seven insiders repeated same-day stock purchases in December',
     description: 'UBCP Form 4s show the same seven buyers on May 27 and December 21, 2026. Compare transaction dates, reported prices and direct ownership.',
     published: '2026-12-24',
@@ -147,6 +150,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'matinas-pipe-financing-december-2026',
+    seoTitle: "Matinas BioPharma $5.5M PIPE financing terms",
     title: 'Matinas BioPharma $5.5 million financing: common shares, preferred shares and closing conditions',
     description: 'MTNB proposed $5.5M financing on Dec 23, 2026: two closings, conversion shares and anti-dilution terms.',
     published: '2026-12-23',
@@ -184,6 +188,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'hb-fuller-ams-acquisition-financing-december-2026',
+    seoTitle: "H.B. Fuller: £659M AMS acquisition and debt filing",
     title: 'H.B. Fuller closes £659 million AMS acquisition: what the debt filing says',
     description: 'FUL completed its AMS purchase on December 22, 2026. Separate the £659 million acquisition price, $600 million incremental loan and management’s synergy target.',
     published: '2026-12-23',
@@ -222,6 +227,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'aar-mro-acquisition-financing-december-2026',
+    seoTitle: "AAR’s 65% MRO Holdings purchase: financing and dilution",
     title: 'AAR closes 65% MRO Holdings purchase: cash, preferred shares and dilution',
     description: 'AAR’s December 22 Form 8-K separates $2.33 billion estimated cash, $780.8 million of convertible preferred shares and remaining ownership options.',
     published: '2026-12-23',
@@ -257,6 +263,7 @@ export const FILING_STORIES = [
   },
   {
     slug: 'short-interest-vs-short-sale-volume',
+    seoTitle: "Short interest vs. short-sale volume explained",
     title: 'Short interest vs. short-sale volume: how to read the difference',
     description: 'Learn why daily short-sale volume is not short interest, how reporting dates differ, and what to check before interpreting a crowded short trade.',
     published: '2026-12-23',
@@ -292,6 +299,7 @@ export const FILING_STORIES = [
   },
   {
     slug: 'form-4-vs-13f-vs-congress-stock-trades',
+    seoTitle: "Form 4 vs. 13F vs. congressional trade reporting",
     title: 'Form 4 vs. Form 13F vs. congressional stock trades: reporting delays explained',
     description: 'Compare insider trades, congressional STOCK Act reports and institutional holdings: filing deadlines, dates, available amounts and the limits of cross-source comparisons.',
     published,
@@ -333,6 +341,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'borr-insider-buying-december-2026',
+    seoTitle: "Borr Drilling: two 500,000-share insider purchases",
     title: 'Borr Drilling insider buying: two 500,000-share purchases',
     description: 'Two disclosed Drew Holdings purchases of BORR totaled $4.59 million. Compare the SEC Form 4 ownership balances with the issuer’s precise transaction prices.',
     published,
@@ -361,6 +370,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'strategy-mstr-stock-sale-proceeds-december-2026',
+    seoTitle: "Strategy (MSTR): $629.5M stock-sale proceeds",
     title: 'Strategy (MSTR): where $629.5 million in stock-sale proceeds went',
     description: 'Strategy’s December 21 Form 8-K breaks down $629.5 million in common-stock sale proceeds: STRC repurchases, bitcoin purchases and cash.',
     published,
@@ -389,6 +399,7 @@ export const FILING_STORIES = [
   {
     news: true,
     slug: 'capital-one-cars-com-acquisition-december-2026',
+    seoTitle: "Capital One’s proposed Cars.com deal: $17 per share",
     title: 'Capital One’s proposed Cars.com acquisition: $17 per share explained',
     description: 'Read the December 2026 merger filings for the $993 million proposed Cars.com acquisition, tender offer structure, closing conditions and timing.',
     published,
@@ -437,4 +448,5 @@ export function storyArticleSchema(story, canonical, siteName) {
     citation: story.sources.map(([, url]) => url),
   };
 }
+
 
