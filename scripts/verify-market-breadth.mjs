@@ -17,6 +17,8 @@
 // 200-day average. Counting it "below SMA200" is how a breadth reading drifts bearish for no reason, so
 // each metric's eligible population is asserted separately.
 import { neon } from '@neondatabase/serverless';
+import { lastCompletedSession, isTradingDay } from '../src/lib/market/market-session.mjs';
+import { pickSessionDates } from '../src/lib/market/session-quorum.mjs';
 import {
   ratio, extremeSplit, freshness, buildBreadthPayload,
   WEEKS_52_DAYS, SMA_SHORT, SMA_LONG, UNIVERSE_ASSET_TYPE, UNIVERSE_EXCHANGES,
@@ -189,9 +191,14 @@ L('⚠️ the snapshot is pinned to ONE market session');
   // folded into a card headed with a single session date. 192 of 5,336 were in that state. It moved the
   // totals little (they split 70 up / 71 down / 49 flat); it was wrong regardless, because a snapshot
   // that mixes sessions cannot be checked against anything.
-  const [s] = await sql`
-    WITH x AS (SELECT DISTINCT date FROM ticker_daily_candles WHERE source = ANY(ARRAY['tiingo_split_adj']) ORDER BY date DESC LIMIT 2)
-    SELECT max(date)::text AS s1, min(date)::text AS s2 FROM x`;
+  const completed = lastCompletedSession();
+  const counts = await sql`
+    SELECT date::text AS date, count(*)::int AS n FROM ticker_daily_candles
+     WHERE source = ANY(ARRAY['tiingo_split_adj']) AND close > 0
+       AND date <= ${completed}::date AND date >= ${completed}::date - 45
+     GROUP BY date ORDER BY date DESC LIMIT 45`;
+  const [s1, s2] = pickSessionDates(counts.filter(r => isTradingDay(r.date)), 2, { requireQuorum: true });
+  const s = { s1, s2 };
   ok('the snapshot names the market latest session', payload.asOfSession === s.s1,
     `${payload.asOfSession} vs ${s.s1}`);
   ok('⚠️ ...and the session it compares against', payload.priorSession === s.s2,

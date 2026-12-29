@@ -91,8 +91,9 @@ assert.deepEqual(applyCorporateActionsToSymbolList([{ticker:'OMH',name:'Old'}]),
 assert.deepEqual(missingReviewedSuccessors('2026-12-07',new Set()),[]);
 assert.deepEqual(missingReviewedSuccessors('2026-12-24',new Set(['AOMC']), [], new Set(['OMH','OMEX'])),['OMSW']);
 assert.deepEqual(missingReviewedSuccessors('2026-12-24',new Set(), [], new Set(['AAA'])),[]);
-assert.deepEqual(missingReviewedSuccessors('2026-12-24',new Set(['AOMC','OMSW'])),[]);
-assert.deepEqual(missingReviewedSuccessors('2027-04-01',new Set(['AOMC'])),['OMSW']);
+assert.deepEqual(missingReviewedSuccessors('2026-12-24',new Set(['AOMC','OMSW'])),['ENGY']);
+assert.deepEqual(missingReviewedSuccessors('2027-04-01',new Set(['AOMC'])),['OMSW','ENGY']);
+assert.deepEqual(missingReviewedSuccessors('2026-12-24',new Set(['AOMC','OMSW','ENGY'])),[]);
 assert.equal(summariseStaleness([], {missingSuccessors:['OMSW']}).ok,false);
 assert.match(summariseStaleness([], {missingSuccessors:['OMSW']}).note,/OMSW/);
 assert.equal(summariseStaleness([{ticker:'LIVE',eligible:true,liquid:true,staleness:'suspended'}],{missingSuccessors:[]}).ok,false);

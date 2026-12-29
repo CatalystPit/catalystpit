@@ -175,6 +175,27 @@ export const CORPORATE_ACTIONS = [
     ],
     note: 'Nasdaq replaced OMH with OMSW; preserve the historical ticker and its original evidence.',
   },
+  // Same common stock and CIK, new exchange symbol. Never copy predecessor candles to ENGY.
+  {
+    ticker: 'ENGY', action: 'renamed', effectiveDate: '2026-12-22',
+    name: 'Expion Energy, Inc.', formerTicker: 'XPON', assetType: 'Stock',
+    evidence: [
+      'https://www.sec.gov/Archives/edgar/data/1894954/000190359626000463/xpon_8k.htm',
+      'https://investors.expion360.com/node/8557/pdf',
+      'https://www.nasdaqtrader.com/Trader.aspx?from=05%2F21%2F2024&id=nasdaq-security-status-updates&page=331',
+    ],
+    note: 'Common stock began trading under ENGY on December 22, 2026; CIK and CUSIP unchanged. Seed only its own licensed history.',
+  },
+  {
+    ticker: 'XPON', action: 'retired', effectiveDate: '2026-12-22',
+    successorTicker: 'ENGY', retire: true,
+    evidence: [
+      'https://www.sec.gov/Archives/edgar/data/1894954/000190359626000463/xpon_8k.htm',
+      'https://investors.expion360.com/node/8557/pdf',
+      'https://www.nasdaqtrader.com/Trader.aspx?from=05%2F21%2F2024&id=nasdaq-security-status-updates&page=331',
+    ],
+    note: 'Replaced by ENGY on December 22, 2026. Preserve all XPON history; ENGY remains a missing-successor alarm until licensed data arrives.',
+  },
 ];
 
 /**
