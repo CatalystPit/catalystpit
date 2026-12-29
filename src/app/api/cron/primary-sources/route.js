@@ -2,6 +2,7 @@ import { runPrimarySources, runEnrichment, parkExhausted, adoptClusterWording, a
 import { refreshDiscovery } from '../../../../lib/seo/event-freshness.server.mjs';
 import { recordJobRun } from '../../../../lib/job-heartbeat';
 import { fetchHalts, kvSetHalts, haltKey, mergeDetected } from '../../../../lib/halts.mjs';
+import { runPrimaryMaintenance } from '../../../../lib/wire-maintenance-policy.mjs';
 
 export const runtime = 'nodejs';
 export const maxDuration = 120;
@@ -92,6 +93,7 @@ export async function GET(request) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   try {
+    const startedAt = Date.now();
     const params = new URL(request.url).searchParams;
     const only = params.get('only');
     // ?once=1 runs a single pass — used by verification scripts so they do not sit for a minute.
@@ -111,9 +113,10 @@ export async function GET(request) {
         if (r.unavailable) enrich.unavailable = r.unavailable;
       },
     });
-    const parked = await parkExhausted();
-    const adopted = await adoptClusterWording();
-    const floored = await applyTrustedFloor();
+    const maintenance = await runPrimaryMaintenance({ sweep: res, enrichment: enrich, startedAt }, {
+      parkExhausted, adoptClusterWording, applyTrustedFloor,
+    });
+    const { parked, adopted, floored } = maintenance;
     refreshDiscovery({tickers:[...changed]});
 
     // ⚠️ HALTS RIDE THIS CRON BECAUSE THERE IS NO ROOM FOR THEIR OWN — see sweepHalts() for why this
@@ -121,13 +124,13 @@ export async function GET(request) {
     // heartbeat. It runs AFTER the wire has committed its rows, so it can never take the wire with it.
     const halts = await sweepHalts();
 
-    console.log(`[primary-sources] ${JSON.stringify({ written: res.written, folded: res.folded, sweeps: res.sweeps, enrich, halts, ms: res.ms })}`);
+    console.log(`[primary-sources] ${JSON.stringify({ written: res.written, folded: res.folded, sweeps: res.sweeps, enrich, maintenance, halts, ms: res.ms })}`);
     // ⚠️ written: 0 IS A HEALTHY RUN AND MUST STILL TICK THE CLOCK. This is the Pit Wire: most
     // minutes there is genuinely nothing new to write, and a heartbeat that only fired on a non-empty
     // run would read as an outage every quiet hour — the exact confusion between "no events" and "not
     // asking" that this whole mechanism exists to remove.
     await beat(true, res.written, `written ${res.written} · folded ${res.folded} · ${res.ms}ms`);
-    return Response.json({ ok: true, ...res, enrich, parked, adopted, floored, halts }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return Response.json({ ok: true, ...res, enrich, parked, adopted, floored, maintenance, halts }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (e) {
     console.error('[primary-sources]', e);
     await beat(false, 0, 'sweep threw');
@@ -139,3 +142,4 @@ export async function GET(request) {
     return Response.json({ error: String(e?.message || e).slice(0, 200), halts }, { status: 500 });
   }
 }
+

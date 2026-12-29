@@ -22,6 +22,18 @@ existing policies. A failed background history attempt may wait until its next s
 or a real user request, rather than being retried every rotation; this is an intentional tradeoff
 for optional prewarming, not a change to the user-facing data freshness policy.
 
+The one-minute primary-source worker and one-minute backlog worker both unconditionally repeat
+`parkExhausted`, `adoptClusterWording`, and `applyTrustedFloor`. Keep every backlog pass and every
+fresh pass that writes, folds, projects, or enriches an event. On quiet fresh sweeps, retain a
+five-minute recovery pass as a safeguard against a backlog outage. Unknown counts run the existing
+maintenance, not skip it. The maximum avoided duplicate workload on an entirely quiet day is 3,456
+database statements; actual savings depend on event volume. Both one-minute schedules remain.
+
+Remove the recurring options-enrichment schedule only: that route explicitly returns disabled,
+never queries the database, and prices nothing (no approved licensed options vendor). Retain the
+route itself. This removes 336 no-op scheduled requests per week without any feature or data loss;
+it is a Vercel workload reduction, not a Neon billing claim.
+
 For the current schedules, the deterministic test models 202 rotating job invocations each week:
 
 | Work | Before | After |
