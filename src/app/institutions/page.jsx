@@ -3,8 +3,8 @@ import { pageMeta } from '../../lib/seo';
 import { readInstitutionsRoom, readInstitutionsDirectoryRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
-  title: { absolute: "13F Filings · Institutional Holdings and Quarterly Changes · CatalystPit" },
-  description: "What the biggest funds and managers hold, from quarterly SEC 13F filings, with holdings and quarter-over-quarter activity.",
+  title: { absolute: "Free SEC Form 13F Tracker · Institutional Holdings · CatalystPit" },
+  description: "Research institutional and hedge fund holdings from SEC Form 13F. Browse available managers, reported quarter-end positions and quarterly holding changes.",
   path: "/institutions",
 });
 
