@@ -526,9 +526,9 @@ export default function InstitutionsClient({ initialLatest = null, initialActivi
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
             <Dot /><span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: C.muted, letterSpacing: '1px' }}>FORM 13F-HR · SEC EDGAR</span>
           </div>
-          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 600, color: C.ink, margin: '0 0 4px', letterSpacing: '-0.5px' }}>Institutional holdings and SEC 13F filings</h1>
+          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 32, fontWeight: 600, color: C.ink, margin: '0 0 4px', letterSpacing: '-0.5px' }}>Free institutional holdings and SEC 13F tracker</h1>
           <p style={{ fontSize: 13, color: C.muted, margin: '0 0 14px', fontWeight: 300 }}>
-            What the big managers hold, from quarterly 13F filings, covering every SEC 13F filer, auto-discovered. Positions are reported up to 45 days after quarter-end; as-of dates shown per fund. <a href="/research/research-platforms#institutional" style={{color:C.green}}>Compare 13F research tools</a>.
+            Explore available institutional and hedge fund holdings from quarterly SEC Form 13F filings, search managers and compare reported positions. Filings are generally due 45 days after quarter-end; as-of dates are shown per fund. These are reported holdings, not live trades. <a href="/research/research-platforms#institutional" style={{color:C.green}}>Compare 13F research tools</a>.
           </p>
           <EntitySearch
             endpoint="/api/institutions?ac="
