@@ -1,4 +1,5 @@
 import { pageMeta } from '../lib/seo';
+import { RESEARCH_TITLE, RESEARCH_DESCRIPTION } from '../lib/seo/research-positioning.mjs';
 import { buildHomeModel } from '../lib/home-model.mjs';
 import { readPitSnapshot, readConsensusTop, readHomeFilings } from '../lib/home-server.mjs';
 import HomeClient from './HomeClient';
@@ -7,8 +8,8 @@ import { FILING_STORIES, storyPath } from '../lib/research/filing-stories.mjs';
 // Server wrapper: a 'use client' file cannot export metadata, so the page's own title,
 // description and canonical live here and the interactive component sits alongside.
 export const metadata = pageMeta({
-  title: { absolute: "CatalystPit · Insider Trades, Congress Trades & Market Catalysts" },
-  description: "Track insider buying, Congressional stock trades, institutional 13F activity and SEC filings as they happen. Every catalyst, before the bell.",
+  title: { absolute: RESEARCH_TITLE },
+  description: RESEARCH_DESCRIPTION,
   path: "/",
 });
 

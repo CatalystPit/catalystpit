@@ -1,5 +1,6 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import { SITE_URL, SITE_NAME } from '../lib/seo';
+import { RESEARCH_TITLE, RESEARCH_DESCRIPTION } from '../lib/seo/research-positioning.mjs';
 import XTapeDock from '../components/XTapeDock';
 import WatchlistDock from '../components/WatchlistDock';
 import { Analytics } from '@vercel/analytics/next';
@@ -18,16 +19,16 @@ import { shellPrePaintScript } from '../lib/dock-shell.mjs';
 export const metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
-    default: 'CatalystPit · Live Market Intelligence',
+    default: RESEARCH_TITLE,
     // Pages set a bare title and get the brand appended; a page may opt out with `absolute`.
     template: '%s · CatalystPit',
   },
-  description: 'Every catalyst. Before the bell. Insider trades, Congress trades, 13F institutional activity, SEC filings and real-time market news in one place.',
+  description: RESEARCH_DESCRIPTION,
   applicationName: SITE_NAME,
   alternates: { canonical: '/' },
   openGraph: {
-    title: 'CatalystPit · Live Market Intelligence',
-    description: 'Every catalyst. Before the bell.',
+    title: RESEARCH_TITLE,
+    description: RESEARCH_DESCRIPTION,
     url: SITE_URL,
     siteName: SITE_NAME,
     type: 'website',
@@ -35,8 +36,8 @@ export const metadata = {
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'CatalystPit · Live Market Intelligence',
-    description: 'Every catalyst. Before the bell.',
+    title: RESEARCH_TITLE,
+    description: RESEARCH_DESCRIPTION,
     creator: '@CatalystPit',
     site: '@CatalystPit',
   },
@@ -89,7 +90,7 @@ const ORG_LD = {
   url: SITE_URL,
   logo: `${SITE_URL}/icon`,
   publishingPrinciples: `${SITE_URL}/research/editorial-standards`,
-  description: 'Market intelligence covering insider trades, Congressional trading, institutional 13F activity, SEC filings and market news.',
+  description: RESEARCH_DESCRIPTION,
 };
 
 // SearchAction points at the screener's existing ticker filter — a real, working endpoint on this
