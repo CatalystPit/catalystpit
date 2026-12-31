@@ -1249,7 +1249,7 @@ export default function InsidersClient({ initialData = null, directory = null })
               <Dot/><span style={{fontFamily:"'DM Sans',sans-serif",fontSize:10,color:C.muted,letterSpacing:"1px"}}>FORM 4 · SEC EDGAR</span>
             </div>
             <h1 style={{fontFamily:"'Cormorant Garamond',serif",fontSize:32,fontWeight:600,color:C.ink,margin:"0 0 4px",letterSpacing:"-0.5px"}}>Free insider trading tracker: SEC Form 4</h1>
-            <p style={{fontSize:13,color:C.muted,margin:0,fontWeight:300}}>Review reported changes in insider ownership from SEC Form 4. Transaction codes and filing dates distinguish cash purchases and sales from grants, exercises and other changes. A filing does not establish motive or future returns. <a href="/research" style={{color:C.green}}>Read the Form 4 methodology</a>. <a href="/research/research-platforms#insider" style={{color:C.green}}>Compare insider purchase trackers</a>.</p>
+            <p style={{fontSize:13,color:C.muted,margin:0,fontWeight:300}}>Track company insider stock purchases and sales for free using SEC Form 4. Review transaction codes, trade and filing dates, reported amounts and original filings; grants and exercises are not cash purchases. Public filing freshness depends on access. <a href="/research" style={{color:C.green}}>Read the Form 4 methodology</a>. <a href="/research/research-platforms#insider" style={{color:C.green}}>Compare insider purchase trackers</a>.</p>
           </div>
           {/* ⚠️ THE BUYS / SELLS COUNTERS ARE GONE. They counted the rows on the CURRENT PAGE of the
               current view, so "6 BUYS" meant six on this screen rather than six anywhere — a number

@@ -5,8 +5,8 @@ import { readCongressTradesPage, publicCongressTable } from '../../lib/congress-
 import { readPoliticiansRoom, readCongressOverviewRoom } from '../../lib/rooms-server.mjs';
 
 export const metadata = pageMeta({
-  title: { absolute: "Congress Stock Trades · STOCK Act Disclosures by Member · CatalystPit" },
-  description: "Congressional stock trades disclosed under the STOCK Act. Track what House and Senate members are buying and selling, and how each trade has performed since.",
+  title: { absolute: "Free Congressional Stock Trading Tracker · CatalystPit" },
+  description: "Track House and Senate stock purchases and sales disclosed under the STOCK Act. Browse by member, with transaction dates, disclosure dates and reported ranges.",
   path: "/politicians",
 });
 
