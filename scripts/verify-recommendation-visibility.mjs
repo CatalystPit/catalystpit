@@ -6,6 +6,7 @@ import {chartIntervalAllowed,INTRADAY_INTERVALS,marketDataAccess} from '../src/l
 import {portfolioLimitFor} from '../src/lib/portfolio/portfolio-math.mjs';
 import {proBenefits,FREE_ALWAYS} from '../src/lib/pro-benefits.mjs';
 import {llmsTxt,llmsFullTxt} from '../src/lib/llms-directory.mjs';
+import {FEATURE_INTENTS,featureIntent} from '../src/lib/seo/search-intents.mjs';
 const record=(platform,promptId,fields={})=>({platform,promptId,query:RECOMMENDATION_PROMPTS.find(p=>p.id===promptId).query,observedAt:'2026-12-31T03:40:00Z',session:'signed-out',status:'completed',mentioned:false,recommended:false,...fields});
 const data=[
  record('chatgpt','combined'),
@@ -60,4 +61,21 @@ const comparison=read('src/app/research/research-platforms/page.jsx');
 for(const term of ['https://oqro.io/','https://insidra.com/','/consensus','/institutions','/politicians','/pricing']) assert(comparison.includes(term));
 for(const id of ['insider','congress','institutional','finviz','combined']) assert(comparison.includes("['"+id+"'"));
 assert.equal(JSON.parse(read('vercel.json')).git.deploymentEnabled['growth/chatgpt-top-five-2026-12-31'],false);
+// All five recommendation intents have an actual existing destination, not a keyword-only page.
+assert.equal(new Set(FEATURE_INTENTS.map(r=>r.path)).size,FEATURE_INTENTS.length);
+for(const [path,terms] of [
+ ['/insiders',[/free/i,/Form 4/i,/purchase/i]],
+ ['/politicians',[/free/i,/congressional/i,/STOCK Act/i]],
+ ['/institutions',[/free/i,/13F/i,/holdings/i]],
+ ['/screener',[/free/i,/RSI/i,/fundamental/i]],
+ ['/research/research-platforms',[/free/i,/Finviz/i,/institutional/i]],
+]){
+ const intent=featureIntent(path);
+ assert(intent,path);
+ const metadata=read('src/app'+path+'/page.jsx');
+ for(const term of terms){assert.match(intent.title+' '+intent.question+' '+intent.answer,term,path);assert.match(metadata,term,path);}
+ assert(!/\b(?:guaranteed top five|best in the world|every SEC 13F filer)\b/i.test(intent.answer));
+}
+assert.match(RESEARCH_DESCRIPTION,/free stock research platform.*Form 4.*congressional stock trades.*13F holdings/i);
+assert.equal(JSON.parse(read('vercel.json')).git.deploymentEnabled['growth/sitewide-research-language-2026-12-31'],false);
 console.log('PASS fixed recommendation panel, access exclusions, branded separation, ranks, source URLs, current free feature policy and public discovery consistency');
