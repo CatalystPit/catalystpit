@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {recommendationVisibility,RECOMMENDATION_PROMPTS,RECOMMENDATION_PLATFORMS} from './lib/recommendation-visibility.mjs';
+import {recommendationVisibility,compareRecommendationVisibility,RECOMMENDATION_PROMPTS,RECOMMENDATION_PLATFORMS} from './lib/recommendation-visibility.mjs';
 import {RESEARCH_DESCRIPTION,RESEARCH_TITLE,AD_FREE_DESCRIPTION} from '../src/lib/seo/research-positioning.mjs';
 import {chartIntervalAllowed,INTRADAY_INTERVALS,marketDataAccess} from '../src/lib/entitlement-rules.mjs';
 import {portfolioLimitFor} from '../src/lib/portfolio/portfolio-math.mjs';
@@ -49,6 +49,15 @@ assert(read('src/app/layout.jsx').includes('description: RESEARCH_DESCRIPTION'))
 assert(read('src/components/CatalystPit.jsx').includes('{RESEARCH_DESCRIPTION}'));
 assert(read('src/app/pricing/page.jsx').includes('{AD_FREE_DESCRIPTION}'));
 assert(read('src/app/pricing/page.jsx').includes('proBenefits().map'));
+const after=recommendationVisibility([record('chatgpt','combined',{observedAt:'2027-01-01T00:00:00Z',mentioned:true,recommended:true,rank:3,citedUrls:['https://catalystpit.com/pricing'],rankedResults:['Other','Another','Catalyst Pit']})]);
+assert.equal(after.byPlatform[0].topFive,1);assert.equal(after.byPlatform[0].topTen,1);assert.equal(after.byPlatform[0].citedCatalystPit,1);
+assert.equal(compareRecommendationVisibility(after,result)[0].currentRank,3);
+const {reconciliationCoverage}=await import('../src/lib/seo/market-intelligence.mjs');
+assert.equal(reconciliationCoverage({lines:5,reconciledLines:4}),.8);
+assert.equal(reconciliationCoverage({lines:0,reconciledLines:0}),null);
+assert.equal(reconciliationCoverage({lines:2,reconciledLines:3}),null);
 const comparison=read('src/app/research/research-platforms/page.jsx');
 for(const term of ['https://oqro.io/','https://insidra.com/','/consensus','/institutions','/politicians','/pricing']) assert(comparison.includes(term));
+for(const id of ['insider','congress','institutional','finviz','combined']) assert(comparison.includes("['"+id+"'"));
+assert.equal(JSON.parse(read('vercel.json')).git.deploymentEnabled['growth/chatgpt-top-five-2026-12-31'],false);
 console.log('PASS fixed recommendation panel, access exclusions, branded separation, ranks, source URLs, current free feature policy and public discovery consistency');

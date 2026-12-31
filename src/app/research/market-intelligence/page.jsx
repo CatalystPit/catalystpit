@@ -1,5 +1,6 @@
 import { pageMeta,canonical,SITE_NAME } from '../../../lib/seo';
 import { readMarketIntelligence,readPublicInsiderActivity,readCongressPurchaseRanks } from '../../../lib/seo/market-intelligence.server.mjs';
+import {reconciliationCoverage} from '../../../lib/seo/market-intelligence.mjs';
 import ResearchShare from '../ResearchShare';
 import { PURCHASE_WIDGET,purchaseWidgetEmbed,weeklyPurchaseWidget } from '../../../lib/seo/weekly-purchase-widget.mjs';
 import { weeklyReportPath } from '../../../lib/seo/acquisition-nine.mjs';
@@ -10,6 +11,7 @@ const description='Original Catalyst Pit analysis of verified material SEC filin
 export const metadata=pageMeta({title,description,path:'/research/market-intelligence'});
 const number=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('en-US'):'Unavailable';
 const money=n=>typeof n==='number'&&Number.isFinite(n)?new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',notation:'compact',maximumFractionDigits:2}).format(n):'Unavailable';
+const pct=v=>v==null?'Unavailable':new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:1}).format(v);
 const range=s=>s.from+' to '+s.to+' (UTC)';
 const cell={padding:'7px 10px',borderBottom:'1px solid var(--cp-border)',textAlign:'left'};
 const table={width:'100%',borderCollapse:'collapse',fontSize:14};
@@ -26,7 +28,7 @@ function Activity({activity}){
     {[[activity.topBuys,'Largest reconciled purchases'],[activity.topSells,'Largest reconciled sales']].map(([rows,heading])=><div key={heading}>
       <h3>{heading}</h3>{rows.length?<ol>{rows.map((r,i)=><li key={r.ticker+'-'+i}><a style={link} href={'/ticker/'+encodeURIComponent(r.ticker)}>{r.ticker}</a> — {r.executive||'Reporting owner'}{r.role?' ('+r.role+')':''}: {money(r.value)} across {number(r.lines)} records, latest filing {r.filed||'date unavailable'}{r.filingUrl&&<> · <a style={link} href={r.filingUrl}>SEC filing</a></>}</li>)}</ol>:<p>No reconciled ranking is available for this side.</p>}
     </div>)}
-    <h3>Recent public filing-day activity</h3>
+    <h3>Price reconciliation coverage</h3><p>On {activity.day}, <strong>{pct(reconciliationCoverage(activity.buys))} of visible purchase records</strong> and <strong>{pct(reconciliationCoverage(activity.sells))} of visible sale records</strong> had reconciled prices ({number(activity.buys.reconciledLines)} of {number(activity.buys.lines)} purchases; {number(activity.sells.reconciledLines)} of {number(activity.sells.lines)} sales). This is record-count coverage, not dollar coverage or a trading signal. Missing prices are excluded, not assumed zero. A zero-record side has no coverage percentage.</p><h3>Recent public filing-day activity</h3>
     <div style={{overflowX:'auto'}}><table style={table}><thead><tr><th style={cell}>Filing date</th><th style={cell}>Purchase records</th><th style={cell}>Sale records</th></tr></thead><tbody>{activity.days.map(d=><tr key={d.day}><td style={cell}>{d.day}</td><td style={cell}>{number(d.buys)}</td><td style={cell}>{number(d.sells)}</td></tr>)}</tbody></table></div>
     <p><a style={link} href="/insiders">Full insider tracker</a> · <a style={link} href="/insiders/ceo-cfo-buying">CEO and CFO buying</a> · <a style={link} href="/insiders/cluster-buys">Cluster buying</a></p>
   </section>;

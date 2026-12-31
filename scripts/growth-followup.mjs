@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {inventory,indexCoverageReport,searchOpportunities,parseRobots,robotsAllowed,linkCoverage} from './lib/search-observatory.mjs';
 import {growthFollowup,aiCoveragePanel,recordAiPanel,validateAiPlan} from './lib/growth-followup.mjs';
 import {candidateInventory,demandFamily} from './lib/search-demand.mjs';
-import {recommendationVisibility} from './lib/recommendation-visibility.mjs';
+import {recommendationVisibility,compareRecommendationVisibility} from './lib/recommendation-visibility.mjs';
 import {featureAiPlan,masterGrowthReview} from './lib/growth-master.mjs';
 import {distributionInventory,competitorEvidence} from './lib/distribution-evidence.mjs';
 import {reconcileTickerDirectory,reconcileCatalystFreshness,compareMeasuredCtr,verifiedReferringLinks} from './lib/discovery-reconciliation.mjs';
@@ -68,7 +68,9 @@ const competitorGaps={ticker:competitorEvidence([ai],origin),feature:competitorE
 if(opt('distribution-output'))await writeFile(opt('distribution-output'),JSON.stringify(distributionInventory(urls,origin),null,2)+'\n');
 const recommendationInput=await read('recommendation-observations');
 const recommendations=recommendationVisibility(recommendationInput?JSON.parse(recommendationInput):[]);
-const out={recommendations,verifiedLinks,directoryReconciliation,freshnessReconciliation,linkReconciliation,ctrComparisons,additionalAi,master,competitorGaps,featureAi,searchIntents,observedIntentQueues,observedAt:new Date().toISOString(),reportPeriod:opt('period'),origin,sitemapIssues:audit.problems,crawlerEligibility,followup,panel,ai};
+const previousRecommendations=await read('previous-recommendation-observations');
+const recommendationChanges=previousRecommendations?compareRecommendationVisibility(recommendations,recommendationVisibility(JSON.parse(previousRecommendations))):null;
+const out={recommendations,recommendationChanges,verifiedLinks,directoryReconciliation,freshnessReconciliation,linkReconciliation,ctrComparisons,additionalAi,master,competitorGaps,featureAi,searchIntents,observedIntentQueues,observedAt:new Date().toISOString(),reportPeriod:opt('period'),origin,sitemapIssues:audit.problems,crawlerEligibility,followup,panel,ai};
 await writeFile(opt('output'),JSON.stringify(out,null,2)+'\n');
 console.log(JSON.stringify({summary:followup.summary,ai:ai.byPlatform,featureAi:featureAi.byPlatform,masterScope:master.scope,sitemapIssues:audit.problems.length,
   crawlerEligibility:crawlerEligibility?.map(r=>({agent:r.agent,checked:r.checkedUrls,blocked:r.blocked.length})),indexExamples:indexReports.map(r=>({reasons:r.reasons,scope:r.scope}))},null,2));

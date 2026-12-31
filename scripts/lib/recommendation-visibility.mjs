@@ -29,12 +29,15 @@ export function recommendationVisibility(records = []) {
     if (done ? typeof r.mentioned!=='boolean'||typeof r.recommended!=='boolean' : r.mentioned!=null||r.recommended!=null||r.rank!=null) throw Error('Uncompleted responses cannot be scored');
     if ((!r.mentioned && r.recommended) || (r.rank!=null && (!r.recommended || !Number.isInteger(r.rank) || r.rank<1 || r.rank>10 || prompt.type!=='unbranded'))) throw Error('Invalid recommendation rank');
     const sourceUrls=(r.sourceUrls??[]).map(nativeUrl);
+    const citedUrls=r.citedUrls==null?null:r.citedUrls.map(nativeUrl);
+    if(!done&&citedUrls!==null)throw Error('Uncompleted response cannot have citations');
+    if(r.rankedResults!=null&&(!done||prompt.type!=='unbranded'||!Array.isArray(r.rankedResults)||r.rankedResults.length>10||r.rankedResults.some(x=>typeof x!=='string'||!x.trim())))throw Error('Invalid ranked results');
     if (!done && sourceUrls.length) throw Error('Uncompleted response cannot have scored sources');
     known.set(key,{platform:r.platform,promptId:r.promptId,query:r.query,status:r.status,observedAt:new Date(r.observedAt).toISOString(),session:r.session,
-      mentioned:r.mentioned??null,recommended:r.recommended??null,rank:r.rank??null,sourceUrls});
+      mentioned:r.mentioned??null,recommended:r.recommended??null,rank:r.rank??null,sourceUrls,citedUrls,rankedResults:r.rankedResults??null});
   }
   const results=RECOMMENDATION_PLATFORMS.flatMap(platform=>RECOMMENDATION_PROMPTS.map(p=>({
-    platform,promptId:p.id,type:p.type,query:p.query,status:'not-tested',observedAt:null,session:null,mentioned:null,recommended:null,rank:null,sourceUrls:[],
+    platform,promptId:p.id,type:p.type,query:p.query,status:'not-tested',observedAt:null,session:null,mentioned:null,recommended:null,rank:null,sourceUrls:[],citedUrls:null,rankedResults:null,
     ...known.get(platform+'\n'+p.id)
   })));
   const byPlatform=RECOMMENDATION_PLATFORMS.map(platform=>{
@@ -43,8 +46,21 @@ export function recommendationVisibility(records = []) {
     const recommended=valid.filter(r=>r.recommended).length;
     return {platform,planned:rows.length,completedLiveWeb:valid.length,recommended,
       topFive:valid.filter(r=>r.rank!=null&&r.rank<=5).length,
+      topTen:valid.filter(r=>r.rank!=null).length,mentioned:valid.filter(r=>r.mentioned).length,
+      citationMeasured:valid.filter(r=>r.citedUrls!==null).length,
+      citedCatalystPit:valid.filter(r=>r.citedUrls?.some(u=>['catalystpit.com','www.catalystpit.com'].includes(new URL(u).hostname))).length,
       recommendationRate:valid.length?recommended/valid.length:null,accessLimited:rows.filter(r=>r.status!=='not-tested'&&r.status!=='completed').length,
       branded:results.find(r=>r.platform===platform&&r.type==='branded')};
   });
   return {results,byPlatform,limitation:'Manual observed response samples, not stable rankings. No-live-web responses, blocked or unfinished tests and branded answers are excluded from the unbranded live-web denominator.'};
+}
+
+// Compare only completed, same-session live-web samples; don't treat blocked tests as losses.
+export function compareRecommendationVisibility(current,previous){
+  const prior=new Map(previous.results.map(r=>[r.platform+'\n'+r.promptId,r]));
+  return current.results.flatMap(r=>{
+    const p=prior.get(r.platform+'\n'+r.promptId);
+    if(r.type!=='unbranded'||r.status!=='completed'||p?.status!=='completed'||p.session!==r.session||Date.parse(p.observedAt)>=Date.parse(r.observedAt))return [];
+    return [{platform:r.platform,promptId:r.promptId,previousRank:p.rank,currentRank:r.rank,previousRecommended:p.recommended,currentRecommended:r.recommended,previousObservedAt:p.observedAt,currentObservedAt:r.observedAt}];
+  });
 }

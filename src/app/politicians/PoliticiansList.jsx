@@ -256,7 +256,7 @@ export default function PoliticiansList({ initialList = null, initialOverview = 
             <Dot /><span style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 10, color: C.muted, letterSpacing: '1px' }}>STOCK ACT · HOUSE + SENATE</span>
           </div>
           <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 26, fontWeight: 600, color: C.ink, margin: '0 0 2px', lineHeight: 1.08, letterSpacing: '-0.5px' }}>Congressional stock trades</h1>
-          <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 8px', lineHeight: 1.3, fontWeight: 300 }}>Read publicly disclosed House and Senate transactions. Covered securities transactions over $1,000 are generally reportable by the earlier of 30 days after awareness or 45 days after the trade. Reported amount ranges are not exact values. <a href="/research/stock-act-disclosures" style={{color:C.green}}>How to read a STOCK Act report</a>.</p>
+          <p style={{ fontSize: 12.5, color: C.muted, margin: '0 0 8px', lineHeight: 1.3, fontWeight: 300 }}>Read publicly disclosed House and Senate transactions. Covered securities transactions over $1,000 are generally reportable by the earlier of 30 days after awareness or 45 days after the trade. Reported amount ranges are not exact values. <a href="/research/stock-act-disclosures" style={{color:C.green}}>How to read a STOCK Act report</a>. <a href="/research/research-platforms#congress" style={{color:C.green}}>Compare Congress trade trackers</a>.</p>
           <EntitySearch
             endpoint="/api/politicians?ac="
             placeholder="Search a politician by name…"

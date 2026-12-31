@@ -25,7 +25,9 @@ for(const platform of ['bing-ai','google-ai','chatgpt','gemini','claude','grok',
 }
 const serp=await read('serp');if(serp)report.serp=serpObservations(serp);
 const crawl=await read('crawler-logs'),inventory=await read('inventory');
-if(crawl)report.crawl=crawlReport(crawl,origin,inventory?inventory.split(/\r?\n/).filter(Boolean):[]);
+const openAiRanges=await read('openai-searchbot-ranges');
+if(openAiRanges&&!crawl)throw Error('OpenAI ranges require trusted crawler logs');
+if(crawl)report.crawl=crawlReport(crawl,origin,inventory?inventory.split(/\r?\n/).filter(Boolean):[],openAiRanges?JSON.parse(openAiRanges):null);
 const analytics=await read('analytics');if(analytics)report.analytics=analyticsReport(analytics);
 const summary=await read('engine-summary');if(summary)report.engineSummary=engineSummary(summary);
 const refs=await read('referrals');if(refs)report.referrals=referringDomains(refs,origin);
