@@ -18,8 +18,8 @@ import { readScreenerRoom, readScreenerScreensRoom } from '../../lib/rooms-serve
 // on 2026-12-02, including the branded one, returned zero appearances for catalystpit.com.
 // Rewriting a title is a risk when a page ranks; here the measured downside is nil.
 export const metadata = pageMeta({
-  title: { absolute: "Stock Screener · RSI, Volume, Fundamentals · CatalystPit" },
-  description: "A free screener over 18,000 US-listed securities: 14-day RSI, relative volume, 52-week highs, and margins and return on equity from SEC filings.",
+  title: { absolute: "Free Stock Screener · RSI, Volume & Fundamentals · CatalystPit" },
+  description: "Screen US-listed securities for free by RSI, relative volume, valuation and SEC financials. Compare completed-session market data and published screens.",
   path: "/screener",
 });
 
