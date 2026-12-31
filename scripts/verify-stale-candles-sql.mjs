@@ -249,16 +249,30 @@ ok('…and no successor is a share class of the ticker it replaces',
   changed.every((r) => r.row.successors.split(' ').every((x) =>
     !x.startsWith(r.ticker) && !r.ticker.startsWith(x)
     && !(x.length >= 4 && r.ticker.length >= 4 && x.slice(0, 4) === r.ticker.slice(0, 4)))));
-const falsePositives = await s.query(`
+// A same-CIK filing under another ticker can legitimately occur while both securities
+// still trade (share classes, warrants, or multiple listings). The old probe counted
+// these raw coincidences, not actual verdicts, and could fail even when the shipped
+// query correctly excluded every current security. Use them as adversarial inputs
+// instead; run the exact shipped builder, including its current-bar exclusion.
+const crossTickerCurrent = await s.query(`
   with cur as (select distinct ticker from ticker_daily_candles
                 where source = any(${SRC}) and date = '${latest}'::date),
   cik_now as (select distinct on (e.ticker) e.ticker, e.cik from eightk_filings e
                join cur on cur.ticker = e.ticker order by e.ticker, e.filed_at desc)
-  select count(*)::int n from cik_now cn
+  select distinct cn.ticker from cik_now cn
    join eightk_filings e2 on e2.cik = cn.cik and e2.ticker <> cn.ticker
-   where e2.filed_at::date > '${latest}'::date`);
-ok('…and the rule matches nothing that has a bar on the latest session',
-  Number(falsePositives[0].n) === 0, `${falsePositives[0].n} would-be false positives`);
+   where e2.filed_at::date > '${latest}'::date order by cn.ticker limit 64`);
+const currentProbe = [...new Set([...crossTickerCurrent.map(r => r.ticker), ...[...priced].slice(0, 16)])];
+ok('current-bar negative control has a nonempty sample', currentProbe.length > 0,
+  `${currentProbe.length} current symbols; ${crossTickerCurrent.length} cross-ticker filing candidates`);
+const currentActual = buildStaleCandlesQuery({ sessionDate: latest, candidates: currentProbe });
+const falsePositives = await s.query(`
+  with actual as (${currentActual})
+  select distinct a.ticker from actual a
+   join ticker_daily_candles c on c.ticker = a.ticker
+   where c.source = any(${SRC}) and c.date = '${latest}'::date`);
+ok('…and the shipped rule matches nothing in the current-bar probe',
+  falsePositives.length === 0, `${falsePositives.length} actual false positives: ${falsePositives.map(r => r.ticker).join(' ')}`);
 
 console.log(failures ? `\n  ${failures} FAILURE(S)\n` : `\n  the shipped query parses, executes and classifies\n`);
 process.exit(failures ? 1 : 0);

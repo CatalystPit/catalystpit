@@ -204,6 +204,9 @@ export function preamble() {
 // per-room descriptions remain in ROOM_SUMMARY and in the long form; the route list
 // and canonical link target do not change. Never shorten the shared source/cutoff warning.
 const SHORT_ROOM_LABELS = {
+  '/': 'Free stock research: Form 4, Congress and 13F',
+  '/insiders': 'Free SEC Form 4 insider purchase tracker',
+  '/research/research-platforms': 'Free stock research and Finviz alternatives',
   '/scan': 'Session movers and public evidence',
   '/research/screens/near-52-week-high': 'Near 52-week highs with above-average volume',
   '/research/market-intelligence': 'SEC and Congress activity',
