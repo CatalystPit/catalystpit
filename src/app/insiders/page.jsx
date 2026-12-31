@@ -11,8 +11,8 @@ export const metadata = pageMeta({
   // rooms actually answer are "insider trading tracker", "congress stock trades" and "13F
   // filings", and each of those is literally what the page already shows. No claim is added here
   // and no page changed — only the words a reader uses to look for it.
-  title: "Insider Trading Tracker · SEC Form 4 Buys and Sells",
-  description: "Open-market insider buys and sells from SEC Form 4 filings, with cluster buys, CEO and CFO activity, and dollar values by company and sector.",
+  title: "Free Insider Trading Tracker · SEC Form 4 Purchases",
+  description: "Track reported insider stock purchases and sales from SEC Form 4 filings. Find cluster buys, CEO/CFO purchases, trade dates and filing links for free.",
   path: "/insiders",
 });
 
