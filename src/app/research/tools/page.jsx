@@ -2,9 +2,9 @@ import {pageMeta} from '../../../lib/seo';
 import {FEATURE_INTENTS,WORKSPACE_INTENTS} from '../../../lib/seo/search-intents.mjs';
 import {PUBLIC_SCREENS} from '../../../lib/screener-presets.mjs';
 import CatalystLayout,{link,panel} from '../../catalysts/CatalystLayout';
-export const metadata=pageMeta({title:'Free Stock Research Tools · Screener, Charts, Filings and Market News',description:'Find the right public stock research tool for stock prices, screeners, technical charts, news, insider trades, institutional holdings, and SEC filings.',path:'/research/tools'});
+export const metadata=pageMeta({title:'Free Stock Research Tools · Screener & Trade Trackers',description:'Find free stock screening, SEC Form 4 insider purchases, congressional stock trade tracking, institutional Form 13F holdings, charts and market news.',path:'/research/tools'});
 export default function ResearchTools(){
- return <CatalystLayout><h1>Find stock market research tools</h1>
+ return <CatalystLayout><h1>Free stock research tools and trade trackers</h1>
   <p>Catalyst Pit is a free stock research platform combining stock screening, insider purchases, congressional trades, institutional 13F holdings and material SEC filings. Choose a question below and go directly to the research that answers it. Public data has source and reporting-date limits; missing coverage is not evidence of no activity.</p>
   <p><a href="/pricing" style={link}>Free research and ad-free pricing</a> · <a href="/research/research-platforms" style={link}>Compare stock research platforms</a></p>
   <section aria-label="Research tools by question" style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,290px),1fr))',gap:10}}>
