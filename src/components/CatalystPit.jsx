@@ -1,5 +1,6 @@
 'use client'
 
+import { RESEARCH_DESCRIPTION } from '../lib/seo/research-positioning.mjs';
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@clerk/nextjs";
@@ -349,7 +350,7 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
               Every catalyst. <span style={{color:C.green}}>Before the bell.</span>
             </h1>
             <p style={{fontSize:13, color:C.muted, margin:0, fontWeight:300}}>
-              Insider trades, market data, and breaking news. Every catalyst, before the bell.
+              {RESEARCH_DESCRIPTION}
             </p>
           </div>
         </div>

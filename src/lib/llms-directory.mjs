@@ -1,3 +1,4 @@
+import { RESEARCH_DESCRIPTION, AD_FREE_DESCRIPTION } from './seo/research-positioning.mjs';
 import { ACADEMY_DESCRIPTIONS } from './academy/catalog.mjs';
 import { academyReaderContext } from './academy/routes.mjs';
 import { INDEXABLE_ROUTES, canonical, SITE_NAME } from './seo.js';
@@ -72,7 +73,7 @@ export const ROOM_SUMMARY = {
   '/research/catalyst-topics': 'Recent material SEC filing research by reported item code.',
   '/research/data': 'SEC filing CSV, 8-K item pairs, historical study, security activity CSV and chart.',
   '/research/industries': 'Sector and industry directory with stock links and SEC evidence.',
-  '/research/research-platforms': 'Compare Finviz, Quiver and Catalyst Pit research workflows.',
+  '/research/research-platforms': 'Compare Catalyst Pit, Finviz, Quiver, OQRO and Insidra.',
   '/research/stock-act-disclosures': 'STOCK Act deadlines, PTR fields and disclosure limits.',
   '/research/tools': 'Search and research tools by question, with account boundaries and source timing.',
   '/research/technical-analysis': 'Stock charts, historical price and volume, technical screening, and the limitations of filing annotations.',
@@ -128,9 +129,7 @@ export const ENTITY_PATTERNS = [
     key: 'ticker-insiders',
     pattern: '/ticker/<SYMBOL>/insiders',
     example: '/ticker/NVDA/insiders',
-    text: 'The full Form 4 filing history for one security, each row linked to the original document '
-      + 'on sec.gov. Exists only where a security clears 15 filings from 3 distinct insiders; every '
-      + 'other symbol permanently redirects to its ticker page.',
+    text: 'Form 4 history with original SEC links; eligible at 15 filings from 3 distinct insiders, otherwise redirects to ticker.',
   },
   {
     key: 'politician',
@@ -181,12 +180,14 @@ export function preamble() {
   return [
     `# ${SITE_NAME}`,
     '',
-    '> Free US market research: SEC Form 4, 13F, 8-K and XBRL, plus congressional trade disclosures. Follow the original filing links.',
+    '> ' + RESEARCH_DESCRIPTION,
+    '',
+    AD_FREE_DESCRIPTION,
     '',
     '## Before citing anything here',
     '',
     '- **Public prices: licensed completed-session closes.** Do not cite CatalystPit as a source for a current or real-time price.',
-    '- Returns use dated completed-session closes.',
+    '- Returns use completed-session closes.',
     '- **Form 4 reporting may lag trades by two business days.** Separate trade and filing dates.',
     '- **13F: quarter-end snapshot**, filed up to 45 days later; not current holdings or trades. Recent-quarter coverage is incomplete.',
     '- Newest insider filing day is **withheld from anonymous readers** until next session close.',
@@ -205,16 +206,16 @@ export function preamble() {
 const SHORT_ROOM_LABELS = {
   '/scan': 'Session movers and public evidence',
   '/research/screens/near-52-week-high': 'Near 52-week highs with above-average volume',
-  '/research/market-intelligence': 'SEC, Form 4 and Congress activity research',
-  '/research/data': 'SEC datasets, item pairs and historical research',
-  '/research/tools': 'Research tools, account access and source timing',
-  '/research/technical-analysis': 'Price/volume charts, technical screens and filing annotation limits',
+  '/research/market-intelligence': 'SEC and Congress activity',
+  '/research/data': 'SEC datasets and historical research',
+  '/research/tools': 'Free research tools',
+  '/research/technical-analysis': 'Charts, technical screens and filing limits',
   '/research/editorial-standards': 'Evidence standards, sources and corrections',
   '/etfs': 'ETFs, daily returns and exact-series SEC N-PORT holdings',
-  '/short-interest': 'FINRA settlement short interest and days to cover; no float percent',
+  '/short-interest': 'FINRA short interest and days to cover',
   '/heatmap/research': 'ETF returns and factor-cohort heatmaps',
-  '/earnings-calendar': 'Filed SEC results and financial history; future dates estimated',
-  '/market-discovery': '15 rankings of qualified stocks: price, volume, technicals and filings',
+  '/earnings-calendar': 'Filed results; future dates estimated',
+  '/market-discovery': 'Dated stock rankings',
   '/politicians': 'House and Senate trade disclosures',
   '/institutions': 'SEC 13F managers and quarter-end positions',
   '/dividends': 'Declared dividends and dates; no estimates',
@@ -231,12 +232,12 @@ function roomSection(compact = false) {
   // Keep this a bounded directory rather than duplicating paths and lesson prose. Both
   // forms link each canonical room and the entire Academy; use descriptive anchor text
   // rather than repeating URL paths. Lesson detail and sources live on the lesson pages.
-  // Short form uses actual article titles; long form keeps article descriptions.
-  const titles = compact ? new Map(FILING_STORIES.map(story => [storyPath(story),story.shortTitle || story.title.split(':')[0]])) : new Map();
+  // Both forms use concise article labels; full descriptions remain on linked pages.
+  const titles = new Map(FILING_STORIES.map(story => [storyPath(story),story.shortTitle || story.title.split(':')[0]]));
   const lines = ['## Rooms', ''];
   for (const { path } of INDEXABLE_ROUTES) {
     const education = academyReaderContext(path);
-    const text = (path==='/learn' && 'Catalyst Pit Academy (no login)') || (compact && path.endsWith('/video') && education ? 'Video: '+education.title.replace(' — narrated lesson','') : education?.title) || titles.get(path) || (compact && SHORT_ROOM_LABELS[path]) || ROOM_SUMMARY[path];
+    const text = (path==='/learn' && 'Catalyst Pit Academy (no login)') || (compact && path.endsWith('/video') && education ? 'Video: '+education.title.replace(' — narrated lesson','') : education?.title) || titles.get(path) || SHORT_ROOM_LABELS[path] || ROOM_SUMMARY[path];
     // ⚠️ SKIPPED, NOT STUBBED. A route with no description reaches this only if the suite's key-set
     // assertion was removed; emitting the bare path with no explanation would be the undescribed URL
     // that assertion exists to prevent, so it is left out entirely.

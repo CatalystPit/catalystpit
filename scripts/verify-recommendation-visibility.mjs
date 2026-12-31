@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {recommendationVisibility,RECOMMENDATION_PROMPTS,RECOMMENDATION_PLATFORMS} from './lib/recommendation-visibility.mjs';
+import {RESEARCH_DESCRIPTION,RESEARCH_TITLE,AD_FREE_DESCRIPTION} from '../src/lib/seo/research-positioning.mjs';
+import {chartIntervalAllowed,INTRADAY_INTERVALS,marketDataAccess} from '../src/lib/entitlement-rules.mjs';
+import {portfolioLimitFor} from '../src/lib/portfolio/portfolio-math.mjs';
+import {proBenefits,FREE_ALWAYS} from '../src/lib/pro-benefits.mjs';
+import {llmsTxt,llmsFullTxt} from '../src/lib/llms-directory.mjs';
+const record=(platform,promptId,fields={})=>({platform,promptId,query:RECOMMENDATION_PROMPTS.find(p=>p.id===promptId).query,observedAt:'2026-12-31T03:40:00Z',session:'signed-out',status:'completed',mentioned:false,recommended:false,...fields});
+const data=[
+ record('chatgpt','combined'),
+ record('chatgpt','brand',{mentioned:true,recommended:true,sourceUrls:['https://www.catalystpit.com/pricing']}),
+ record('claude','combined',{status:'login-required',mentioned:null,recommended:null}),
+ record('gemini','combined',{status:'completed-no-live-web',mentioned:true,recommended:true,rank:2,session:'signed-in'}),
+ record('grok','combined',{mentioned:true,recommended:true,rank:4}),
+];
+const result=recommendationVisibility(data);
+assert.equal(result.results.length,RECOMMENDATION_PLATFORMS.length*RECOMMENDATION_PROMPTS.length);
+assert.equal(result.byPlatform.find(p=>p.platform==='chatgpt').recommendationRate,0);
+assert.equal(result.byPlatform.find(p=>p.platform==='chatgpt').branded.mentioned,true);
+assert.equal(result.byPlatform.find(p=>p.platform==='claude').recommendationRate,null);
+assert.equal(result.byPlatform.find(p=>p.platform==='gemini').recommendationRate,null);
+assert.equal(result.byPlatform.find(p=>p.platform==='grok').topFive,1);
+assert.equal(result.byPlatform.find(p=>p.platform==='copilot').completedLiveWeb,0);
+for(const bad of [
+ [record('chatgpt','combined',{rank:3})],
+ [record('chatgpt','combined',{status:'login-required'})],
+ [record('chatgpt','brand',{mentioned:true,recommended:true,rank:1})],
+ [record('chatgpt','combined',{query:'changed'})],
+ [record('chatgpt','combined',{sourceUrls:['javascript:alert(1)']})],
+ [data[0],data[0]],
+]) assert.throws(()=>recommendationVisibility(bad));
+assert(RESEARCH_TITLE.length<70);
+assert(RESEARCH_DESCRIPTION.length<=160);
+assert.deepEqual(proBenefits().map(b=>b.id),['ad-free']);
+assert(INTRADAY_INTERVALS.every(i=>chartIntervalAllowed('free',i)&&chartIntervalAllowed('pro',i)));
+assert.equal(portfolioLimitFor('free'),portfolioLimitFor('pro'));
+assert.equal(marketDataAccess('free'),'delayed');
+assert.equal(marketDataAccess('pro'),'realtime');
+assert(FREE_ALWAYS.some(s=>s.includes('Intraday charts with a free account')));
+assert(FREE_ALWAYS.some(s=>s.includes('up to '+portfolioLimitFor('free')+' portfolios')));
+for(const doc of [llmsTxt(),llmsFullTxt()]){
+ assert(doc.includes(RESEARCH_DESCRIPTION));assert(doc.includes(AD_FREE_DESCRIPTION));
+ assert(doc.includes('https://www.catalystpit.com/pricing'));
+}
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+assert(read('src/app/page.jsx').includes('RESEARCH_DESCRIPTION'));
+assert(read('src/app/layout.jsx').includes('description: RESEARCH_DESCRIPTION'));
+assert(read('src/components/CatalystPit.jsx').includes('{RESEARCH_DESCRIPTION}'));
+assert(read('src/app/pricing/page.jsx').includes('{AD_FREE_DESCRIPTION}'));
+assert(read('src/app/pricing/page.jsx').includes('proBenefits().map'));
+const comparison=read('src/app/research/research-platforms/page.jsx');
+for(const term of ['https://oqro.io/','https://insidra.com/','/consensus','/institutions','/politicians','/pricing']) assert(comparison.includes(term));
+console.log('PASS fixed recommendation panel, access exclusions, branded separation, ranks, source URLs, current free feature policy and public discovery consistency');

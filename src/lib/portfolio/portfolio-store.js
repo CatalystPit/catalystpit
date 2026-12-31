@@ -95,9 +95,7 @@ export async function createPortfolio(userId, name, tier) {
   const limit = portfolioLimitFor(tier);
   // ⚠️ THE LIMIT IS CHECKED HERE, not only in the UI, because the UI is not the gate.
   if (have.length >= limit) {
-    return { error: 'limit', limit, message: limit === 1
-      ? 'Your plan keeps one portfolio. CatalystPit Pro keeps up to ten.'
-      : `Your plan keeps up to ${limit} portfolios.` };
+    return { error: 'limit', limit, message: `You can keep up to ${limit} portfolios.` };
   }
   const r = await db.execute(sql`
     insert into portfolios (user_id, name, is_default)

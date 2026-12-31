@@ -2,7 +2,7 @@
 import { C, Dot, TopNav, Footer, BrandStyles } from '../../lib/cp-shared';
 import PortfolioClient from '../../components/PortfolioClient';
 
-// PORTFOLIO TRACKING — free for every signed-in reader, one portfolio; Pro keeps up to ten.
+// PORTFOLIO TRACKING — free for every signed-in reader; portfolio capacity is shared.
 //
 // ⚠️ A CLIENT PAGE ON PURPOSE, AND IT IS NOT A PERFORMANCE OVERSIGHT. Everything on it is one
 // person's holdings, their cost basis and their gains. Server-rendering any of it would put

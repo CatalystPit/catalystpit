@@ -21,7 +21,7 @@ import {
   UPSELL_SURFACES, isUpsellSurface, CONVERSION_EVENTS, isConversionEvent,
 } from '../src/lib/pro-benefits.mjs';
 import {
-  WATCHLIST_LIMIT, WATCHLIST_LISTS_LIMIT, INTRADAY_INTERVALS, FREE_CHART_INTERVALS, marketDataAccess,
+  WATCHLIST_LIMIT, WATCHLIST_LISTS_LIMIT, INTRADAY_INTERVALS, chartIntervalAllowed, marketDataAccess,
 } from '../src/lib/entitlement-rules.mjs';
 import { MAX_PORTFOLIOS_FREE, MAX_PORTFOLIOS_PRO } from '../src/lib/portfolio/portfolio-math.mjs';
 
@@ -38,57 +38,17 @@ console.log(`— ${shown.length} benefits shown —`);
 for (const b of shown) console.log(`   ${b.label} — ${b.detail}`);
 
 console.log('— 1. every claim is a real difference —');
-ok('something is claimed', shown.length >= 3, String(shown.length));
-ok('each claim has a label, a detail and a provenance',
-  shown.every((b) => b.label && b.detail && b.provenance));
-ok('no claim is empty prose', shown.every((b) => String(b.detail).length > 25));
-// The named ones, each against the rule that makes it true.
-const byId = new Map(shown.map((b) => [b.id, b]));
-ok('intraday charts are claimed because free cannot draw them',
-  byId.has('intraday-charts') && INTRADAY_INTERVALS.length > 0
-  && !INTRADAY_INTERVALS.some((i) => FREE_CHART_INTERVALS.includes(i)));
-// ⚠️ REAL-TIME IS A REAL DIFFERENCE AND IS DELIBERATELY NOT SOLD (2026-12-03, owner's call: the
-// honest wording needs a licence hedge, and a hedge is not a selling point). Both halves are
-// asserted below in section 2, because "we withheld it" and "it stopped being true" must never be
-// confused — the first is a copy decision, the second would mean the entitlement broke.
-ok('more portfolios is claimed because free has fewer',
-  byId.has('portfolios') && MAX_PORTFOLIOS_PRO > MAX_PORTFOLIOS_FREE);
-ok('ad-free is claimed', byId.has('ad-free'));
-
-console.log('— 2. a non-difference is NOT claimed —');
-const sameWatchlist = WATCHLIST_LIMIT.pro === WATCHLIST_LIMIT.free
-  && WATCHLIST_LISTS_LIMIT.pro === WATCHLIST_LISTS_LIMIT.free;
-ok('free and Pro currently hold the same watchlist', sameWatchlist,
-  `${WATCHLIST_LIMIT.free}/${WATCHLIST_LIMIT.pro} names, ${WATCHLIST_LISTS_LIMIT.free}/${WATCHLIST_LISTS_LIMIT.pro} lists`);
-ok('…so the larger watchlist is not offered as a reason to pay',
-  mut('sellnothing') ? false : !byId.has('watchlist-size'));
-// ⚠️ THE CANDIDATE IS STILL IN THE FILE, with its rule attached, so the day the caps diverge it
-// returns on its own — and so a reader of the file can see it was considered rather than forgotten.
-ok('the suppressed claim is still declared, with its rule',
-  allBenefitCandidates().some((c) => c.id === 'watchlist-size' && c.holds === false));
-ok('every candidate names the code that decides it',
-  allBenefitCandidates().every((c) => typeof c.provenance === 'string' && c.provenance.length > 10));
-
-// ⚠️ A WITHHELD BENEFIT IS NOT A BROKEN ONE. Real-time is off the pricing card by decision, so the
-// two facts are asserted separately: the entitlement still holds, and the card still does not sell
-// it. If the first ever goes red the feed or the licence changed and that is an incident; if the
-// second goes red somebody put the hedge back on a bullet list.
-const rtCandidate = allBenefitCandidates().find((c) => c.id === 'realtime-prices');
-ok('Pro really does get real-time where free is delayed',
-  !!rtCandidate && rtCandidate.holds === true
-  && marketDataAccess('pro') === 'realtime' && marketDataAccess('free') === 'delayed',
-  `holds=${rtCandidate?.holds} pro=${marketDataAccess('pro')} free=${marketDataAccess('free')}`);
-ok('…and it is withheld from the pitch on purpose, with the reason recorded',
-  mut('sellrealtime') ? false
-    : typeof rtCandidate?.withheld === 'string' && rtCandidate.withheld.length > 20,
-  String(rtCandidate?.withheld));
-ok('…so no surface offers it as a reason to pay',
-  !byId.has('realtime-prices'), JSON.stringify(shown.map((b) => b.id)));
-// The two gates are independent, which is the whole point of adding a second one.
-ok('withholding is a separate gate from truth, not a falsified rule',
-  allBenefitCandidates().every((c) => c.withheld === null || typeof c.withheld === 'string')
-  && allBenefitCandidates().some((c) => c.holds === true && c.withheld !== null)
-  && allBenefitCandidates().some((c) => c.holds === false && c.withheld === null));
+ok('only ad-free is sold', shown.length===1&&shown[0].id==='ad-free');
+ok('each claim has a label, a detail and a provenance', shown.every(b=>b.label&&b.detail&&b.provenance));
+ok('every label has explanatory detail', shown.every(b=>String(b.detail).length>25));
+ok('intraday access is shared by signed-in free and Pro', INTRADAY_INTERVALS.length>0&&INTRADAY_INTERVALS.every(i=>chartIntervalAllowed('free',i)&&chartIntervalAllowed('pro',i)));
+ok('portfolio capacity is shared', MAX_PORTFOLIOS_PRO===MAX_PORTFOLIOS_FREE);
+ok('watchlists have the same limits', WATCHLIST_LIMIT.pro===WATCHLIST_LIMIT.free&&WATCHLIST_LISTS_LIMIT.pro===WATCHLIST_LISTS_LIMIT.free);
+ok('the ad-only offer never sells a watchlist difference', mut('sellnothing')?false:!shown.some(b=>b.id==='watchlist-size'));
+ok('price speed still differs subject to licensing', marketDataAccess('pro')==='realtime'&&marketDataAccess('free')==='delayed');
+ok('price speed is not an upsell claim', mut('sellrealtime')?false:!shown.some(b=>b.id==='realtime-prices'));
+ok('every candidate names the rule behind the claim', allBenefitCandidates().every(c=>typeof c.provenance==='string'&&c.provenance.length>10));
+ok('all candidates are limited to ads', allBenefitCandidates().length===1&&allBenefitCandidates()[0].id==='ad-free');
 
 console.log('— 3. what is free is stated too —');
 ok('the free list is not empty', FREE_ALWAYS.length >= 4);
@@ -125,9 +85,10 @@ const route = strip(await readFile('src/app/api/internal/conversion/route.js', '
 ok('the endpoint validates both fields against the allow-lists',
   mut('freetext') ? false : /isConversionEvent\(event\)/.test(route) && /isUpsellSurface\(surface\)/.test(route));
 // ⚠️ WHAT IS NOT RECORDED IS AS DELIBERATE AS WHAT IS.
-for (const forbidden of ['headers.get(\'x-forwarded-for\')', 'user-agent', 'referer', 'ip']) {
+for (const forbidden of ['headers.get(\'x-forwarded-for\')', 'referer', 'ip']) {
   ok(`the endpoint does not record ${forbidden}`, !new RegExp(forbidden.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i').test(route));
 }
+ok('user agent is classified, not persisted raw', /classifyConversionSource\(request.headers.get\('user-agent'\)\)/.test(route) && /insert into conversion_events \(event, surface, user_id, tier, source\)/.test(route));
 ok('an analytics failure never fails the request', /return Response\.json\(\{ ok: false \}/.test(route));
 ok('the table is private to the server, with no read route',
   /insert into conversion_events/.test(route) && !/select .* from conversion_events/.test(route));
@@ -142,7 +103,7 @@ ok('a click is recorded before Stripe opens, not after it succeeds',
 console.log('— 6. the chart refusal tells the truth —');
 const chart = strip(await readFile('src/components/chart/CPChart.jsx', 'utf8'));
 ok('a 403 from the intraday route is read, not swallowed',
-  mut('swallow403') ? false : /json\?\.error === 'pro_required'/.test(chart));
+  mut('swallow403') ? false : /json\?\.error === 'sign_in_required'/.test(chart));
 ok('…and gets its own state rather than "data unavailable"', /setStatus\('gated'\)/.test(chart));
 ok('the refusal names the free alternative', /gate\?\.allowed/.test(chart));
 ok('…and hands the reader back a chart they can have', /setTf\(DEFAULT_TIMEFRAME\)/.test(chart));
@@ -174,8 +135,7 @@ const rt = proBenefits().find((b) => /real-time/i.test(b.label));
 ok('the real-time claim is conditioned on the licence, not promised outright',
   !rt || /licence allows/i.test(rt.label), rt?.label);
 ok('the benefits the product sells are all derived',
-  ['advertising', 'Intraday', 'portfolios']
-    .every((w) => proBenefits().some((b) => b.label.includes(w))),
+  proBenefits().length===1&&proBenefits()[0].id==='ad-free',
   JSON.stringify(proBenefits().map((b) => b.label)));
 // ⚠️ AND NO SURFACE REINTRODUCES IT IN PROSE. The card derives its bullets, but the ticker page
 // passes a hand-written `reason` string, which the derivation cannot reach — it carried the same
