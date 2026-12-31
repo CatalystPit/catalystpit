@@ -67,3 +67,9 @@ export function publicInsiderActivity(raw){
     topBuys:rank(raw.top?.buys),topSells:rank(raw.top?.sells),
     days:(raw.dayOptions||[]).map(d=>({day:d.day,buys:d.buys,sells:d.sells})),...(weekly?{weekly}:{})};
 }
+
+/** Share of visible economic records whose prices reconciled, not trade-size coverage. */
+export function reconciliationCoverage(side){
+  const n=side?.lines,r=side?.reconciledLines;
+  return Number.isSafeInteger(n)&&n>0&&Number.isSafeInteger(r)&&r>=0&&r<=n?r/n:null;
+}

@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "growth/chatgpt-top-five-2026-12-31": false } },
   "crons": [
     {
       "path": "/api/refresh",

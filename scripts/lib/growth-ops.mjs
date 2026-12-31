@@ -1,3 +1,4 @@
+import {BlockList,isIP} from 'node:net';
 import { parseCsv, pathKind, searchOpportunities } from './search-observatory.mjs';
 const int=(v,label)=>{
   if(v==null||String(v).trim()==='')return null;
@@ -58,12 +59,27 @@ export function searchComparison(current,baseline){
 }
 const bot=ua=>/\bGooglebot\b/i.test(ua)?'Googlebot':/\bbingbot\b/i.test(ua)?'Bingbot':/\bOAI-SearchBot\b/i.test(ua)?'OAI-SearchBot':/\bClaude-SearchBot\b/i.test(ua)?'Claude-SearchBot':/\bPerplexityBot\b/i.test(ua)?'PerplexityBot':null;
 const pct95=a=>a.length?a.sort((a,b)=>a-b)[Math.ceil(a.length*.95)-1]:null;
-export function crawlReport(csv,origin,inventory=[]){
+// Use only trusted edge-export client IPs, never user-supplied forwarding headers.
+export function openAiSearchMatcher(document){
+  if(!Array.isArray(document?.prefixes)||!document.prefixes.length)throw Error('Missing official OpenAI searchbot prefixes');
+  const list=new BlockList();
+  for(const row of document.prefixes){
+    const cidr=row.ipv4Prefix??row.ipv6Prefix;
+    const [ip,bits,...extra]=String(cidr??'').split('/');
+    const family=isIP(ip),n=Number(bits);
+    if(!family||extra.length||!/^\d+$/.test(bits??'')||!Number.isInteger(n)||n<1||n>(family===4?32:128)||Boolean(row.ipv4Prefix)===Boolean(row.ipv6Prefix)||family!==(row.ipv4Prefix?4:6))throw Error('Invalid OpenAI prefix');
+    list.addSubnet(ip,n,family===4?'ipv4':'ipv6');
+  }
+  return ip=>{const family=isIP(ip);return family!==0&&list.check(ip,family===4?'ipv4':'ipv6');};
+}
+export function crawlReport(csv,origin,inventory=[],openAiRanges=null){
+  const match=openAiRanges?openAiSearchMatcher(openAiRanges):null;
   const groups=new Map(),visited=new Map();let first=null,last=null,unverified=0;
   for(const row of parseCsv(csv)){
     const actor=bot(row.useragent||'');if(!actor)continue;
     // Source must explicitly certify bot identity. UA strings can be forged.
-    if(!/^(true|1|yes)$/i.test(row.verifiedbot||'')){unverified++;continue;}
+    const verified=actor==='OAI-SearchBot'&&match?match(row.trustedclientip||''):/^(true|1|yes)$/i.test(row.verifiedbot||'');
+    if(!verified){unverified++;continue;}
     const stamp=observedDate(row.timestamp);
     first=!first||stamp<first?stamp:first;last=!last||stamp>last?stamp:last;
     const u=new URL(row.path,origin);if(u.origin!==origin)continue;
@@ -78,7 +94,7 @@ export function crawlReport(csv,origin,inventory=[]){
     visited.get(actor).add(u.pathname);
   }
   const paths=[...new Set(inventory.map(u=>new URL(u,origin)).filter(u=>u.origin===origin).map(u=>u.pathname))];
-  return {state:'measured-export',first,last,unverifiedExcluded:unverified,groups:[...groups.values()].map(({durations,paths,...g})=>({...g,uniquePaths:paths.size,p95Ms:pct95(durations)})),observedCoverage:[...visited].map(([actor,set])=>({actor,inventoryPaths:paths.length,seen:paths.filter(p=>set.has(p)).length,notSeenInExport:paths.filter(p=>!set.has(p))}))};
+  return {state:'measured-export',openAiVerification:match?'official-ip-range-and-user-agent':'provider-verified-only',first,last,unverifiedExcluded:unverified,groups:[...groups.values()].map(({durations,paths,...g})=>({...g,uniquePaths:paths.size,p95Ms:pct95(durations)})),observedCoverage:[...visited].map(([actor,set])=>({actor,inventoryPaths:paths.length,seen:paths.filter(p=>set.has(p)).length,notSeenInExport:paths.filter(p=>!set.has(p))}))};
 }
 export function analyticsReport(csv){
   const seen=new Set();

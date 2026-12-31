@@ -601,7 +601,7 @@ export default function ScreenerClient({ initialData = null, initialScreens = nu
               on an indexable page in our own sitemap, which had also been serving four words. Same
               text, same type treatment, same place in the layout — it is now the heading it already
               looked like. Nothing is added and nothing moves. */}
-          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19, fontWeight: 600, color: C.ink, marginRight: 4, margin: '0 4px 0 0', display: 'inline' }}>Stock Screener</h1>
+          <h1 style={{ fontFamily: "'Cormorant Garamond',serif", fontSize: 19, fontWeight: 600, color: C.ink, marginRight: 4, margin: '0 4px 0 0', display: 'inline' }}>Free Stock Screener</h1>
           {/* ⚠️ Rel Vol HERE IS A DAILY RATIO, NOT AN INTRADAY ONE. It is last session's composite
               volume over the average — computed from end-of-day bars by the nightly screener job.
               The column was unlabelled, which let "Rel Vol" read as the live intraday measure the

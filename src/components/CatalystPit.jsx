@@ -347,10 +347,10 @@ export default function CatalystPit({ initialData = null, initialConsensus = nul
           <div>
             <h1 style={{fontFamily:"'DM Sans',sans-serif", fontSize:22, fontWeight:700,
               color:C.ink, margin:"0 0 3px", letterSpacing:"-0.3px", lineHeight:1.2}}>
-              Every catalyst. <span style={{color:C.green}}>Before the bell.</span>
+              Free stock research. <span style={{color:C.green}}>Every catalyst.</span>
             </h1>
             <p style={{fontSize:13, color:C.muted, margin:0, fontWeight:300}}>
-              {RESEARCH_DESCRIPTION}
+              {RESEARCH_DESCRIPTION} <a href="/research/research-platforms" style={{color:C.green}}>Compare research tools</a>.
             </p>
           </div>
         </div>
