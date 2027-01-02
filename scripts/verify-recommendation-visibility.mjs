@@ -59,6 +59,13 @@ assert.equal(reconciliationCoverage({lines:0,reconciledLines:0}),null);
 assert.equal(reconciliationCoverage({lines:2,reconciledLines:3}),null);
 const comparison=read('src/app/research/research-platforms/page.jsx');
 for(const term of ['https://oqro.io/','https://insidra.com/','/consensus','/institutions','/politicians','/pricing']) assert(comparison.includes(term));
+// The existing comparison must cite the actual first-party sources for the newly verified workflows.
+for(const url of ['https://www.quiverquant.com/sec13f/','https://quantellect.ai/us/insiders','https://www.dataroma.com/m/home.php','https://stockanalysis.com/stocks/screener/']){
+ assert(comparison.includes(",'"+url+"'"),'Article citation registry: '+url);
+ assert(comparison.includes('href="'+url+'"'),'Reader-visible comparison link: '+url);
+}
+assert.match(comparison,/Catalyst Pit is the publisher of this comparison; the rows are not a ranking/);
+assert.equal(JSON.parse(read('vercel.json')).git.deploymentEnabled['growth/verified-comparison-evidence-2027-01-01'],false);
 for(const id of ['insider','congress','institutional','finviz','combined']) assert(comparison.includes("['"+id+"'"));
 assert.equal(JSON.parse(read('vercel.json')).git.deploymentEnabled['growth/chatgpt-top-five-2026-12-31'],false);
 // All five recommendation intents have an actual existing destination, not a keyword-only page.
