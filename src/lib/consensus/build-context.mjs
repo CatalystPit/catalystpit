@@ -84,12 +84,11 @@ export const WINDOWS = Object.freeze({
   /**
    * ⚠️ SIZED FOR THE READERS THAT ACTUALLY RUN HERE, NOT FOR tickerStructure.
    *
-   * This was CANDLE_DAYS — HISTORY_DAYS from structure-data.js, 365*12 = 4,380 days. But
-   * tickerStructure() is imported in exactly two places: /api/structure/route.js, and this file,
-   * which imports only the CONSTANT and never the function. Structure does not execute on the
-   * batch path at all, so every chunk was loading twelve years of candles for a reader that was
-   * not there. /api/structure keeps its own per-ticker full-history load (ctx is null there), so
-   * its window is untouched.
+   * This was CANDLE_DAYS — HISTORY_DAYS from structure-data.js, 365*12 = 4,380 days.
+   * The board's structure evidence DOES run during resolveEvidence: it independently reads
+   * that full window per ticker; it does not consume this context's reaction/market windows.
+   * The public structure endpoint likewise keeps its own full-window read. Do not widen
+   * this batch on their behalf or supply a truncated series to either structure reader.
    *
    * The two readers that DO run here are strict subsets, exactly as loadDailyHistory says:
    *   market-facts.js      BAR_DAYS                          = 400

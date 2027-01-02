@@ -915,9 +915,10 @@ export async function applyTrustedFloor() {
        set importance = greatest(c.importance, ${TRUSTED_MIN_IMPORTANCE}::smallint)
      where c.cluster_id is null
        and c.importance < ${TRUSTED_MIN_IMPORTANCE}
-       and exists (select 1 from primary_events m
-                    where (m.seq = c.seq or m.cluster_id = c.seq)
-                      and m.source = any(${TRUSTED}::text[]))
+       -- Start from the small trusted-source index, not two lookups for every low-importance
+       -- canonical row. Because c.cluster_id IS NULL, its own trusted row maps to c.seq too.
+       and c.seq in (select coalesce(m.cluster_id, m.seq) from primary_events m
+                      where m.source = any(${TRUSTED}::text[]))
     returning c.seq`);
   return (res.rows ?? res)?.length || 0;
 }
