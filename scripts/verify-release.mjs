@@ -74,6 +74,8 @@ const CHECKS = [
     label: 'append workers overlap latency without exceeding licensed pacing or deadline', script: 'verify-eod-pacing.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'neon-institution-session-workload',
     label: 'actual SQL preserves institutional evidence and bounded session counts, including sparse archives', script: 'verify-neon-institution-session-workload.mjs', pure: true },
+  { group: 1, kind: 'fixture', fast: true, name: 'structure-egress',
+    label: 'HLC-only consensus structure preserves full evidence family and public OHLCV loader', script: 'verify-structure-egress.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'neon-candle-workload',
     label: 'disjoint candle projections preserve consumer rows and snapshot cron freshness', script: 'verify-neon-candle-workload.mjs', pure: true },
   { group: 1, kind: 'fixture', fast: true, name: 'neon-prewarm',

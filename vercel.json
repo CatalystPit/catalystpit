@@ -1,5 +1,5 @@
 {
-  "git": { "deploymentEnabled": { "growth/chatgpt-top-five-2026-12-31": false, "growth/sitewide-research-language-2026-12-31": false } },
+  "git": { "deploymentEnabled": { "growth/chatgpt-top-five-2026-12-31": false, "growth/sitewide-research-language-2026-12-31": false, "ops/neon-structure-egress-2027-01-01": false } },
   "crons": [
     {
       "path": "/api/refresh",
